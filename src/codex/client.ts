@@ -122,9 +122,9 @@ export class CodexClient {
     }
     return result;
   }
-  async mcpServers(verbose: boolean, cursor?: string): Promise<CodexPage<RpcRecord>> {
+  async mcpServers(verbose: boolean, cursor?: string, serverName?: string): Promise<CodexPage<RpcRecord>> {
     const threadId = this.requireBound(); let result!: CodexPage<RpcRecord>;
-    await this.rpc('mcpServerStatus/list', { threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) }, value => { result = page(value, mcpServer); });
+    await this.rpc('mcpServerStatus/list', { threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}), ...(serverName ? { serverName } : {}) }, value => { result = page(value, mcpServer); });
     return result;
   }
   async backgroundTerminals(cursor?: string): Promise<CodexPage<RpcRecord>> {

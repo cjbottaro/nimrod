@@ -166,6 +166,10 @@ export class CopilotSession {
     }
     if (!this.canSubmit) return 'Copilot is not idle or is still connecting. Your draft was kept.';
   }
+  async connectMcp(serverName: string, reconnect: boolean): Promise<void> {
+    if (this.ended || this.state.sessionUnavailable) throw new Error('Connect this Copilot session before connecting an MCP server.');
+    await this.connection.request(reconnect ? 'mcp-reconnect' : 'mcp-connect', { serverName }, 'reject');
+  }
   inspectMcp(): Promise<unknown> {
     if (this.ended || this.state.sessionUnavailable) throw new Error('Connect this session before inspecting MCP servers.');
     return this.connection.request('mcp-configured', {}, 'reject');

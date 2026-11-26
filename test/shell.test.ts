@@ -75,6 +75,8 @@ interface ShellOptions {
   filePath?: string | null;
   holdPrompts?: boolean;
   mcpReport?: string;
+  piMcpReconnect?: (server: string) => string;
+  copilotMcpAction?: (request: JsonRecord) => Promise<void>;
   codexMcp?: JsonRecord[];
   copilotMcp?: JsonRecord[];
   piCommands?: JsonRecord[];
@@ -407,6 +409,8 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           result = await options.sdkCommand?.(request);
         } else if (request.method === 'mcp-configured') {
           result = { servers: options.copilotMcp ?? [] };
+        } else if (request.method === 'mcp-connect' || request.method === 'mcp-reconnect') {
+          await options.copilotMcpAction?.(request);
         } else if (request.method === 'prompt') {
           event('user.message', { content: request.text });
           event('assistant.message', { messageId: 'sdk-answer', content: 'SDK fixture response' });
@@ -450,6 +454,11 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const { channel, config: activeConfig } = target;
         const request = args.message as JsonRecord;
         if (request.type === 'prompt' && options.holdPrompts) return;
+        if (request.type === 'prompt' && typeof request.message === 'string' && request.message.startsWith('/mcp reconnect ') && options.piMcpReconnect) {
+          options.mcpReport = options.piMcpReconnect(request.message.slice('/mcp reconnect '.length));
+          channel.onmessage({ kind: 'rpc', value: { type: 'response', id: request.id, success: true, data: { disposition: 'handled' } } });
+          return;
+        }
         if (request.type === 'prompt' && request.message === '/mcp' && options.mcpReport) {
           channel.onmessage({ kind: 'rpc', value: { type: 'extension_ui_request', id: 'mcp-status', method: 'notify', notifyType: 'info', message: options.mcpReport } });
           channel.onmessage({ kind: 'rpc', value: { type: 'response', id: request.id, success: true, data: { disposition: 'handled' } } });
@@ -5691,6 +5700,24 @@ test('MCP inspector routes palette and Status area entries to the same session w
   } finally { f.win.close(); }
 });
 
+test('Pi MCP reconnect is explicit, exact-server and confirmed by a subsequent report', async () => {
+  const f = await fixture(undefined, { mcpReport: 'playwright: failed (codemode)', piMcpReconnect: name => {
+    assert.equal(name, 'playwright'); return 'playwright: connected, 1 tools (codemode)';
+  } });
+  try {
+    f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
+    f.element('main-activity').querySelector<HTMLButtonElement>('.mcp-inspector-action')!.click(); await f.tick();
+    const details = f.element('palette-inspection');
+    assert.equal(details.querySelector('button')?.textContent, 'Reconnect');
+    details.querySelector('button')!.click(); await f.tick(); await f.tick();
+    assert.match(details.textContent!, /Live/);
+    assert.equal(details.querySelector('button'), null);
+    const requests = f.calls.filter(call => call.command === 'write_pi').map(call => call.args.message as JsonRecord);
+    assert.equal(requests.filter(request => request.message === '/mcp reconnect playwright').length, 1);
+    assert.equal(requests.filter(request => request.type === 'prompt').at(-1)?.message, '/mcp');
+  } finally { f.win.close(); }
+});
+
 test('Codex MCP action uses the connected thread and shows reported tools and auth without sending', async () => {
   const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true, codexMcp: [{ name: 'fixture-mcp', authStatus: 'oAuth', runtimeStatus: 'connected',
     tools: { query: { description: 'Find entries' } }, resources: [{ name: 'Fixture index', uri: 'fixture://index' }], resourceTemplates: [] }] });
@@ -5703,10 +5730,14 @@ test('Codex MCP action uses the connected thread and shows reported tools and au
     const button = f.element('activity').querySelector<HTMLButtonElement>('.mcp-inspector-action')!;
     assert.equal(button.hidden, false); button.click(); await f.tick(); await f.tick();
     assert.equal(f.element('palette-title').textContent, 'MCP servers');
-    assert.match(f.element('palette-inspection').textContent!, /Auth: oAuth.*query: Find entries.*fixture:\/\/index/s);
+    const details = f.element('palette-inspection');
+    assert.match(details.textContent!, /Auth: oAuth.*query: Find entries.*fixture:\/\/index/s);
+    assert.equal(details.querySelector('button')?.textContent, 'Check connection');
+    details.querySelector('button')!.click(); await f.tick();
     const requests = f.calls.filter(call => call.command === 'write_codex').map(call => call.args.message as JsonRecord);
     assert.deepEqual(requests.filter(request => request.method === 'mcpServerStatus/list').map(request => request.params), [
       { threadId: 'codex-fixture', detail: 'toolsAndAuthOnly', limit: 100 }, { threadId: 'codex-fixture', detail: 'full', limit: 100 },
+      { threadId: 'codex-fixture', detail: 'full', limit: 100, serverName: 'fixture-mcp' },
     ]);
     assert.equal(requests.some(request => request.method === 'turn/start' || request.method === 'turn/steer'), false);
     assert.equal(prompt.value, 'Unsent');
@@ -5714,7 +5745,13 @@ test('Codex MCP action uses the connected thread and shows reported tools and au
 });
 
 test('Copilot MCP inspection rereads on reopen, labels reported states and hides an empty count', async () => {
-  const options: ShellOptions = { windowWorkspace: '/project', copilotMcp: [{ name: 'fixture', enabled: true, status: 'failed', error: 'Offline fixture', source: 'workspace' }] };
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const options: ShellOptions = { windowWorkspace: '/project', copilotMcp: [{ name: 'fixture', enabled: true, status: 'failed', error: 'Offline fixture', source: 'workspace' }],
+    async copilotMcpAction(request) {
+      assert.equal(request.method, 'mcp-connect'); assert.equal(request.serverName, 'fixture');
+      await gate; options.copilotMcp = [{ name: 'fixture', enabled: true, status: 'connected' }];
+    } };
   const f = await fixture(undefined, options);
   try {
     const input = f.element<HTMLInputElement>('palette-input');
@@ -5736,7 +5773,15 @@ test('Copilot MCP inspection rereads on reopen, labels reported states and hides
     await reopen();
     assert.match(f.element('palette-list').textContent!, /Unknown.*Auth required/s);
     assert.match(f.element('palette-inspection').textContent!, /Enabled.*Unknown/s);
-    assert.doesNotMatch(f.element('palette-inspection').textContent!, /not_configured/);
+    const details = f.element('palette-inspection');
+    assert.doesNotMatch(details.textContent!, /not_configured/);
+    assert.equal(details.querySelector('button')?.textContent, 'Connect');
+    details.querySelector('button')!.click(); await f.tick();
+    assert.match(details.textContent!, /Connecting…/);
+    assert.doesNotMatch(details.textContent!, /Live/);
+    assert.equal(details.querySelector('button')?.disabled, true);
+    finish(); await f.tick(); await f.tick();
+    assert.match(details.textContent!, /Live/);
     options.copilotMcp = [];
     await reopen();
     assert.equal(f.element('palette-status').hidden, false);
@@ -5744,7 +5789,8 @@ test('Copilot MCP inspection rereads on reopen, labels reported states and hides
     assert.equal(button.hidden, true); assert.equal(button.textContent, '');
     const requests = f.calls.filter(call => call.command === 'write_copilot').map(call => call.args.message as JsonRecord);
     const reads = requests.filter(request => request.method === 'mcp-configured');
-    assert.equal(reads.length, 4);
+    assert.equal(reads.length, 5);
+    assert.equal(requests.filter(request => request.method === 'mcp-connect').length, 1);
     for (const read of reads) {
       assert.deepEqual(Object.keys(read).sort(), ['diagnostics', 'id', 'method']);
       assert.equal(typeof read.diagnostics, 'boolean');

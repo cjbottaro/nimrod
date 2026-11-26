@@ -228,10 +228,10 @@ test('incremental history obeys query selection, refresh cancellation and stale-
 test('inspection shares palette focus/cancellation, shows safe details and ignores stale reports', async () => {
   const f = fixture();
   try {
-    let runs = 0;
+    let runs = 0, checks = 0;
     const request = f.palette.startInspection('MCP servers')!;
     request.show({ items: [
-      { id: 'failed', label: 'Playwright', detail: 'codemode', badge: 'failed', inspection: { fields: [['Connection', 'failed']], text: '<script>not markup</script>\nsecond line' }, run() { runs++; } },
+      { id: 'failed', label: 'Playwright', detail: 'codemode', badge: 'failed', inspection: { fields: [['Connection', 'failed']], text: '<script>not markup</script>\nsecond line', actions: [{ label: 'Check connection', run() { checks++; } }] }, run() { runs++; } },
       { id: 'ready', label: 'ADO', detail: '40 tools · codemode', inspection: { fields: [['Tools', '40']] }, run() { runs++; } },
     ], notice: 'Read-only snapshot' });
     const details = () => f.win.document.querySelector('#palette-inspection')!;
@@ -245,6 +245,9 @@ test('inspection shares palette focus/cancellation, shows safe details and ignor
     assert.equal(runs, 0, 'inspection never executes row actions');
     f.query('Playwright');
     assert.match(details().textContent!, /Playwright/);
+    assert.equal(checks, 0, 'navigation and filtering do not invoke a server action');
+    (details().querySelector('button') as HTMLButtonElement).click();
+    assert.equal(checks, 1);
     assert.equal(f.win.document.querySelector<HTMLButtonElement>('#palette-refresh')!.hidden, true);
     assert.equal(f.win.document.querySelector<HTMLElement>('#palette-status')!.hidden, true);
     f.key('Escape'); await tick();

@@ -53,6 +53,7 @@ fn command_operations_have_narrow_reviewed_parameters() {
         ("thread/compact/start", serde_json::json!({"threadId":"thread"})),
         ("thread/read", serde_json::json!({"threadId":"thread","includeTurns":false})),
         ("mcpServerStatus/list", serde_json::json!({"threadId":"thread","limit":100,"detail":"toolsAndAuthOnly"})),
+        ("mcpServerStatus/list", serde_json::json!({"threadId":"thread","limit":100,"detail":"full","serverName":"fixture"})),
         ("thread/backgroundTerminals/list", serde_json::json!({"threadId":"thread","limit":100})),
         ("skills/list", serde_json::json!({"cwds":["/fixture"]})),
         ("hooks/list", serde_json::json!({"cwds":["/fixture"]})),
@@ -65,6 +66,7 @@ fn command_operations_have_narrow_reviewed_parameters() {
         ("thread/read", serde_json::json!({"threadId":"thread","includeTurns":true})),
         ("thread/compact/start", serde_json::json!({})),
         ("mcpServerStatus/list", serde_json::json!({"threadId":"thread","limit":100,"detail":"unknown"})),
+        ("mcpServerStatus/list", serde_json::json!({"threadId":"thread","limit":100,"detail":"full","serverName":"\nfixture"})),
         ("thread/backgroundTerminals/list", serde_json::json!({"threadId":"thread","limit":100,"cursor":""})),
         ("skills/list", serde_json::json!({"cwds":["/one","/two"]})),
     ] {

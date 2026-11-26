@@ -1,4 +1,4 @@
-import { mcpConnectionLabel, type McpSnapshot } from '../mcp-inspector';
+import { mcpConnectionLabel, type McpServerAction, type McpSnapshot } from '../mcp-inspector';
 import { record } from './connection';
 import type { CopilotSession } from './session';
 
@@ -13,12 +13,21 @@ export async function copilotMcpPage(session: CopilotSession, current: () => boo
     names.add(value.name);
     // This row already came from effective configuration. The runtime sentinel
     // does not establish a live connection state for that configured server.
-    const state = mcpConnectionLabel(value.status);
-    return { id: value.name, label: typeof value.displayName === 'string' && value.displayName.trim() ? value.displayName : value.name,
+    const state = mcpConnectionLabel(value.status), name = value.name;
+    const reconnect = value.status === 'failed' || value.status === 'stopped';
+    const actions: McpServerAction[] = value.enabled && (reconnect || value.status === undefined || value.status === 'not_configured') ? [{
+      label: reconnect ? 'Reconnect' : 'Connect', pending: reconnect ? 'Reconnecting…' : 'Connecting…', async execute(current) {
+        await session.connectMcp(name, reconnect);
+        if (!current()) return;
+        const snapshot = await copilotMcpPage(session, current);
+        return snapshot?.items.find(item => item.id === name);
+      },
+    }] : [];
+    return { id: name, label: typeof value.displayName === 'string' && value.displayName.trim() ? value.displayName : value.name,
       badge: value.enabled ? state : 'Disabled', keywords: value.name,
       inspection: { fields: [['Server', value.name], ['Configuration', value.enabled ? 'Enabled' : 'Disabled'],
         ['Connection', state], ['Source', typeof value.source === 'string' ? value.source : 'Not reported']] as [string, string][],
-        text: typeof value.error === 'string' ? value.error : undefined }, run() {} };
+        text: typeof value.error === 'string' ? value.error : undefined }, serverActions: actions, run() {} };
   });
   return { count: items.length, items, notice: items.length ? undefined : 'No MCP servers reported by Copilot.' };
 }

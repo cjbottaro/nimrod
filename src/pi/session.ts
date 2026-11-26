@@ -237,6 +237,21 @@ export class PiSession {
     return task;
   }
 
+  async reconnectMcp(name: string, current: () => boolean): Promise<McpStatusReport | undefined> {
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('Invalid Pi MCP server name.');
+    const before = await this.inspectMcp();
+    if (!current()) return;
+    if (!before.servers.some(server => server.name === name && ['failed', 'disconnected', 'closed'].includes(server.state)))
+      throw new Error('Pi no longer reports this server as eligible for reconnect. Reopen the inspector for its current status.');
+    const response = await this.rpc.request('get_commands');
+    if (!current() || this.disconnected || this.state.sessionUnavailable) return;
+    const commands = record(response.data).commands;
+    if (!Array.isArray(commands) || !commands.some(isBuiltinMcpCommand)) throw new Error('Pi’s built-in MCP command is no longer available.');
+    const result = await this.rpc.request('prompt', { message: `/mcp reconnect ${name}`, streamingBehavior: 'steer' });
+    if (record(result.data).disposition !== 'handled') throw new Error('Pi did not confirm handling the reconnect request. Nothing was retried.');
+    if (current()) return this.inspectMcp();
+  }
+
   private async readMcpStatus(): Promise<McpStatusReport> {
     if (this.disconnected || this.state.sessionUnavailable) throw new Error('Connect this session before inspecting MCP servers.');
     if (this.mcpUncertain) throw new Error('The previous MCP status request did not finish reliably. Reload this session before requesting status again.');

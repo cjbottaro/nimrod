@@ -203,7 +203,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
             let allowed: &[&str] = match method.as_str() {
                 Some("thread/compact/start") => &["threadId"],
                 Some("thread/read") => &["threadId", "includeTurns"],
-                Some("mcpServerStatus/list") => &["threadId", "cursor", "limit", "detail"],
+                Some("mcpServerStatus/list") => &["threadId", "cursor", "limit", "detail", "serverName"],
                 Some("thread/backgroundTerminals/list") => &["threadId", "cursor", "limit"],
                 _ => &["cwds"],
             };
@@ -217,6 +217,10 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 }
                 if method.as_str() == Some("mcpServerStatus/list") && !matches!(value["params"]["detail"].as_str(), Some("full" | "toolsAndAuthOnly")) {
                     return Err("Invalid Codex MCP detail".into());
+                }
+                if value["params"].get("serverName").is_some_and(|name| name.as_str().is_none_or(|name|
+                    name.is_empty() || name.len() > 256 || name.trim() != name || name.chars().any(char::is_control))) {
+                    return Err("Invalid Codex MCP server name".into());
                 }
             }
         }

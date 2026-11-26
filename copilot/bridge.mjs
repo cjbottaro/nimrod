@@ -269,6 +269,21 @@ async function dispatch(message) {
     case 'commands':
       if (!session) throw new Error('No connected Copilot session');
       return await refreshCommands();
+    case 'mcp-connect': case 'mcp-reconnect': {
+      if (!session) throw new Error('No connected Copilot session');
+      const { serverName } = message;
+      if (typeof serverName !== 'string' || !serverName || serverName.trim() !== serverName || /[\u0000-\u001f\u007f]/.test(serverName))
+        throw new Error('Invalid Copilot MCP server name');
+      const { servers } = await session.rpc.mcp.listConfigured();
+      const matches = servers.filter(server => server.name === serverName && server.enabled === true);
+      const status = matches[0]?.live?.status;
+      const connect = message.method === 'mcp-connect';
+      if (matches.length !== 1 || (connect ? status !== undefined && status !== 'not_configured' : !['stopped', 'failed'].includes(status)))
+        throw new Error('Copilot no longer reports this server as eligible for that action. Reopen the inspector for its current status.');
+      if (connect) await session.rpc.mcp.startServer({ serverName });
+      else await session.rpc.mcp.restartServer({ serverName });
+      return null;
+    }
     case 'mcp-configured': {
       if (!session) throw new Error('No connected Copilot session');
       const result = await session.rpc.mcp.listConfigured();

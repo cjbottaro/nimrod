@@ -263,6 +263,12 @@ fn validate_message(value: &Value) -> Result<(), String> {
             if value.as_object().is_some_and(|record| {
                 record.keys().all(|key| matches!(key.as_str(), "id" | "method" | "diagnostics"))
             }) => {}
+        Some("mcp-connect" | "mcp-reconnect")
+            if value.as_object().is_some_and(|record| {
+                record.keys().all(|key| matches!(key.as_str(), "id" | "method" | "diagnostics" | "serverName"))
+            }) && value["serverName"].as_str().is_some_and(|name| {
+                !name.is_empty() && name.len() <= 256 && name.trim() == name && !name.chars().any(char::is_control)
+            }) => {}
         Some("command")
             if value["name"].as_str().is_some_and(|name| {
                 !name.is_empty()

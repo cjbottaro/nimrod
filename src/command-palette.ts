@@ -19,7 +19,8 @@ export interface PaletteItem {
   projectOpen?: boolean;
   projectParent?: string;
   sessionRow?: SessionListEntry;
-  inspection?: { fields: [string, string][]; text?: string };
+  inspection?: { fields: [string, string][]; text?: string; feedback?: string;
+    actions?: readonly { label: string; disabledReason?: string; run(): void }[] };
   shortcut?: string;
   keywords?: string;
   /** Keep an alternative action available even when the query matches no choices. */
@@ -298,6 +299,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     const item = matches[selected];
     if (mode === 'browse') { openItem.disabled = loading || !item; remove.disabled = loading || !item?.remove; }
     if (mode === 'inspection') {
+      const actionFocused = inspection.contains(doc.activeElement);
       inspection.replaceChildren();
       if (item?.inspection) {
         const heading = doc.createElement('h3'); heading.textContent = item.label;
@@ -313,7 +315,24 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
           inspection.append(text);
         }
       }
+      if (item?.inspection?.actions?.length) {
+        const actions = doc.createElement('div'); actions.className = 'palette-inspection-actions';
+        for (const action of item.inspection.actions) {
+          const button = doc.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = action.label;
+          if (action.disabledReason) { button.disabled = true; button.title = action.disabledReason; }
+          button.addEventListener('click', () => {
+            if (dialog.open && mode === 'inspection' && matches[selected] === item && !anotherDialog() && !action.disabledReason) action.run();
+          });
+          actions.append(button);
+        }
+        inspection.append(actions);
+      }
+      if (item?.inspection?.feedback) {
+        const feedback = doc.createElement('p'); feedback.className = 'palette-inspection-feedback'; feedback.setAttribute('role', 'status');
+        feedback.textContent = item.inspection.feedback; inspection.append(feedback);
+      }
       inspection.hidden = !item?.inspection;
+      if (actionFocused) input.focus({ preventScroll: true });
     }
     if (preview && item?.id !== previewed) { previewed = item?.id; preview(item); }
   }
@@ -384,7 +403,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     const current = () => !disposed && dialog.open && generation === request && mode === 'inspection';
     return {
       isCurrent: current,
-      show(page) { if (current()) { items = page.items; notice = page.notice || ''; loading = false; draw(); } },
+      show(page) { if (current()) { items = page.items; notice = page.notice || ''; loading = false; draw(true); } },
       cancel() { if (current()) closeInteraction(); },
     };
   }

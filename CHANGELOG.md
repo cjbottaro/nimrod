@@ -6,6 +6,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- The MCP inspector offers server-specific **Connect / Reconnect** in Copilot, **Reconnect** in Pi, and **Check connection** in Codex. Selecting a row does not run the action. The inspector updates from harness-reported status rather than assuming a successful request means the server is live.
+
 - **Browse skills…** in the command palette searches invocable skills advertised by the connected Pi or Copilot session and inserts the selected invocation before the draft text without sending it.
 
 - Pop-outs are automatically saved as **session notes** for saved Pi, Copilot, and Codex sessions. Find or delete captures in **Session notes…** from the command palette or session-row menu. Closing a note window keeps the capture and its trim; only windows left open restore automatically. Deleting a session removes its associated notes.

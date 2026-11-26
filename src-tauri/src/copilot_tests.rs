@@ -80,6 +80,15 @@ fn bridge_records_are_not_acp_or_pi_packets() {
         assert!(validate_message(&invalid).is_err());
     }
     assert!(validate_message(&json!({"id":"one","method":"mcp-configured","diagnostics":"false"})).is_err());
+    for method in ["mcp-connect", "mcp-reconnect"] {
+        let request = json!({"id":"one","method":method,"serverName":"fixture","diagnostics":false});
+        assert!(validate_message(&request).is_ok());
+        for (key, value) in [("config", json!({})), ("sessionId", json!("other")), ("serverName", json!("\nfixture"))] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(validate_message(&invalid).is_err());
+        }
+    }
     assert!(validate_message(&json!({"id":"one","method":"usage"})).is_ok());
     assert!(validate_message(&json!({"id":"one","method":"context"})).is_ok());
     assert!(
