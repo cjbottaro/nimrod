@@ -123,6 +123,10 @@ no live compaction was performed.
 
 The installed CLI's experimental TS generator identifies `runtimeStatus` as nullable and `environmentId` as optional on `McpServerStatus`. The matching [TUI slash dispatch](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/chatwidget/slash_dispatch.rs) selects `toolsAndAuthOnly` for plain `/mcp` and `full` for the verbose variant. The [app-server processor](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/mcp_processor.rs) uses different config projections for those list requests: only `toolsAndAuthOnly` takes [`mcp_status_config_and_context`](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/session/mcp.rs), which aligns the host cwd and environment bindings with published runtime state. A full inventory can therefore have tools and resources but no matching runtime status. See the [inspector contract](../../features/references/mcp-inspector.md#concrete-boundaries) for the read-only reconciliation. The user's live thread was not probed.
 
+## Resume after a turn error (0.172.0)
+
+[The app-server status manager](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/thread_status.rs) distinguishes `notLoaded` from a loaded, non-running `systemError` thread. Its `system_error_sets_idle_flag_until_next_turn` test shows that starting another turn clears the error flag. [Event handling](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/bespoke_event_handling.rs) sets that flag on native error events. A `systemError` status in a successful Resume response is not a Resume RPC rejection.
+
 ## Untouched native-session interoperability (0.164.0)
 
 The user-authorized installed-runtime probe and its exact safety/coverage limits
