@@ -76,6 +76,7 @@ interface ShellOptions {
   holdPrompts?: boolean;
   mcpReport?: string;
   codexMcp?: JsonRecord[];
+  codexMcpFull?: JsonRecord[];
   copilotMcp?: JsonRecord[];
   piCommands?: JsonRecord[];
   focused?: () => boolean;
@@ -361,7 +362,8 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           send({ id: request.id, result: { cwd: workspace, thread: { id: params.threadId ?? 'codex-fixture', cwd: workspace,
             ephemeral: false, parentThreadId: null, turns: [], status: { type: 'idle' } }, model: 'fixture', reasoningEffort: 'low' } });
         } else if (options.codexConversation && request.method === 'mcpServerStatus/list') {
-          send({ id: request.id, result: { data: options.codexMcp ?? [], nextCursor: null } });
+          const full = (request.params as JsonRecord).detail === 'full';
+          send({ id: request.id, result: { data: (full ? options.codexMcpFull : undefined) ?? options.codexMcp ?? [], nextCursor: null } });
         } else if (options.codexConversation && ['model/list', 'thread/turns/list'].includes(String(request.method))) {
           send({ id: request.id, result: { data: [], nextCursor: null } });
         } else assert.equal(request.method, 'initialized', 'history must not create/resume a thread or start a turn');
@@ -5691,9 +5693,13 @@ test('MCP inspector routes palette and Status area entries to the same session w
   } finally { f.win.close(); }
 });
 
-test('Codex MCP action uses the connected thread and shows reported tools and auth without sending', async () => {
-  const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true, codexMcp: [{ name: 'fixture-mcp', authStatus: 'oAuth', runtimeStatus: 'connected',
-    tools: { query: { description: 'Find entries' } }, resources: [{ name: 'Fixture index', uri: 'fixture://index' }], resourceTemplates: [] }] });
+test('Codex MCP action supplements missing runtime state while keeping full details and the draft', async () => {
+  const server = { name: 'fixture-mcp', authStatus: 'oAuth', tools: { query: { description: 'Find entries' } },
+    resources: [{ name: 'Fixture index', uri: 'fixture://index' }], resourceTemplates: [] };
+  const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true,
+    codexMcp: [{ ...server, runtimeStatus: 'connected', resources: [] }, { ...server, environmentId: 'other', runtimeStatus: 'failed' }],
+    codexMcpFull: [{ ...server, runtimeStatus: null }, { ...server, environmentId: 'other', runtimeStatus: 'starting' },
+      { ...server, environmentId: 'unmatched', runtimeStatus: null }] });
   try {
     const input = f.element<HTMLInputElement>('palette-input');
     f.openPalette(); input.value = 'New session with harness'; input.dispatchEvent(new f.win.Event('input'));
@@ -5703,10 +5709,12 @@ test('Codex MCP action uses the connected thread and shows reported tools and au
     const button = f.element('activity').querySelector<HTMLButtonElement>('.mcp-inspector-action')!;
     assert.equal(button.hidden, false); button.click(); await f.tick(); await f.tick();
     assert.equal(f.element('palette-title').textContent, 'MCP servers');
-    assert.match(f.element('palette-inspection').textContent!, /Auth: oAuth.*query: Find entries.*fixture:\/\/index/s);
+    assert.match(f.element('palette-list').textContent!, /Live.*Connecting.*Unknown/s);
+    assert.match(f.element('palette-inspection').textContent!, /Live.*Auth: oAuth.*query: Find entries.*fixture:\/\/index/s);
     const requests = f.calls.filter(call => call.command === 'write_codex').map(call => call.args.message as JsonRecord);
     assert.deepEqual(requests.filter(request => request.method === 'mcpServerStatus/list').map(request => request.params), [
       { threadId: 'codex-fixture', detail: 'toolsAndAuthOnly', limit: 100 }, { threadId: 'codex-fixture', detail: 'full', limit: 100 },
+      { threadId: 'codex-fixture', detail: 'toolsAndAuthOnly', limit: 100 },
     ]);
     assert.equal(requests.some(request => request.method === 'turn/start' || request.method === 'turn/steer'), false);
     assert.equal(prompt.value, 'Unsent');
