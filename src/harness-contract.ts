@@ -113,6 +113,8 @@ export interface HarnessProject {
   readonly id: string;
   readonly label: string;
   readonly creation: HarnessCreation;
+  /** Model-facing instructions at new-session creation, never a user-turn prefix. */
+  readonly displayGuidance: 'new-session-instructions' | 'unsupported';
   readonly actions: { current(): readonly HarnessProjectAction[] };
   /** Startup executable discovery, independent of native-owner readiness. */
   readonly availability: { discover(): Promise<void>; available(): boolean };
@@ -120,7 +122,7 @@ export interface HarnessProject {
   readonly saved: HarnessSavedSessions;
   readonly history: HarnessHistory;
   deletion(context: SessionDeletionContext): SessionDeletionSource;
-  create(host: HarnessSessionHost, request: SessionRequest): HarnessSession;
+  create(host: HarnessSessionHost, request: SessionRequest, displayInstructions?: string): HarnessSession;
   dispose(): void;
 }
 export interface HarnessRegistration {

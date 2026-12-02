@@ -49,23 +49,24 @@ function createCodexProject(projectHost: HarnessProjectHost): HarnessProject {
   };
   return {
     id: 'codex', label: 'Codex',
-    creation, actions: noProjectActions,
+    creation, displayGuidance: 'new-session-instructions', actions: noProjectActions,
     availability,
     initialization: { blocking: false, ready: () => ready && availability.available(), run: initialize },
     saved: taggedSavedSessions('codex'),
     history: { source, associate() { const project = projectHost.project(); if (project) { projectHost.store.save(codexHistoryKey(project), true); source(); } }, async dispose() { await history?.dispose(); } },
     deletion: context => codexSessionDeletion(source, context),
-    create: (host, request) => createCodexSession(host, request, projectHost, () => ready && availability.available(), () => generation, source),
+    create: (host, request, instructions) => createCodexSession(host, request, projectHost, () => ready && availability.available(), () => generation, source, instructions),
     dispose() { void history?.dispose().catch(historyError); },
   };
 }
-function createCodexSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, ready: () => boolean, generation: () => string, history: () => CodexSessionHistory | undefined): HarnessSession {
+function createCodexSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, ready: () => boolean, generation: () => string, history: () => CodexSessionHistory | undefined, displayInstructions?: string): HarnessSession {
   const backend: import('./connection').CodexBackend = { savedSessionId: request.mode === 'resume' ? request.reference.sessionId : undefined };
   const { lifetime, effects, ownership: owner } = host, ui = codexIntegrationUi(host);
   const inspection = createMcpInspector(host, () => backend.session, codexMcpPage);
   let signature = '', sequence = 0, retiring = false;
   const lifecycle = createCodexConnection(() => owner, backend, {
     initialName: request.mode === 'saved' ? request.initialName : undefined,
+    displayInstructions,
     project: host.project, transport: nativeCodexTransport(host.project, () => ({ cli: project.runtime().codex, generation: generation() })),
     current: lifetime.current, available: options => ready() && !project.deletionPending() && lifetime.available(options),
     tearingDown: () => lifetime.closing() || lifetime.deleting() || lifetime.reloading(),

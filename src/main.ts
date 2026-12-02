@@ -916,7 +916,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
     view: { userTextLifetime: {}, validateUserText: () => 'Session view is not ready', submitUserText() { throw new Error('Session view is not ready'); },
       stageSlashCommand: () => 'Session view is not ready', setActive() {}, scrollToBottom() {}, dispose() {} } };
-  try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
+  try { integration = harnesses.create(project, sessionHost(tab, owner), request, preferences.mermaidGuidance()); }
   catch (error) { sessionNotices.dispose(); root.remove(); rowNode.remove(); throw error; }
   tab.failed = blocked(tab);
   root.addEventListener('focusin', event => { if (event.target instanceof HTMLElement) tab.focus = event.target; });

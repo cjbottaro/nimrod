@@ -137,6 +137,9 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 [data-output-kind="sql-query"] > .tool-output { background:transparent; padding:0; white-space:normal; }
 [data-output-kind="sql-query"] .markdown { white-space:normal; }
 [data-output-kind="sql-query"] .code-block { margin:0; }
+.mermaid-scratch { position:fixed; left:-10000px; top:0; width:1000px; visibility:hidden; pointer-events:none; }
+.mermaid-diagram { display:block; box-sizing:content-box; max-width:calc(100% - 24px); height:auto; margin:0 auto; padding:12px; background:white; }
+.mermaid-source > summary { cursor:pointer; padding:6px 10px; }
 .card-plugin-copy { margin:4px 0; padding:3px 7px; font-size:.8em; }
 .edit-card-preview { display:flex; flex:1; align-items:baseline; gap:12px; }
 .edit-card-filename { flex:none; max-width:70%; overflow:hidden; text-overflow:ellipsis; color:var(--vscode-foreground); }

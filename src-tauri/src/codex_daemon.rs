@@ -120,6 +120,9 @@ async fn write(socket: &mut Socket, owner: &WireOwner, value: &Value) -> Result<
     let gate = owner.gate.read().await;
     let mut binding = owner.binding.lock().await;
     if let Err(error) = gate.check(owner.catalog, binding.as_deref(), &owner.token, value) { return Ok(Some(error)); }
+    if value["method"] == "config/read" && binding.is_some() {
+        return Ok(Some("Codex display guidance config is only available before opening a thread".into()));
+    }
     if value.get("method").is_none() {
         let id = serde_json::to_string(&value["id"]).map_err(|error| error.to_string())?;
         if !owner.incoming.lock().await.remove(&id) { return Ok(Some("Codex reply has no pending request on this connection".into())); }
@@ -162,11 +165,12 @@ async fn write(socket: &mut Socket, owner: &WireOwner, value: &Value) -> Result<
 
 #[cfg(unix)]
 async fn run(socket: &mut Socket, writes: &mut mpsc::Receiver<Write>, stop: &mut oneshot::Receiver<()>, output: &Output, owner: &WireOwner) -> String {
+    let mut config_read_id = None;
     loop {
         tokio::select! {
             _ = &mut *stop => return "Codex connection detached by Nimrod".into(),
             packet = socket.next() => {
-                let value = match packet {
+                let mut value = match packet {
                     Some(Ok(Message::Text(text))) => match serde_json::from_str::<Value>(&text) {
                         Ok(value) => value,
                         Err(error) => return format!("Invalid Codex daemon JSON: {error}"),
@@ -176,6 +180,16 @@ async fn run(socket: &mut Socket, writes: &mut mpsc::Receiver<Write>, stop: &mut
                     Some(Ok(_)) => return "Unsupported Codex daemon frame".into(),
                     Some(Err(error)) => return format!("Codex daemon transport failed: {error}"),
                 };
+                // Only expose the one config key needed to avoid clobbering user instructions.
+                if value.get("method").is_none() && config_read_id.as_ref().is_some_and(|id| value.get("id") == Some(id)) {
+                    config_read_id = None;
+                    if let Some(result) = value.get_mut("result") {
+                        *result = match result["config"].get("developer_instructions") {
+                            Some(content) if content.is_null() || content.is_string() => serde_json::json!({"developerInstructions": content}),
+                            _ => serde_json::json!({}),
+                        };
+                    }
+                }
                 let accepted = tokio::select! {
                     _ = &mut *stop => return "Codex connection detached by Nimrod".into(),
                     result = async {
@@ -193,10 +207,16 @@ async fn run(socket: &mut Socket, writes: &mut mpsc::Receiver<Write>, stop: &mut
             },
             packet = writes.recv() => {
                 let Some((value, reply)) = packet else { return "Codex connection writer closed".into(); };
+                let config_read = value["method"] == "config/read";
+                if config_read && config_read_id.is_some() {
+                    let _ = reply.send(Ok(Some("Codex config read is already in flight".into())));
+                    continue;
+                }
                 let result = tokio::select! {
                     _ = &mut *stop => { let _ = reply.send(Err("Codex connection detached; delivery is unknown".into())); return "Codex connection detached by Nimrod".into(); },
                     result = write(socket, owner, &value) => result,
                 };
+                if config_read && matches!(&result, Ok(None)) { config_read_id = value.get("id").cloned(); }
                 let error = result.as_ref().err().cloned();
                 let _ = reply.send(result);
                 if let Some(error) = error { return error; }

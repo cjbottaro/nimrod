@@ -326,9 +326,9 @@ export class CodexSession {
     } finally { this.renaming = false; this.publish([]); }
   }
 
-  async initialize(cwd: string, savedId?: string): Promise<void> {
+  async initialize(cwd: string, savedId?: string, displayInstructions?: string): Promise<void> {
     this.cwd = cwd;
-    await this.client.initialize(); await this.client.open(cwd, savedId);
+    await this.client.initialize(); await this.client.open(cwd, savedId, displayInstructions);
     if (savedId !== undefined) this.markHistoryConfirmed();
     const history: DisplayMessage[] = [];
     if (savedId) {

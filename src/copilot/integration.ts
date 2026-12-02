@@ -49,18 +49,18 @@ function createCopilotProject(projectHost: HarnessProjectHost): HarnessProject {
   };
   return {
     id: 'copilot-sdk', label: 'Copilot',
-    creation, actions: noProjectActions,
+    creation, displayGuidance: 'new-session-instructions', actions: noProjectActions,
     availability,
     initialization: { blocking: false, ready: () => ready && availability.available(), run: initialize },
     saved: taggedSavedSessions('copilot-sdk'),
     history: { source, associate() { const project = projectHost.project(); if (project) { projectHost.store.save(copilotHistoryKey(project), true); source(); } }, async dispose() { await history?.dispose(); } },
     deletion: context => copilotSessionDeletion(() => history, context),
-    create: (host, request) => createCopilotSession(host, request, projectHost, () => ready && availability.available(), () => generation, () => source()),
+    create: (host, request, instructions) => createCopilotSession(host, request, projectHost, () => ready && availability.available(), () => generation, () => source(), instructions),
     dispose() { void history?.dispose().catch(historyError); },
   };
 }
 
-function createCopilotSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, ready: () => boolean, generation: () => string, history: () => CopilotSessionHistory | undefined): HarnessSession {
+function createCopilotSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, ready: () => boolean, generation: () => string, history: () => CopilotSessionHistory | undefined, displayInstructions?: string): HarnessSession {
   const backend: { session?: CopilotSession; savedSessionId?: string } = { savedSessionId: request.mode === 'resume' ? request.reference.sessionId : undefined };
   const { ownership: owner, lifetime, effects } = host;
   const transport = copilotTransport(host.project, project.runtime, generation);
@@ -121,7 +121,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
     try {
       const confirmed = await transport.start(token, packet => { if (valid()) session.receive(packet); }, reason => { if (valid()) session.disconnect(reason); });
       if (!valid() || confirmed !== host.project) throw new Error('Native SDK host did not confirm this project');
-      await session.initialize(savedId);
+      await session.initialize(savedId, displayInstructions);
       if (valid()) { initialized = true; effects.resolve('connection'); }
     } catch (error) {
       session.disconnect(String(error));

@@ -18,7 +18,7 @@ export const fixtureHarness = defineHarness({ id, label: 'Fixture', creation, ca
 function project(projectHost: HarnessProjectHost): HarnessProject {
   let ready = false, associated = false, pending = false;
   const saved = new Map<string, string>([['saved-fixture', 'Saved fixture session']]);
-  return { id, label: 'Fixture', creation,
+  return { id, label: 'Fixture', creation, displayGuidance: 'unsupported',
     actions: { current: () => [{ id: 'harness-fixture-project', label: 'Fixture project action', detail: 'Project-bound offline operation',
       available: () => ready && projectHost.current() && projectHost.applicationReady() && !!projectHost.project(),
       async run() { const key = 'fixture-project-runs'; projectHost.store.save(key, Number(projectHost.store.read(key) ?? 0) + 1); } }] },

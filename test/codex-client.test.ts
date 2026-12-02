@@ -57,6 +57,20 @@ test('Codex binds exact project identity before releasing buffered events', asyn
   await pending; f.client.disconnect();
 });
 
+test('Codex appends opted-in display guidance without replacing configured developer instructions', async () => {
+  for (const existing of [null, 'Existing instructions', undefined]) {
+    const f = fixture(); await f.initialize();
+    const pending = f.client.open(cwd, undefined, 'Diagram guidance');
+    assert.deepEqual(f.last('config/read').params, { cwd });
+    f.respond('config/read', { developerInstructions: existing }); await flush();
+    assert.deepEqual(f.last('thread/start').params, { cwd, ephemeral: false,
+      ...(existing === undefined ? {} : { developerInstructions: existing ? `${existing}\n\nDiagram guidance` : 'Diagram guidance' }) });
+    f.respond('thread/start', { cwd, thread: thread() }); await pending;
+    assert.ok(!f.sent.some(packet => packet.method === 'turn/start'));
+    f.client.disconnect();
+  }
+});
+
 test('Codex reentrant identity retirement cannot resurrect a disconnected connection', async () => {
   const f = fixture({ identified: () => { f.client.disconnect('Owner closed'); } });
   await f.initialize(); const pending = assert.rejects(f.client.open(cwd), RpcConnectionError);

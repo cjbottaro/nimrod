@@ -6,6 +6,7 @@ import { installSlashCompletion } from "./pi/slash-completion";
 import { commandSuggestions } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
+import { renderMermaidFences } from './mermaid-diagrams';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
 import { installComposerHints } from "./composer-hints";
@@ -86,6 +87,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   let receivedRevision: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
+  const pendingDiagrams = new Map<HTMLElement, () => void>();
   let lastCommands: unknown;
   let presentationEpoch = 0;
   const outputFrames = new Set<number>();
@@ -156,7 +158,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   function dispose(): void {
     disposed = true;
     cancelPresentationFrames();
-    pendingState = undefined; pendingRows.clear();
+    pendingState = undefined; pendingRows.clear(); pendingDiagrams.clear();
     suspendedOutputPositions = undefined;
     typographyOutputs.clear();
     if (composerResizeFrame !== undefined) window.cancelAnimationFrame(composerResizeFrame);
@@ -329,6 +331,19 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     return root;
   }
 
+  function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
+    const root = element('div', 'markdown');
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true });
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, (block, change) => {
+      if (disposed || !block.isConnected) return;
+      if (!active) { pendingDiagrams.set(block, change); return; }
+      const follow = transcriptScroll.capture();
+      change();
+      transcriptScroll.request(follow); transcriptScroll.resize();
+    });
+    return root;
+  }
+
   function cardDomHost(): import('./pi/dom-card-renderer').CardDomHost {
     return {
       projectDirectory: host.projectDirectory,
@@ -376,7 +391,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement): HTMLElement | undefined {
     const type = safeText(block.type);
-    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === "user" ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous) : renderMarkdown(block.text))
+    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
       : type === "thinking" ? renderReasoningCard(document, expanded, `${messageKey}:thinking:${index}`, block.thinking, renderMarkdown, block.thinkingComplete === false, cardDomHost())
         : type === "toolCall" ? renderToolCard(block, `${messageKey}:tool:${safeText(block.id) || index}`)
           : renderMarkdown(`[${type}]`);
@@ -490,7 +505,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (node) article.append(node);
     });
     else {
-      const text = role === "user" ? renderUserText(message.content, `${message.key}:skill:0`) : renderMarkdown(message.content);
+      const text = role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`) : role === 'assistant' ? renderAssistantMarkdown(message.content) : renderMarkdown(message.content);
       text.dataset.blockKey = "text:0";
       article.append(text);
     }
@@ -559,7 +574,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if ((message.role !== 'user' && message.role !== 'assistant') || node.querySelectorAll('[data-block-key]').length !== 1) return false;
       const previous = node.querySelector<HTMLElement>('[data-block-key="text:0"]') ?? undefined;
       if (!previous) return false;
-      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous) : renderMarkdown(message.content);
+      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous) : renderAssistantMarkdown(message.content, previous);
       text.dataset.blockKey = 'text:0';
       reconcileContentBlock(node, previous, text, previous);
       return true;
@@ -1178,7 +1193,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
+      pendingRows.clear(); pendingDiagrams.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
       suspendedOutputPositions = undefined;
       composerGeneration++; preparing = 0; attachmentSignature = '';
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
@@ -1315,6 +1330,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           if (card?.isConnected) restoreStreamingOutput(card, position);
         }
         flushRender();
+        for (const [block, change] of pendingDiagrams) if (block.isConnected) change();
+        pendingDiagrams.clear();
         suspendedOutputPositions = undefined;
         transcriptScroll.setActive(true);
         toolDisclosure.setActive(true);

@@ -137,6 +137,32 @@ test('named creation validates and normalizes through the advertised adapter bef
   f.dom.window.close();
 });
 
+test('display guidance reaches only opted-in new sessions on capable projects', () => {
+  const f = harnessHostFixture();
+  const cases = [
+    ['new-session-instructions', true, 'saved', true],
+    ['new-session-instructions', true, 'resume', false],
+    ['new-session-instructions', false, 'saved', false],
+    ['unsupported', true, 'saved', false],
+  ] as const;
+  for (const [displayGuidance, enabled, mode, supplied] of cases) {
+    let received: string | undefined;
+    const registration = defineHarness({ ...fixtureHarness, create(host: import('../src/harness-host').HarnessProjectHost) {
+      const project = fixtureHarness.create(host);
+      return { ...project, displayGuidance, create(sessionHost: import('../src/harness-host').HarnessSessionHost,
+        request: import('../src/harness-contract').SessionRequest, instructions?: string) {
+        received = instructions;
+        return project.create(sessionHost, request);
+      } };
+    } });
+    const registry = new HarnessRegistry([registration], f.project, registration.id);
+    registry.create(registry.get(registration.id), f.host, mode === 'saved' ? { mode } : { mode, reference: { kind: registration.id, sessionId: 'saved' } }, enabled);
+    if (supplied) assert.match(received ?? '', /fenced `mermaid`/);
+    else assert.equal(received, undefined);
+  }
+  f.dom.window.close();
+});
+
 test('inconsistent identity/key projections are refused before a session reaches application consumers', () => {
   const f = harnessHostFixture();
   const registration = defineHarness({ ...fixtureHarness, create(host: import('../src/harness-host').HarnessProjectHost) {

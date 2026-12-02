@@ -11,6 +11,7 @@ export interface CodexConnectionHost {
   readonly project: string;
   /** Explicit new-session intent only, consumed once before the first launch attempt. */
   readonly initialName?: string;
+  readonly displayInstructions?: string;
   readonly transport: CodexTransport;
   /** Shell/window availability only; attempt and protocol guards belong to this owner. */
   available(options: ConnectSessionOptions): boolean;
@@ -114,7 +115,7 @@ export function createCodexConnection(readOwner: () => SessionLifecycleOwner, ba
     try {
       const confirmed = await host.transport.start(token, packet => { if (valid()) session.receive(packet); }, message => { if (valid()) session.disconnect(message); });
       if (!valid() || confirmed !== host.project) throw new Error('Native Codex host did not confirm the project');
-      await session.initialize(host.project, savedId);
+      await session.initialize(host.project, savedId, host.displayInstructions);
       if (!valid()) throw new Error('Codex startup attempt was retired');
       initialized = true; host.effects.resolved('connection');
     } catch (error) {

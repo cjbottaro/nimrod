@@ -52,6 +52,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
     required('settings-zoom').hidden = true;
     required('settings-typography').hidden = true;
     required('settings-send-auto-follow').hidden = true;
+    required('settings-mermaid-guidance').hidden = true;
     required('settings-modal-animation').hidden = true;
   }
   required('card-plugin-status').hidden = !global;
@@ -422,6 +423,16 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
       .finally(() => { if (!unloading) reloadDefaultHarness(); });
   };
   reloadDefaultHarness();
+  const mermaidGuidance = required<HTMLInputElement>('mermaid-guidance');
+  const reloadMermaidGuidance = () => { mermaidGuidance.checked = preferences.mermaidGuidance(); };
+  mermaidGuidance.addEventListener('change', () => {
+    mermaidGuidance.disabled = true;
+    void preferences.saveMermaidGuidance(mermaidGuidance.checked)
+      .then(() => feedback('mermaid-guidance-settings', 'Save Mermaid diagram guidance')())
+      .catch(error => feedback('mermaid-guidance-settings', 'Save Mermaid diagram guidance')(String(error)))
+      .finally(() => { if (!unloading) { reloadMermaidGuidance(); mermaidGuidance.disabled = false; } });
+  });
+  reloadMermaidGuidance();
   const autocompletePicker = required<HTMLButtonElement>('autocomplete-accept');
   const reloadAutocomplete = () => { autocompletePicker.value = preferences.autocompleteAccept(); choiceControls?.paint(); };
   const changeAutocomplete = () => {
@@ -580,7 +591,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
   const unsubscribe = preferences.subscribe(() => {
     const width = preferences.readState(settingsSidebarWidthKey);
     if (!Object.is(width, settingsSidebarWidth)) { settingsSidebarWidth = width; settingsSidebarResize.reload(); }
-    runtime.reload(); themes.reload(); typography.reload(); appearance.reload(); void zoom.reload(); reloadNotifications(); reloadPerformance(); reloadTranscriptLog(); reloadDiagnosticLog(); reloadSendAutoFollow(); reloadAutocomplete(); reloadDefaultHarness(); reloadModalAnimation(); keybindingEditor?.reload(); reloadSources();
+    runtime.reload(); themes.reload(); typography.reload(); appearance.reload(); void zoom.reload(); reloadNotifications(); reloadPerformance(); reloadTranscriptLog(); reloadDiagnosticLog(); reloadSendAutoFollow(); reloadAutocomplete(); reloadDefaultHarness(); reloadMermaidGuidance(); reloadModalAnimation(); keybindingEditor?.reload(); reloadSources();
   });
   reloadSources();
   return {

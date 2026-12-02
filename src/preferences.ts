@@ -1,4 +1,5 @@
 import { DEFAULT_HARNESS_SETTING, readDefaultHarness } from './session-creation';
+import { MERMAID_GUIDANCE_SETTING } from './display-guidance';
 import { AUTOCOMPLETE_ACCEPT_SETTING, readAutocompleteAccept, type AutocompleteAccept } from './autocomplete-settings';
 import { readModalAnimation, MODAL_ANIMATION_KEYS, type ModalAnimation } from './modal-animation';
 import { DEFAULT_SEND_AUTO_FOLLOW, type SendAutoFollow } from './pi/transcript-scroll';
@@ -56,6 +57,7 @@ export function parseSettings(text: string): Record<string, unknown> {
   const errors: ParseError[] = [];
   const settings = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length || !settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Settings must be a valid JSON/JSONC object.');
+  if (settings[MERMAID_GUIDANCE_SETTING] !== undefined && typeof settings[MERMAID_GUIDANCE_SETTING] !== 'boolean') throw new Error(`${MERMAID_GUIDANCE_SETTING} must be a boolean.`);
   if (settings['notifications.enabled'] !== undefined && typeof settings['notifications.enabled'] !== 'boolean') throw new Error('notifications.enabled must be a boolean.');
   if (settings['diagnostics.performance'] !== undefined && typeof settings['diagnostics.performance'] !== 'boolean') throw new Error('diagnostics.performance must be a boolean.');
   for (const key of [TRANSCRIPT_LOGS_SETTING, LEGACY_TRANSCRIPT_LOGS_SETTING, DIAGNOSTIC_LOGS_SETTING]) {
@@ -283,6 +285,8 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     savePerformance(enabled: boolean) { return patch({ 'diagnostics.performance': enabled }, false); },
     notificationsEnabled() { return globalSettings['notifications.enabled'] !== false; },
     saveNotifications(enabled: boolean) { return patch({ 'notifications.enabled': enabled }, false); },
+    mermaidGuidance(): boolean { return globalSettings[MERMAID_GUIDANCE_SETTING] === true; },
+    saveMermaidGuidance(enabled: boolean) { return patch({ [MERMAID_GUIDANCE_SETTING]: enabled }, false); },
     defaultHarness(): string { return readDefaultHarness(settings); },
     saveDefaultHarness(id: string) { return patch({ [DEFAULT_HARNESS_SETTING]: id }); },
     autocompleteAccept(): AutocompleteAccept { return readAutocompleteAccept(settings); },

@@ -188,7 +188,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
         match method.as_str() {
             Some("initialized") if value.get("id").is_none() => {},
             Some("initialize" | "thread/start" | "thread/resume" | "thread/list"
-                | "thread/turns/list" | "thread/items/list"
+                | "thread/turns/list" | "thread/items/list" | "config/read"
                 | "turn/start" | "turn/steer" | "turn/interrupt" | "model/list" | "thread/delete" | "thread/name/set"
                 | "thread/compact/start" | "thread/read" | "thread/settings/update" | "mcpServerStatus/list" | "thread/backgroundTerminals/list" | "skills/list" | "hooks/list") if valid_id(&value["id"]) => {},
             _ => return Err("Unsupported Codex operation".into()),
@@ -223,6 +223,11 @@ fn validate_message(value: &Value) -> Result<(), String> {
                     return Err("Invalid Codex MCP server name".into());
                 }
             }
+        }
+        if method.as_str() == Some("config/read")
+            && (value["params"].as_object().is_none_or(|params| params.len() != 1)
+                || value["params"]["cwd"].as_str().is_none_or(str::is_empty)) {
+            return Err("Codex display guidance requires an exact project config read".into());
         }
         if method.as_str() == Some("thread/settings/update") {
             let params = value["params"].as_object().ok_or("Invalid Codex settings parameters")?;

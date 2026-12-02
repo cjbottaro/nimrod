@@ -75,6 +75,7 @@ struct LaunchConfig {
     session_file: Option<PathBuf>,
     session_id: Option<String>,
     session_name: Option<String>,
+    display_instructions: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -255,6 +256,18 @@ async fn start_pi(
         .args(["--mode", "rpc", "--offline", "--extension"])
         .arg(resource(&app, "pi-model-scope.ts")?);
     sessions::launch_args(&mut command, config.mode, selected.as_ref(), session_name);
+    if let Some(instructions) = config.display_instructions {
+        if matches!(config.mode, LaunchMode::Resume)
+            || instructions.len() > 1024
+            || instructions.contains('\0')
+        {
+            return Err("Invalid Pi display instructions".into());
+        }
+        command
+            .arg("--extension")
+            .arg(resource(&app, "pi-display-guidance.ts")?)
+            .env("NIMROD_PI_DISPLAY_INSTRUCTIONS", instructions);
+    }
     let mut paths = vec![node.parent().ok_or("Invalid Node path")?.to_path_buf()];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

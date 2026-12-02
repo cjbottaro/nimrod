@@ -2,12 +2,13 @@ import createDOMPurify, { type WindowLike } from "dompurify";
 import hljs from "highlight.js/lib/common";
 import elixir from "highlight.js/lib/languages/elixir";
 import erlang from "highlight.js/lib/languages/erlang";
-import { marked, type Token } from "marked";
+import { marked, type Token, type Tokens } from "marked";
 import { setCodeIcon } from './code-actions';
 
 export const MARKDOWN_OPTIONS = { breaks: true, gfm: true } as const;
+interface MarkdownRenderOptions { detectUnlabeledCode?: boolean; mermaidFences?: boolean; }
 export interface SafeMarkdownRenderer {
-  render(markdown: string, options?: { detectUnlabeledCode?: boolean }): string;
+  render(markdown: string, options?: MarkdownRenderOptions): string;
   renderTokens(tokens: Token[]): string;
   renderCode(source: string, language?: string): string;
 }
@@ -59,20 +60,29 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
       return root.innerHTML;
     },
     render(markdown, options): string {
-      return renderHtml(marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false }), options);
+      // Match only complete fenced blocks from Marked's code tokens, not raw HTML or an open streaming fence.
+      const marker = options?.mermaidFences && /\bmermaid\b/i.test(markdown) ? `nimrod-mermaid-${window.crypto.randomUUID()}` : undefined;
+      const renderer = marker ? new marked.Renderer() : undefined;
+      if (renderer && marker) renderer.code = function (token) {
+        return marked.Renderer.prototype.code.call(this, closedMermaidFence(token) ? { ...token, lang: marker } : token);
+      };
+      return renderHtml(marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }), options, marker);
     },
     renderTokens(tokens): string {
       return renderHtml(marked.parser(tokens, MARKDOWN_OPTIONS));
     },
   };
 
-  function renderHtml(html: string, options: { detectUnlabeledCode?: boolean } = {}): string {
+  function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string): string {
     const root = window.document.createElement("div");
     root.innerHTML = purifier.sanitize(html, SANITIZE_OPTIONS);
 
     for (const code of root.querySelectorAll("pre > code")) {
       const source = code.textContent || "";
-      const explicitLanguage = languageFromClass(code.className);
+      const language = languageFromClass(code.className);
+      const mermaid = mermaidMarker !== undefined && language === mermaidMarker;
+      const explicitLanguage = mermaid ? 'mermaid' : language;
+      if (mermaid) code.className = 'language-mermaid';
       let label = explicitLanguage || "plain text";
       if (explicitLanguage) {
         // Any explicit label wins, including plain text and unsupported languages.
@@ -88,6 +98,7 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
         }
       }
       decorateCodeBlock(window.document, code, label);
+      if (mermaid) code.closest('.code-block')?.setAttribute('data-mermaid-fence', '');
     }
 
     for (const link of root.querySelectorAll("a")) {
@@ -99,6 +110,13 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
     // constructed with DOM APIs, so it cannot carry raw Markdown attributes or handlers.
     return root.innerHTML;
   }
+}
+
+function closedMermaidFence(token: Tokens.Code): boolean {
+  const opening = /^ {0,3}(`{3,}|~{3,})[ \t]*mermaid[ \t]*\r?\n/i.exec(token.raw);
+  if (!opening) return false;
+  const fence = opening[1];
+  return new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*(?:\\r?\\n|$)`, 'm').test(token.raw.slice(opening[0].length));
 }
 
 export function isSafeLink(value: string): boolean {

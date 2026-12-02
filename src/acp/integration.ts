@@ -20,7 +20,7 @@ export function createAcpHarness(profile: AcpProfile) {
   return defineHarness({ creation, cards: () => acpToolPlugin, id: 'acp', label: profile.name, actions: [{ id: 'harness-acp-options', label: 'ACP session options…', detail: 'Configuration selectors advertised by this ACP agent', context: 'session' }], create(project: HarnessProjectHost) {
     let ready = false;
     return { id: 'acp', label: profile.name,
-      creation, actions: noProjectActions,
+      creation, displayGuidance: 'unsupported', actions: noProjectActions,
       availability: { async discover() {}, available: () => true },
       initialization: { blocking: false, ready: () => ready, async run() { try { await invoke('stop_acp'); if (project.current()) { ready = true; project.changed(); } }
         catch (error) { project.notice({ id: 'acp-startup', operation: 'Clean up agents', message: String(error) }); } } },

@@ -99,6 +99,12 @@ Use a language label after a Markdown fence for reliable [syntax highlighting](s
 
 Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself.
 
+### Mermaid diagrams
+
+A complete fenced `mermaid` block in an assistant reply renders as a diagram in the transcript. Expand **Diagram source** to inspect the code, or use the block’s **Copy** button. Unsupported or invalid diagrams stay visible as code blocks. Interactive links and external assets aren’t supported.
+
+To let the model know about diagrams, enable [Mermaid diagram guidance](settings.md#interaction), then start a new Pi, Copilot, or Codex session and ask for a diagram. You can also ask for a fenced Mermaid block directly without enabling guidance.
+
 ## Auto-follow and reading older output
 
 When you're following live work near the bottom, incoming output keeps the transcript at the bottom. Scroll upward to pause and read older content; return near the bottom to follow again.

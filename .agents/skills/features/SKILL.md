@@ -98,6 +98,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Completed Copilot question/answer transcript cards, separate from the Question picker | [Question/answer cards](references/card-plugins.md#copilot-questionanswer-cards) | [Reading questions and answers](../../../docs/reading-conversations.md#copilot-questionanswer-cards) |
 | Tool/reasoning identity, lifecycle and disclosures | [Transcript cards](references/transcript-cards.md) | [Reading conversations](../../../docs/reading-conversations.md) |
 | Transcript layout, scroll intent, focus and zoom | [Transcript interaction](references/transcript-interaction.md) | [Reading](../../../docs/reading-conversations.md), [Settings](../../../docs/settings.md) |
+| Inline Mermaid diagrams and opt-in new-session model guidance | [Mermaid diagrams](references/transcript-cards.md#mermaid-diagrams) | [Reading conversations](../../../docs/reading-conversations.md#mermaid-diagrams) |
 | Explicit labels and user-code inference | [Syntax highlighting](references/syntax-highlighting.md) | [Syntax highlighting](../../../docs/syntax-highlighting.md) |
 | Snapshot storage, visibility and native reference focus | [Pop-outs](references/pop-outs.md) | [Pop-outs](../../../docs/pop-outs.md) |
 | Background alerts, previews and native click routing | [Notifications](references/notifications.md) | [Notifications](../../../docs/notifications.md) |

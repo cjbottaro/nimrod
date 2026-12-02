@@ -3,6 +3,21 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createSafeMarkdownRenderer } from '../src/pi/safe-markdown';
 
+test('only closed assistant Mermaid fences are marked for native presentation', () => withRenderer((renderer, document) => {
+  const source = 'flowchart LR\nA --> B\n';
+  for (const fence of ['```', '~~~~']) {
+    const closed = `${fence}mermaid\n${source}${fence}`;
+    document.body.innerHTML = renderer.render(closed, { mermaidFences: true });
+    assert.equal(document.querySelector('[data-mermaid-fence] pre > code')?.textContent, source);
+    for (const text of [`${fence}mermaid\n${source}`, '<pre data-mermaid-fence><code class="language-mermaid">flowchart LR</code></pre>']) {
+      document.body.innerHTML = renderer.render(text, { mermaidFences: true });
+      assert.equal(document.querySelector('[data-mermaid-fence]'), null);
+    }
+    document.body.innerHTML = renderer.render(closed);
+    assert.equal(document.querySelector('[data-mermaid-fence]'), null);
+  }
+}));
+
 const elixir = 'defmodule Example do\n  def hello(name), do: {:ok, "Hello #{name}"}\nend\n';
 
 function withRenderer(run: (renderer: ReturnType<typeof createSafeMarkdownRenderer>, document: Document) => void): void {

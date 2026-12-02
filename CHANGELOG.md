@@ -6,6 +6,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Opt in under **Settings → Interaction → Mermaid diagram guidance** to tell the model about rendering in new Pi, Copilot, and Codex sessions without changing your messages.
+
 - The MCP inspector offers server-specific **Connect / Reconnect** in Copilot, **Reconnect** in Pi, and **Check connection** in Codex. Selecting a row does not run the action. The inspector updates from harness-reported status rather than assuming a successful request means the server is live.
 
 - **Browse skills…** in the command palette searches invocable skills advertised by the connected Pi or Copilot session and inserts the selected invocation before the draft text without sending it.

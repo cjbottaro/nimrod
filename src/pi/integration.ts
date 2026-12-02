@@ -69,7 +69,7 @@ function createPiProject(host: HarnessProjectHost): HarnessProject {
     },
   };
   return {
-    id: 'pi', label: 'Pi', creation, actions: noProjectActions,
+    id: 'pi', label: 'Pi', creation, displayGuidance: 'new-session-instructions', actions: noProjectActions,
     availability,
     initialization: { blocking: true, ready: () => ready && availability.available(), async run() { await invoke('stop_pi'); transaction?.load(await invoke<DeletionSnapshot>('deletion_snapshot')); ready = true; } },
     saved, history: { source: () => availability.available() ? history : undefined, associate() {}, async dispose() { await history.dispose(); } },
@@ -94,7 +94,7 @@ function createPiProject(host: HarnessProjectHost): HarnessProject {
         .then(dispose => { if (disposed) dispose(); else unlisten = dispose; }).catch(error => host.notice({ id: 'pi-deletion-listener', operation: 'Observe session deletion', message: String(error) }));
       return source;
     },
-    create: (sessionHost, request) => createPiSession(sessionHost, request, host, saved, () => ready && availability.available()),
+    create: (sessionHost, request, instructions) => createPiSession(sessionHost, request, host, saved, () => ready && availability.available(), instructions),
     dispose() { disposed = true; unlisten?.(); },
   };
 }
@@ -108,7 +108,7 @@ function shellPresentationChanged(before: ConversationState | undefined, after: 
   if (!changes || changes.previous !== messageVersion(before.messages)) return true;
   return changes.indices.some(index => after.messages[index].role === 'user');
 }
-function createPiSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, saved: HarnessProject['saved'], ready: () => boolean): HarnessSession {
+function createPiSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, saved: HarnessProject['saved'], ready: () => boolean, displayInstructions?: string): HarnessSession {
   const { ownership, lifetime, effects } = host;
   const owner: PiSessionLifecycleOwner = {
     get token() { return ownership.token; }, set token(value) { ownership.token = value; },
@@ -135,6 +135,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
     const mode = owner.file?.exists ? 'resume' : owner.mode;
     const attemptName = initialName; initialName = undefined;
     const config = { cwd: host.project, pi: project.runtime().pi, node: project.runtime().node, mode, sessionName: attemptName,
+      displayInstructions: mode !== 'resume' ? displayInstructions : undefined,
       sessionFile: mode === 'resume' ? owner.file?.path : undefined, sessionId: mode === 'resume' ? owner.file?.sessionId || undefined : undefined };
     let launchInfo: PiLaunchInfo, identityGeneration = 0, confirmedRaw: { path: string; sessionId: string } | undefined, shellState: ConversationState | undefined, initialized = false;
     const current = new PiSession(rpc, {

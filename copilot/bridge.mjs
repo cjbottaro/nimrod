@@ -224,8 +224,10 @@ async function dispatch(message) {
           ...(contextTier === undefined ? {} : { contextTier }),
         };
         if (closing) throw new Error('Copilot connection closed while reading configuration. Nothing was created.');
+        const systemMessage = typeof message.displayInstructions === 'string' && message.displayInstructions
+          ? { systemMessage: { mode: 'append', content: message.displayInstructions } } : {};
         session = message.sessionId === undefined
-          ? await client.createSession({ ...config(), ...creationDefaults, inference, name: 'Copilot session' })
+          ? await client.createSession({ ...config(), ...creationDefaults, ...systemMessage, inference, name: 'Copilot session' })
           : await client.resumeSession(message.sessionId, { ...config(), allowTranscriptRecovery: false, continuePendingWork: false });
         observeDiagnostic('session.connect.completed', { ...attempt, returnedSessionId: session.sessionId });
         if (message.sessionId !== undefined && session.sessionId !== message.sessionId) throw new Error('Copilot resumed a different session');

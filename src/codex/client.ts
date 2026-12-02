@@ -175,7 +175,7 @@ export class CodexClient {
   }
 
   /** Opens an exact-project, non-ephemeral thread. A start ID is not durable-save evidence. Never starts provider work. */
-  async open(cwd: string, savedThreadId?: string): Promise<CodexThread> {
+  async open(cwd: string, savedThreadId?: string, displayInstructions?: string): Promise<CodexThread> {
     if (this.state !== 'ready') throw new Error('Codex thread opening is unavailable');
     nonempty(cwd, 'project cwd');
     if (savedThreadId !== undefined) nonempty(savedThreadId, 'saved thread ID');
@@ -194,8 +194,10 @@ export class CodexClient {
             throw new Error(`Codex saved project mismatch: expected ${JSON.stringify(cwd)}, received ${JSON.stringify(saved.cwd)} (thread ${saved.id})`);
         });
       }
+      const developerInstructions = savedThreadId === undefined && displayInstructions
+        ? await this.appendDisplayInstructions(cwd, displayInstructions) : undefined;
       await this.rpc(savedThreadId === undefined ? 'thread/start' : 'thread/resume',
-        savedThreadId === undefined ? { cwd, ephemeral: false } : { threadId: savedThreadId, cwd, excludeTurns: true }, value => {
+        savedThreadId === undefined ? { cwd, ephemeral: false, ...(developerInstructions ? { developerInstructions } : {}) } : { threadId: savedThreadId, cwd, excludeTurns: true }, value => {
           const result = record(value, 'thread response'); const candidate = thread(result.thread);
           const candidateMatches = savedThreadId === undefined ? candidate.cwd === cwd : this.runtimeCwdMatches(candidate.cwd);
           if (!candidateMatches || !this.runtimeCwdMatches(result.cwd) || candidate.ephemeral || savedThreadId !== undefined && candidate.id !== savedThreadId)
@@ -363,6 +365,20 @@ export class CodexClient {
   private requireBound(): string {
     if (!this.bound || !['idle', 'working'].includes(this.state)) throw new Error('Codex has no connected thread');
     return this.bound.id;
+  }
+  private async appendDisplayInstructions(cwd: string, displayInstructions: string): Promise<string | undefined> {
+    // `thread/start.developerInstructions` overrides this config key rather than appending to it.
+    let combined: string | undefined;
+    try {
+      await this.rpc('config/read', { cwd }, value => {
+        const existing = isRecord(value) ? value.developerInstructions : undefined;
+        if (existing === null || typeof existing === 'string') combined = existing ? `${existing}\n\n${displayInstructions}` : displayInstructions;
+      });
+    } catch (error) {
+      if (!this.connection.connected) throw error;
+      // On an older server or unavailable config, do not risk replacing existing instructions.
+    }
+    return combined;
   }
   private rpc(method: string, params: RpcRecord, apply: (value: unknown) => void): Promise<unknown> {
     const timer = setTimeout(() => this.disconnect(`Codex ${method} timed out. Nothing was retried.`), this.timeoutMs);
