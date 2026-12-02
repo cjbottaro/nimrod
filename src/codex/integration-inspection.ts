@@ -1,19 +1,20 @@
 import { mcpConnectionLabel, type McpServerRow, type McpSnapshot } from '../mcp-inspector';
 import type { RpcRecord } from '../json-rpc-connection';
-import { mcpReport } from './command-reports';
+import { mcpReport, mcpServerKey } from './command-reports';
 import { record } from './protocol';
 import type { CodexSession } from './session';
 
 function row(session: CodexSession, server: RpcRecord): McpServerRow {
   const name = String(server.name);
+  const id = mcpServerKey(server);
   return {
-    id: name, label: name, badge: mcpConnectionLabel(server.runtimeStatus),
+    id, label: name, badge: mcpConnectionLabel(server.runtimeStatus),
     detail: `${Object.keys(record(server.tools, 'MCP tools')).length} tools · Auth: ${server.authStatus}`,
     inspection: { fields: [], text: mcpReport([server], true) }, run() {},
     serverActions: [{ label: 'Check connection', pending: 'Checking connection…', async execute(current) {
       const servers = await session.inspectMcp(current, true, name);
       if (!servers) return;
-      if (servers.length !== 1 || servers[0].name !== name) throw new Error('Codex did not return a status for exactly the selected MCP server.');
+      if (servers.length !== 1 || mcpServerKey(servers[0]) !== id) throw new Error('Codex did not return a status for exactly the selected MCP server.');
       return row(session, servers[0]);
     } }],
   };

@@ -203,7 +203,11 @@ export class CodexClient {
           const active = candidate.turns.filter(entry => entry.status === 'inProgress');
           if (active.length > 1) throw new Error('Codex returned multiple active turns');
           const status = candidate.status.type;
-          if (status !== 'idle' && status !== 'active') throw new Error('Codex did not open a usable thread');
+          // A loaded thread can retain systemError from the previous turn until
+          // the next turn starts. A successful exact Resume is still usable.
+          const resumedAfterError = savedThreadId !== undefined && status === 'systemError';
+          if (status !== 'idle' && status !== 'active' && !resumedAfterError)
+            throw new Error(`Codex did not open a usable thread (status: ${status})`);
           // Bind only fully validated identity/state, before buffered events or continuations.
           this.hooks.identified?.(candidate, result);
           if (!this.connection.connected) throw new RpcConnectionError('Codex identity binding was retired');

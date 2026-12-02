@@ -15,8 +15,12 @@ export function mcpServer(value: unknown): RpcRecord {
   const server = record(value, 'MCP server'); nonempty(server.name, 'MCP server name');
   record(server.tools, 'MCP tools'); string(server.authStatus, 'MCP authentication status');
   if (server.runtimeStatus != null) string(server.runtimeStatus, 'MCP runtime status');
+  if (server.environmentId != null) string(server.environmentId, 'MCP environment ID');
   array(server.resources, 'MCP resources'); array(server.resourceTemplates, 'MCP resource templates');
   return server;
+}
+export function mcpServerKey(server: RpcRecord): string {
+  return JSON.stringify([server.name, server.environmentId ?? null]);
 }
 export function mcpReport(servers: readonly RpcRecord[], verbose: boolean): string {
   if (!servers.length) return 'No MCP servers reported by Codex.';

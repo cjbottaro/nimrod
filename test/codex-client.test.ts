@@ -83,6 +83,35 @@ test('Codex resume uses exact ID without prompt, history injection, or a replace
   f.client.disconnect();
 });
 
+test('Codex resumes a loaded thread after a system error without starting work', async () => {
+  const f = fixture(); await f.initialize(); const pending = f.client.open(cwd, 'saved');
+  const failedThread = { ...thread('saved'), status: { type: 'systemError' } };
+  f.respond('thread/read', { thread: failedThread }); await flush();
+  f.respond('thread/resume', { cwd, thread: failedThread });
+  assert.equal(f.client.phase, 'idle', 'binds before later wire events');
+  assert.equal(f.client.activeTurnId, undefined);
+  assert.deepEqual(await pending, failedThread);
+  assert.deepEqual(f.sent.map(packet => packet.method), ['initialize', 'initialized', 'thread/read', 'thread/resume']);
+
+  const explicitSend = f.client.startTurn('continue', 'client-b');
+  assert.equal((f.last('turn/start').params as Record<string, unknown>).threadId, 'saved');
+  f.respond('turn/start', { turn: turn() }); await explicitSend;
+  assert.equal(f.client.activeTurnId, 'turn-a');
+  f.client.disconnect();
+});
+
+test('Codex still rejects an unloaded Resume and a new thread in system error', async () => {
+  for (const [saved, status] of [[true, 'notLoaded'], [false, 'systemError']] as const) {
+    const f = fixture(); await f.initialize();
+    const pending = assert.rejects(f.client.open(cwd, saved ? 'saved' : undefined), new RegExp(`status: ${status}`));
+    if (saved) { f.respond('thread/read', { thread: thread('saved') }); await flush(); }
+    f.respond(saved ? 'thread/resume' : 'thread/start', { cwd, thread: { ...thread(saved ? 'saved' : undefined), status: { type: status } } });
+    await pending;
+    assert.equal(f.client.phase, 'disconnected');
+    assert.equal(f.client.threadId, undefined);
+  }
+});
+
 test('Codex configures an unsaved live thread with settings confirmation in either wire order', async () => {
   for (const setting of ['model', 'effort'] as const) for (const eventFirst of [true, false]) {
     const f = fixture(); await f.ready();

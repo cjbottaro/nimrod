@@ -141,6 +141,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Codex sessions can reconnect when the daemon still reports an error from a previous turn. Reconnect opens the original thread without replaying the failed prompt.
+- The Codex MCP inspector uses the same status report as the TUI’s `/mcp` when the detailed inventory omits a server’s runtime state, while keeping tools and resources visible.
 - Copilot sessions no longer disconnect on open because the MCP count request includes the standard diagnostics flag. The inspector shows **Unknown** instead of labeling enabled servers `not_configured` when the snapshot does not establish their connection state.
 
 - Agent Question pickers no longer hide **Enter your own answer…** when typing text that matches no offered choices. Free-form answers remain reachable even for questions without choices, and text typed in the picker carries into the custom-answer modal for submission. Harness restrictions on custom answers remain respected.

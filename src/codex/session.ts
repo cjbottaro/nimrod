@@ -4,7 +4,7 @@ import type { ConfigurationAdapter, ConfigurationOperation } from '../session-co
 import { CodexAsyncQuestions, codexAsyncReplies, type CodexAsyncQuestion } from './async-questions';
 import type { QuestionAnswer } from '../question-interaction';
 import type { OutgoingMessage } from '../session-message-input';
-import { terminalReport, skillReport, hookReport } from './command-reports';
+import { terminalReport, skillReport, hookReport, mcpServerKey } from './command-reports';
 import { mcpSlashUnavailable } from '../mcp-inspector';
 import { CodexClient, CodexCompactionUncertain, type CodexClientHooks, type CodexWriter } from './client';
 import { item, nonempty, record, type CodexEvent, type CodexItem } from './protocol';
@@ -234,9 +234,20 @@ export class CodexSession {
       throw error;
     } finally { this.commandRunning = false; this.publish([]); }
   }
-  inspectMcp(current: () => boolean, full: boolean, serverName?: string): Promise<RpcRecord[] | undefined> {
+  async inspectMcp(current: () => boolean, full: boolean, serverName?: string): Promise<RpcRecord[] | undefined> {
     if (this.ended || this.hydrating || this.state.sessionUnavailable) throw new Error('Connect this session before inspecting MCP servers.');
-    return this.reportPages(cursor => this.client.mcpServers(full, cursor, serverName), current);
+    const servers = await this.reportPages(cursor => this.client.mcpServers(full, cursor, serverName), current);
+    if (!full || !servers?.some(server => server.runtimeStatus == null)) return servers;
+
+    // Codex 0.172's `full` projection can miss a published connection. Plain
+    // TUI /mcp uses `toolsAndAuthOnly`, which matches the runtime bindings.
+    const statuses = await this.reportPages(cursor => this.client.mcpServers(false, cursor, serverName), current);
+    if (!statuses) return;
+    const runtime = new Map(statuses.map(server => [mcpServerKey(server), server.runtimeStatus]));
+    return servers.map(server => {
+      const runtimeStatus = runtime.get(mcpServerKey(server));
+      return server.runtimeStatus == null && runtimeStatus != null ? { ...server, runtimeStatus } : server;
+    });
   }
   private async reportPages(read: (cursor?: string) => Promise<{ data: RpcRecord[]; nextCursor: string | null }>, current: () => boolean): Promise<RpcRecord[] | undefined> {
     const result: RpcRecord[] = [], cursors = new Set<string>(); let cursor: string | undefined;
