@@ -137,15 +137,17 @@ test('named creation validates and normalizes through the advertised adapter bef
   f.dom.window.close();
 });
 
-test('display guidance reaches only opted-in new sessions on capable projects', () => {
+test('display guidance is automatic within each project’s advertised session scope', () => {
   const f = harnessHostFixture();
   const cases = [
-    ['new-session-instructions', true, 'saved', true],
-    ['new-session-instructions', true, 'resume', false],
-    ['new-session-instructions', false, 'saved', false],
-    ['unsupported', true, 'saved', false],
+    ['new-session-instructions', 'saved', true],
+    ['new-session-instructions', 'resume', false],
+    ['new-and-resumed-session-instructions', 'saved', true],
+    ['new-and-resumed-session-instructions', 'resume', true],
+    ['unsupported', 'saved', false],
+    ['unsupported', 'resume', false],
   ] as const;
-  for (const [displayGuidance, enabled, mode, supplied] of cases) {
+  for (const [displayGuidance, mode, supplied] of cases) {
     let received: string | undefined;
     const registration = defineHarness({ ...fixtureHarness, create(host: import('../src/harness-host').HarnessProjectHost) {
       const project = fixtureHarness.create(host);
@@ -156,7 +158,7 @@ test('display guidance reaches only opted-in new sessions on capable projects', 
       } };
     } });
     const registry = new HarnessRegistry([registration], f.project, registration.id);
-    registry.create(registry.get(registration.id), f.host, mode === 'saved' ? { mode } : { mode, reference: { kind: registration.id, sessionId: 'saved' } }, enabled);
+    registry.create(registry.get(registration.id), f.host, mode === 'saved' ? { mode } : { mode, reference: { kind: registration.id, sessionId: 'saved' } });
     if (supplied) assert.match(received ?? '', /fenced `mermaid`/);
     else assert.equal(received, undefined);
   }

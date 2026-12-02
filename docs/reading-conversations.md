@@ -103,7 +103,7 @@ Linked files open in VS Code, with supported line/column forms such as `path:lin
 
 A complete fenced `mermaid` block in an assistant reply renders as a diagram in the transcript. Expand **Diagram source** to inspect the code, or use the block’s **Copy** button. Unsupported or invalid diagrams stay visible as code blocks. Interactive links and external assets aren’t supported.
 
-To let the model know about diagrams, enable [Mermaid diagram guidance](settings.md#interaction), then start a new Pi, Copilot, or Codex session and ask for a diagram. You can also ask for a fenced Mermaid block directly without enabling guidance.
+Just ask for a diagram. Nimrod automatically tells the model about Mermaid in new Pi, Copilot, and Codex sessions, and when connecting to saved Pi or Copilot sessions. It doesn’t rewrite your messages. Nimrod doesn’t add guidance when attaching to an existing Codex thread, but you can still ask for a fenced `mermaid` block directly.
 
 ## Auto-follow and reading older output
 

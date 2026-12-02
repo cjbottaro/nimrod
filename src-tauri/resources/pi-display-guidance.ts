@@ -1,4 +1,4 @@
-// Loaded only for an opted-in Nimrod launch. Pi owns prompt assembly and history.
+// Loaded for Nimrod-owned session processes only. Pi owns prompt assembly and history.
 interface PromptEvent {
   systemPrompt: string;
   systemPromptOptions?: { sections: Record<string, string> };

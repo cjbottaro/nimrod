@@ -67,7 +67,7 @@ export class HarnessRegistry {
     if (!project.saved.accepts(identity) || project.saved.key(identity) !== key || project.saved.draftScope(identity) !== draftScope)
       throw new Error('Integration identity, project key and draft scope disagree');
   }
-  create(project: HarnessProject, host: HarnessSessionHost, request: SessionRequest, mermaidGuidance = false): HarnessSession {
+  create(project: HarnessProject, host: HarnessSessionHost, request: SessionRequest): HarnessSession {
     if (!this.projects.includes(project)) throw new Error('Harness project is not registered');
     if (request.mode === 'resume') {
       if (!project.saved.accepts(request.reference)) throw new Error('Saved identity belongs to another harness');
@@ -78,8 +78,9 @@ export class HarnessRegistry {
         request = { ...request, initialName: project.creation.validateName(request.initialName) };
       }
     }
-    const displayInstructions = request.mode !== 'resume' && mermaidGuidance && project.displayGuidance === 'new-session-instructions'
-      ? MERMAID_DISPLAY_INSTRUCTIONS : undefined;
+    const supportsGuidance = project.displayGuidance === 'new-and-resumed-session-instructions'
+      || (request.mode !== 'resume' && project.displayGuidance === 'new-session-instructions');
+    const displayInstructions = supportsGuidance ? MERMAID_DISPLAY_INSTRUCTIONS : undefined;
     const session = project.create(host, request, displayInstructions);
     this.assertIdentity(project, session);
     return {

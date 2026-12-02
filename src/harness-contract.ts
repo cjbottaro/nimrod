@@ -113,8 +113,8 @@ export interface HarnessProject {
   readonly id: string;
   readonly label: string;
   readonly creation: HarnessCreation;
-  /** Model-facing instructions at new-session creation, never a user-turn prefix. */
-  readonly displayGuidance: 'new-session-instructions' | 'unsupported';
+  /** Model-facing instructions at connection, never a user-turn prefix. */
+  readonly displayGuidance: 'new-session-instructions' | 'new-and-resumed-session-instructions' | 'unsupported';
   readonly actions: { current(): readonly HarnessProjectAction[] };
   /** Startup executable discovery, independent of native-owner readiness. */
   readonly availability: { discover(): Promise<void>; available(): boolean };

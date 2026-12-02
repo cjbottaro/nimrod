@@ -9,6 +9,7 @@ import type { JsonRecord } from '../src/pi/types';
 import { stubDialogs } from './dialog-fixture';
 import { MemoryPreferences } from './preferences-fixture';
 import { parseSettings } from '../src/preferences';
+import { MERMAID_DISPLAY_INSTRUCTIONS } from '../src/display-guidance';
 import { CATALOG_THEMES } from '../src/themes/builtins';
 import type { DeletionEvent, DeletionSnapshot } from '../src/session-deletion';
 import { ACTIONS } from '../src/keybindings';
@@ -355,6 +356,9 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           catch (error) { send({ id: request.id, error: { code: -32000, message: String(error) } }); return; }
           send({ id: request.id, result: {} });
           send({ method: 'thread/name/updated', params: { threadId: params.threadId, threadName: params.name } });
+        }
+        else if (options.codexConversation && request.method === 'config/read') {
+          send({ id: request.id, result: { developerInstructions: null } });
         }
         else if (options.codexConversation && ['thread/start', 'thread/resume'].includes(String(request.method))) {
           if (request.method === 'thread/resume' && options.harnessResumeError) {
@@ -841,9 +845,23 @@ for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false, 'no extra sidebar click is needed');
     assert.equal(f.rows()[1].querySelector('.session-indicator')!.getAttribute('data-state'), 'inactive');
     const writes = (command: string) => f.calls.filter(call => call.command === command).map(call => call.args.message as JsonRecord);
-    if (harness === 'pi') assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
-    if (harness === 'copilot-sdk') assert.deepEqual(writes('write_copilot').filter(message => message.method === 'connect').map(message => message.sessionId), ['selected']);
-    if (harness === 'codex') assert.deepEqual(writes('write_codex').filter(message => message.method === 'thread/resume').map(message => (message.params as JsonRecord).threadId), ['selected']);
+    if (harness === 'pi') {
+      const starts = f.calls.filter(call => call.command === 'start_pi');
+      assert.equal(starts.length, 1);
+      assert.match(String((starts[0].args.config as JsonRecord).displayInstructions), /fenced `mermaid`/);
+    }
+    if (harness === 'copilot-sdk') {
+      const connects = writes('write_copilot').filter(message => message.method === 'connect');
+      assert.deepEqual(connects.map(message => message.sessionId), ['selected']);
+      assert.match(String(connects[0].displayInstructions), /fenced `mermaid`/);
+    }
+    if (harness === 'codex') {
+      const codex = writes('write_codex');
+      const resumes = codex.filter(message => message.method === 'thread/resume').map(message => message.params as JsonRecord);
+      assert.deepEqual(resumes.map(params => params.threadId), ['selected']);
+      assert.equal(resumes[0].developerInstructions, undefined);
+      assert.equal(codex.some(message => message.method === 'config/read'), false);
+    }
     assert.equal([...writes('write_copilot'), ...writes('write_codex')].some(message => ['prompt', 'thread/start', 'turn/start'].includes(String(message.method))), false);
     assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.type === 'prompt'), false);
     const before = f.calls.length;
@@ -5180,7 +5198,7 @@ test('reload reaps only the selected child and resumes the exact file in the sam
     f.element<HTMLButtonElement>('reload-session').click(); await f.tick(); await f.tick();
     const launches = f.calls.filter(c => c.command === 'start_pi');
     assert.equal(launches.length, 3);
-    assert.deepEqual({ ...(launches[2].args.config as JsonRecord) }, { cwd: '/project', pi: 'pi', node: 'node', mode: 'resume', sessionName: undefined, sessionFile: '/sessions/new-1.jsonl', sessionId: 'fixture-id' });
+    assert.deepEqual({ ...(launches[2].args.config as JsonRecord) }, { cwd: '/project', pi: 'pi', node: 'node', mode: 'resume', sessionName: undefined, displayInstructions: MERMAID_DISPLAY_INSTRUCTIONS, sessionFile: '/sessions/new-1.jsonl', sessionId: 'fixture-id' });
     assert.notEqual(launches[2].args.token, oldToken);
     assert.deepEqual(f.calls.filter(c => c.command === 'stop_pi' && c.args.token).map(c => c.args.token), [oldToken]);
     assert.ok(f.calls.findIndex(c => c.command === 'stop_pi' && c.args.token === oldToken) < f.calls.indexOf(launches[2]));

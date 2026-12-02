@@ -747,7 +747,7 @@ owns implementation details and the fixture map.
 
 ## Mermaid diagrams
 
-`test/safe-markdown.test.ts`, `test/harness-registry.test.ts`, `test/codex-client.test.ts` and `test/browser/mermaid.spec.ts` include fence, capability, Codex instruction composition and offline rendering/source-fallback fixtures. Native acceptance remains pending: enable **Mermaid diagram guidance**, open a new session each in Pi, Copilot and Codex, send `show me a diagram for ABC` unchanged, and verify an inline diagram and copyable source in each transcript. Repeat on supported platforms before claiming native parity.
+`test/safe-markdown.test.ts`, `test/harness-registry.test.ts`, `test/codex-client.test.ts` and `test/browser/mermaid.spec.ts` include fence, capability, Codex instruction composition and offline rendering/source-fallback fixtures. The shell fixture also covers startup attachment of saved Pi and Copilot sessions with guidance and saved Codex threads without a new instruction. Native acceptance remains pending: open a new session each in Pi, Copilot and Codex, then connect to saved Pi and Copilot sessions. Send `show me a diagram for ABC` unchanged and verify an inline diagram and copyable source. Repeat on supported platforms before claiming native parity.
 
 ## Remaining acceptance by area
 

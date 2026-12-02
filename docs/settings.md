@@ -90,8 +90,6 @@ Installed-font discovery and visual behavior still need native acceptance on mac
 
 **Default harness** shows the effective harness beside **Change…**, globally or as a project override. Initially Pi; choose Pi, Copilot or Codex from the registered harness list. It applies only to new conversations, never existing sessions, Resume or Reload. A one-off **New session with harness…** choice does not modify it. An unavailable or unsupported default opens an explicit picker instead of silently substituting another harness. See [session creation](sessions.md#create-a-session).
 
-**Mermaid diagram guidance** is off by default and available in global Settings. When enabled, Nimrod tells the model about [inline Mermaid diagrams](reading-conversations.md#mermaid-diagrams) through the harness’s instruction API when starting a new Pi, Copilot, or Codex session. It does not rewrite user messages or add guidance when opening an existing session. Diagrams render whether or not guidance is enabled.
-
 **Accept autocomplete with** shows its current value beside **Change…**. Project inheritance stays in the separate provenance column.
 
 **Accept autocomplete with** applies to slash-command name suggestions and inline

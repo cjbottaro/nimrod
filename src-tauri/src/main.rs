@@ -257,10 +257,7 @@ async fn start_pi(
         .arg(resource(&app, "pi-model-scope.ts")?);
     sessions::launch_args(&mut command, config.mode, selected.as_ref(), session_name);
     if let Some(instructions) = config.display_instructions {
-        if matches!(config.mode, LaunchMode::Resume)
-            || instructions.len() > 1024
-            || instructions.contains('\0')
-        {
+        if instructions.len() > 1024 || instructions.contains('\0') {
             return Err("Invalid Pi display instructions".into());
         }
         command

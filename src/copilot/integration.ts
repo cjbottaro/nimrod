@@ -49,7 +49,7 @@ function createCopilotProject(projectHost: HarnessProjectHost): HarnessProject {
   };
   return {
     id: 'copilot-sdk', label: 'Copilot',
-    creation, displayGuidance: 'new-session-instructions', actions: noProjectActions,
+    creation, displayGuidance: 'new-and-resumed-session-instructions', actions: noProjectActions,
     availability,
     initialization: { blocking: false, ready: () => ready && availability.available(), run: initialize },
     saved: taggedSavedSessions('copilot-sdk'),

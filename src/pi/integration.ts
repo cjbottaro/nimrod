@@ -69,7 +69,7 @@ function createPiProject(host: HarnessProjectHost): HarnessProject {
     },
   };
   return {
-    id: 'pi', label: 'Pi', creation, displayGuidance: 'new-session-instructions', actions: noProjectActions,
+    id: 'pi', label: 'Pi', creation, displayGuidance: 'new-and-resumed-session-instructions', actions: noProjectActions,
     availability,
     initialization: { blocking: true, ready: () => ready && availability.available(), async run() { await invoke('stop_pi'); transaction?.load(await invoke<DeletionSnapshot>('deletion_snapshot')); ready = true; } },
     saved, history: { source: () => availability.available() ? history : undefined, associate() {}, async dispose() { await history.dispose(); } },
@@ -135,7 +135,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
     const mode = owner.file?.exists ? 'resume' : owner.mode;
     const attemptName = initialName; initialName = undefined;
     const config = { cwd: host.project, pi: project.runtime().pi, node: project.runtime().node, mode, sessionName: attemptName,
-      displayInstructions: mode !== 'resume' ? displayInstructions : undefined,
+      displayInstructions,
       sessionFile: mode === 'resume' ? owner.file?.path : undefined, sessionId: mode === 'resume' ? owner.file?.sessionId || undefined : undefined };
     let launchInfo: PiLaunchInfo, identityGeneration = 0, confirmedRaw: { path: string; sessionId: string } | undefined, shellState: ConversationState | undefined, initialized = false;
     const current = new PiSession(rpc, {

@@ -200,7 +200,9 @@ export class CopilotSession {
     this.initialUsage = initialCopilotUsage(sessionId === undefined);
     const status = await this.connection.request('initialize');
     if (record(status) && typeof status.version === 'string') this.runtimeVersion = status.version;
-    const result = await this.connection.request('connect', sessionId === undefined ? (displayInstructions ? { displayInstructions } : {}) : { sessionId });
+    const result = await this.connection.request('connect', {
+      ...(sessionId === undefined ? {} : { sessionId }), ...(displayInstructions ? { displayInstructions } : {}),
+    });
     if (record(result) && result.trustRequired === true) {
       const signal = this.decisions.signal;
       if (this.ended || signal.aborted) throw new Error('Copilot disconnected during folder-trust setup.');

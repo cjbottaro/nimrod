@@ -228,7 +228,7 @@ async function dispatch(message) {
           ? { systemMessage: { mode: 'append', content: message.displayInstructions } } : {};
         session = message.sessionId === undefined
           ? await client.createSession({ ...config(), ...creationDefaults, ...systemMessage, inference, name: 'Copilot session' })
-          : await client.resumeSession(message.sessionId, { ...config(), allowTranscriptRecovery: false, continuePendingWork: false });
+          : await client.resumeSession(message.sessionId, { ...config(), ...systemMessage, allowTranscriptRecovery: false, continuePendingWork: false });
         observeDiagnostic('session.connect.completed', { ...attempt, returnedSessionId: session.sessionId });
         if (message.sessionId !== undefined && session.sessionId !== message.sessionId) throw new Error('Copilot resumed a different session');
         send({ kind: 'identified', sessionId: session.sessionId });
