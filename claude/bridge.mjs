@@ -17,6 +17,7 @@ void sdk.catch(() => {}); // reported by the requesting operation
 let query,
   wake,
   active,
+  followup,
   identity,
   opened = false,
   closed = false;
@@ -50,8 +51,16 @@ async function saved(id) {
   if (!info) throw new Error('Exact saved session not found in this project');
   return info;
 }
-function canUseTool(name, input, { signal }) {
+function startFollowup() {
+  if (followup) return followup;
+  followup = `claude-followup:${randomUUID()}`;
+  send({ kind: 'followup', id: followup });
+  return followup;
+}
+function canUseTool(name, input, { signal, agentID }) {
   if (closed || signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'Request retired' });
+  // The control callback can arrive before stdout's first assistant frame.
+  if (!active && !agentID) startFollowup();
   const decision = randomUUID();
   return new Promise((resolve) => {
     const answer = (allow, answers) => {
@@ -94,17 +103,39 @@ async function pump() {
         send({ kind: 'model', model: event.model, mode: event.permissionMode });
       if (event.type === 'system' && event.subtype === 'commands_changed')
         send({ kind: 'skills', skills: skills(event.commands) });
-      if (!active) continue;
+      if (event.type === 'system' && event.subtype === 'background_tasks_changed')
+        send({ kind: 'background', count: event.tasks.filter((task) => !task.ambient).length });
+      if (event.type === 'system' && event.subtype === 'task_notification' && !event.skip_transcript && !event.ambient)
+        send({ kind: 'task', event });
+
+      const fromTask = event.origin?.kind === 'task-notification';
+      const answersSubmission = active &&
+        (event.user_message_uuid === active.uuid || event.user_message_uuids?.includes(active.uuid));
       if (event.type === 'result') {
+        // A task delivery can win the race with a local Send. Only settle the
+        // pending submission with that result if Claude says it consumed it.
+        if (fromTask && !answersSubmission) startFollowup();
+        const id = followup ?? active?.id;
+        if (!id) continue;
+        const submission = followup && answersSubmission ? active.id : undefined;
+        if (!followup || submission) active = undefined;
+        followup = undefined;
         send({
           kind: 'result',
-          id: active,
+          id,
+          submission,
           cost: event.total_cost_usd,
           failed: event.is_error,
           message: event.errors?.join('\n') || (event.is_error ? event.result : undefined),
         });
-        active = undefined;
-      } else if (['stream_event', 'assistant', 'user'].includes(event.type)) send({ kind: 'event', id: active, event });
+      } else if (event.type === 'user' && fromTask && !event.isReplay) {
+        // This is a CLI-delivered notification, never a new message from the user.
+        if (!answersSubmission) startFollowup();
+      } else if (event.type === 'assistant' || (event.type === 'stream_event' && event.event?.type !== 'ping')) {
+        send({ kind: 'event', id: followup ?? active?.id ?? startFollowup(), event });
+      } else if (event.type === 'user' && !event.isReplay && (followup || active)) {
+        send({ kind: 'event', id: followup ?? active.id, event });
+      }
     }
     if (!closed) throw new Error('Claude Code ended the session');
   } catch (error) {
@@ -199,7 +230,7 @@ async function dispatch(r) {
       decisions.get(r.decision)?.(r.allow === true, r.answers);
       return;
     case 'interrupt':
-      if (active) await query.interrupt();
+      if (active || followup) await query.interrupt();
       return;
     case 'skill':
     case 'prompt': {
@@ -208,8 +239,9 @@ async function dispatch(r) {
         if (!skills(await query.supportedCommands()).some((s) => s.name === name))
           throw new Error('Claude Code no longer advertises that skill. Nothing was sent.');
       }
+      if (followup) return { accepted: false };
       if (!query || active) throw new Error('Session is not idle');
-      active = r.id;
+      active = { id: r.id, uuid: randomUUID() };
       const content = [
         ...(r.text ? [{ type: 'text', text: r.text }] : []),
         ...(r.images ?? []).map((i) => ({
@@ -219,13 +251,14 @@ async function dispatch(r) {
       ];
       input.push({
         type: 'user',
+        uuid: active.uuid,
         origin: { kind: 'human' },
         session_id: identity,
         parent_tool_use_id: null,
         message: { role: 'user', content },
       });
       wake?.();
-      return;
+      return { accepted: true };
     }
     default:
       throw new Error('Unsupported Claude SDK operation');

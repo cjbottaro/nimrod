@@ -10,3 +10,16 @@ test('does not duplicate streamed text when the SDK publishes its completed bloc
   view.finish();
   assert.deepEqual(view.rows, [{key:'m',role:'assistant',streaming:false,content:[{type:'text',text:'Hi'}]}]);
 });
+test('task outcomes and unsolicited follow-ups are transcript events, not user turns', () => {
+  const view = new ClaudeTranscript();
+  const task = { task_id: 'task', run_id: 'run', status: 'completed' } as const;
+  view.task(task);
+  view.task(task);
+  view.followup('followup');
+  view.receive({ type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'Task finished' }] } });
+  assert.deepEqual(view.rows.map(({ key, role, originLabel, content }) => [key, role, originLabel, content]), [
+    ['claude-task:run', 'systemEvent', 'Claude Code background task', 'Completed'],
+    ['followup', 'systemEvent', 'Claude Code follow-up', 'Claude Code continued without a new prompt.'],
+    ['m', 'assistant', undefined, [{ type: 'text', text: 'Task finished' }]],
+  ]);
+});

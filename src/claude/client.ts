@@ -1,12 +1,15 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { ownedProcessStop } from '../session-lifecycle';
-import type { ClaudeMessage } from './transcript';
+import type { ClaudeMessage, ClaudeTaskNotification } from './transcript';
 
 export type Skill = { name: string; description: string };
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }
   | { kind: 'event'; id: string; event: ClaudeMessage }
-  | { kind: 'result'; id: string; cost?: number; failed: boolean; message?: string }
+  | { kind: 'followup'; id: string }
+  | { kind: 'background'; count: number }
+  | { kind: 'task'; event: ClaudeTaskNotification }
+  | { kind: 'result'; id: string; submission?: string; cost?: number; failed: boolean; message?: string }
   | { kind: 'model'; model: string; mode?: string }
   | { kind: 'permission'; decision: string; name: string; input: unknown }
   | { kind: 'retired'; decision: string };

@@ -23,6 +23,12 @@ export interface ClaudeMessage {
     delta?: { type: string; text?: string; thinking?: string };
   };
 }
+export interface ClaudeTaskNotification {
+  task_id: string;
+  run_id?: string;
+  status: 'completed' | 'failed' | 'stopped';
+  summary?: string;
+}
 function block(b: Block): ContentBlock[] {
   if (b.type === 'text') return [{ type: 'text', text: b.text ?? '' }];
   if (b.type === 'thinking') return [{ type: 'thinking', thinking: b.thinking ?? '' }];
@@ -35,6 +41,24 @@ export class ClaudeTranscript {
   put(row: DisplayMessage) {
     const index = this.rows.findIndex((r) => r.key === row.key);
     this.rows = index < 0 ? [...this.rows, row] : this.rows.map((r, i) => (i === index ? row : r));
+  }
+  followup(id: string) {
+    this.put({
+      key: id,
+      role: 'systemEvent',
+      originLabel: 'Claude Code follow-up',
+      content: 'Claude Code continued without a new prompt.',
+    });
+  }
+  task(event: ClaudeTaskNotification) {
+    const outcome = { completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }[event.status];
+    this.put({
+      key: `claude-task:${event.run_id ?? event.task_id}`,
+      role: 'systemEvent',
+      originLabel: 'Claude Code background task',
+      content: event.summary?.trim() ? `${outcome}\n\n${event.summary.trim()}` : outcome,
+      isError: event.status === 'failed',
+    });
   }
   history(event: ClaudeMessage & { uuid: string; parent_tool_use_id?: string | null }) {
     if (event.parent_tool_use_id) return;

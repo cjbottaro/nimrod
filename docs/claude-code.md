@@ -11,7 +11,9 @@
 
 ## Work in a session
 
-Send text or paste images. Claude Code owns tool execution. When the CLI requests permission, review the tool and its arguments, then **Allow once** or **Deny**. Dismissing the picker leaves the request pending. The session banner reopens it. Claude questions support a suggested or custom answer. **Stop** interrupts the current turn; it is not Close.
+Send text or paste images. Claude Code owns tool execution. When the CLI requests permission, review the tool and its arguments, then **Allow once** or **Deny**. Dismissing the picker leaves the request pending. The session banner reopens it. Claude questions support a suggested or custom answer. **Stop** interrupts the current turn; it is not Close or a control for individual background tasks.
+
+When Claude reports background tasks, the **Status area** shows how many are running, and reported task outcomes appear in the **Transcript**. If Claude starts a follow-up on its own, the Transcript labels it **Claude Code follow-up** and shows Claude’s messages and tool cards. The Status area shows that Claude is working on the follow-up, and **Stop** is available while that turn is active. The live task indicators depend on what the installed CLI reports.
 
 Use **Select model…** or **Set Claude Code permission mode…** for subsequent work. The offered modes are Default, Plan and Accept edits; these affect what the CLI will ask you to approve. **MCP servers…** shows the runtime's server states and reported tools; failed servers offer Reconnect. A configured server is not necessarily connected. Manage sign-in and configuration in the CLI. The adapter enables user settings; it does not opt into repository hooks, local settings or project plugins.
 

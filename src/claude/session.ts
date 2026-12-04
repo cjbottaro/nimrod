@@ -31,16 +31,25 @@ export function createClaudeSession(
     ready = false;
   let client: ClaudeClient | undefined,
     active: string | undefined,
+    followup: string | undefined,
+    backgroundTasks = 0,
     transcript = new ClaudeTranscript(),
     control: ReturnType<typeof controls> | undefined;
   let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
+  const busy = () => !!(active || followup);
+  const activity = () => {
+    if (!ready) return 'Disconnected';
+    const turn = followup ? 'Working on a follow-up…' : active ? 'Working…' : '';
+    const tasks = backgroundTasks ? `${backgroundTasks} background ${backgroundTasks === 1 ? 'task' : 'tasks'} running` : '';
+    return [turn, tasks].filter(Boolean).join(' · ') || 'Idle';
+  };
   const state = () => ({
-    busy: !!active,
+    busy: busy(),
     sessionUnavailable: !ready,
     messages: transcript.rows,
-    status: ready ? (active ? 'Working…' : 'Idle') : 'Disconnected',
+    status: activity(),
     configurationOperations: [...(control?.configuration.operations ?? []), ...(control?.commands.operations ?? [])],
     statusArea: {
       capabilities: { metrics: { label: 'Claude Code context usage' } },
@@ -67,6 +76,8 @@ export function createClaudeSession(
     owner.ended = true;
     ready = false;
     active = undefined;
+    followup = undefined;
+    backgroundTasks = 0;
     inspector.cancel();
     decisions.clear();
     control?.dispose(message);
@@ -94,50 +105,74 @@ export function createClaudeSession(
     try {
       await client?.stop();
       if (!canConnect(options)) return;
+      // The SDK can emit live work as soon as the query opens. Install history
+      // before applying those packets, including any pending decision.
+      const startupEvents: ClaudeEvent[] = [];
+      function receive(c: ClaudeClient, e: ClaudeEvent) {
+        if (!valid(c) || lifetime.closing()) return;
+        if (host.transcriptLog.enabled)
+          host.transcriptLog.append({
+            source: { backend: id, agent: label },
+            sessionId: ref?.sessionId ?? c.token,
+            connectionId: c.token,
+            event: `sdk.${e.kind}`,
+            payload: e,
+          });
+        if (e.kind === 'permission') {
+          void decisions.request(c, e).catch((error) => {
+            if (valid(c))
+              effects.notice({
+                id: 'claude-permission-error',
+                operation: 'Answer permission',
+                message: String(error),
+              });
+          });
+        } else if (e.kind === 'retired') decisions.retire(e.decision);
+        else if (e.kind === 'skills') {
+          control?.setSkills(e.skills);
+          publish();
+        } else if (e.kind === 'model') {
+          control?.setModel(e.model, e.mode);
+          publish();
+        } else if (e.kind === 'followup') {
+          followup = e.id;
+          transcript.followup(e.id);
+          publish();
+          effects.changed();
+        } else if (e.kind === 'background' && e.count !== backgroundTasks) {
+          backgroundTasks = e.count;
+          publish();
+          effects.changed();
+        } else if (e.kind === 'task') {
+          transcript.task(e.event);
+          publish();
+        } else if (e.kind === 'event' && (active === e.id || followup === e.id)) {
+          transcript.receive(e.event);
+          publish();
+        } else if (e.kind === 'result' && (active === e.id || followup === e.id)) {
+          const settlesSubmission = active !== undefined && (active === e.id || active === e.submission);
+          const skill = settlesSubmission ? skillDone : undefined;
+          if (settlesSubmission) {
+            skillDone = undefined;
+            active = undefined;
+          }
+          if (followup === e.id) followup = undefined;
+          skill?.(e.failed ? new Error(e.message || 'Skill failed') : undefined);
+          cost = typeof e.cost === 'number' && Number.isFinite(e.cost) ? e.cost : undefined;
+          transcript.finish();
+          publish();
+          effects.changed();
+          control?.update();
+          effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
+          if (e.failed && !skill)
+            effects.notice({ id: `claude:${e.id}`, operation: label, message: e.message || 'Turn failed' });
+        }
+      }
       const c: ClaudeClient = make(
         (e) => {
           if (!valid(c) || lifetime.closing()) return;
-          if (host.transcriptLog.enabled)
-            host.transcriptLog.append({
-              source: { backend: id, agent: label },
-              sessionId: ref?.sessionId ?? c.token,
-              connectionId: c.token,
-              event: `sdk.${e.kind}`,
-              payload: e,
-            });
-          if (e.kind === 'permission') {
-            void decisions.request(c, e).catch((error) => {
-              if (valid(c))
-                effects.notice({
-                  id: 'claude-permission-error',
-                  operation: 'Answer permission',
-                  message: String(error),
-                });
-            });
-          } else if (e.kind === 'retired') decisions.retire(e.decision);
-          else if (e.kind === 'skills') {
-            control?.setSkills(e.skills);
-            publish();
-          } else if (e.kind === 'model') {
-            control?.setModel(e.model, e.mode);
-            publish();
-          } else if (e.kind === 'event' && active === e.id) {
-            transcript.receive(e.event);
-            publish();
-          } else if (e.kind === 'result' && active === e.id) {
-            const skill = skillDone;
-            skillDone = undefined;
-            skill?.(e.failed ? new Error(e.message || 'Skill failed') : undefined);
-            active = undefined;
-            cost = typeof e.cost === 'number' && Number.isFinite(e.cost) ? e.cost : undefined;
-            transcript.finish();
-            publish();
-            effects.changed();
-            control?.update();
-            effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
-            if (e.failed && !skill)
-              effects.notice({ id: `claude:${e.id}`, operation: label, message: e.message || 'Turn failed' });
-          }
+          if (ready) receive(c, e);
+          else startupEvents.push(e);
         },
         (err) => {
           if (valid(c)) disconnect(err.message);
@@ -149,12 +184,12 @@ export function createClaudeSession(
       owner.ended = false;
       control = controls(
         c,
-        () => ready && !active,
+        () => ready && !busy(),
         () => transcript.rows.at(-1)?.key ?? null,
         publish,
         (id, text) =>
           new Promise<void>((resolve, reject) => {
-            if (active || !valid(c) || !ready) {
+            if (busy() || !valid(c) || !ready) {
               reject(new Error('Claude Code is not ready'));
               return;
             }
@@ -162,13 +197,24 @@ export function createClaudeSession(
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();
-            void c.request('skill', { text }, id).catch((error) => {
-              if (valid(c) && active === id) {
-                disconnect(String(error));
-                void c.stop().catch((e) => effects.connection(String(e)));
-              }
-              reject(error);
-            });
+            void c
+              .request<{ accepted: boolean }>('skill', { text }, id)
+              .then(({ accepted }) => {
+                if (!accepted && valid(c) && active === id) {
+                  active = undefined;
+                  skillDone = undefined;
+                  publish();
+                  effects.changed();
+                  reject(new Error('Claude Code started a follow-up. Skill was not sent.'));
+                }
+              })
+              .catch((error) => {
+                if (valid(c) && active === id) {
+                  disconnect(String(error));
+                  void c.stop().catch((e) => effects.connection(String(e)));
+                }
+                reject(error);
+              });
           }),
       );
       await c.start();
@@ -214,6 +260,7 @@ export function createClaudeSession(
       transcript.finish();
       ready = true;
       effects.publish({ type: 'sessionReset', composerState: host.drafts.read() });
+      for (const e of startupEvents.splice(0)) receive(c, e);
       publish();
       effects.resolve('connection');
       effects.changed({ title: result.title || effects.title(), persist: !!ref });
@@ -259,7 +306,7 @@ export function createClaudeSession(
     capabilities: () => ({ images: DEFAULT_IMAGE_INPUT }),
     async submit({ id: submission, text, images }) {
       const c = client;
-      if (!ready || !c || active || (!text.trim() && !images?.length) || text.trimStart().startsWith('/')) {
+      if (!ready || !c || busy() || (!text.trim() && !images?.length) || text.trimStart().startsWith('/')) {
         effects.publish({
           type: 'submissionReceipt',
           id: submission,
@@ -272,13 +319,27 @@ export function createClaudeSession(
       active = submission;
       const key = `user:${submission}`;
       effects.publish({ type: 'submissionMessage', id: submission, key });
-      transcript.put({ key, role: 'user', content: images?.length ? [{ type: 'text', text }, ...images] : text });
+      const row = { key, role: 'user', content: images?.length ? [{ type: 'text', text }, ...images] : text };
+      transcript.put(row);
       publish();
       if (effects.title() === 'Claude Code session' && text.trim())
         effects.changed({ title: text.replace(/\s+/g, ' ').slice(0, 70), persist: !!ref });
       try {
-        await c.request('prompt', { text, images }, submission);
-        if (valid(c)) effects.publish({ type: 'submissionReceipt', id: submission, outcome: 'accepted' });
+        const { accepted } = await c.request<{ accepted: boolean }>('prompt', { text, images }, submission);
+        if (!valid(c)) return;
+        if (accepted) effects.publish({ type: 'submissionReceipt', id: submission, outcome: 'accepted' });
+        else if (active === submission) {
+          active = undefined;
+          transcript.put({ ...row, isError: true });
+          publish();
+          effects.changed();
+          effects.publish({
+            type: 'submissionReceipt',
+            id: submission,
+            outcome: 'rejected',
+            error: 'Claude Code started a follow-up. Message was not sent.',
+          });
+        }
       } catch (error) {
         if (valid(c)) disconnect(`Claude Code delivery not confirmed: ${error}. Nothing was replayed.`);
         await c.stop();
@@ -292,7 +353,7 @@ export function createClaudeSession(
     },
     messageInput,
     async handle(m: Record<string, unknown>) {
-      if (m.type === 'stop' && active) await client?.request('interrupt');
+      if (m.type === 'stop' && busy()) await client?.request('interrupt');
       if (m.type === 'renderError') effects.notice({ id: 'claude-render', operation: label, message: String(m.error) });
     },
   };
@@ -362,12 +423,12 @@ export function createClaudeSession(
         harnessLabel: label,
         badge: label,
         badgeTitle: 'Claude Agent SDK',
-        busy: !!active,
-        working: !!active,
+        busy: busy(),
+        working: busy() || backgroundTasks > 0,
         pending: false,
         compacting: false,
         queuePending: false,
-        destructiveBusy: !!active,
+        destructiveBusy: busy() || backgroundTasks > 0,
       }),
     },
     retention: {
@@ -398,7 +459,7 @@ export function createClaudeSession(
       reason: () => (ref ? 'Reload session' : 'Requires saved Claude Code history'),
       detail: 'Reconnect the exact Claude Code session',
       confirmation: 'Stop this agent and load the same saved conversation? Your draft stays; nothing is replayed.',
-      needsConfirmation: (pending) => pending || !!active,
+      needsConfirmation: (pending) => pending || busy() || backgroundTasks > 0,
       async run() {
         if (!ref || (await catalog()?.retention(ref.sessionId)) !== 'saved')
           throw new Error('Saved Claude Code history could not be confirmed. No replacement was created.');
