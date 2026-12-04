@@ -3,7 +3,7 @@ import type { AcpProfile } from './profiles';
 import { ownedSessionStop, sessionConnectionState, type SessionLifecycle, type SessionLifecycleHost, type SessionLifecycleOwner } from '../session-lifecycle';
 
 /** Custom ACP sessions are runtime-only; the agent's ID is not a saved Nimrod identity. */
-export function acpSessionLifecycle(readOwner: () => SessionLifecycleOwner, backend: { profile: AcpProfile; session?: AcpSession }, host: SessionLifecycleHost): SessionLifecycle {
+export function acpSessionLifecycle(readOwner: () => SessionLifecycleOwner, backend: { profile: Pick<AcpProfile, 'name'>; session?: AcpSession }, host: SessionLifecycleHost): SessionLifecycle {
   return {
     label: backend.profile.name,
     identity: undefined,

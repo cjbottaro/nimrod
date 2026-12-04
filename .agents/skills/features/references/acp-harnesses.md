@@ -1,6 +1,6 @@
 # Supporting ACP harnesses
 
-**Status: generic ACP foundation retained internally; no current ACP product UI.**
+**Status: generic ACP profiles remain internal.** [Antigravity](antigravity.md) is a separate curated harness that reuses the ACP transport and session adapter.
 Earlier ACP baseline validation does not cover this cleanup. Updated fixtures
 are unrun; installed-agent/native acceptance remains pending.
 User guide: [ACP sessions](../../../../docs/acp.md).
@@ -39,8 +39,8 @@ One Nimrod-owned palette and dispatcher owns project/session actions.
 ACP creation/options are absent from the palette, dispatcher and keybinding
 editor. Old `new-acp`/`acp-options` overrides remain stored but inert unknown
 IDs. Shell action contributions are filtered through the registered product
-actions. No active or restored ACP sessions enter the sidebar through product
-navigation. Pi, Copilot and Codex are the exposed harnesses. MCP inspection stays Pi-only; [Reload session](projects-and-sessions.md#reload-session-lifecycle) is implemented for all three. This dormant adapter explicitly refuses reload because it has no saved-identity/Resume path.
+actions. No active or restored generic ACP profile sessions enter the sidebar through product
+navigation. MCP inspection stays Pi-only; [Reload session](projects-and-sessions.md#reload-session-lifecycle) is implemented for all three. This dormant adapter explicitly refuses reload because it has no saved-identity/Resume path.
 
 ## Current foundation
 

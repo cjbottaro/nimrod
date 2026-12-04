@@ -6,6 +6,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, and exact-session Resume and Reload. Generic ACP profiles remain internal.
+
 - The MCP inspector offers server-specific **Connect / Reconnect** in Copilot, **Reconnect** in Pi, and **Check connection** in Codex. Selecting a row does not run the action. The inspector updates from harness-reported status rather than assuming a successful request means the server is live.
 
 - **Browse skills…** in the command palette searches invocable skills advertised by the connected Pi or Copilot session and inserts the selected invocation before the draft text without sending it.

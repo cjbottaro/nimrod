@@ -58,7 +58,7 @@ interface ShellOptions {
   appearanceApply?: (args: JsonRecord, fail: (payload: { request: string; message: string }) => void) => Promise<void>;
   titlebarGate?: Promise<void>;
   runtimeDefaultsGate?: Promise<void>;
-  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex') => boolean;
+  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex' | 'antigravity') => boolean;
   storage?: Record<string, unknown>;
   nativeDrafts?: Record<string, unknown>;
   draftFlushError?: string;
@@ -291,6 +291,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
+      if (command === 'antigravity_runtime_available') return options.runtimeAvailable?.('antigravity') ?? false;
       if (command === 'runtime_defaults') { await options.runtimeDefaultsGate; return { cwd: '/project', pi: 'pi', node: 'node', home: options.homeDirectory }; }
       if (command === 'window_workspace') {
         await options.windowWorkspaceGate;
@@ -310,9 +311,9 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const error = options.stopError?.(); if (error) throw new Error(error);
         await options.stopGate;
       }
-      if (command === 'start_acp') {
+      if (command === 'start_acp' || command === 'start_antigravity') {
         acpSessions.set(String(args.token), { channel: args.onEvent as typeof channel });
-        return (args.config as JsonRecord).cwd;
+        return command === 'start_antigravity' ? args.cwd : (args.config as JsonRecord).cwd;
       }
       if (command === 'start_copilot') {
         if (options.copilotStartError) throw new Error(options.copilotStartError);
@@ -771,7 +772,7 @@ test('startup discovery silently omits missing harness actions and history until
     installed = true;
     f.win.dispatchEvent(new f.win.Event('focus'));
     f.element<HTMLButtonElement>('palette-refresh').click(); await f.tick(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 3);
+    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 4);
     assert.equal(f.calls.some(call => call.command === 'start_codex' || call.command === 'start_copilot'), false);
     f.element<HTMLDialogElement>('command-palette').close(); await f.tick(); f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New Codex|New Copilot/);
@@ -1304,6 +1305,25 @@ test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches',
     f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New ACP session/);
     assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+  } finally { f.win.close(); }
+});
+
+test('the Harness picker launches the fixed Antigravity transport when agy is available', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true });
+  try {
+    f.openPalette();
+    const input = f.element<HTMLInputElement>('palette-input');
+    input.value = 'New session with harness'; input.dispatchEvent(new f.win.Event('input'));
+    input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="antigravity"]')!.click();
+    await f.tick(); await f.tick();
+    const start = f.calls.find(call => call.command === 'start_antigravity')!;
+    assert.equal(start.args.cwd, '/project');
+    assert.equal(start.args.config, undefined);
+    assert.ok(f.calls.some(call => call.command === 'write_acp' && (call.args.message as JsonRecord).method === 'session/new'));
+    assert.equal(f.calls.some(call => ['start_pi', 'start_acp'].includes(call.command)), false);
+    assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
   } finally { f.win.close(); }
 });
 

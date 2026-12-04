@@ -1,5 +1,7 @@
 # ACP infrastructure
 
+For built-in Antigravity sessions, see [Antigravity](antigravity.md). There is no generic ACP profile picker.
+
 ACP is retained internally for possible future harness integrations. It is not a
 current user-facing session option. Nimrod exposes Pi and [Copilot](copilot.md).
 

@@ -14,6 +14,7 @@ import { pickConfiguration } from '../configuration-picker';
 
 export interface AcpSessionUi {
   transcriptLog?: TranscriptLogSink;
+  backend?: string;
   publish(message: ConversationViewMessage): void;
   changed(): void;
   notice(message: string): void;
@@ -166,12 +167,12 @@ export class AcpSession {
     this.client.receive(packet);
   }
   disconnect(reason?: unknown): void { this.client.disconnect(reason); }
-  async initialize(cwd: string, sessionId?: string): Promise<void> {
+  async initialize(cwd: string, sessionId?: string, beforeNew?: () => void): Promise<void> {
     await this.deadline(this.client.initialize());
     const info = this.client.initialization?.agentInfo;
     this.agent = isRecord(info) ? text(info.name) || undefined : undefined;
     if (sessionId !== undefined) { this.state = { ...this.state, status: 'Loading saved ACP session…' }; this.publish([]); }
-    if (sessionId === undefined) await this.deadline(this.client.newSession(cwd));
+    if (sessionId === undefined) { beforeNew?.(); await this.deadline(this.client.newSession(cwd)); }
     else await this.deadline(this.client.loadSession(cwd, sessionId));
   }
   private async deadline<T>(task: Promise<T>): Promise<T> {
@@ -183,7 +184,7 @@ export class AcpSession {
     try { return await Promise.race([task, timeout]); } finally { clearTimeout(timer); }
   }
   readonly messageInput: SessionMessageInput = {
-    capabilities: () => ({ imageUnavailableReason: 'This ACP proof of concept accepts text only. No image was attached.' }),
+    capabilities: () => ({ imageUnavailableReason: 'This ACP integration accepts text only. No image was attached.' }),
     submit: ({ images, ...message }) => this.handle({ ...message, ...(images?.length ? { images } : {}), type: 'prompt' }),
   };
 
@@ -194,7 +195,7 @@ export class AcpSession {
     if (message.type !== 'prompt') return;
     const value = text(message.text), id = text(message.id);
     const invalid = this.validatePrompt(value);
-    if (invalid || !value.trim() || message.images !== undefined) { this.receipt(id, 'rejected', invalid || 'This ACP proof of concept accepts text only.'); return; }
+    if (invalid || !value.trim() || message.images !== undefined) { this.receipt(id, 'rejected', invalid || 'This ACP integration accepts text only.'); return; }
     this.group = undefined;
     const key = `acp:user:${++this.sequence}`;
     this.echo = { key, expected: value, seen: '' };
@@ -307,7 +308,7 @@ export class AcpSession {
   private capture(event: string, payload: unknown, sessionId: string, toolCallId: string): void {
     if (!this.ui.transcriptLog?.enabled) return;
     const info = this.client.initialization?.agentInfo;
-    this.ui.transcriptLog?.append({ source: { backend: 'acp', agent: this.agent || 'unknown',
+    this.ui.transcriptLog?.append({ source: { backend: this.ui.backend ?? 'acp', agent: this.agent || 'unknown',
       ...(isRecord(info) && typeof info.version === 'string' ? { version: info.version } : {}) }, sessionId: sessionId || `connecting:${this.captureConnectionId}`, connectionId: this.captureConnectionId, toolCallId: toolCallId || undefined, event, payload });
   }
   private updateTool(update: AcpRecord): AcpRecord {
@@ -321,7 +322,7 @@ export class AcpSession {
     const output = contentText(native.content) || (native.rawOutput === undefined ? '' : stringify(native.rawOutput));
     this.replace(key, { key, role: 'tool', toolCallId: update.toolCallId,
       toolName: text(native.name) || undefined, toolKind: text(native.kind) || 'other', toolTitle: text(native.title) || 'Tool',
-      toolSource: { backend: 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
+      toolSource: { backend: this.ui.backend ?? 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
       toolArguments: native.rawInput, output, hasStreamingOutput: !terminal && !!output,
       ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : status === 'in_progress' ? { toolStatus: 'running' as const } : {}), isError: status === 'failed' });
     return native;

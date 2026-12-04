@@ -273,14 +273,52 @@ fn validate_config(config: &Config) -> Result<(), String> {
     }
     Ok(())
 }
+// Fixed product invocation: never accept executable/arguments from the webview.
+fn antigravity_executable(app: &tauri::AppHandle) -> Option<PathBuf> {
+    which::which("agy")
+        .ok()
+        .or_else(|| {
+            let home = app.path().home_dir().ok()?;
+            which::which(home.join(".local/bin/agy")).ok()
+        })
+        .or_else(|| crate::find_program("agy").and_then(|path| which::which(path).ok()))
+}
+
 #[tauri::command]
-pub async fn start_acp(
+pub fn antigravity_runtime_available(app: tauri::AppHandle) -> bool {
+    antigravity_executable(&app).is_some()
+}
+
+#[tauri::command]
+pub async fn start_antigravity(
     app: tauri::AppHandle,
     window: tauri::Window,
     host: tauri::State<'_, AcpHost>,
-    config: Config,
+    cwd: PathBuf,
     token: String,
     on_event: Channel<Packet>,
+) -> Result<PathBuf, String> {
+    let executable = antigravity_executable(&app)
+        .ok_or("Antigravity CLI (agy) not found")?;
+    let cwd = validate_launch(&app, &window, &token, &cwd)?;
+    let mut command = Command::new(executable);
+    command.arg("acp");
+    host.start(
+        window.label(),
+        token,
+        cwd.clone(),
+        command,
+        Output::channel(on_event),
+    )
+    .await?;
+    Ok(cwd)
+}
+
+fn validate_launch(
+    app: &tauri::AppHandle,
+    window: &tauri::Window,
+    token: &str,
+    cwd: &Path,
 ) -> Result<PathBuf, String> {
     if app
         .state::<crate::ExitState>()
@@ -292,11 +330,7 @@ pub async fn start_acp(
     if token.is_empty() || token.len() > 128 {
         return Err("Invalid ACP token".into());
     }
-    validate_config(&config)?;
-    let cwd = config
-        .cwd
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
+    let cwd = cwd.canonicalize().map_err(|error| error.to_string())?;
     if !cwd.is_dir()
         || app
             .state::<WorkspaceWindows>()
@@ -308,6 +342,20 @@ pub async fn start_acp(
     {
         return Err("ACP launch requires this window's canonical project directory".into());
     }
+    Ok(cwd)
+}
+
+#[tauri::command]
+pub async fn start_acp(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    host: tauri::State<'_, AcpHost>,
+    config: Config,
+    token: String,
+    on_event: Channel<Packet>,
+) -> Result<PathBuf, String> {
+    validate_config(&config)?;
+    let cwd = validate_launch(&app, &window, &token, &config.cwd)?;
     let executable = if Path::new(&config.command).is_absolute() {
         PathBuf::from(&config.command)
     } else if let Some(path) = config.env.get("PATH") {

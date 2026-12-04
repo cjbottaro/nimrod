@@ -1,0 +1,11 @@
+# Antigravity integration
+
+**Status: source-implemented; fixtures and installed-runtime acceptance pending.** [User guide](../../../../docs/antigravity.md) · [Google's ACP guide](https://antigravity.google/docs/ide/extensions/acp/)
+
+- `src/antigravity/integration.ts` registers one curated harness. It uses the common ACP session adapter, not the dormant generic ACP profile factory. `src-tauri/src/acp.rs` resolves the installed `agy` and launches literal `agy acp` in the canonical project; shared ACP native ownership still fences tokens, projects and windows. Startup reaps only ACP children owned by that window.
+- New uses `session/new`. The returned ID binds a namespaced draft scope and is saved as an exact reconnect candidate, not proof of durable history. Fresh drafts are promoted by the existing draft store; no session file is inspected. An ambiguous create without an ID is never repeated.
+- The independent Antigravity catalog uses one project-bound ACP connection with no attached conversation. It requires advertised list and load support, pages `session/list`, and filters to the exact canonical cwd. Retention uses complete exact-target lookup; failures or ambiguous scope return unknown. Closing the conversation does not close the catalog or delete history.
+- Resume, restore, and Reload confirm the saved candidate in the catalog and use `session/load` for transcript replay. `session/resume` alone would omit history. Reload validates before stopping the old owned process. No operation creates a replacement conversation, replays a prompt, or starts model work on behalf of the history picker.
+- Optional capabilities absent from this adapter: images, steering, structured questions, native rename and permanent deletion. The conversation uses the shared ACP permission and command paths. Tool cards and transcript logs use the `antigravity` backend namespace; generic ACP history still cannot restore.
+
+Fixture coverage in `test/antigravity.test.ts`: registration isolation, cwd-scoped paginated history, three-way retention, draft promotion, safe exact-ID Reload with transcript replay, and ambiguous-create fencing. Native acceptance should verify CLI sign-in/discovery, streaming and approvals, CLI-created history, when new sessions first become discoverable, and transcript replay on macOS and Linux.
