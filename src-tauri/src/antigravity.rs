@@ -1,4 +1,6 @@
+pub(crate) mod deletion;
 use crate::{acp, process::Packet};
+use deletion::AntigravityDeletion;
 use std::path::PathBuf;
 use tauri::{Manager, ipc::Channel};
 use tokio::process::Command;
@@ -31,5 +33,17 @@ pub async fn start_antigravity(
     let executable = antigravity_executable(&app).ok_or("Antigravity CLI (agy) not found")?;
     let mut command = Command::new(executable);
     command.arg("acp");
-    acp::launch(&app, &window, &host, &cwd, token, command, on_event).await
+    let observer = app
+        .state::<AntigravityDeletion>()
+        .observe(window.label(), &cwd);
+    acp::launch(
+        &app,
+        &window,
+        &host,
+        &cwd,
+        token,
+        acp::Program(command, Some(observer)),
+        on_event,
+    )
+    .await
 }

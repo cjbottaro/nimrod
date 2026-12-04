@@ -104,11 +104,11 @@ Deletion supports Pi's session-directory environment override, not arbitrary loc
 
 ## Delete several conversations
 
-Use **Delete sessions…** / **⌘/Ctrl+Shift+Backspace** to search supported saved project history, including open and closed sessions. Pi and Codex list supported top-level trees; Copilot history uses supported SDK deletion. The same [project-history discovery](#switch-or-resume) is used as Resume session.
+Use **Delete sessions…** / **⌘/Ctrl+Shift+Backspace** to search supported saved project history, including open and closed sessions. Pi and Codex list supported top-level trees; Copilot history uses supported SDK deletion; [Antigravity](antigravity.md) uses exact-ID CLI deletion. The same [project-history discovery](#switch-or-resume) is used as Resume session.
 
 Enter/click opens the integration's review above the still-visible picker without activating the session. Discovery keeps running, but new results are held until review closes so the covered list does not move. On return, newly discovered sessions appear in sorted order while the filter, highlighted session and reading position are preserved. Confirmed-deleted rows disappear in place; if the highlighted session was deleted, selection advances to its next surviving match from before review, or the previous match at the end—not a newly arrived row. Failed/retained rows stay. The picker remains open, even when empty; Refresh explicitly reloads history. Escape from the picker closes it.
 
-Pi deletion includes descendants, not just the listed row. Codex deletion includes its reviewed spawned subtree, including archived/non-interactive descendants. Copilot deletion includes only the named saved session.
+Pi deletion includes descendants, not just the listed row. Codex deletion includes its reviewed spawned subtree, including archived/non-interactive descendants. Copilot and Antigravity deletion each target one conversation.
 
 ## Drafts and recovery
 

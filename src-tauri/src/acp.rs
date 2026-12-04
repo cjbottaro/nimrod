@@ -30,7 +30,25 @@ struct StopState {
     task: Option<StopTask>,
     error: Option<String>,
 }
+/// Optional native integration hook. Requests are observed in stdin write order;
+/// replies are observed before frontend delivery. No side-channel methods are
+/// added to the ACP wire allowlist.
+pub(crate) trait WireObserver: Send + Sync {
+    fn before_write(&self, packet: &Value) -> Result<(), String>;
+    fn received(&self, packet: &Value);
+}
+type Observer = Option<Arc<dyn WireObserver>>;
+
+pub(crate) struct Program(pub Command, pub Observer);
+impl From<Command> for Program {
+    fn from(command: Command) -> Self {
+        Self(command, None)
+    }
+}
+
 struct Owned {
+    // Retain native identity until observed stop, including failed teardown.
+    _observer: Observer,
     window: String,
     cwd: PathBuf,
     writer: mpsc::Sender<Write>,
@@ -47,9 +65,10 @@ impl AcpHost {
         window: &str,
         token: String,
         cwd: PathBuf,
-        mut command: Command,
+        program: impl Into<Program>,
         output: Output,
     ) -> Result<(), String> {
+        let Program(mut command, observer) = program.into();
         let closing = self.lifecycle.lock().await;
         if closing.contains(window) || closing.contains("*") {
             return Err("Project is closing".into());
@@ -81,11 +100,18 @@ impl AcpHost {
         let (writer, writes) = mpsc::channel(32);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(supervise(
-            child, stdin, stdout, stderr, writes, stopped, output,
+            child,
+            stdin,
+            stdout,
+            stderr,
+            writes,
+            stopped,
+            (output, observer.clone()),
         ));
         sessions.insert(
             token,
             Arc::new(Owned {
+                _observer: observer,
                 window: window.into(),
                 cwd,
                 writer,
@@ -246,7 +272,7 @@ pub(crate) async fn launch(
     host: &AcpHost,
     cwd: &Path,
     token: String,
-    command: Command,
+    program: Program,
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
     let cwd = validate_launch(app, window, &token, cwd)?;
@@ -254,7 +280,7 @@ pub(crate) async fn launch(
         window.label(),
         token,
         cwd.clone(),
-        command,
+        program,
         Output::channel(on_event),
     )
     .await?;
@@ -318,8 +344,9 @@ async fn supervise(
     stderr: tokio::process::ChildStderr,
     writes: mpsc::Receiver<Write>,
     mut stop: oneshot::Receiver<()>,
-    output: Output,
+    delivery: (Output, Observer),
 ) -> Result<(), String> {
+    let (output, observer) = delivery;
     let mut records = FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_RECORD));
     let mut errors = FramedRead::new(stderr, LinesCodec::new_with_max_length(64 * 1024));
     let mut stderr_open = true;
@@ -329,7 +356,7 @@ async fn supervise(
         // stdin write must not suspend stdout/stderr draining or owned Stop.
         // Leaving this scope drops stdin and rejects all unfinished writes;
         // no detached writer can outlive the observed child shutdown.
-        let writer = write_records(stdin, writes);
+        let writer = write_records(stdin, writes, observer.as_deref());
         tokio::pin!(writer);
         loop {
             tokio::select! {
@@ -339,6 +366,7 @@ async fn supervise(
                     Some(Ok(line)) if line.trim().is_empty() => {},
                     Some(Ok(line)) => match serde_json::from_str::<Value>(&line) {
                         Ok(value) if value.is_object() && value["jsonrpc"] == "2.0" => {
+                            if let Some(observer) = &observer { observer.received(&value); }
                             tokio::select! {
                                 _ = &mut stop => break "ACP session stopped by Nimrod".to_owned(),
                                 result = output.send(Packet::Rpc { value }) => if result.is_err() { break "ACP frontend disconnected".into(); },
@@ -369,8 +397,15 @@ async fn supervise(
 async fn write_records(
     mut stdin: tokio::process::ChildStdin,
     mut writes: mpsc::Receiver<Write>,
+    observer: Option<&dyn WireObserver>,
 ) -> String {
     while let Some((message, reply)) = writes.recv().await {
+        if let Some(observer) = observer
+            && let Err(error) = observer.before_write(&message)
+        {
+            let _ = reply.send(Err(error));
+            continue;
+        }
         let mut bytes = serde_json::to_vec(&message).expect("JSON Value serializes");
         bytes.push(b'\n');
         let result = match timeout(Duration::from_secs(5), stdin.write_all(&bytes)).await {
@@ -454,9 +489,8 @@ mod tests {
     #[test]
     fn listing_requires_the_owned_project_and_a_valid_cursor() {
         let cwd = Path::new("/fixture/project");
-        let list = |params: Value| {
-            json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":params})
-        };
+        let list =
+            |params: Value| json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":params});
         assert!(validate_message(&list(json!({"cwd":"/fixture/project"})), cwd).is_ok());
         assert!(
             validate_message(
@@ -468,11 +502,13 @@ mod tests {
         assert!(validate_message(&list(json!({"cwd":"/other"})), cwd).is_err());
         assert!(validate_message(&list(json!({})), cwd).is_err());
         for cursor in [Value::Null, json!(""), json!(42)] {
-            assert!(validate_message(
-                &list(json!({"cwd":"/fixture/project","cursor":cursor})),
-                cwd
-            )
-            .is_err());
+            assert!(
+                validate_message(
+                    &list(json!({"cwd":"/fixture/project","cursor":cursor})),
+                    cwd
+                )
+                .is_err()
+            );
         }
     }
     #[cfg(unix)]

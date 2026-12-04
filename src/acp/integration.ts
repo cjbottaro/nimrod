@@ -16,7 +16,7 @@ export interface AcpSessionAdapter {
   id: string;
   close: HarnessSession['close'];
   naming: HarnessSession['naming'];
-  deletion: HarnessSession['deletion'];
+  deletion(reference: SavedSessionIdentity | undefined): ReturnType<HarnessSession['deletion']['current']>;
   label: string;
   ready(): boolean;
   transport: AcpTransport;
@@ -160,7 +160,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       working: backend.session?.state.busy === true, pending: backend.session?.client.phase === 'working', compacting: false, queuePending: false, destructiveBusy: backend.session?.state.busy === true }) },
     mcp: undefined,
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
-    naming: adapter.naming, deletion: adapter.deletion,
+    naming: adapter.naming, deletion: { current: () => adapter.deletion(reference) },
     reload: {
       available: () => !!reference && ready() && !owner.starting,
       reason: () => reference ? 'Reload session' : 'Reload session — requires an exact saved session',

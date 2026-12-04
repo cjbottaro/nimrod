@@ -26,6 +26,7 @@ interface ShellOptions {
   fixtureHarness?: boolean;
   secondAcp?: boolean;
   acpCatalog?: () => JsonRecord[];
+  acpClean?: (ticket: string) => void;
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
   fixtureProjectActions?: boolean;
   platform?: string;
@@ -298,6 +299,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
+      if (command === 'antigravity_clean_available') return !!options.acpClean;
+      if (command === 'preview_antigravity_deletion') {
+        assert.equal(args.listed, true);
+        return { ticket: 'ticket:' + args.sessionId, requiresCatalog: true };
+      }
+      if (command === 'delete_antigravity_session') return options.acpClean!(String(args.ticket));
+      if (command === 'release_antigravity_deletion') return;
       if (command === 'antigravity_runtime_available') return options.runtimeAvailable?.('antigravity') ?? false;
       if (command === 'runtime_defaults') { await options.runtimeDefaultsGate; return { cwd: '/project', pi: 'pi', node: 'node', home: options.homeDirectory }; }
       if (command === 'window_workspace') {
@@ -1355,6 +1363,30 @@ test('two ACP registrations restore only the selected row, isolate tokens and re
     assert.equal(f.saved().drafts[scope].draft, 'Keep my draft', 'recovery does not steal the exact Resume draft');
     assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt' ||
       (call.args.message as JsonRecord)?.type === 'prompt'), false);
+  } finally { f.win.close(); }
+});
+
+test('Antigravity row Delete uses the shared review and removes only the confirmed session draft', async () => {
+  const id = '01234567-89ab-4cde-8123-456789abcdef', scope = `antigravity:"${id}"`;
+  let deleted = 0;
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true,
+    acpCatalog: () => deleted ? [] : [{ cwd: '/project', sessionId: id }],
+    acpClean(ticket) { assert.equal(ticket, 'ticket:' + id); deleted++; },
+    nativeDrafts: { [scope]: { draft: 'Reviewed' }, 'unassigned:sibling': { draft: 'Keep' } },
+    appState: { 'nimrod.tabs.v1:/project': { active: scope, tabs: [{ kind: 'antigravity', sessionId: id, name: 'Target' }] } },
+  });
+  try {
+    await f.tick(); await f.tick();
+    const writer = [...f.acpSessions].find(([,peer]) => peer.sessionId === id)![0];
+    const remove = (await f.rowMenu(f.rows()[0])).delete;
+    assert.equal(remove.disabled, false); remove.click(); await f.tick(); await f.tick();
+    assert.equal(deleted, 0); assert.ok(f.acpSessions.has(writer));
+    f.element<HTMLButtonElement>('deletion-confirm').click(); await f.tick(); await f.tick();
+    assert.equal(deleted, 1); assert.equal(f.rows().length, 0);
+    assert.equal(f.saved().drafts[scope], undefined);
+    assert.equal(f.saved().drafts['unassigned:sibling'].draft, 'Keep');
+    const stop = f.calls.findIndex(call => call.command === 'stop_acp' && call.args.token === writer);
+    assert.ok(stop >= 0 && stop < f.calls.findIndex(call => call.command === 'delete_antigravity_session'));
   } finally { f.win.close(); }
 });
 

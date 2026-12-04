@@ -2,6 +2,12 @@
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 
+## Antigravity exact-ID cleaner
+
+Read-only Linux probe of installed `agy` 1.5.23: `conversations clean --dry-run -- <full UUID>` matched **one** row containing the full UUID returned by ACP for the earlier disposable CLI conversation. Unknown UUID against an isolated empty home exited 1, empty stdout, exact not-found diagnostic on stderr. No destructive CLI invocation, model request, user-history change or app launch was used for this probe. Actual delete/CLI interoperability on Linux and macOS remains unverified.
+
+Fixtures (authored, not executed): `test/antigravity-deletion.test.ts` covers review/cancel/failure ordering; `test/shell.test.ts` covers mounted target and sibling draft reconciliation; `src-tauri/src/antigravity/deletion_tests.rs` covers native scope, writer fencing, preview parsing, fixed CLI arguments and unknown acknowledgements. [Antigravity](antigravity.md) owns the contract.
+
 ## Text-selection contrast
 
 Linux headless Playwright WebKit 26.6 (WPE port) reproduced the reported Sweet Dracula failure before the paint-alpha fix: computed highlight RGB was `98,102,105`, but selected screenshot pixels were approximately `20,25,32` against backing `22,25,37`, in both composer and transcript. A literal opaque CSS color reproduced the failure; changing only its alpha to 254/255 restored the intended paint. The original computed-style-only test passed throughout, so it was insufficient evidence. [Themes](themes.md#text-selection-contrast) owns the WebKit mechanism and shared policy.

@@ -470,6 +470,7 @@ fn main() {
     let builder = tauri::Builder::default()
         .manage(WorkspaceHost::default())
         .manage(acp::AcpHost::default())
+        .manage(antigravity::deletion::AntigravityDeletion::default())
         .manage(copilot::CopilotHost::default())
         .manage(codex::CodexHost::default())
         .manage(WorkspaceWindows::default())
@@ -611,6 +612,10 @@ fn main() {
             start_pi,
             antigravity::antigravity_runtime_available,
             antigravity::start_antigravity,
+            antigravity::deletion::antigravity_clean_available,
+            antigravity::deletion::preview_antigravity_deletion,
+            antigravity::deletion::delete_antigravity_session,
+            antigravity::deletion::release_antigravity_deletion,
             acp::write_acp,
             acp::stop_acp,
             copilot::start_copilot,
@@ -721,6 +726,7 @@ fn main() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                window.app_handle().state::<antigravity::deletion::AntigravityDeletion>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 window
                     .app_handle()

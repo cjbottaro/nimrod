@@ -14,7 +14,7 @@ const cwd = '/fixture', sessionId = 'agy-session';
 const reference = { kind: 'antigravity', sessionId };
 const scope = savedDraftScope(reference.kind, sessionId);
 function savedPolicy(retention: (id: string) => Promise<SessionRetentionState>) {
-  return { id: reference.kind, close: savedClose, naming: noNaming, deletion: { current: () => undefined },
+  return { id: reference.kind, close: savedClose, naming: noNaming, deletion: () => undefined,
     saved: { retention, async confirmLoad(id: string) {
       if (await retention(id) !== 'saved') throw new Error('Could not confirm saved Antigravity history.');
     } } };

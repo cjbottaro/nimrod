@@ -20,7 +20,7 @@ export const secondAcpHarness = defineHarness({ id, label, creation, cards: gene
           transport: nativeAcpTransport((token, onEvent) => invoke('start_second_fixture', { cwd: host.project, token, onEvent })),
           saved: { async confirmLoad(sessionId) { if (sessionId !== 'known') throw new Error('Unknown fixture identity'); },
             async retention(sessionId) { return sessionId === 'known' ? 'saved' : 'unknown'; } },
-          naming: noNaming, deletion: { current: () => undefined }, close: savedClose });
+          naming: noNaming, deletion: () => undefined, close: savedClose });
       }, dispose() {},
     };
   },
