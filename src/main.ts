@@ -193,7 +193,8 @@ function syncPopouts(): void {
   if (!workspace) return;
   popouts.sync(tabs.map(tab => {
     const identity = tab.lifecycle.identity;
-    return identity && 'kind' in identity ? { runtimeId: tab.id, pi: null, named: identity }
+    // Restored identities can also carry sidebar metadata. Send only the native owner fields.
+    return identity && 'kind' in identity ? { runtimeId: tab.id, pi: null, named: { kind: identity.kind, sessionId: identity.sessionId } }
       : { runtimeId: tab.id, pi: tab.integration.references.file() ?? null };
   }), presentation.current?.id ?? null);
 }

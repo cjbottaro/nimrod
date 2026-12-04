@@ -146,6 +146,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Restoring saved sessions no longer triggers repeated **Reference windows** errors from sidebar metadata being sent with the session identity.
 - Codex sessions can reconnect when the daemon still reports an error from a previous turn. Reconnect opens the original thread without replaying the failed prompt.
 - The Codex MCP inspector uses the same status report as the TUI’s `/mcp` when the detailed inventory omits a server’s runtime state, while keeping tools and resources visible.
 - Copilot sessions no longer disconnect on open because the MCP count request includes the standard diagnostics flag. The inspector shows **Unknown** instead of labeling enabled servers `not_configured` when the snapshot does not establish their connection state.

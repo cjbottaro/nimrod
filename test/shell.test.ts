@@ -6222,6 +6222,20 @@ test('the session notes browser searches captures and opens or deletes only the 
   } finally { f.win.close(); }
 });
 
+test('restored namespaced sessions sync only native owner fields, not saved sidebar metadata', async () => {
+  const kinds = ['antigravity', 'codex', 'copilot-sdk'];
+  const tabs = kinds.map(kind => ({ kind, sessionId: 'same-id', name: kind, lastUsed: 123, pinned: true }));
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => false,
+    appState: { 'nimrod.tabs.v1:/project': { tabs, active: 'antigravity:"same-id"' } } });
+  try {
+    await f.tick();
+    const sync = f.calls.filter(call => call.command === 'sync_popout_sessions').at(-1)!.args;
+    const bindings = JSON.parse(JSON.stringify(sync.sessions)) as { runtimeId: string; named: unknown }[];
+    assert.deepEqual(bindings.map(binding => binding.named), kinds.map(kind => ({ kind, sessionId: 'same-id' })));
+    assert.equal(sync.active, bindings[0].runtimeId);
+  } finally { f.win.close(); }
+});
+
 test('restored session layout sends durable pop-out ownership despite regenerated mounted identity and absent source history', async () => {
   const layout = { tabs: [{ path: '/sessions/exact.jsonl', sessionId: 'fixture-id', name: 'A' }], active: '/sessions/exact.jsonl' };
   const options = { windowWorkspace: '/project', storage: { 'nimrod.tabs.v1:/project': layout }, history: [] };
