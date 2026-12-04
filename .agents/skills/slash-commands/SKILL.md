@@ -45,6 +45,7 @@ and known built-ins; do not pretend a snapshot is exhaustive forever.
 
 | Integration | Compatibility matrix | Product status |
 | --- | --- | --- |
+| Claude Code | [Claude SDK command mapping](../features/references/claude-sdk.md#commands) | Session-scoped SDK reports and positively identified custom commands |
 | Pi | [Pi slash commands](references/pi.md) | Current flagship integration |
 | Copilot | [Copilot slash commands](references/copilot.md) | Current built-in SDK integration |
 | Antigravity | [Antigravity ACP commands](references/antigravity.md) | Live advertised commands only |

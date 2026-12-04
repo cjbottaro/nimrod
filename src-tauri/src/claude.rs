@@ -65,18 +65,61 @@ pub async fn write_claude(
     token: String,
     message: Value,
 ) -> Result<(), String> {
-    match message["method"].as_str() {
-        Some("prompt")
-            if message["text"].as_str().is_some_and(|s| {
-                !s.trim().is_empty() && s.len() <= 1_000_000 && !s.trim_start().starts_with('/')
-            }) && message["id"]
+    let string = |key: &str, max: usize| {
+        message[key].as_str().is_some_and(|s| {
+            !s.trim().is_empty() && s.len() <= max && !s.chars().any(char::is_control)
+        })
+    };
+    let uuid = |key: &str| {
+        message[key]
+            .as_str()
+            .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|id| id.to_string() == s))
+    };
+    if !string("id", 128)
+        || serde_json::to_vec(&message)
+            .map_err(|e| e.to_string())?
+            .len()
+            > 13 * 1024 * 1024
+    {
+        return Err("Invalid or oversized Claude request".into());
+    }
+    let valid = match message["method"].as_str() {
+        Some("open") => match message["mode"].as_str() {
+            Some("resume") => uuid("sessionId") && message.get("title").is_none(),
+            Some("saved" | "temporary") => {
+                message.get("sessionId").is_none()
+                    && (message.get("title").is_none() || string("title", 512))
+            }
+            _ => false,
+        },
+        Some("list" | "interrupt" | "mcp" | "models" | "context" | "usage") => true,
+        Some("delete" | "retention") => uuid("sessionId"),
+        Some("decision") => uuid("decision") && message["allow"].is_boolean(),
+        Some("reconnect") => string("name", 256),
+        Some("mode") => matches!(
+            message["value"].as_str(),
+            Some("default" | "plan" | "acceptEdits")
+        ),
+        Some("model") => string("value", 256),
+        Some("rename") => string("title", 512),
+        Some("skill") => {
+            message["text"]
                 .as_str()
-                .is_some_and(|s| !s.is_empty() && s.len() <= 128) =>
-        {
-            ()
+                .is_some_and(|s| s.len() <= 65536 && s.starts_with('/'))
+                && message.get("images").is_none()
         }
-        Some("interrupt") => (),
-        _ => return Err("Invalid Claude SDK bridge request".into()),
+        Some("prompt") => {
+            crate::sdk_prompt::validate_prompt(&message).is_ok()
+                && !message["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim_start()
+                    .starts_with('/')
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err("Invalid Claude SDK bridge request".into());
     }
     write_bridge(&host.0, window.label(), token, message).await
 }

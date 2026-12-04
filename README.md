@@ -48,7 +48,7 @@ Without installation, use `./bin/nimrod .`. Directory launches open or focus a p
 
 - [Projects](docs/projects.md) — directory-backed windows and recent-project navigation.
 - [Sessions](docs/sessions.md) — persistent and temporary conversations, resume, reload, close and deletion.
-- [Claude Code sessions](docs/claude-code.md) — temporary conversations through the official Agent SDK and your installed Claude Code CLI.
+- [Claude Code sessions](docs/claude-code.md) — saved and temporary sessions, permissions, model selection, MCP inspection and project history through the Agent SDK and your installed CLI.
 - [Codex sessions](docs/codex.md) — native app-server, explicit create/Resume, project history, drafts, text steering/Stop, image input, approvals and structured questions, result-confirmed model/effort controls, bounded [slash commands](docs/codex.md#slash-commands) for configuration, compaction and read-only reports and reviewed spawned-thread tree deletion; native acceptance pending.
 - [Copilot sessions](docs/copilot.md) — official SDK, separate saved identity/drafts, history/Resume, pasted images, permissions, model/thinking, estimated USD/AIC and compact context usage, supported permanent deletion and [harness-owned slash commands](docs/copilot.md#slash-commands) with argument suggestions and modal choices.
 - [Session sidebar](docs/session-sidebar.md) — pinning, native session-row menus, All/Unread/Working views, activity indicators and resizing.

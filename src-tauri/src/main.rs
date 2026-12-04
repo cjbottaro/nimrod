@@ -8,6 +8,7 @@ mod cli_actions;
 mod command_usage;
 mod copilot;
 mod claude;
+mod sdk_prompt;
 mod customization_authoring;
 mod codex;
 mod owned_process;

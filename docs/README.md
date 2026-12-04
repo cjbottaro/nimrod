@@ -8,7 +8,7 @@
 - [Projects](projects.md) — open directories, recent projects and terminal launches.
 - [Sessions](sessions.md) — create, switch, resume, reload, close and delete conversations.
 - [Codex sessions](codex.md) — installed app-server, project history, streaming, steering, approvals and current limitations.
-- [Claude Code sessions](claude-code.md) — local CLI setup and temporary sessions.
+- [Claude Code sessions](claude-code.md) — CLI setup, permissions, MCP, saved history and deletion.
 - [Copilot sessions](copilot.md) — official SDK, installed CLI setup, saved history, decisions and integration limitations.
 - [Session sidebar](session-sidebar.md) — All, Unread and Working views, indicators and width.
 - [Drafts](drafts.md) — native storage, debounce, recovery and ignored legacy drafts.
