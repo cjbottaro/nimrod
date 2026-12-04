@@ -7,7 +7,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 ### Added
 
 - **Claude Code** is available for temporary text sessions using the official Agent SDK and a separately installed, authenticated CLI. Initial tool support is read-only.
-- **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Permission requests can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
+- **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Antigravity also exposes its configured MCP servers in the Status area and command palette, supports advertised image input and text steering, and presents ACP form questions for review. Permission requests and questions can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
 - **Recover draft…** copies a retained draft into a new session without sending it, including after Close when the harness cannot confirm saved history.
 
 - The MCP inspector offers server-specific **Connect / Reconnect** in Copilot, **Reconnect** in Pi, and **Check connection** in Codex. Selecting a row does not run the action. The inspector updates from harness-reported status rather than assuming a successful request means the server is live.

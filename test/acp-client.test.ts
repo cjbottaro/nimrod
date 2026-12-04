@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import packageInfo from '../package.json';
 import { AcpClient, type AcpClientHooks } from '../src/acp/client';
-import { AcpConnectionError, AcpResponseError, type AcpPacket } from '../src/acp/connection';
+import { AcpConnectionError, AcpResponseError, type AcpPacket, type AcpRecord } from '../src/acp/connection';
 
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 function fixture(hooks: AcpClientHooks = {}) {
@@ -36,6 +36,22 @@ function fixture(hooks: AcpClientHooks = {}) {
   };
   return { client, sent, last, respond, update, permission, initialize, ready };
 }
+
+test('ACP form requests are exact-session decisions: Stop cancels and late answers are inert', async () => {
+  let answer!: (result: { action: 'accept' }) => void;
+  const f = fixture({ form: () => new Promise(resolve => { answer = resolve; }) });
+  await f.ready();
+  assert.deepEqual((f.last('initialize').params as AcpRecord).clientCapabilities, { elicitation: { form: {} } });
+  const turn = f.client.prompt('Ask');
+  const request = (sessionId: string, id: number) => f.client.receive({ jsonrpc: '2.0', id, method: 'elicitation/create',
+    params: { sessionId, mode: 'form', message: 'A question', requestedSchema: { type: 'object', properties: {} } } });
+  request('other', 410); request('session-a', 411); await Promise.resolve();
+  assert.equal(f.client.steerable, false);
+  f.client.cancel(); answer({ action: 'accept' }); f.respond('session/prompt', { stopReason: 'cancelled' }); await turn;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(f.sent.find(p => p.id === 410)?.error);
+  assert.deepEqual(f.sent.filter(p => p.id === 411).map(p => p.result), [{ action: 'cancel' }]);
+});
 
 test('ACP initializes with no unimplemented host capabilities and creates only one session', async () => {
   const f = fixture();

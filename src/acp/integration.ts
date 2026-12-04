@@ -1,7 +1,9 @@
 import { AcpSession, type AcpOption } from './session';
 import { acpInteraction, acpSessionActions } from './view-policy';
+import { acpForms } from './forms';
 import { acpPermissions } from './permissions';
 import { configurationActions, noReferences } from '../harness-defaults';
+import { createMcpInspector, type McpSnapshot } from '../mcp-inspector';
 import { conversationPort } from '../harness-conversation';
 import { bindSessionCommands } from '../session-commands';
 import { ownedProcessStop, sessionConnectionState, type SessionLifecycle, type SavedSessionIdentity, type ConnectSessionOptions } from '../session-lifecycle';
@@ -21,6 +23,9 @@ export interface AcpSessionAdapter {
   ready(): boolean;
   transport: AcpTransport;
   optionsAction?: HarnessActionMetadata;
+  concurrentPromptSteering?: boolean;
+  elicitationForms?: boolean;
+  inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
   /** Omit for runtime-only conversations. Load validation and native retention are
    * separate: an exact-ID loader need not require catalog membership. */
   saved?: {
@@ -33,8 +38,11 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
   const { label, ready, transport, saved, optionsAction } = adapter;
   const { ownership: owner, lifetime, effects } = host;
   const permissions = acpPermissions(host, label);
+  const forms = adapter.elicitationForms ? acpForms(host, label) : undefined;
   if (!saved && request.mode === 'resume') throw new Error(`${label} does not expose saved conversations`);
   const backend: { session?: AcpSession } = {};
+  const inspect = adapter.inspectMcp;
+  const inspection = inspect && createMcpInspector(host, () => backend.session, (_session, current, detail) => inspect(current, detail));
   let reference: SavedSessionIdentity | undefined = request.mode === 'resume' ? request.reference : undefined;
   let attemptedCreation = false, retiring = false;
   let signature = '', sequence = 0, cancelOption: (() => void) | undefined;
@@ -83,7 +91,8 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
     const session = new AcpSession(message => transport.write(token, message), {
-      backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      form: forms && ((params, signal) => active() ? forms.request(params, signal) : Promise.resolve({ action: 'cancel' })),
       identified: id => {
         if (!active()) throw new Error('ACP creation was retired');
         if (!saved) return;
@@ -105,7 +114,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       permission: (request, signal) => valid() ? permissions.request(request, signal) : Promise.resolve(undefined),
       disconnected: message => {
         if (!valid()) return;
-        owner.ended = true; cancelOption?.(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
+        owner.ended = true; inspection?.cancel(); cancelOption?.(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
         if (!retiring && !lifetime.closing() && !lifetime.deleting()) {
           if (!effects.hasConnectionOutcome()) effects.connection(`${message}. Nothing was retried.`, !!reference || !attemptedCreation);
           if (initialized) void stopToken(token).catch(error => { if (valid()) effects.connection(`Could not stop ${label}: ${error}`); });
@@ -147,18 +156,18 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     finally { request.finish(); if (cancelOption === request.cancel) cancelOption = undefined; }
   }
   return {
-    lifecycle, conversation: conversationPort(host, () => backend.session, acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text))),
+    lifecycle, conversation: conversationPort(host, () => backend.session, acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering)),
     configuration: { current: () => backend.session?.configuration },
     actions: { current: () => {
       const session = owner.ended || owner.starting ? undefined : backend.session;
-      const actions = configurationActions(acpSessionActions(session), { model: 'model', thinking: 'effort' });
+      const actions = configurationActions(acpSessionActions(session), { model: 'model', thinking: 'effort', mode: 'mode' });
       if (optionsAction && session?.options.length) actions.push({ ...optionsAction, run: () => pick() });
       return actions;
     },
       async control(id) { const option = backend.session?.controlOption(id); if (!option) throw new Error('This ACP option is no longer available'); await pick(option); } },
     presentation: { snapshot: () => ({ harnessLabel: label, badge: label, badgeTitle: '', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.client.phase === 'working', compacting: false, queuePending: false, destructiveBusy: backend.session?.state.busy === true }) },
-    mcp: undefined,
+    mcp: inspection,
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
     naming: adapter.naming, deletion: { current: () => adapter.deletion(reference) },
     reload: {
@@ -190,8 +199,8 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     close: adapter.close,
     references: noReferences,
     interactions: {
-      setActive(active) { permissions.setActive(active); if (!active) backend.session?.slashCommands.cancel(); },
-      dispose() { permissions.dispose(); backend.session?.slashCommands.cancel(); cancelOption?.(); },
+      setActive(active) { permissions.setActive(active); forms?.setActive(active); if (!active) { inspection?.cancel(); backend.session?.slashCommands.cancel(); } },
+      dispose() { inspection?.cancel(); forms?.dispose(); permissions.dispose(); backend.session?.slashCommands.cancel(); cancelOption?.(); },
     },
     drafts: { durability: saved ? 'persistent' : 'memory' },
   };

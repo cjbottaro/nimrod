@@ -8,6 +8,7 @@ import type { HarnessCreation, HarnessProject } from '../harness-contract';
 import { noProjectActions, taggedSavedSessions, savedClose, noNaming } from '../harness-defaults';
 import type { HarnessProjectHost } from '../harness-host';
 import { defineHarness } from '../harness-registry';
+import { antigravityMcpPage } from './mcp';
 import { antigravityDeletion } from './session-deletion';
 import { AntigravityHistory, antigravityId, antigravityLabel } from './history';
 
@@ -59,7 +60,7 @@ function createProject(project: HarnessProjectHost): HarnessProject {
     }, context),
     create: (host, request) => createAcpSession(host, request, project, {
       id: antigravityId, naming: noNaming, deletion: reference => reference ? { kind: 'saved', reference } : undefined, close: savedClose,
-      label: antigravityLabel, ready: available, transport: antigravityTransport(host.project), optionsAction,
+      label: antigravityLabel, ready: available, transport: antigravityTransport(host.project), optionsAction, inspectMcp: antigravityMcpPage, concurrentPromptSteering: true, elicitationForms: true,
       saved: {
         async retention(id) { return await catalog()?.retention(id) ?? 'unknown'; },
         async confirmLoad(id) {

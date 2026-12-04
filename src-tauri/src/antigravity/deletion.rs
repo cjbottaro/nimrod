@@ -4,22 +4,19 @@
 #[path = "deletion_tests.rs"]
 mod tests;
 
-use super::antigravity_executable;
-use crate::{ExitState, acp::WireObserver, workspace_windows::WorkspaceWindows};
+use super::{
+    antigravity_executable,
+    cli::{Report, project, run},
+};
+use crate::acp::WireObserver;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    process::{ExitStatus, Stdio},
-    sync::{Arc, Mutex, Weak, atomic::Ordering},
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 use tauri::Manager;
-use tokio::{
-    io::{AsyncRead, AsyncReadExt},
-    process::Command,
-    time::timeout,
-};
 use uuid::Uuid;
 
 fn exact_id(text: &str) -> Option<Uuid> {
@@ -271,76 +268,8 @@ impl Drop for Fence {
     }
 }
 
-fn project(app: &tauri::AppHandle, window: &tauri::Window) -> Result<PathBuf, String> {
-    if app.state::<ExitState>().closing.load(Ordering::SeqCst) {
-        return Err("Nimrod is shutting down".into());
-    }
-    app.state::<WorkspaceWindows>()
-        .directories
-        .lock()
-        .unwrap()
-        .get(window.label())
-        .cloned()
-        .ok_or_else(|| "Antigravity deletion requires an owned project window".into())
-}
-
-struct Report {
-    status: ExitStatus,
-    stdout: String,
-    stderr: String,
-}
-async fn bounded(reader: impl AsyncRead + Unpin) -> Result<String, String> {
-    const LIMIT: usize = 64 * 1024;
-    let mut bytes = Vec::new();
-    reader
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .await
-        .map_err(|e| e.to_string())?;
-    if bytes.len() > LIMIT {
-        return Err("Antigravity CLI output exceeded limit".into());
-    }
-    String::from_utf8(bytes).map_err(|_| "Invalid Antigravity CLI output".into())
-}
 async fn clean(exe: &Path, cwd: Option<&Path>, args: &[&str]) -> Result<Report, String> {
-    let mut cmd = Command::new(exe);
-    if let Some(cwd) = cwd {
-        cmd.current_dir(cwd);
-    }
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let mut child = cmd
-        .args(["conversations", "clean"])
-        .args(args)
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("Cannot start Antigravity cleaner: {e}"))?;
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let result = timeout(Duration::from_secs(20), async {
-        tokio::try_join!(bounded(stdout), bounded(stderr), async {
-            child.wait().await.map_err(|e| e.to_string())
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok((stdout, stderr, status))) => Ok(Report {
-            status,
-            stdout,
-            stderr,
-        }),
-        failure => {
-            let _ = child.kill().await;
-            Err(match failure {
-                Ok(Err(message)) => message,
-                _ => "Antigravity cleaner timed out".into(),
-            })
-        }
-    }
+    run(exe, cwd, &["conversations", "clean"], args).await
 }
 
 fn exact_preview(output: &str, id: &str) -> bool {

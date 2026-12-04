@@ -11,15 +11,15 @@ import type { ConversationViewMessage } from '../src/conversation-view-host';
 import type { TranscriptLogRecord } from '../src/transcript-logs';
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const options = (current = 'small') => [{ id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: current, options: [{ value: 'small', name: 'Small' }, { value: 'large', name: 'Large' }] }];
-async function fixture(permission?: AcpSessionUi['permission']) {
+async function fixture(permission?: AcpSessionUi['permission'], steering = false, images = false) {
   const sent: AcpPacket[] = [], published: ConversationViewMessage[] = [], completed: boolean[] = [], permissions: AcpPermissionRequest[] = [];
   const captured: TranscriptLogRecord[] = [];
-  const session = new AcpSession(packet => { sent.push(packet); }, { transcriptLog: { enabled: true, append: record => captured.push(structuredClone(record)) }, publish: message => published.push(message), changed() {}, notice() {}, permission: async (request, signal) => { permissions.push(request); return permission?.(request, signal); }, disconnected() {}, completed: failed => completed.push(failed) });
+  const session = new AcpSession(packet => { sent.push(packet); }, { concurrentPromptSteering: steering, transcriptLog: { enabled: true, append: record => captured.push(structuredClone(record)) }, publish: message => published.push(message), changed() {}, notice() {}, permission: async (request, signal) => { permissions.push(request); return permission?.(request, signal); }, disconnected() {}, completed: failed => completed.push(failed) });
   const last = (method: string) => { const value = [...sent].reverse().find(value => value.method === method); assert.ok(value); return value; };
   const reply = (method: string, result: unknown) => session.receive({ jsonrpc: '2.0', id: last(method).id, result });
   const update = (update: AcpRecord) => session.receive({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'test-session', update } });
   const pending = session.initialize('/fixture/project');
-  reply('initialize', { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: {} });
+  reply('initialize', { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { promptCapabilities: { image: images } } });
   await flush(); reply('session/new', { sessionId: 'test-session', configOptions: options() }); await pending;
   return { session, sent, published, completed, permissions, captured, last, reply, update };
 }
@@ -160,6 +160,32 @@ test('ACP completion never injects Pi-only GUI commands', () => {
   assert.ok(slashCommands(undefined).some(command => command.name === 'name' && command.source === 'GUI'));
 });
 
+test('Antigravity steering has independent receipts, and superseded completion cannot retire the newer prompt', async () => {
+  const f = await fixture(undefined, true);
+  const a = f.session.handle({ type: 'prompt', id: 'a', text: 'Start' }), first = f.last('session/prompt');
+  const b = f.session.handle({ type: 'prompt', id: 'b', text: 'Change', mode: 'steer' }), second = f.last('session/prompt');
+  assert.notEqual(first.id, second.id);
+  f.session.receive({ jsonrpc: '2.0', id: first.id, result: { stopReason: 'end_turn' } }); await a;
+  assert.equal(f.session.state.busy, true); assert.equal(f.completed.length, 0);
+  await f.session.handle({ type: 'stop' }); assert.equal(f.sent.filter(p => p.method === 'session/cancel').length, 1);
+  f.reply('session/prompt', { stopReason: 'cancelled' }); await b;
+  assert.equal(f.session.state.busy, false); assert.equal(f.completed.length, 0);
+  assert.deepEqual(f.published.filter(m => m.type === 'submissionReceipt').map(m => m.id), ['a', 'b']);
+});
+
+test('image-only input is negotiated, projected and sent once; an exact image echo is not duplicated', async () => {
+  const f = await fixture(undefined, false, true), image = { type: 'image' as const, data: 'Zg==', mimeType: 'image/png' };
+  const msg = { text: '', id: 'picture', images: [image], mode: 'normal' as const };
+  const turn = f.session.messageInput.submit(msg);
+  assert.deepEqual(f.last('session/prompt').params, { sessionId: 'test-session', prompt: [image] });
+  f.update({ sessionUpdate: 'user_message_chunk', content: image });
+  f.reply('session/prompt', { stopReason: 'end_turn' }); await turn;
+  assert.equal(f.session.state.messages.length, 1);
+  assert.deepEqual(f.session.state.messages[0].content, [{ type: 'text', text: '' }, image]);
+  const unsupported = await fixture(); await unsupported.session.messageInput.submit(msg);
+  assert.equal(unsupported.sent.some(p => p.method === 'session/prompt'), false);
+});
+
 test('ACP slash commands must be advertised, and busy validation does not dispatch a second turn', async () => {
   const f = await fixture();
   assert.match(f.session.validatePrompt('/mcp')!, /not advertised/);
@@ -266,7 +292,9 @@ test('consecutive rich content blocks survive JSON fallback, with or without a m
   ];
   blocks.forEach((content, index) => f.update({ sessionUpdate: 'agent_message_chunk', ...(index < 2 ? { messageId: 'same-message' } : {}), content }));
   assert.equal(new Set(f.session.state.messages.map(message => message.key)).size, 4);
-  assert.deepEqual(f.session.state.messages.map(message => Array.isArray(message.content) ? JSON.parse(message.content[0].text!) : null), blocks);
+  const content = f.session.state.messages.map(message => Array.isArray(message.content) ? message.content[0] : undefined);
+  assert.deepEqual(content.slice(0, 2).map(b => JSON.parse(b!.text!)), blocks.slice(0, 2));
+  assert.deepEqual(content.slice(2).map(b => b?.text), ['[Image unavailable]', '[Image unavailable]']);
 });
 
 test('configuration updates while working do not latch controls disabled after completion', async () => {

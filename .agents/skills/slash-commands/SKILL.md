@@ -47,6 +47,7 @@ and known built-ins; do not pretend a snapshot is exhaustive forever.
 | --- | --- | --- |
 | Pi | [Pi slash commands](references/pi.md) | Current flagship integration |
 | Copilot | [Copilot slash commands](references/copilot.md) | Current built-in SDK integration |
+| Antigravity | [Antigravity ACP commands](references/antigravity.md) | Live advertised commands only |
 | Codex | [Codex client commands](references/codex.md), [optional full native inventory](references/codex-audit.md) | Bounded app-server-backed client catalog |
 | Generic ACP | [Generic ACP command baseline](references/generic-acp.md) | Retained internal baseline; no current product entry point |
 

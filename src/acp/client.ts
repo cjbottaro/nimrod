@@ -1,3 +1,4 @@
+import type { ImageContent } from '../image-attachments';
 import packageInfo from '../../package.json';
 import { AcpConnection, AcpResponseError, isRecord, type AcpPacket, type AcpRecord } from './connection';
 
@@ -11,7 +12,10 @@ export interface AcpPermissionRequest {
   toolCall: AcpRecord;
   options: readonly AcpPermissionOption[];
 }
+export interface AcpFormReply { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown>; }
+export type AcpFormRequest = (params: AcpRecord, signal: AbortSignal) => Promise<AcpFormReply>;
 export interface AcpClientHooks {
+  form?: AcpFormRequest;
   created?(configuration: AcpRecord): void;
   loaded?(configuration: AcpRecord): void;
   configured?(configuration: AcpRecord): void;
@@ -42,6 +46,8 @@ export class AcpClient {
   private earlyUpdates: AcpSessionUpdate[] = [];
   private earlyBytes = 0;
   private turn?: AbortController;
+  private prompts = new Set<symbol>();
+  private decisions = 0;
 
   constructor(send: (packet: AcpPacket) => void | Promise<void>, private hooks: AcpClientHooks = {}) {
     this.connection = new AcpConnection(send, {
@@ -49,7 +55,7 @@ export class AcpClient {
       request: (method, params, signal) => this.agentRequest(method, params, signal),
       disconnected: error => {
         this.currentPhase = 'disconnected';
-        this.turn?.abort();
+        this.turn?.abort(); this.prompts.clear();
         this.earlyUpdates = []; this.earlyBytes = 0;
         hooks.disconnected?.(error);
       },
@@ -76,7 +82,7 @@ export class AcpClient {
     try {
       await this.connection.request('initialize', {
         protocolVersion: 1,
-        clientCapabilities: {},
+        clientCapabilities: this.hooks.form ? { elicitation: { form: {} } } : {},
         clientInfo: { name: 'nimrod', title: 'Nimrod', version: packageInfo.version },
       }, value => {
         if (!isRecord(value) || value.protocolVersion !== 1 || !isRecord(value.agentCapabilities))
@@ -171,29 +177,40 @@ export class AcpClient {
     return page;
   }
 
-  async prompt(text: string): Promise<string> {
-    this.requirePhase('idle');
-    if (!text.trim()) throw new Error('ACP prompt is empty');
+  get supportsImages(): boolean {
+    const caps = this.initialized?.agentCapabilities;
+    return isRecord(caps) && isRecord(caps.promptCapabilities) && caps.promptCapabilities.image === true;
+  }
+  get steerable(): boolean {
+    return this.currentPhase === 'working' && !!this.turn && !this.turn.signal.aborted && this.prompts.size === 1 && !this.decisions;
+  }
+  // Concurrent session/prompt is Antigravity steering semantics, not generic ACP.
+  async prompt(text: string, images: readonly ImageContent[] = [], steer = false): Promise<string> {
+    if (steer) {
+      if (!this.steerable || images.length) throw new Error('The active ACP turn cannot accept steering.');
+    } else this.requirePhase('idle');
+    if (!text.trim() && !images.length) throw new Error('ACP prompt is empty');
+    if (images.length && !this.supportsImages) throw new Error('This ACP agent did not advertise image input.');
     this.currentPhase = 'working';
-    const turn = new AbortController();
-    this.turn = turn;
+    const turn = this.turn ??= new AbortController();
+    const request = Symbol(); this.prompts.add(request);
     let stopReason = '';
     try {
       // ACP replies when the turn ENDS. No Pi-style acceptance timeout.
       await this.connection.request('session/prompt', {
         sessionId: this.currentSession,
-        prompt: [{ type: 'text', text }],
+        prompt: [...(text ? [{ type: 'text', text }] : []), ...images],
       }, value => {
         if (!isRecord(value) || typeof value.stopReason !== 'string' || !stopReasons.has(value.stopReason))
           throw new Error('Invalid ACP prompt completion');
         stopReason = value.stopReason;
-        this.finishTurn(turn);
+        this.finishTurn(turn, request);
       });
       return stopReason;
     } catch (error) {
       // Explicit RPC rejection and connection uncertainty stay distinguishable.
       // Both retire this local turn; neither retries or restores a draft.
-      this.finishTurn(turn);
+      this.finishTurn(turn, request);
       throw error;
     }
   }
@@ -235,8 +252,8 @@ export class AcpClient {
     if (this.currentPhase !== phase) throw new Error(`ACP operation unavailable while ${this.currentPhase}`);
   }
 
-  private finishTurn(turn: AbortController): void {
-    if (this.turn !== turn) return;
+  private finishTurn(turn: AbortController, request: symbol): void {
+    if (!this.prompts.delete(request) || this.turn !== turn || this.prompts.size) return;
     turn.abort();
     this.turn = undefined;
     if (this.currentPhase !== 'disconnected') this.currentPhase = 'idle';
@@ -263,6 +280,14 @@ export class AcpClient {
   }
 
   private agentRequest(method: string, params: unknown, signal: AbortSignal): Promise<unknown> | unknown {
+    if (method === 'elicitation/create' && this.hooks.form) {
+      if (!isRecord(params) || params.mode !== 'form' || params.sessionId !== this.currentSession ||
+          typeof params.message !== 'string' || !isRecord(params.requestedSchema))
+        throw new AcpResponseError(-32602, 'Unsupported ACP form or scope');
+      const turn = this.turn;
+      if (!turn || turn.signal.aborted || signal.aborted) return { action: 'cancel' };
+      return this.decision<AcpFormReply>(turn.signal, signal, { action: 'cancel' }, life => this.hooks.form!(params, life));
+    }
     if (method !== 'session/request_permission') throw new AcpResponseError(-32601, 'Method not found');
     if (!isRecord(params) || typeof params.sessionId !== 'string' || !isRecord(params.toolCall)
       || typeof params.toolCall.toolCallId !== 'string' || !Array.isArray(params.options) || !params.options.length)
@@ -279,24 +304,26 @@ export class AcpClient {
     if (params.sessionId !== this.currentSession || !turn || turn.signal.aborted || !this.hooks.permission)
       return cancelled();
     const request: AcpPermissionRequest = { sessionId: params.sessionId, toolCall: params.toolCall, options };
+    return this.decision<string | undefined>(turn.signal, signal, undefined, life => this.hooks.permission!(request, life)).then(optionId =>
+      optionId !== undefined && options.some(option => option.optionId === optionId)
+        ? { outcome: { outcome: 'selected', optionId } } : cancelled());
+  }
+
+  private decision<T>(turn: AbortSignal, connection: AbortSignal, cancelled: T, ask: (life: AbortSignal) => Promise<T>): Promise<T> {
+    this.decisions++;
     return new Promise(resolve => {
-      const controller = new AbortController();
+      const life = new AbortController();
       let settled = false;
-      const finish = (optionId?: string) => {
+      const finish = (answer: T) => {
         if (settled) return;
-        settled = true;
-        signal.removeEventListener('abort', abort);
-        turn.signal.removeEventListener('abort', abort);
-        controller.abort();
-        resolve(optionId !== undefined && options.some(option => option.optionId === optionId)
-          ? { outcome: { outcome: 'selected', optionId } } : cancelled());
+        settled = true; this.decisions--;
+        turn.removeEventListener('abort', abort); connection.removeEventListener('abort', abort);
+        life.abort(); resolve(answer);
       };
-      const abort = () => finish();
-      signal.addEventListener('abort', abort, { once: true });
-      turn.signal.addEventListener('abort', abort, { once: true });
-      if (signal.aborted || turn.signal.aborted) { finish(); return; }
-      try { void this.hooks.permission!(request, controller.signal).then(finish, () => finish()); }
-      catch { finish(); }
+      const abort = () => finish(cancelled);
+      turn.addEventListener('abort', abort, { once: true }); connection.addEventListener('abort', abort, { once: true });
+      if (turn.aborted || connection.aborted) { abort(); return; }
+      try { void ask(life.signal).then(finish, abort); } catch { abort(); }
     });
   }
 }

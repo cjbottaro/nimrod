@@ -25,6 +25,7 @@ interface ShellOptions {
   authoringContextGate?: Promise<void>;
   fixtureHarness?: boolean;
   secondAcp?: boolean;
+  agyMcp?: { name: string; enabled: boolean; transport: string }[];
   acpCatalog?: () => JsonRecord[];
   acpClean?: (ticket: string) => void;
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
@@ -299,6 +300,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
+      if (command === 'antigravity_mcp_servers') return options.agyMcp ?? [];
       if (command === 'antigravity_clean_available') return !!options.acpClean;
       if (command === 'preview_antigravity_deletion') {
         assert.equal(args.listed, true);
@@ -5855,6 +5857,30 @@ test('Codex MCP inspection supplements missing runtime state and checks the sele
     ]);
     assert.equal(requests.some(request => request.method === 'turn/start' || request.method === 'turn/steer'), false);
     assert.equal(prompt.value, 'Unsent');
+  } finally { f.win.close(); }
+});
+
+test('Antigravity MCP count and palette inspection share fresh CLI configuration, not inferred connections', async () => {
+  const options: ShellOptions = { windowWorkspace: '/project', runtimeAvailable: () => true,
+    acpCatalog: () => [{ cwd: '/project', sessionId: 'mcp-fixture' }],
+    appState: { 'nimrod.tabs.v1:/project': { active: 'antigravity:"mcp-fixture"', tabs: [{ kind: 'antigravity', sessionId: 'mcp-fixture' }] } },
+    agyMcp: [{ name: 'example', transport: 'stdio', enabled: true }, { name: 'offline', transport: 'http', enabled: false }] };
+  const f = await fixture(undefined, options);
+  try {
+    await f.tick(); await f.tick();
+    const button = f.element('activity').querySelector<HTMLButtonElement>('.mcp-inspector-action')!;
+    assert.equal(button.textContent, '2 MCP servers'); assert.equal(button.hidden, false);
+    button.click(); await f.tick();
+    assert.match(f.element('palette-inspection').textContent!, /Not reported/);
+    assert.match(f.element('palette-list').textContent!, /Disabled/);
+    assert.equal(f.element('palette-inspection').querySelector('button'), null);
+    const input = f.element<HTMLInputElement>('palette-input');
+    const key = (key: string) => input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    key('Escape'); await f.tick(); options.agyMcp = [];
+    f.openPalette(); input.value = 'MCP servers'; input.dispatchEvent(new f.win.Event('input')); key('Enter'); await f.tick();
+    assert.equal(button.hidden, true); assert.match(f.element('palette-status').textContent!, /No MCP servers/);
+    assert.equal(f.calls.filter(call => call.command === 'antigravity_mcp_servers').length, 3);
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt'), false);
   } finally { f.win.close(); }
 });
 

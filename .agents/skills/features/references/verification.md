@@ -2,6 +2,12 @@
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 
+## Antigravity capability coverage
+
+Linux `agy` 1.5.23: read-only `mcp list` on an empty configuration returned the explicit empty message. An isolated temporary CLI configuration with enabled HTTP and disabled stdio entries produced the NAME / TYPE / STATUS / COMMAND/URL table. No real settings changed, no server was started for inspection and no model prompt was sent. The installed handshake reported image support. Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) documents prompt steering and form questions; the [v1 elicitation schema](https://agentclientprotocol.com/protocol/v1/draft/elicitation) defines form-mode negotiation.
+
+Fixtures in `test/shell.test.ts`, `test/acp-{client,session,forms}.test.ts` and the native MCP parser cover the launcher/action, counts, empty inventory, image dispatch/echo, overlapping prompt completion, form ownership and cancellation. These fixtures were authored, not executed here. Authenticated image/steering/elicitation turns, native keyboard/focus behavior and macOS CLI output remain acceptance gaps. No live model or native-app parity claim.
+
 ## Antigravity exact-ID cleaner
 
 Read-only Linux probe of installed `agy` 1.5.23: `conversations clean --dry-run -- <full UUID>` matched **one** row containing the full UUID returned by ACP for the earlier disposable CLI conversation. Unknown UUID against an isolated empty home exited 1, empty stdout, exact not-found diagnostic on stderr. No destructive CLI invocation, model request, user-history change or app launch was used for this probe. Actual delete/CLI interoperability on Linux and macOS remains unverified.

@@ -6,7 +6,7 @@ export interface PermissionPickerUi {
   changed(delta: number): void;
   banner(count: number, review: () => void): void;
 }
-export interface PermissionChoice<T> { id: string; label: string; detail?: string; value: T; }
+export interface PermissionChoice<T> { id: string; label: string; detail?: string; value: T; validate?(): boolean; }
 interface Pending<T> {
   preview: HTMLElement;
   choices: readonly PermissionChoice<T>[];
@@ -49,7 +49,7 @@ export class PermissionPicker<T> {
     page.remaining(this.pending.length > 1 ? `${this.pending.length - 1} more` : 'Last request');
     if (this.shown === entry) return; this.shown = entry;
     page.show({ items: entry.choices.map(choice => ({ ...choice, run: () => {
-      if (!this.disposed && !entry.signal.aborted && this.ui.canPresent() && page.isCurrent() && this.pending[0] === entry) entry.finish(choice.value);
+      if (!this.disposed && !entry.signal.aborted && this.ui.canPresent() && page.isCurrent() && this.pending[0] === entry && (!choice.validate || choice.validate())) entry.finish(choice.value);
     } })) }, entry.preview);
   }
   private suspend(): void { const dismissed = this.dismissed; this.page?.cancel(); this.page = undefined; this.shown = undefined; this.dismissed = dismissed; }
