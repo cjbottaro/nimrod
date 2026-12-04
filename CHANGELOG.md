@@ -6,7 +6,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- **Claude Code** is available for temporary text sessions using the official Agent SDK and a separately installed, authenticated CLI. Initial tool support is read-only.
+- **Claude Code** uses the official Agent SDK with your installed CLI for saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect, model and permission-mode selection, usage reports and advertised custom skills.
 - **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Permission requests can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
 - **Recover draft…** copies a retained draft into a new session without sending it, including after Close when the harness cannot confirm saved history.
 
