@@ -9,6 +9,7 @@ export const INTENTIONALLY_UNBOUND_ACTIONS = [
   'new-with-harness',
   'temporary-with-harness',
   'pin',
+  'recover-draft',
   'capture-performance',
   'reload-customizations',
   'customize-nimrod',

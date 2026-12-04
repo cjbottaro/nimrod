@@ -21,6 +21,8 @@ Use this workflow for agent-owned requests that can remain pending independently
 
 Use the shared retained palette and modal helpers; [command interactions](command-interactions.md#retained-decision-interactions) owns their presentation lifecycle. No new global modal manager or universal harness decision protocol is implied.
 
+`src/permission-picker.ts` owns retained FIFO selection for Codex approvals and ACP permissions. Each adapter supplies exact choices, native outcome mapping and preview; the picker does not interpret protocol records.
+
 ## Current examples
 
 | Use case | Modal | Pending-action banner | Reopen action | Concrete semantics |

@@ -102,8 +102,8 @@ promotion, the actual dirty-record writer, restore and deletion without adding
 a namespace to the application.
 
 The application migration is now source-implemented for Pi, Copilot SDK and
-Codex. The retained configured ACP factory implements the same ports without
-adding product creation/options UI. `src/session-backend.ts` and all shell
+Codex. Antigravity implements the same ports using the shared ACP adapter and its
+own native launch, project catalog and recoverability policy. `src/session-backend.ts` and all shell
 `launchPi/launchCopilot/launchAcp` callbacks are removed. Concrete connection,
 identity, protocol ordering, title/activity projection, permission/question UI,
 history and deletion effects live in their integration modules. Pi retains its

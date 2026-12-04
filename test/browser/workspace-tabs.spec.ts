@@ -342,7 +342,7 @@ test('Resume uses Switch row layout and typography while historical preview stay
     await expect(option.locator('.session-indicator')).toHaveText('—');
     await expect(option.locator('.picker-enter-hint')).toBeVisible();
     await expect(option.locator('.session-row-badge')).toHaveCount(0);
-    await expect(option.locator('time')).toContainText('2 minutes ago');
+    await expect(option.locator('time')).toContainText('2m ·');
     await expect(option).not.toContainText('Find this hidden preview');
     await expect(option).not.toHaveAttribute('title');
     const label = option.locator('.session-row-label');

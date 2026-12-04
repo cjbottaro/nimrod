@@ -1,7 +1,7 @@
 /** Shared immutable transcript records, not a harness protocol or execution schema. */
 export interface ContentBlock {
   type: string;
-  source?: import('./card-plugin-api').CardPluginTarget;
+  source?: import('./card-plugin-api').CardSource;
   title?: string;
   kind?: string;
   native?: unknown;
@@ -37,7 +37,7 @@ export interface DisplayMessage {
   content?: string | ContentBlock[];
   toolCallId?: string;
   toolName?: string;
-  toolSource?: import('./card-plugin-api').CardPluginTarget;
+  toolSource?: import('./card-plugin-api').CardSource;
   toolTitle?: string;
   toolKind?: string;
   toolNative?: unknown;

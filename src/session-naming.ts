@@ -4,6 +4,7 @@
  * reconcile through ordered native results/events without overwriting newer names.
  */
 export interface SessionNaming {
+  supported(): boolean;
   rename(name: string): Promise<void>;
 }
 

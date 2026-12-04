@@ -1,6 +1,6 @@
 # Sessions
 
-Each session has its own conversation, draft and agent process. Switching sessions leaves background work running and preserves reading position and expanded cards. The backend is fixed for that session. The saved/temporary lifecycle below describes Pi; [SDK Copilot sessions](copilot.md) also retain sidebar entries and drafts. Generic ACP is retained internally but has no session-creation UI. Earlier Copilot integration entries are no longer restored; old stored drafts and agent history are left untouched.
+Each session has its own conversation, draft and agent process. Switching sessions leaves background work running and preserves reading position and expanded cards. The backend is fixed for that session. The saved/temporary lifecycle below describes Pi; [SDK Copilot sessions](copilot.md) also retain sidebar entries and drafts. [Antigravity](antigravity.md) uses ACP and its own saved-session catalog; there is no generic ACP profile picker. Earlier Copilot integration entries are no longer restored; old stored drafts and agent history are left untouched.
 
 ## Create a session
 
@@ -14,7 +14,7 @@ Each session has its own conversation, draft and agent process. Switching sessio
 
 Set **Settings → Interaction → Default harness** globally, or override it in Project settings. The initial default is Pi. Ordinary palette actions identify the effective harness; selecting another session never changes it. The two **with harness…** actions are initially unbound and can be assigned shortcuts in Keybindings. They replace the former harness-specific creation actions and never change your default. In each creation picker, the dot moves with the highlighted harness as you navigate with the keyboard or pointer; it indicates what will be created, not a fixed default.
 
-Pickers offer only available, ready harnesses supporting the creation type. Pi, Copilot and Codex support named creation; only Pi supports temporary creation. **New named session…** always shows the name field and an inline harness list, with the name focused first. The effective default is selected when eligible; otherwise the first eligible harness is selected with an explanation. Up/Down changes the harness while you keep typing in the name field, or Tab focuses the list for navigation. Typing does not filter the harnesses or reset your selection. Clicking a harness selects it without creating; Enter or Create accepts both inputs. Left/Right and modified editing keys stay native, and IME composition is untouched. Each invocation starts from the effective default, not the last-used harness. Cancel/Escape creates nothing.
+Pickers offer only available, ready harnesses supporting the creation type. Pi, Copilot, Claude Code and Codex support named creation; Pi and [Claude Code](claude-code.md) support temporary creation. **New named session…** always shows the name field and an inline harness list, with the name focused first. The effective default is selected when eligible; otherwise the first eligible harness is selected with an explanation. Up/Down changes the harness while you keep typing in the name field, or Tab focuses the list for navigation. Typing does not filter the harnesses or reset your selection. Clicking a harness selects it without creating; Enter or Create accepts both inputs. Left/Right and modified editing keys stay native, and IME composition is untouched. Each invocation starts from the effective default, not the last-used harness. Cancel/Escape creates nothing.
 
 Pi applies a requested name at launch. Copilot and Codex create the conversation, then immediately name it through their native APIs. Names are validated before creation; Copilot allows up to 100 characters. You can draft while naming finishes. If naming fails, the created conversation stays open with a session notice; use **Rename session…** for an explicit retry. Reload, Resume and reconnect never reapply the creation name, and no prompt is sent to name a session. Naming alone is not a guarantee of discoverable saved history, particularly for [untouched Codex threads](codex.md#history-drafts-and-close).
 
@@ -104,11 +104,11 @@ Deletion supports Pi's session-directory environment override, not arbitrary loc
 
 ## Delete several conversations
 
-Use **Delete sessions…** / **⌘/Ctrl+Shift+Backspace** to search supported saved project history, including open and closed sessions. Pi and Codex list supported top-level trees; Copilot history uses supported SDK deletion. The same [project-history discovery](#switch-or-resume) is used as Resume session.
+Use **Delete sessions…** / **⌘/Ctrl+Shift+Backspace** to search supported saved project history, including open and closed sessions. Pi and Codex list supported top-level trees; Copilot history uses supported SDK deletion; [Antigravity](antigravity.md) uses exact-ID CLI deletion. The same [project-history discovery](#switch-or-resume) is used as Resume session.
 
 Enter/click opens the integration's review above the still-visible picker without activating the session. Discovery keeps running, but new results are held until review closes so the covered list does not move. On return, newly discovered sessions appear in sorted order while the filter, highlighted session and reading position are preserved. Confirmed-deleted rows disappear in place; if the highlighted session was deleted, selection advances to its next surviving match from before review, or the previous match at the end—not a newly arrived row. Failed/retained rows stay. The picker remains open, even when empty; Refresh explicitly reloads history. Escape from the picker closes it.
 
-Pi deletion includes descendants, not just the listed row. Codex deletion includes its reviewed spawned subtree, including archived/non-interactive descendants. Copilot deletion includes only the named saved session.
+Pi deletion includes descendants, not just the listed row. Codex deletion includes its reviewed spawned subtree, including archived/non-interactive descendants. Copilot and Antigravity deletion each target one conversation.
 
 ## Drafts and recovery
 

@@ -9,8 +9,11 @@ export function pluginTargets(value: unknown): readonly CardPluginTarget[] {
 }
 export function targetSpecificity(targets: readonly CardPluginTarget[], data: Readonly<ToolCardData>): number {
   const source = data.source ?? { backend: 'pi' };
-  return Math.max(0, ...targets.map(target => target.backend !== source.backend ? 0
-    : target.agent === undefined ? 1 : target.agent === source.agent ? 2 : 0));
+  return Math.max(0, ...targets.map(target => {
+    if (target.agent !== undefined && target.agent !== source.agent) return 0;
+    const rank = target.backend === source.backend ? 3 : target.backend === source.protocol ? 1 : 0;
+    return rank && rank + Number(target.agent !== undefined);
+  }));
 }
 export function matchesTarget(targets: readonly CardPluginTarget[], data: Readonly<ToolCardData>): boolean {
   return targetSpecificity(targets, data) > 0;

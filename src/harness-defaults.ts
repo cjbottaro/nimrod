@@ -6,6 +6,10 @@ import { savedDraftScope } from './draft-scope';
 import { keyboardSubmissionMode } from './pi/composer-dom';
 import { newlineHint, sendHint } from './composer-hints';
 
+export const noNaming: import('./session-naming').SessionNaming = {
+  supported: () => false,
+  async rename() { throw new Error('This harness does not support renaming sessions.'); },
+};
 export const noInteractions: SessionInteractions = Object.freeze({ setActive() {}, dispose() {} });
 export const noProjectActions: import('./harness-contract').HarnessProject['actions'] = Object.freeze({ current: () => [] });
 export const noConfiguration = Object.freeze({ current: () => undefined });

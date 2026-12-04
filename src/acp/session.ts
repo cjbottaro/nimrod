@@ -1,12 +1,14 @@
-import type { SessionMessageInput } from '../session-message-input';
+import { DEFAULT_IMAGE_INPUT, validateMessageImages, type SessionMessageInput } from '../session-message-input';
+import { validImageContent, type ImageContent } from '../image-attachments';
 import { commandCatalog, findCommand, parseCommand, SessionCommandQueue, CommandUncertain, type SessionCommands } from '../session-commands';
 import type { ConfigurationOperation } from '../session-configuration';
 import type { TranscriptLogSink } from '../transcript-logs';
-import { AcpClient, type AcpPermissionRequest, type AcpSessionUpdate } from './client';
+import { AcpClient, type AcpPermissionRequest, type AcpFormRequest, type AcpSessionUpdate } from './client';
 import { AcpConnectionError, isRecord, type AcpPacket, type AcpRecord } from './connection';
 import type { DisplayMessage, ContentBlock } from '../conversation-model';
 import type { ConversationViewState, ConversationViewMessage } from '../conversation-view-host';
-import { formatNativeSessionStats } from '../pi/session-stats';
+import { agentSlashCommands } from './view-policy';
+import type { SlashCommand } from '../session-commands';
 import { patchTool } from './tool-state';
 import type { StatusAreaSnapshot } from '../status-area';
 import { ConfigurationDeferred, ConfigurationSuperseded, SessionConfigurationController } from '../session-configuration';
@@ -14,6 +16,9 @@ import { pickConfiguration } from '../configuration-picker';
 
 export interface AcpSessionUi {
   transcriptLog?: TranscriptLogSink;
+  backend?: string;
+  concurrentPromptSteering?: boolean;
+  form?: AcpFormRequest;
   publish(message: ConversationViewMessage): void;
   changed(): void;
   notice(message: string): void;
@@ -46,13 +51,13 @@ export class AcpSession {
   private commandSource?: readonly ConfigurationOperation[];
   state: AcpSessionState = { messages: [], busy: false, status: 'Connecting ACP…', sessionUnavailable: true,
     statusArea: { capabilities: { metrics: { label: 'ACP-reported context usage' }, information: true }, controlsLabel: 'ACP session configuration', controls: [] } };
-  commands: { name: string; description: string }[] = [];
+  commands: SlashCommand[] = [];
   options: AcpOption[] = [];
   agent?: string;
   private revision = 0;
   private sequence = 0;
   private group?: { key: string; kind: string; messageId?: string };
-  private echo?: { key: string; expected: string; seen: string };
+  private echoes = new Map<string, { key: string; expected: string; seen: string; images: ImageContent[]; echoedImages: number; overlapped: boolean }>();
   private configuring = false;
   private ended = false;
   private tools = new Map<string, AcpRecord>();
@@ -63,6 +68,7 @@ export class AcpSession {
       this.capture(typeof packet.method === 'string' ? `request.${packet.method}` : 'response', packet, this.client?.sessionId || '', '');
       return send(packet);
     }, {
+      form: ui.form,
       created: configuration => {
         ui.identified?.(text(configuration.sessionId));
         this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish();
@@ -129,7 +135,7 @@ export class AcpSession {
       }, () => this.publish([]), 'ACP');
     const session = this;
     this.slashCommands = {
-      catalog: commandCatalog(() => this.ended || this.state.sessionUnavailable ? [] : this.commands.map(command => ({ ...command, source: 'Agent' as const }))),
+      catalog: commandCatalog(() => this.ended || this.state.sessionUnavailable ? [] : this.commands),
       validate: text => this.validateCommand(text),
       invoke: ({ id, text }) => {
         const invalid = this.validateCommand(text); if (invalid) return Promise.reject(new Error(invalid));
@@ -149,8 +155,11 @@ export class AcpSession {
   }
   get canSubmit(): boolean { return !this.commandRunning && !this.state.busy && !this.configuring && !this.ended && this.client.phase === 'idle'; }
   supports(kind: 'model' | 'thinking'): boolean { return this.options.some(option => option.category === (kind === 'model' ? 'model' : 'thought_level')); }
+  private get canSteer(): boolean {
+    return this.ui.concurrentPromptSteering === true && !this.commandRunning && this.echoes.size > 0 && this.client.steerable;
+  }
   validatePrompt(value: string): string | undefined {
-    if (!this.canSubmit) return 'This ACP session is not idle. Your draft was kept.';
+    if (!this.canSubmit && !(this.canSteer && value.trim() && !value.trimStart().startsWith('/'))) return 'This ACP session is not idle. Your draft was kept.';
     if (value.trimStart().startsWith('/')) {
       const command = value.trimStart().slice(1).split(/\s/)[0];
       if (!this.commands.some(item => item.name === command)) return 'This command was not advertised by the ACP agent. Nothing was sent; your draft was kept.';
@@ -166,12 +175,12 @@ export class AcpSession {
     this.client.receive(packet);
   }
   disconnect(reason?: unknown): void { this.client.disconnect(reason); }
-  async initialize(cwd: string, sessionId?: string): Promise<void> {
+  async initialize(cwd: string, sessionId?: string, beforeNew?: () => void): Promise<void> {
     await this.deadline(this.client.initialize());
     const info = this.client.initialization?.agentInfo;
     this.agent = isRecord(info) ? text(info.name) || undefined : undefined;
     if (sessionId !== undefined) { this.state = { ...this.state, status: 'Loading saved ACP session…' }; this.publish([]); }
-    if (sessionId === undefined) await this.deadline(this.client.newSession(cwd));
+    if (sessionId === undefined) { beforeNew?.(); await this.deadline(this.client.newSession(cwd)); }
     else await this.deadline(this.client.loadSession(cwd, sessionId));
   }
   private async deadline<T>(task: Promise<T>): Promise<T> {
@@ -183,7 +192,9 @@ export class AcpSession {
     try { return await Promise.race([task, timeout]); } finally { clearTimeout(timer); }
   }
   readonly messageInput: SessionMessageInput = {
-    capabilities: () => ({ imageUnavailableReason: 'This ACP proof of concept accepts text only. No image was attached.' }),
+    capabilities: () => this.client.supportsImages && !this.ended && !this.state.busy && !this.state.sessionUnavailable
+      ? { images: DEFAULT_IMAGE_INPUT }
+      : { imageUnavailableReason: this.state.busy ? 'Send images when the ACP agent is idle.' : 'The connected ACP agent has not advertised image input.' },
     submit: ({ images, ...message }) => this.handle({ ...message, ...(images?.length ? { images } : {}), type: 'prompt' }),
   };
 
@@ -194,38 +205,47 @@ export class AcpSession {
     if (message.type !== 'prompt') return;
     const value = text(message.text), id = text(message.id);
     const invalid = this.validatePrompt(value);
-    if (invalid || !value.trim() || message.images !== undefined) { this.receipt(id, 'rejected', invalid || 'This ACP proof of concept accepts text only.'); return; }
+    const steer = message.mode === 'steer';
+    let images: ImageContent[];
+    try { images = validateMessageImages(message.images, this.messageInput.capabilities()); }
+    catch (error) { this.receipt(id, 'rejected', String(error)); return; }
+    if (invalid || (!value.trim() && !images.length) || (images.length && value.trimStart().startsWith('/'))
+      || message.mode === 'followUp' || (steer ? !this.canSteer : !this.canSubmit)) {
+      this.receipt(id, 'rejected', invalid || 'This message cannot be delivered in the current turn. Nothing was sent.'); return;
+    }
     this.group = undefined;
     const key = `acp:user:${++this.sequence}`;
-    this.echo = { key, expected: value, seen: '' };
+    if (steer) for (const echo of this.echoes.values()) echo.overlapped = true;
+    this.echoes.set(key, { key, expected: value, seen: '', images, echoedImages: 0, overlapped: steer });
     this.ui.publish({ type: 'submissionMessage', id, key });
-    this.state = { ...this.state, messages: [...this.state.messages, { key, role: 'user', content: value }], busy: true, status: 'Working…' };
+    const content = images.length ? [{ type: 'text', text: value }, ...images] : value;
+    this.state = { ...this.state, messages: [...this.state.messages, { key, role: 'user', content }], busy: true, status: 'Working…' };
     this.controls(); this.publish();
     try {
-      const reason = await this.client.prompt(value);
+      const reason = await this.client.prompt(value, images, steer);
+      this.echoes.delete(key);
       if (this.ended) return;
+      this.receipt(id, 'accepted');
+      if (this.echoes.size) return; // A prior prompt ending does not finish the steered turn.
       this.finishMessages();
       this.state = { ...this.state, busy: false, status: reason === 'cancelled' ? 'Stopped' : 'Idle' };
       this.controls(); this.publish();
       // This is turn completion, not acceptance acknowledgement. Local Send
       // effects and user preview correlation already happened before dispatch.
-      this.receipt(id, 'accepted');
       if (reason !== 'cancelled') this.ui.completed(reason === 'refusal', this.responseText());
     } catch (error) {
       const unknown = error instanceof AcpConnectionError;
       this.receipt(id, unknown ? 'unknown' : 'rejected', error instanceof Error ? error.message : String(error));
+      this.echoes.delete(key);
+      if (this.echoes.size) return;
       this.finishMessages();
       this.state = { ...this.state, busy: false, status: this.ended ? 'Disconnected' : 'Idle' };
       this.controls(); this.publish();
       if (!unknown) this.ui.completed(true);
-    } finally { this.echo = undefined; this.group = undefined; }
+    } finally { if (!this.echoes.size) this.group = undefined; }
   }
-  async selectOption(option: AcpOption, choose: (title: string, values: string[], current?: string) => Promise<string | undefined>): Promise<void> {
-    await pickConfiguration(this.configuration, this.configurationId(option), async (choices, current) => {
-      const labels = choices.map(choice => choice.detail ? `${choice.label} — ${choice.detail}` : choice.label);
-      const selected = await choose(option.name, labels, labels[choices.findIndex(choice => choice.value === current)]);
-      return choices[labels.indexOf(selected || '')]?.value;
-    });
+  async selectOption(option: AcpOption, choose: Parameters<typeof pickConfiguration>[2], valid?: () => boolean): Promise<void> {
+    await pickConfiguration(this.configuration, this.configurationId(option), choose, valid);
   }
   private async applyOption(option: AcpOption, value: string, dispatched: () => void = () => {}): Promise<void> {
     if (this.ended || this.state.sessionUnavailable) throw new Error('ACP configuration is unavailable.');
@@ -269,10 +289,22 @@ export class AcpSession {
     if (['agent_message_chunk', 'agent_thought_chunk', 'user_message_chunk'].includes(kind)) {
       if (!isRecord(update.content)) throw new Error('Invalid ACP message content');
       const content = update.content;
-      if (kind === 'user_message_chunk' && this.echo && content.type === 'text') {
-        this.echo.seen += text(content.text);
-        if (!this.echo.expected.startsWith(this.echo.seen)) this.replace(this.echo.key, { key: this.echo.key, role: 'user', content: this.echo.seen });
-        return;
+      if (kind === 'user_message_chunk' && this.echoes.size) {
+        const owners = [...this.echoes.values()];
+        if (content.type === 'text') {
+          const delta = text(content.text);
+          const matches = owners.filter(e => e.expected.startsWith(e.seen + delta));
+          const echo = owners.length === 1 && !owners[0].overlapped ? owners[0] : matches.length === 1 ? matches[0] : undefined;
+          if (echo) {
+            echo.seen += delta;
+            if (!echo.expected.startsWith(echo.seen)) this.replace(echo.key, { key: echo.key, role: 'user',
+              content: echo.images.length ? [{ type: 'text', text: echo.seen }, ...echo.images] : echo.seen });
+            return;
+          }
+        } else if (content.type === 'image') {
+          const matches = owners.filter(e => { const image = e.images[e.echoedImages]; return image && image.mimeType === content.mimeType && image.data === content.data; });
+          if (matches.length === 1) { matches[0].echoedImages++; return; }
+        }
       }
       const groupKind = `${kind}:${text(content.type)}`;
       const messageId = text(update.messageId) || undefined;
@@ -287,6 +319,9 @@ export class AcpSession {
         const value = (thought ? old?.thinking : old?.text) || '';
         const block: ContentBlock = thought ? { type: 'thinking', thinking: value + text(content.text), thinkingComplete: false } : { type: 'text', text: value + text(content.text) };
         this.replace(key, { key, role: kind === 'user_message_chunk' ? 'user' : 'assistant', content: [block] });
+      } else if (content.type === 'image') {
+        const block = validImageContent(content) ? { type: 'image', data: content.data, mimeType: content.mimeType } : { type: 'raw', text: '[Image unavailable]' };
+        this.replace(key, { key, role: kind === 'user_message_chunk' ? 'user' : 'assistant', content: [block] });
       } else this.replace(key, { key, role: kind === 'user_message_chunk' ? 'user' : 'assistant', content: [{ type: 'raw', text: stringify(content) }] });
       return;
     }
@@ -296,18 +331,25 @@ export class AcpSession {
     }
     if (kind === 'available_commands_update') {
       if (!Array.isArray(update.availableCommands)) throw new Error('Invalid ACP command list');
-      this.commands = update.availableCommands.filter(isRecord).filter(item => typeof item.name === 'string' && typeof item.description === 'string').map(item => ({ name: text(item.name), description: text(item.description) }));
+      this.commands = agentSlashCommands(update.availableCommands);
     } else if (kind === 'config_option_update') this.configure({ configOptions: update.configOptions });
     else if (kind === 'current_mode_update') { this.options = this.options.map(option => option.legacy === 'mode' || option.category === 'mode' ? { ...option, current: text(update.currentModeId) } : option); this.controls(); }
     else if (kind === 'session_info_update' && typeof update.title === 'string') this.state = { ...this.state, sessionName: update.title };
     else if (kind === 'plan') this.state = { ...this.state, statusArea: { ...this.state.statusArea, information: Array.isArray(update.entries) ? update.entries.filter(isRecord).map(entry => ({ label: 'plan', text: `${text(entry.status)} · ${text(entry.content)}` })) : [] } };
-    else if (kind === 'usage_update' && typeof update.used === 'number' && typeof update.size === 'number') this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics: formatNativeSessionStats({ context: { tokens: update.used, contextWindow: update.size, percent: update.size > 0 ? update.used / update.size * 100 : undefined } }) } };
+    else if (kind === 'usage_update' && typeof update.used === 'number' && Number.isFinite(update.used) && update.used >= 0 &&
+      typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0) {
+      const percent = Math.round(update.used / update.size * 100);
+      const cost = isRecord(update.cost) && typeof update.cost.amount === 'number' && Number.isFinite(update.cost.amount) &&
+        typeof update.cost.currency === 'string' && /^[A-Z]{3}$/.test(update.cost.currency) ? ` · ${update.cost.amount} ${update.cost.currency}` : '';
+      this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics: `Context ${percent}%${cost}`,
+        metricsTitle: `${update.used} / ${update.size} tokens${cost}` } };
+    }
     this.publish([]);
   }
   private capture(event: string, payload: unknown, sessionId: string, toolCallId: string): void {
     if (!this.ui.transcriptLog?.enabled) return;
     const info = this.client.initialization?.agentInfo;
-    this.ui.transcriptLog?.append({ source: { backend: 'acp', agent: this.agent || 'unknown',
+    this.ui.transcriptLog?.append({ source: { backend: this.ui.backend ?? 'acp', agent: this.agent || 'unknown',
       ...(isRecord(info) && typeof info.version === 'string' ? { version: info.version } : {}) }, sessionId: sessionId || `connecting:${this.captureConnectionId}`, connectionId: this.captureConnectionId, toolCallId: toolCallId || undefined, event, payload });
   }
   private updateTool(update: AcpRecord): AcpRecord {
@@ -321,7 +363,7 @@ export class AcpSession {
     const output = contentText(native.content) || (native.rawOutput === undefined ? '' : stringify(native.rawOutput));
     this.replace(key, { key, role: 'tool', toolCallId: update.toolCallId,
       toolName: text(native.name) || undefined, toolKind: text(native.kind) || 'other', toolTitle: text(native.title) || 'Tool',
-      toolSource: { backend: 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
+      toolSource: { backend: this.ui.backend ?? 'acp', protocol: 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
       toolArguments: native.rawInput, output, hasStreamingOutput: !terminal && !!output,
       ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : status === 'in_progress' ? { toolStatus: 'running' as const } : {}), isError: status === 'failed' });
     return native;

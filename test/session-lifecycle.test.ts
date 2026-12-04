@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { piSessionLifecycle, type PiSessionLifecycleOwner } from '../src/pi/session-lifecycle';
-import { acpSessionLifecycle } from '../src/acp/session-lifecycle';
 import { copilotSessionLifecycle, copilotSdkScope } from '../src/copilot/session-lifecycle';
 import { CopilotSession } from '../src/copilot/session';
-import { parseAcpProfile } from '../src/acp/profiles';
 import { PiSession } from '../src/pi/session';
 import { PiTransport } from '../src/pi/transport';
-import { ownedProcessStop, readSavedSidebarSession, type ConnectSessionOptions, type SessionLifecycle, type SessionLifecycleHost, type SessionLifecycleOwner, type SessionPersistence } from '../src/session-lifecycle';
+import { ownedProcessStop, readSavedSidebarSession, type ConnectSessionOptions, type SessionLifecycle, type SessionLifecycleHost, type SessionLifecycleOwner } from '../src/session-lifecycle';
 
 function fixture(kind: 'pi' | 'copilot') {
   const owner: PiSessionLifecycleOwner = { mode: 'saved', starting: false, ended: false };
@@ -113,23 +111,6 @@ test('token-bound cleanup deduplicates retired tokens without redirecting to a n
   release(); await Promise.all([old, concurrent]);
   await stop('old'); await stop('replacement');
   assert.deepEqual(calls, ['old', 'replacement'], 'completed work survives a token change');
-});
-
-test('ACP lifecycle needs only connection ownership; persistence consumers need no controller operations', async () => {
-  const owner: SessionLifecycleOwner = { starting: false, ended: true };
-  const backend = { profile: parseAcpProfile({ name: 'Fixture', command: '/fixture/agent', args: [] }) };
-  let stops = 0;
-  const lifecycle = acpSessionLifecycle(() => owner, backend, {
-    connect: async () => {}, stop: async () => { stops++; }, gate: () => 'ready',
-  });
-  const persistence: SessionPersistence = lifecycle;
-  assert.equal(persistence.identity, undefined);
-  assert.equal(persistence.draftScope, undefined);
-  assert.equal(lifecycle.eligibility(), 'unavailable');
-  await lifecycle.stop();
-  assert.equal(stops, 0, 'no token means no owned process to stop');
-  lifecycle.disconnect('Not connected');
-  assert.equal(persistence.key, undefined);
 });
 
 test('saved reference decoding preserves legacy Pi entries and tagged Copilot entries without mixing identities', () => {

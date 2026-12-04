@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "typecheck": "node scripts/check-harness-boundaries.mjs && tsc --noEmit",
-    "test": "npm run typecheck && tsx --test test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs",
+    "test": "npm run typecheck && tsx --test test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs test/claude-bridge.test.mjs",
     "test:browser": "playwright test",
     "verify:bundle": "tsx scripts/verify-macos-bundle.ts",
     "check:docs": "node --test test/check-docs.test.mjs && node scripts/check-docs.mjs",

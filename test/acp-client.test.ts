@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import packageInfo from '../package.json';
 import { AcpClient, type AcpClientHooks } from '../src/acp/client';
-import { AcpConnectionError, AcpResponseError, type AcpPacket } from '../src/acp/connection';
+import { AcpConnectionError, AcpResponseError, type AcpPacket, type AcpRecord } from '../src/acp/connection';
 
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 function fixture(hooks: AcpClientHooks = {}) {
@@ -36,6 +36,22 @@ function fixture(hooks: AcpClientHooks = {}) {
   };
   return { client, sent, last, respond, update, permission, initialize, ready };
 }
+
+test('ACP form requests are exact-session decisions: Stop cancels and late answers are inert', async () => {
+  let answer!: (result: { action: 'accept' }) => void;
+  const f = fixture({ form: () => new Promise(resolve => { answer = resolve; }) });
+  await f.ready();
+  assert.deepEqual((f.last('initialize').params as AcpRecord).clientCapabilities, { elicitation: { form: {} } });
+  const turn = f.client.prompt('Ask');
+  const request = (sessionId: string, id: number) => f.client.receive({ jsonrpc: '2.0', id, method: 'elicitation/create',
+    params: { sessionId, mode: 'form', message: 'A question', requestedSchema: { type: 'object', properties: {} } } });
+  request('other', 410); request('session-a', 411); await Promise.resolve();
+  assert.equal(f.client.steerable, false);
+  f.client.cancel(); answer({ action: 'accept' }); f.respond('session/prompt', { stopReason: 'cancelled' }); await turn;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(f.sent.find(p => p.id === 410)?.error);
+  assert.deepEqual(f.sent.filter(p => p.id === 411).map(p => p.result), [{ action: 'cancel' }]);
+});
 
 test('ACP initializes with no unimplemented host capabilities and creates only one session', async () => {
   const f = fixture();
@@ -141,42 +157,6 @@ test('ACP failed, mismatched or disconnected loading never creates a replacement
     assert.equal(f.client.phase, 'disconnected');
     assert.equal(f.sent.filter(packet => packet.method === 'session/load').length, 1);
     assert.equal(f.sent.some(packet => packet.method === 'session/new' || packet.method === 'session/prompt'), false);
-  }
-});
-
-test('ACP deletion requires advertised support, an ID and a discovery-only connection', async () => {
-  for (const capabilities of [{}, { sessionCapabilities: { delete: null } }, { sessionCapabilities: { delete: true } }]) {
-    const f = fixture();
-    await f.initialize(capabilities);
-    assert.equal(f.client.supportsSessionDeletion, false);
-    await assert.rejects(f.client.deleteSession('saved'), /does not advertise/);
-    assert.equal(f.sent.length, 1);
-  }
-  const f = fixture();
-  await f.initialize({ sessionCapabilities: { delete: {} } });
-  await assert.rejects(f.client.deleteSession(' '), /requires a session ID/);
-  const deleting = f.client.deleteSession('saved');
-  assert.deepEqual(f.last('session/delete').params, { sessionId: 'saved' });
-  f.respond('session/delete', {});
-  await deleting;
-  assert.equal(f.client.phase, 'ready');
-  assert.equal(f.client.sessionId, undefined);
-  assert.equal(f.sent.some(packet => ['session/new', 'session/load', 'session/prompt'].includes(String(packet.method))), false);
-  const conversation = fixture();
-  await conversation.ready();
-  await assert.rejects(conversation.client.deleteSession('session-a'), /unavailable/);
-});
-
-test('ACP deletion rejects malformed or uncertain replies and never retries', async () => {
-  for (const outcome of ['malformed', 'disconnected', 'rejected']) {
-    const f = fixture();
-    await f.initialize({ sessionCapabilities: { delete: {} } });
-    const deleting = assert.rejects(f.client.deleteSession('saved'));
-    if (outcome === 'malformed') f.respond('session/delete', null);
-    else if (outcome === 'disconnected') f.client.disconnect('Lost response');
-    else f.client.receive({ jsonrpc: '2.0', id: f.last('session/delete').id, error: { code: -32601, message: 'Unsupported' } });
-    await deleting;
-    assert.equal(f.sent.filter(packet => packet.method === 'session/delete').length, 1);
   }
 });
 

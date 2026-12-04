@@ -1,13 +1,5 @@
 # ACP infrastructure
 
-ACP is retained internally for possible future harness integrations. It is not a
-current user-facing session option. Nimrod exposes Pi and [Copilot](copilot.md).
+[Antigravity](antigravity.md) is a built-in harness that uses ACP. Choose Antigravity, not a generic ACP profile, when creating a session. Antigravity owns sign-in, configuration and saved history.
 
-**New ACP session…** and **ACP session options…** have been removed from the
-command palette, shortcut dispatcher and keybinding editor. Existing overrides
-for those action IDs remain stored but inert. Saved Copilot ACP entries are not
-restored or migrated; old stored drafts and agent-owned history are not deleted.
-
-Reusable protocol, native ownership, session/presentation adapters, generic tool
-cards and offline fixtures remain in the source. Keeping that infrastructure does
-not enable a custom-agent creation UI, saved history, Resume or deletion.
+Nimrod does not launch arbitrary ACP commands or restore old generic ACP or Copilot ACP entries. Old draft files and agent-owned history are not deleted or migrated. Tool plugins can target [the concrete harness or the ACP family](card-plugin-api.md).

@@ -1,6 +1,22 @@
 # Verification status
 
+## Claude Code SDK
+
+Source and isolated bridge fixtures cover saved create/Resume, exact-project catalog and deletion, decision replies, and sanitized MCP inspection. The fixtures have not been run for this revision. Native macOS/Linux CLI discovery, subscription-backed turns, tool/permission UI, restart and deletion on disposable sessions, and packaged installation still need acceptance. No live queries or user-session mutations were performed during development.
+
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
+
+## Antigravity capability coverage
+
+Linux `agy` 1.5.23: read-only `mcp list` on an empty configuration returned the explicit empty message. An isolated temporary CLI configuration with enabled HTTP and disabled stdio entries produced the NAME / TYPE / STATUS / COMMAND/URL table. No real settings changed, no server was started for inspection and no model prompt was sent. The installed handshake reported image support. Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) documents prompt steering and form questions; the [v1 elicitation schema](https://agentclientprotocol.com/protocol/v1/draft/elicitation) defines form-mode negotiation.
+
+Fixtures in `test/shell.test.ts`, `test/acp-{client,session,forms}.test.ts` and the native MCP parser cover the launcher/action, counts, empty inventory, image dispatch/echo, overlapping prompt completion, form ownership and cancellation. These fixtures were authored, not executed here. Authenticated image/steering/elicitation turns, native keyboard/focus behavior and macOS CLI output remain acceptance gaps. No live model or native-app parity claim.
+
+## Antigravity exact-ID cleaner
+
+Read-only Linux probe of installed `agy` 1.5.23: `conversations clean --dry-run -- <full UUID>` matched **one** row containing the full UUID returned by ACP for the earlier disposable CLI conversation. Unknown UUID against an isolated empty home exited 1, empty stdout, exact not-found diagnostic on stderr. No destructive CLI invocation, model request, user-history change or app launch was used for this probe. Actual delete/CLI interoperability on Linux and macOS remains unverified.
+
+Fixtures (authored, not executed): `test/antigravity-deletion.test.ts` covers review/cancel/failure ordering; `test/shell.test.ts` covers mounted target and sibling draft reconciliation; `src-tauri/src/antigravity/deletion_tests.rs` covers native scope, writer fencing, preview parsing, fixed CLI arguments and unknown acknowledgements. [Antigravity](antigravity.md) owns the contract.
 
 ## Text-selection contrast
 
@@ -590,7 +606,7 @@ Full validation of the shared-view extraction from **`337ff7c`**, with the fixtu
 
 The new projection test initially expected a shortened subagent label; its assertion now preserves Pi's unchanged `2 running agents` text. One full browser run failed the external TypeScript plugin local-input assertion after the card collapsed; three focused repetitions and the full rerun passed without changes to that test or production code. This remains an intermittent disclosure/timing caveat, not a claimed fix.
 
-[ACP POC](acp-harnesses.md#current-foundation) coverage includes protocol/session ordering, cancellation/permissions, target-scoped plugins/public shell-helper bundling, independent native pipe ownership and mixed Pi/ACP shell/browser behavior. Browser ACP launches execute the real offline fixture subprocess through mocked Tauri IPC; this does not establish native Tauri window/IPC or installed-agent compatibility. The ACP command's description no longer shadows Pi Resume searches; ranking and Pi lifecycle semantics are unchanged. Five stale Pi browser expectations were independently reproduced on `a3e1919` and corrected to their current contracts (settled result-processing, retained deletion review and no-Send-jump reader intent). Settings-window closing also tolerates the expected WebKit post-close keyup error only after confirmed page closure. No app launch, real Copilot/second-agent startup, paid model work or native/platform acceptance occurred.
+[ACP POC](acp-harnesses.md#historical-checkpoint) coverage includes protocol/session ordering, cancellation/permissions, target-scoped plugins/public shell-helper bundling, independent native pipe ownership and mixed Pi/ACP shell/browser behavior. Browser ACP launches execute the real offline fixture subprocess through mocked Tauri IPC; this does not establish native Tauri window/IPC or installed-agent compatibility. The ACP command's description no longer shadows Pi Resume searches; ranking and Pi lifecycle semantics are unchanged. Five stale Pi browser expectations were independently reproduced on `a3e1919` and corrected to their current contracts (settled result-processing, retained deletion review and no-Send-jump reader intent). Settings-window closing also tolerates the expected WebKit post-close keyup error only after confirmed page closure. No app launch, real Copilot/second-agent startup, paid model work or native/platform acceptance occurred.
 
 Whole-window translucency is now the only translucent mode; the area selector and sidebar-only rendering path are removed. Legacy area values are ignored without settings rewrites. Updated unit/native/shell/offline-browser fixtures are authored but unrun; the restored theme-led primary buttons and this simplification still need packaged macOS visual review, and Linux remains unverified. Earlier both-area fixture results below predate this change. See [Translucency](translucency.md).
 

@@ -4,7 +4,6 @@ use crate::{
     workspace_windows::WorkspaceWindows,
 };
 use futures_util::StreamExt;
-use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -31,7 +30,25 @@ struct StopState {
     task: Option<StopTask>,
     error: Option<String>,
 }
+/// Optional native integration hook. Requests are observed in stdin write order;
+/// replies are observed before frontend delivery. No side-channel methods are
+/// added to the ACP wire allowlist.
+pub(crate) trait WireObserver: Send + Sync {
+    fn before_write(&self, packet: &Value) -> Result<(), String>;
+    fn received(&self, packet: &Value);
+}
+type Observer = Option<Arc<dyn WireObserver>>;
+
+pub(crate) struct Program(pub Command, pub Observer);
+impl From<Command> for Program {
+    fn from(command: Command) -> Self {
+        Self(command, None)
+    }
+}
+
 struct Owned {
+    // Retain native identity until observed stop, including failed teardown.
+    _observer: Observer,
     window: String,
     cwd: PathBuf,
     writer: mpsc::Sender<Write>,
@@ -42,25 +59,16 @@ pub struct AcpHost {
     sessions: Mutex<HashMap<String, Arc<Owned>>>,
     lifecycle: Mutex<HashSet<String>>,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Config {
-    cwd: PathBuf,
-    command: String,
-    args: Vec<String>,
-    #[serde(default)]
-    env: HashMap<String, String>,
-    node: Option<PathBuf>,
-}
 impl AcpHost {
     async fn start(
         &self,
         window: &str,
         token: String,
         cwd: PathBuf,
-        mut command: Command,
+        program: impl Into<Program>,
         output: Output,
     ) -> Result<(), String> {
+        let Program(mut command, observer) = program.into();
         let closing = self.lifecycle.lock().await;
         if closing.contains(window) || closing.contains("*") {
             return Err("Project is closing".into());
@@ -92,11 +100,18 @@ impl AcpHost {
         let (writer, writes) = mpsc::channel(32);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(supervise(
-            child, stdin, stdout, stderr, writes, stopped, output,
+            child,
+            stdin,
+            stdout,
+            stderr,
+            writes,
+            stopped,
+            (output, observer.clone()),
         ));
         sessions.insert(
             token,
             Arc::new(Owned {
+                _observer: observer,
                 window: window.into(),
                 cwd,
                 writer,
@@ -216,7 +231,6 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
             | "session/new"
             | "session/load"
             | "session/list"
-            | "session/delete"
             | "session/prompt"
             | "session/set_config_option"
             | "session/set_mode"
@@ -230,12 +244,12 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
         {
             return Err("ACP session cwd must match its project".into());
         }
-        if matches!(method, "session/load" | "session/delete")
+        if method == "session/load"
             && message["params"]["sessionId"]
                 .as_str()
                 .is_none_or(|id| id.trim().is_empty())
         {
-            return Err("ACP loading/deletion requires a session ID".into());
+            return Err("ACP loading requires a session ID".into());
         }
         if method == "session/list"
             && message["params"]
@@ -251,36 +265,33 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn validate_config(config: &Config) -> Result<(), String> {
-    if config.command.is_empty()
-        || config.command.len() > 4096
-        || config.command.contains('\0')
-        || config.args.len() > 128
-        || config
-            .args
-            .iter()
-            .any(|arg| arg.len() > 8192 || arg.contains('\0'))
-        || config.env.len() > 64
-        || config.env.iter().any(|(key, value)| {
-            key.is_empty()
-                || key.contains(['=', '\0'])
-                || key.len() > 128
-                || value.len() > 8192
-                || value.contains('\0')
-        })
-    {
-        return Err("Invalid ACP launch configuration".into());
-    }
-    Ok(())
-}
-#[tauri::command]
-pub async fn start_acp(
-    app: tauri::AppHandle,
-    window: tauri::Window,
-    host: tauri::State<'_, AcpHost>,
-    config: Config,
+/// Internal launch boundary. Only curated native commands construct the child command.
+pub(crate) async fn launch(
+    app: &tauri::AppHandle,
+    window: &tauri::Window,
+    host: &AcpHost,
+    cwd: &Path,
     token: String,
+    program: Program,
     on_event: Channel<Packet>,
+) -> Result<PathBuf, String> {
+    let cwd = validate_launch(app, window, &token, cwd)?;
+    host.start(
+        window.label(),
+        token,
+        cwd.clone(),
+        program,
+        Output::channel(on_event),
+    )
+    .await?;
+    Ok(cwd)
+}
+
+fn validate_launch(
+    app: &tauri::AppHandle,
+    window: &tauri::Window,
+    token: &str,
+    cwd: &Path,
 ) -> Result<PathBuf, String> {
     if app
         .state::<crate::ExitState>()
@@ -292,11 +303,7 @@ pub async fn start_acp(
     if token.is_empty() || token.len() > 128 {
         return Err("Invalid ACP token".into());
     }
-    validate_config(&config)?;
-    let cwd = config
-        .cwd
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
+    let cwd = cwd.canonicalize().map_err(|error| error.to_string())?;
     if !cwd.is_dir()
         || app
             .state::<WorkspaceWindows>()
@@ -308,62 +315,9 @@ pub async fn start_acp(
     {
         return Err("ACP launch requires this window's canonical project directory".into());
     }
-    let executable = if Path::new(&config.command).is_absolute() {
-        PathBuf::from(&config.command)
-    } else if let Some(path) = config.env.get("PATH") {
-        which::which_in(&config.command, Some(path), &cwd)
-            .map_err(|_| "ACP executable not found on the configured PATH".to_string())?
-    } else {
-        crate::find_program(&config.command)
-            .ok_or("ACP executable not found; configure its absolute path")?
-    };
-    if !executable.is_file() {
-        return Err("ACP executable does not exist".into());
-    }
-    #[cfg(windows)]
-    if executable
-        .extension()
-        .is_some_and(|extension| extension == "cmd" || extension == "bat")
-    {
-        return Err("Use the agent's executable or node.exe plus its JS entry point, not a Windows command wrapper".into());
-    }
-    let mut command = Command::new(&executable);
-    command.args(&config.args).envs(&config.env);
-    let mut paths = Vec::new();
-    // Native ACP agents do not require Node. Enrich PATH when a configured
-    // Node is available, without turning Pi's runtime into an ACP prerequisite.
-    let node_parent = config
-        .node
-        .as_ref()
-        .and_then(|node| crate::executable(node).ok())
-        .and_then(|node| node.parent().map(Path::to_path_buf));
-    if let Some(parent) = node_parent {
-        paths.push(parent);
-    }
-    if let Some(parent) = executable.parent() {
-        paths.push(parent.to_path_buf());
-    }
-    let inherited_path = std::env::var_os("PATH").unwrap_or_default();
-    let search_path = config
-        .env
-        .get("PATH")
-        .map(std::ffi::OsStr::new)
-        .unwrap_or(inherited_path.as_os_str());
-    paths.extend(std::env::split_paths(search_path));
-    command.env(
-        "PATH",
-        std::env::join_paths(paths).map_err(|error| error.to_string())?,
-    );
-    host.start(
-        window.label(),
-        token,
-        cwd.clone(),
-        command,
-        Output::channel(on_event),
-    )
-    .await?;
     Ok(cwd)
 }
+
 #[tauri::command]
 pub async fn write_acp(
     host: tauri::State<'_, AcpHost>,
@@ -390,8 +344,9 @@ async fn supervise(
     stderr: tokio::process::ChildStderr,
     writes: mpsc::Receiver<Write>,
     mut stop: oneshot::Receiver<()>,
-    output: Output,
+    delivery: (Output, Observer),
 ) -> Result<(), String> {
+    let (output, observer) = delivery;
     let mut records = FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_RECORD));
     let mut errors = FramedRead::new(stderr, LinesCodec::new_with_max_length(64 * 1024));
     let mut stderr_open = true;
@@ -401,7 +356,7 @@ async fn supervise(
         // stdin write must not suspend stdout/stderr draining or owned Stop.
         // Leaving this scope drops stdin and rejects all unfinished writes;
         // no detached writer can outlive the observed child shutdown.
-        let writer = write_records(stdin, writes);
+        let writer = write_records(stdin, writes, observer.as_deref());
         tokio::pin!(writer);
         loop {
             tokio::select! {
@@ -411,6 +366,7 @@ async fn supervise(
                     Some(Ok(line)) if line.trim().is_empty() => {},
                     Some(Ok(line)) => match serde_json::from_str::<Value>(&line) {
                         Ok(value) if value.is_object() && value["jsonrpc"] == "2.0" => {
+                            if let Some(observer) = &observer { observer.received(&value); }
                             tokio::select! {
                                 _ = &mut stop => break "ACP session stopped by Nimrod".to_owned(),
                                 result = output.send(Packet::Rpc { value }) => if result.is_err() { break "ACP frontend disconnected".into(); },
@@ -441,8 +397,15 @@ async fn supervise(
 async fn write_records(
     mut stdin: tokio::process::ChildStdin,
     mut writes: mpsc::Receiver<Write>,
+    observer: Option<&dyn WireObserver>,
 ) -> String {
     while let Some((message, reply)) = writes.recv().await {
+        if let Some(observer) = observer
+            && let Err(error) = observer.before_write(&message)
+        {
+            let _ = reply.send(Err(error));
+            continue;
+        }
         let mut bytes = serde_json::to_vec(&message).expect("JSON Value serializes");
         bytes.push(b'\n');
         let result = match timeout(Duration::from_secs(5), stdin.write_all(&bytes)).await {
@@ -460,11 +423,10 @@ async fn write_records(
 }
 
 async fn terminate(child: &mut Child) -> Result<(), String> {
-    if child
-        .try_wait()
-        .map_err(|error| error.to_string())?
-        .is_some()
-    {
+    // stdin was closed by the supervisor. Give the CLI a brief chance to
+    // release its own resources before signalling the owned process.
+    if let Ok(status) = timeout(Duration::from_millis(500), child.wait()).await {
+        status.map_err(|error| error.to_string())?;
         return Ok(());
     }
     #[cfg(unix)]
@@ -506,7 +468,7 @@ mod tests {
         );
         assert!(
             validate_message(
-                &json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{}}),
+                &json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{"sessionId":"saved-id"}}),
                 cwd
             )
             .is_err()
@@ -527,9 +489,8 @@ mod tests {
     #[test]
     fn listing_requires_the_owned_project_and_a_valid_cursor() {
         let cwd = Path::new("/fixture/project");
-        let list = |params: Value| {
-            json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":params})
-        };
+        let list =
+            |params: Value| json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":params});
         assert!(validate_message(&list(json!({"cwd":"/fixture/project"})), cwd).is_ok());
         assert!(
             validate_message(
@@ -541,30 +502,14 @@ mod tests {
         assert!(validate_message(&list(json!({"cwd":"/other"})), cwd).is_err());
         assert!(validate_message(&list(json!({})), cwd).is_err());
         for cursor in [Value::Null, json!(""), json!(42)] {
-            assert!(validate_message(
-                &list(json!({"cwd":"/fixture/project","cursor":cursor})),
-                cwd
-            )
-            .is_err());
+            assert!(
+                validate_message(
+                    &list(json!({"cwd":"/fixture/project","cursor":cursor})),
+                    cwd
+                )
+                .is_err()
+            );
         }
-    }
-    #[test]
-    fn deletion_requires_an_explicit_saved_identity_and_request_id() {
-        let cwd = Path::new("/fixture/project");
-        let delete = |id: Value| {
-            json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{"sessionId":id}})
-        };
-        assert!(validate_message(&delete(json!("saved-id")), cwd).is_ok());
-        for id in [Value::Null, json!(""), json!(" "), json!(42)] {
-            assert!(validate_message(&delete(id), cwd).is_err());
-        }
-        assert!(
-            validate_message(
-                &json!({"jsonrpc":"2.0","method":"session/delete","params":{"sessionId":"saved-id"}}),
-                cwd
-            )
-            .is_err()
-        );
     }
     #[cfg(unix)]
     #[tokio::test]

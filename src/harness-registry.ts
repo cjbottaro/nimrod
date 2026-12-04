@@ -24,7 +24,7 @@ export function registerHarnessMetadata(registrations: readonly HarnessRegistrat
 
 export class HarnessRegistry {
   readonly projects: readonly HarnessProject[];
-  constructor(registrations: readonly HarnessRegistration[], private readonly host: HarnessProjectHost, readonly primaryId: string, private readonly nativeInitializers: readonly (() => Promise<void>)[] = []) {
+  constructor(registrations: readonly HarnessRegistration[], private readonly host: HarnessProjectHost, readonly primaryId: string) {
     registerHarnessMetadata(registrations);
     const ids = new Set<string>();
     this.projects = registrations.map(registration => {
@@ -112,7 +112,6 @@ export class HarnessRegistry {
     await Promise.all(this.projects.map(project => project.availability.discover().catch(error => {
       this.host.notice({ id: `harness-discovery:${project.id}`, operation: `Find ${project.label} runtime`, message: String(error) });
     })));
-    for (const initialize of this.nativeInitializers) void Promise.resolve().then(initialize).catch(error => this.host.notice({ id: 'native-initialization', operation: 'Initialize native owners', message: String(error) }));
     // Preserve the primary/native host's blocking boot contract. Other owners
     // report source-local failures themselves and do not gate the application.
     for (const project of this.projects.filter(project => project.initialization.blocking)) await project.initialization.run();

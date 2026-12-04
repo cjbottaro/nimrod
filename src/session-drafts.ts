@@ -71,7 +71,10 @@ export class SessionDrafts {
   }
   select(key: string, copyFrom?: string): unknown {
     this.active = key;
-    if (copyFrom) this.drafts[key] = this.drafts[copyFrom];
+    if (copyFrom) {
+      const { recoverableAfterClose: _marker, ...composer } = record(this.drafts[copyFrom]);
+      this.write(composer);
+    }
     return this.read();
   }
   bind(path: string): void {
@@ -103,12 +106,21 @@ export class SessionDrafts {
     this.changed?.(key, null);
     if (!this.changed) this.flush();
   }
+  /** Keep the original scope for exact Resume. The marker exposes a copy to
+   * explicit recovery even if the harness never lists the closed session. */
+  setRecoveryAfterClose(unknown: boolean): void {
+    if (!isSavedDraftScope(this.active) || !this.read()) return;
+    const { recoverableAfterClose, ...composer } = record(this.read());
+    if (unknown === (recoverableAfterClose === true)) return;
+    this.write(unknown ? { ...composer, recoverableAfterClose: true } : composer);
+  }
   recoverable(): { key: string; label: string }[] {
     return Object.entries(this.drafts).flatMap(([key, value]) => {
-      if (key !== 'legacy' && !key.startsWith('unassigned:')) return [];
+      const closed = record(value).recoverableAfterClose === true;
+      if (!closed && key !== 'legacy' && !key.startsWith('unassigned:')) return [];
       const state = restoreComposerState(value);
       const text = state.draft || state.recovered[0]?.text || (state.attachments?.length ? 'Image draft' : '');
-      const label = key === 'legacy' ? 'Previous PoC draft' : 'Unassigned session draft';
+      const label = closed ? 'Closed session draft' : key === 'legacy' ? 'Previous PoC draft' : 'Unassigned session draft';
       return text ? [{ key, label: `${label}: ${text.slice(0, 100)}` }] : [];
     });
   }

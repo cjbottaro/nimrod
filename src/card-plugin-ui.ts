@@ -31,7 +31,7 @@ export function defineToolPlugin(id: string, tools: readonly string[], present: 
 }
 /** Protocol-category adapter; tool names and categories remain separate. */
 export function defineKindPlugin(id: string, kinds: readonly string[], present: (data: Readonly<ToolCardData>) => CardPresentation): CardPlugin {
-  return Object.assign(definePresentationPlugin<ToolCardData>({ id, supports: data => data.source?.backend === 'acp' && kinds.includes(data.kind || 'other'), mount: () => ({ update: present, dispose() {} }) }), { kinds, targets: [{ backend: 'acp' as const }] });
+  return Object.assign(definePresentationPlugin<ToolCardData>({ id, supports: data => (data.source?.protocol === 'acp' || data.source?.backend === 'acp') && kinds.includes(data.kind || 'other'), mount: () => ({ update: present, dispose() {} }) }), { kinds, targets: [{ backend: 'acp' as const }] });
 }
 export function rawToolPresentation(block: Readonly<ToolCardData>): CardPresentation {
   const sections: CardPresentation['sections'][number][] = [];

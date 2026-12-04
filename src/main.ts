@@ -193,7 +193,8 @@ function syncPopouts(): void {
   if (!workspace) return;
   popouts.sync(tabs.map(tab => {
     const identity = tab.lifecycle.identity;
-    return identity && 'kind' in identity ? { runtimeId: tab.id, pi: null, named: identity }
+    // Restored identities can also carry sidebar metadata. Send only the native owner fields.
+    return identity && 'kind' in identity ? { runtimeId: tab.id, pi: null, named: { kind: identity.kind, sessionId: identity.sessionId } }
       : { runtimeId: tab.id, pi: tab.integration.references.file() ?? null };
   }), presentation.current?.id ?? null);
 }
@@ -383,7 +384,13 @@ window.addEventListener('unload', () => {
 }, { once: true });
 
 function recoverableDrafts(): { key: string; label: string }[] {
-  return drafts.recoverable().filter(o => !tabs.some(t => o.key === `unassigned:${t.id}` || o.key === `temporary:${workspace}:${t.id}`));
+  return drafts.recoverable().filter(o => !tabs.some(t => o.key === t.lifecycle.draftScope || o.key === `unassigned:${t.id}` || o.key === `temporary:${workspace}:${t.id}`));
+}
+function canRecoverDraft(): boolean {
+  return !!workspace && !!creationChoices(harnesses.projects, 'saved').length && !!recoverableDrafts().length;
+}
+function supportsRename(tab: Tab): boolean {
+  return tab.project.availability.available() && tab.integration.naming.supported();
 }
 function controls(): void {
   welcome.hidden = !ready || !!workspace;
@@ -399,7 +406,7 @@ function controls(): void {
   for (const id of ['workspace-new', 'start-pi', 'sidebar-new']) required(id).title = `New session · ${defaultLabel}`;
   cwd.readOnly = !!workspace;
   required('resume-last').hidden = !primaryProject.availability.available() || !lastSession();
-  required('recover-draft').hidden = !creationChoices(harnesses.projects, 'saved').length || !recoverableDrafts().length;
+  required('recover-draft').hidden = !canRecoverDraft();
   required('session-sidebar').hidden = !workspace || !sidebarVisible;
   sidebarResize.refresh();
   projectActions.sidebar.setAttribute('aria-expanded', String(!!workspace && sidebarVisible));
@@ -454,7 +461,7 @@ async function showSessionContextMenu(tab: Tab, position: { x: number; y: number
   await sessionContextMenu.show({
     valid: () => !unloading && tabs.includes(tab) && !settings.isOpen && !document.querySelector('dialog[open]'),
     pin: { label: pinned ? 'Pin session' : 'Unpin session', enabled: canPin(tab), run: () => runSessionRowAction(tab, 'pin', pinned) },
-    rename: { label: 'Rename session…', visible: tab.project.availability.available(), enabled: canClose(tab) && !blocked(tab), run: () => runSessionRowAction(tab, 'rename') },
+    rename: { label: 'Rename session…', visible: supportsRename(tab), enabled: canClose(tab) && !blocked(tab), run: () => runSessionRowAction(tab, 'rename') },
     close: { label: 'Close session', enabled: canClose(tab), run: () => runSessionRowAction(tab, 'close') },
     notes: { label: 'Session notes…', enabled: canBrowseNotes(tab), run: () => showSessionNotes(tab) },
     delete: { label: tabDeletion(tab)?.label || 'Delete session…', visible: tab.project.availability.available(), enabled: deletable(tab), run: () => runSessionRowAction(tab, 'delete') },
@@ -728,6 +735,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     { id: 'capture-performance', label: 'Capture performance report', detail: settingsSurface.performancePath ? `Last report: ${settingsSurface.performancePath}` : 'Save recent timing data and copy its path; enable in global Settings → Diagnostics first.', run: () => capturePerformance(true) },
     { id: 'reload-customizations', label: 'Reload customizations', detail: 'Reload layout, Project bar and card plugins without restarting agents', keywords: actionDefinition('reload-customizations').keywords, run: async () => { await reloadCustomizations(); } },
     { id: 'select-theme', label: 'Select theme…', detail: 'Preview bundled VS Code themes and saved imports', next: true, run: () => pickTheme() },
+    ...(canRecoverDraft() ? [{ id: 'recover-draft', label: 'Recover draft…', detail: 'Copy a retained draft into a new session without sending it', run: recoverDraft }] : []),
     { id: 'resume', label: 'Resume session…', detail: 'Open a saved conversation in this project', next: true, run: () => palette.sessions() },
     { id: 'delete-sessions', label: 'Delete sessions…', detail: 'Repeatedly review and delete supported saved sessions in this project', next: true, run: () => palette.deleteSessions() },
     ...creationActions().filter(action => creationChoices(harnesses.projects, action.kind).length).map(action => ({
@@ -746,7 +754,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(active && tabDeletion(active)?.available() ? [{
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
-    ...(active && active.project.availability.available() ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
+    ...(active && supportsRename(active) ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
     ...(active ? [
       { id: 'pin', label: active.pinned ? 'Unpin session' : 'Pin session', detail: 'Keep this session above unpinned sessions in the sidebar', run: () => runSessionRowAction(active, 'pin') },
       { id: 'close', label: 'Close session', detail: 'Stop its agent and remove it from the sidebar; saved history stays', run: () => runSessionRowAction(active, 'close') },
@@ -1303,7 +1311,7 @@ async function openSavedReference(reference: SavedSessionIdentity, title = 'Sess
 }
 const renamingSessions = new WeakSet<Tab>();
 async function renameSession(tab: Tab): Promise<void> {
-  if (!tab.project.availability.available()) return;
+  if (!supportsRename(tab)) return;
   if (!canClose(tab) || blocked(tab) || renamingSessions.has(tab)) return;
   renamingSessions.add(tab);
   const token = tab.token;
@@ -1443,7 +1451,11 @@ async function closeTab(tab: Tab, deletingUnsaved = false): Promise<void> {
       else { detachTab(tab); tab.drafts.discard(); }
       try { tab.integration.retention.forget(); } catch (error) { persistenceError(error); }
       await nativeDrafts?.flush();
-    } else detachTab(tab);
+    } else {
+      tab.drafts.setRecoveryAfterClose(retention === 'unknown');
+      await nativeDrafts?.flush();
+      detachTab(tab);
+    }
   } catch (e) { tab.closing = false; showNotice(tab, `Could not stop ${tab.lifecycle.label}: ${e}`); updateTab(tab); }
 }
 async function pickWorkspace(): Promise<void> {
@@ -1458,12 +1470,14 @@ required('start-temporary').addEventListener('click', () => void newSession('tem
 required('browse').addEventListener('click', () => void pickWorkspace());
 required('enter-workspace').addEventListener('click', () => void openWorkspace(cwd.value.trim()));
 required('resume-last').addEventListener('click', () => { const last = lastSession(); if (last) void (async () => { if (workspace !== last.project && !await openWorkspace(last.project)) return; await openSavedReference(last.reference); })().catch(failure => { error.textContent = String(failure); }); });
-required('recover-draft').addEventListener('click', () => {
+async function recoverDraft(): Promise<void> {
+  if (!canRecoverDraft()) return;
   const options = recoverableDrafts();
-  void dialogs.choose('Recover draft into a new session (never sent automatically)', options.map((o, i) => `${i + 1}. ${o.label}`)).then(choice => {
-    const index = choice ? Number.parseInt(choice, 10) - 1 : -1; if (options[index]) return newSession('saved', options[index].key);
+  await dialogs.choose('Recover draft into a new session (never sent automatically)', options.map((o, i) => `${i + 1}. ${o.label}`)).then(choice => {
+    const index = choice ? Number.parseInt(choice, 10) - 1 : -1; if (options[index] && recoverableDrafts().some(entry => entry.key === options[index].key)) return newSession('saved', options[index].key);
   });
-});
+}
+required('recover-draft').addEventListener('click', () => void recoverDraft());
 projectActions.reload.addEventListener('click', () => { if (presentation.current) void reloadSession(presentation.current); });
 projectActions.delete.addEventListener('click', () => { if (presentation.current) void runSessionRowAction(presentation.current, 'delete'); });
 projectActions.sidebar.addEventListener('click', () => { sidebarVisible = !sidebarVisible; save('nimrod.sidebar.visible', sidebarVisible); controls(); });
@@ -1529,7 +1543,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
       if (canPin(presentation.current)) contributed.add('pin');
       if (canBrowseNotes(presentation.current)) contributed.add('session-notes');
       if (!customizationAvailability(presentation.current)) contributed.add('customize-nimrod');
-      if (presentation.current.project.availability.available() && canClose(presentation.current) && !blocked(presentation.current)) contributed.add('rename');
+      if (supportsRename(presentation.current) && canClose(presentation.current) && !blocked(presentation.current)) contributed.add('rename');
       if (reloadable(presentation.current)) contributed.add('reload');
       if (tabDeletion(presentation.current)?.available()) contributed.add('delete');
     }
@@ -1545,6 +1559,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     // Static integration metadata is bindable before capabilities are ready,
     // but an absent live contribution is unavailable, not an enabled no-op.
     if (id.startsWith('harness-') && actionDefinition(id).context === 'project') return false;
+    if (id === 'recover-draft') return canRecoverDraft();
     if (id === 'capture-performance') return preferences.performanceEnabled() && !settingsSurface.capturingPerformance;
     if (actionDefinition(id).context === 'session' && !['pin', 'close', 'delete', 'reload', 'rename', 'session-notes'].includes(id)) return !!presentation.current && sessionActions(presentation.current).some(action => action.id === id);
     return true;
@@ -1559,6 +1574,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     switch (id) {
       case 'open-recent-project': return palette.projects();
       case 'new': return newSession();
+      case 'recover-draft': return recoverDraft();
       case 'temporary': return newSession('temporary');
       case 'delete': return presentation.current ? runSessionRowAction(presentation.current, 'delete') : undefined;
       case 'rename': return presentation.current ? runSessionRowAction(presentation.current, 'rename') : undefined;

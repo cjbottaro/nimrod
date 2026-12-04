@@ -32,7 +32,7 @@ export async function chooseSetting(page: Page, id: string, value: string) {
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { tool?: 'edit'; enforceCsp?: boolean; acpAgentName?: 'Copilot'; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const result = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' }, plugins: [{ name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
@@ -112,7 +112,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       return text;
     }
     if (command === 'pi_runtime_available' || command === 'copilot_runtime_available') return true;
-    if (command === 'codex_runtime_available') return false;
+    if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available') return false;
     if (command === 'runtime_defaults') return { cwd: process.cwd(), node: 'node', pi: 'pi' };
     if (command === 'take_project_picker_request') return false;
     if (command === 'list_projects') return (preferences.value.state['nimrod.workspaces.v1'] as string[] || []).map(cwd => ({ cwd, open: cwd === process.cwd() }));
@@ -156,23 +156,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       child.stdin.write(JSON.stringify(args.message) + '\n'); return;
     }
     if (command === 'stop_copilot') { await stopChildren(typeof args.token === 'string' ? args.token : undefined); return 'sdk-generation'; }
-    if (command === 'start_acp') {
-      const token = String(args.token);
-      if (children.has(token)) throw new Error('Duplicate offline ACP token');
-      const child = spawn(process.execPath, ['test/fixtures/acp-agent.mjs'], { cwd: process.cwd(), env: { ...process.env, NIMROD_ACP_FIXTURE_AGENT: fixtureOptions?.acpAgentName || 'fixture-agent' }, stdio: ['pipe', 'pipe', 'pipe'] });
-      children.set(token, child);
-      createInterface({ input: child.stdout }).on('line', line => send(token, { kind: 'rpc', value: JSON.parse(line) }));
-      child.stderr.on('data', chunk => errors.push(String(chunk)));
-      child.on('error', error => errors.push(String(error)));
-      child.on('exit', () => send(token, { kind: 'disconnected', message: 'Offline ACP fixture ended' }));
-      return process.cwd();
-    }
-    if (command === 'write_acp') {
-      const child = children.get(String(args.token));
-      if (!child?.stdin.writable) throw new Error('No writable ACP fixture');
-      child.stdin.write(JSON.stringify(args.message) + '\n'); return;
-    }
-    if (command === 'stop_acp') { await stopChildren(typeof args.token === 'string' ? args.token : undefined); return; }
+    if (command === 'stop_acp') return; // Antigravity is unavailable in the browser fixture.
     if (command === 'start_pi') {
       const token = String(args.token);
       if ((args.config as JsonRecord)?.mode !== (typingOptions?.persistent ? 'saved' : 'temporary') || children.has(token)) throw new Error('Only independent offline fixture processes are allowed');
@@ -213,7 +197,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
         if (command === 'plugin:event|listen' && args.event === 'nimrod-session-deletion') state.__fixtureDeletionReceive = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') state.__fixtureNotificationClick = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|unlisten') state.__fixturePreferenceReceive = undefined;
-        if (command === 'start_pi' || command === 'start_acp') {
+        if (command === 'start_pi') {
           state.__fixtureChannels[String(args.token)] = args.onEvent as { onmessage(packet: Packet): void };
           return state.__fixtureHost(command, { config: args.config, token: args.token });
         }
@@ -253,7 +237,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     });
     await target.exposeFunction('__fixtureHost', async (command: string, args: JsonRecord) => {
       if (command === 'plugin:window|close') { await target.close(); await page.bringToFront(); return; }
-      if (['start_pi', 'stop_pi', 'write_pi', 'start_acp', 'stop_acp', 'write_acp', 'start_copilot', 'stop_copilot', 'write_copilot', 'drafts_load', 'sync_popout_sessions', 'load_personal_card_plugins'].includes(command)) throw new Error('Global Settings must not initialize project services');
+      if (['start_pi', 'stop_pi', 'write_pi', 'start_antigravity', 'stop_acp', 'write_acp', 'start_copilot', 'stop_copilot', 'write_copilot', 'drafts_load', 'sync_popout_sessions', 'load_personal_card_plugins'].includes(command)) throw new Error('Global Settings must not initialize project services');
       const result = await projectHost(command, args);
       return command === 'scoped_preferences_snapshot' ? globalSnapshot(result as PreferencesSnapshot) : result;
     });

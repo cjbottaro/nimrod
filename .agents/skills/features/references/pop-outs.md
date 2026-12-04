@@ -34,7 +34,7 @@ Every capture is an immutable session note. Captures deduplicate per session/con
   window cycling while remaining focusable by click; ⌘W still closes the reference.
   Frameless/custom chrome was discussed and deferred; do not implement it as part
   of unrelated maintenance.
-- Nimrod owns notes and window state. Harnesses own conversations. A saved note owner is exact Pi file/ID or the integration's namespaced saved identity under the registered project. This is not evidence or a promise that the harness can restore its history.
+- Nimrod owns notes and window state. Harnesses own conversations. A saved note owner is exact Pi file/ID or the integration's namespaced saved identity under the registered project. The native sync payload projects a namespaced owner to `{ kind, sessionId }`; never forward the restored sidebar record with its name, recency or pin metadata. This is not evidence or a promise that the harness can restore its history.
 
 ## File map
 

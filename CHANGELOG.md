@@ -7,6 +7,9 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 ### Added
 
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.
+- **Claude Code** uses the official Agent SDK with your installed CLI for saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect, model and permission-mode selection, usage reports and advertised custom skills.
+- **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Antigravity also exposes its configured MCP servers in the Status area and command palette, supports advertised image input and text steering, and presents ACP form questions for review. Permission requests and questions can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
+- **Recover draft…** copies a retained draft into a new session without sending it, including after Close when the harness cannot confirm saved history.
 
 - The MCP inspector offers server-specific **Connect / Reconnect** in Copilot, **Reconnect** in Pi, and **Check connection** in Codex. Selecting a row does not run the action. The inspector updates from harness-reported status rather than assuming a successful request means the server is live.
 
@@ -27,7 +30,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Linux developers can set `NIMROD_BUILD_DISTROBOX` in a gitignored `mise.local.toml` to have `mise run build` automatically use their chosen Distrobox. Builds already inside that container run directly; native Linux and macOS defaults are unchanged.
 
-- **Default harness** in global and Project settings controls new sessions (initially Pi). New normal and temporary **with harness…** actions choose a harness for one session without changing the default, replacing harness-specific creation commands. **New named session…** always combines the name field and an inline harness picker in one modal, with Up/Down changing the harness without leaving the name field; its existing shortcut stays unchanged and the separate named-picker action is removed. The effective default—not the last-used harness—is preselected when eligible, and creation-picker dots move with keyboard/pointer selection rather than staying on that default; configuration dots still mark the applied value; choices reflect adapter capabilities, and unavailable or unsupported defaults ask for an explicit choice rather than silently switching. Existing shortcuts, conversations, Resume and Reload remain unchanged. Named creation now supports Pi, Copilot and Codex: Pi applies names at launch, while Copilot/Codex create then issue one native rename without blocking drafting. Adapter validation—including Copilot's 100-character limit—runs before creation. Naming failures retain the created conversation with a session notice for explicit retry; Resume/Reload/reconnect never replay the name. Temporary creation remains Pi-only; native acceptance is pending.
+- **Default harness** in global and Project settings controls new sessions (initially Pi). New normal and temporary **with harness…** actions choose a harness for one session without changing the default, replacing harness-specific creation commands. **New named session…** always combines the name field and an inline harness picker in one modal, with Up/Down changing the harness without leaving the name field; its existing shortcut stays unchanged and the separate named-picker action is removed. The effective default—not the last-used harness—is preselected when eligible, and creation-picker dots move with keyboard/pointer selection rather than staying on that default; configuration dots still mark the applied value; choices reflect adapter capabilities, and unavailable or unsupported defaults ask for an explicit choice rather than silently switching. Existing shortcuts, conversations, Resume and Reload remain unchanged. Named creation now supports Pi, Copilot and Codex: Pi applies names at launch, while Copilot/Codex create then issue one native rename without blocking drafting. Adapter validation—including Copilot's 100-character limit—runs before creation. Naming failures retain the created conversation with a session notice for explicit retry; Resume/Reload/reconnect never replay the name. Native acceptance is pending.
 
 - `mise run setup` installs the pinned toolchain, npm dependencies and the local `nimrod` terminal launcher in one command, without building or launching the app. Existing unrelated commands and shell configuration are left untouched.
 
@@ -75,6 +78,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Public card-plugin presentation/shell-output helpers, explicit harness/agent targeting and mount-time applicability, preserving legacy plugins as Pi-only by default.
 
 ### Changed
+
+- The Session sidebar and session pickers show compact relative times such as `26m`, `3h`, and `60d`, while keeping **Just now** for the first minute.
 
 - Open the read-only **MCP servers…** inspector for Pi, Codex and Copilot from the command palette, a configurable shortcut or the inline Status area count. The count is hidden when zero or unknown. Reopen the inspector for a fresh snapshot; there is no Refresh button or help footer on populated results. `/mcp` is no longer a Nimrod composer command; other slash commands and completion stay available.
 
@@ -143,6 +148,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Restoring saved sessions no longer triggers repeated **Reference windows** errors from sidebar metadata being sent with the session identity.
 - Codex sessions can reconnect when the daemon still reports an error from a previous turn. Reconnect opens the original thread without replaying the failed prompt.
 - The Codex MCP inspector uses the same status report as the TUI’s `/mcp` when the detailed inventory omits a server’s runtime state, while keeping tools and resources visible.
 - Copilot sessions no longer disconnect on open because the MCP count request includes the standard diagnostics flag. The inspector shows **Unknown** instead of labeling enabled servers `not_configured` when the snapshot does not establish their connection state.

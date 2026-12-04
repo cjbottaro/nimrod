@@ -25,6 +25,10 @@ interface ShellOptions {
   authoringContextError?: string;
   authoringContextGate?: Promise<void>;
   fixtureHarness?: boolean;
+  secondAcp?: boolean;
+  agyMcp?: { name: string; enabled: boolean; transport: string }[];
+  acpCatalog?: () => JsonRecord[];
+  acpClean?: (ticket: string) => void;
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
   fixtureProjectActions?: boolean;
   platform?: string;
@@ -59,7 +63,7 @@ interface ShellOptions {
   appearanceApply?: (args: JsonRecord, fail: (payload: { request: string; message: string }) => void) => Promise<void>;
   titlebarGate?: Promise<void>;
   runtimeDefaultsGate?: Promise<void>;
-  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex') => boolean;
+  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex' | 'antigravity') => boolean;
   storage?: Record<string, unknown>;
   nativeDrafts?: Record<string, unknown>;
   draftFlushError?: string;
@@ -114,7 +118,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const bundle = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' },
     plugins: [{ name: 'raw-fixture', setup(build) {
-      if (options.fixtureHarness) {
+      if (options.fixtureHarness || options.secondAcp) {
         build.onResolve({ filter: /^\.\/bundled-harnesses$/ }, () => ({ path: 'offline-harness-composition', namespace: 'fixture-harness' }));
         build.onLoad({ filter: /.*/, namespace: 'fixture-harness' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: [
           `import { HarnessRegistry, registerHarnessMetadata } from ${JSON.stringify(path.resolve('src/harness-registry.ts'))};`,
@@ -123,7 +127,12 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           `import { noProjectActions } from ${JSON.stringify(path.resolve('src/harness-defaults.ts'))};`,
           `const fixture = ${options.fixtureProjectActions === false ? '{ ...fixtureHarness, create: host => ({ ...fixtureHarness.create(host), actions: noProjectActions }) }' : 'fixtureHarness'};`,
           `const retentionFixture = ${options.fixtureRetention ? `{ ...fixture, create: host => { const project = fixture.create(host); return { ...project, create: (host, request) => ({ ...project.create(host, request), retention: { async check() { return ${JSON.stringify(options.fixtureRetention)}; }, forget() {} } }) }; } }` : 'fixture'};`,
-          'export const bundledHarnesses = [piHarness, retentionFixture]; const registrations = bundledHarnesses; registerHarnessMetadata(registrations);',
+          ...(options.secondAcp ? [
+            `import { antigravityHarness } from ${JSON.stringify(path.resolve('src/antigravity/integration.ts'))};`,
+            `import { secondAcpHarness } from ${JSON.stringify(path.resolve('test/fixtures/second-acp-harness.ts'))};`,
+            'export const bundledHarnesses = [piHarness, antigravityHarness, secondAcpHarness];',
+          ] : ['export const bundledHarnesses = [piHarness, retentionFixture];']),
+          'const registrations = bundledHarnesses; registerHarnessMetadata(registrations);',
           'export function createBundledHarnessRegistry(host) { return new HarnessRegistry(registrations, host, "pi"); }',
         ].join('\n') }));
       }
@@ -292,6 +301,15 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
+      if (command === 'antigravity_mcp_servers') return options.agyMcp ?? [];
+      if (command === 'antigravity_clean_available') return !!options.acpClean;
+      if (command === 'preview_antigravity_deletion') {
+        assert.equal(args.listed, true);
+        return { ticket: 'ticket:' + args.sessionId, requiresCatalog: true };
+      }
+      if (command === 'delete_antigravity_session') return options.acpClean!(String(args.ticket));
+      if (command === 'release_antigravity_deletion') return;
+      if (command === 'antigravity_runtime_available') return options.runtimeAvailable?.('antigravity') ?? false;
       if (command === 'runtime_defaults') { await options.runtimeDefaultsGate; return { cwd: '/project', pi: 'pi', node: 'node', home: options.homeDirectory }; }
       if (command === 'window_workspace') {
         await options.windowWorkspaceGate;
@@ -311,9 +329,9 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const error = options.stopError?.(); if (error) throw new Error(error);
         await options.stopGate;
       }
-      if (command === 'start_acp') {
+      if (command === 'start_antigravity' || command === 'start_second_fixture') {
         acpSessions.set(String(args.token), { channel: args.onEvent as typeof channel });
-        return (args.config as JsonRecord).cwd;
+        return args.cwd;
       }
       if (command === 'start_copilot') {
         if (options.copilotStartError) throw new Error(options.copilotStartError);
@@ -424,12 +442,21 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         send({ kind: 'result', id: request.id, result: request.method === 'list' ? (options.copilotHistory || []).filter(session => (session.context as JsonRecord)?.workingDirectory === workspace && session.isRemote === false) : result ?? null });
         return;
       }
-      if (command === 'stop_acp') { if (options.acpCleanupError) throw new Error(options.acpCleanupError); acpSessions.delete(String(args.token)); return; }
+      if (command === 'stop_acp') {
+        if (options.acpCleanupError) throw new Error(options.acpCleanupError);
+        if (typeof args.token === 'string') acpSessions.delete(args.token); else acpSessions.clear();
+        return;
+      }
       if (command === 'write_acp') {
         const target = acpSessions.get(String(args.token)); assert.ok(target);
         const request = args.message as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { jsonrpc: '2.0', ...value } });
-        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: {} } });
+        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } });
+        else if (request.method === 'session/list') send({ id: request.id, result: { sessions: options.acpCatalog?.() ?? [] } });
+        else if (request.method === 'session/load') {
+          target.sessionId = String((request.params as JsonRecord).sessionId);
+          send({ id: request.id, result: {} });
+        }
         else if (request.method === 'session/new') {
           target.sessionId = 'acp-fixture';
           send({ id: request.id, result: { sessionId: 'acp-fixture', configOptions: [] } });
@@ -775,7 +802,7 @@ test('startup discovery silently omits missing harness actions and history until
     installed = true;
     f.win.dispatchEvent(new f.win.Event('focus'));
     f.element<HTMLButtonElement>('palette-refresh').click(); await f.tick(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 3);
+    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 4);
     assert.equal(f.calls.some(call => call.command === 'start_codex' || call.command === 'start_copilot'), false);
     f.element<HTMLDialogElement>('command-palette').close(); await f.tick(); f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New Codex|New Copilot/);
@@ -1321,7 +1348,84 @@ test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches',
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
     f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New ACP session/);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
+  } finally { f.win.close(); }
+});
+
+test('two ACP registrations restore only the selected row, isolate tokens and recover an unlisted draft', async () => {
+  let listed = true;
+  const scope = 'antigravity:"agy-saved"';
+  const f = await fixture(undefined, { windowWorkspace: '/project', secondAcp: true, runtimeAvailable: () => true,
+    acpCatalog: () => listed ? [{ cwd: '/project', sessionId: 'agy-saved' }] : [],
+    nativeDrafts: { [scope]: { draft: 'Keep my draft' } },
+    appState: { 'nimrod.tabs.v1:/project': { active: scope, tabs: [
+      { kind: 'antigravity', sessionId: 'agy-saved', name: 'First' }, { kind: 'second-acp', sessionId: 'known', name: 'Second' },
+    ] } },
+  });
+  const targets = () => [...f.acpSessions.values()].map(peer => peer.sessionId).filter(Boolean);
+  try {
+    await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['agy-saved']);
+    assert.equal(f.calls.filter(call => call.command === 'stop_acp' && !call.args.token).length, 1);
+    assert.equal(f.calls.some(call => call.command === 'start_second_fixture'), false);
+    assert.equal((await f.rowMenu(f.rows()[0])).rename.hidden, true);
+    f.rows()[1].click(); await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['agy-saved', 'known']);
+    listed = false;
+    (await f.rowMenu(f.rows()[0])).close.click(); await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['known']);
+    assert.equal(f.saved().drafts[scope].draft, 'Keep my draft');
+    assert.equal(f.saved().drafts[scope].recoverableAfterClose, true);
+    f.openPalette();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="recover-draft"]')!.click();
+    await f.confirm();
+    assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Keep my draft');
+    assert.equal(f.saved().drafts[scope].draft, 'Keep my draft', 'recovery does not steal the exact Resume draft');
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt' ||
+      (call.args.message as JsonRecord)?.type === 'prompt'), false);
+  } finally { f.win.close(); }
+});
+
+test('Antigravity row Delete uses the shared review and removes only the confirmed session draft', async () => {
+  const id = '01234567-89ab-4cde-8123-456789abcdef', scope = `antigravity:"${id}"`;
+  let deleted = 0;
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true,
+    acpCatalog: () => deleted ? [] : [{ cwd: '/project', sessionId: id }],
+    acpClean(ticket) { assert.equal(ticket, 'ticket:' + id); deleted++; },
+    nativeDrafts: { [scope]: { draft: 'Reviewed' }, 'unassigned:sibling': { draft: 'Keep' } },
+    appState: { 'nimrod.tabs.v1:/project': { active: scope, tabs: [{ kind: 'antigravity', sessionId: id, name: 'Target' }] } },
+  });
+  try {
+    await f.tick(); await f.tick();
+    const writer = [...f.acpSessions].find(([,peer]) => peer.sessionId === id)![0];
+    const remove = (await f.rowMenu(f.rows()[0])).delete;
+    assert.equal(remove.disabled, false); remove.click(); await f.tick(); await f.tick();
+    assert.equal(deleted, 0); assert.ok(f.acpSessions.has(writer));
+    f.element<HTMLButtonElement>('deletion-confirm').click(); await f.tick(); await f.tick();
+    assert.equal(deleted, 1); assert.equal(f.rows().length, 0);
+    assert.equal(f.saved().drafts[scope], undefined);
+    assert.equal(f.saved().drafts['unassigned:sibling'].draft, 'Keep');
+    const stop = f.calls.findIndex(call => call.command === 'stop_acp' && call.args.token === writer);
+    assert.ok(stop >= 0 && stop < f.calls.findIndex(call => call.command === 'delete_antigravity_session'));
+  } finally { f.win.close(); }
+});
+
+test('the Harness picker launches the fixed Antigravity transport when agy is available', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true });
+  try {
+    f.openPalette();
+    const input = f.element<HTMLInputElement>('palette-input');
+    input.value = 'New session with harness'; input.dispatchEvent(new f.win.Event('input'));
+    input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="antigravity"]')!.click();
+    await f.tick(); await f.tick();
+    const start = f.calls.find(call => call.command === 'start_antigravity')!;
+    assert.equal(start.args.cwd, '/project');
+    assert.equal(start.args.config, undefined);
+    assert.ok(f.calls.some(call => call.command === 'write_acp' && (call.args.message as JsonRecord).method === 'session/new'));
+    assert.equal(f.calls.some(call => call.command === 'start_pi'), false);
+    assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
   } finally { f.win.close(); }
 });
 
@@ -1338,7 +1442,7 @@ test('Copilot SDK coexists with Pi without changing its draft, default backend o
     f.element('palette-list').querySelector<HTMLElement>('[data-key="copilot-sdk"]')!.click(); await f.tick(); await f.tick();
     assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
     assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'one discovery process plus one conversation');
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
     assert.equal(f.element('mode-badge').textContent, 'Copilot');
     const copilotRoot = f.win.document.querySelector('.session-view:not([hidden])')!;
     const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.value = 'Copilot request'; prompt.dispatchEvent(new f.win.Event('input'));
@@ -1481,10 +1585,9 @@ test('retired Copilot ACP records never launch, restore rows or alias SDK drafts
     assert.match(f.rows()[0].textContent!, /Current Copilot/);
     assert.doesNotMatch(f.rows()[0].textContent!, /ACP|SDK/);
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Current draft');
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
     assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'the valid fallback selection reconnects when the persisted target is retired');
     assert.equal(f.calls.some(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'connect'), true);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
     assert.equal(f.saved().drafts[legacyScope].draft, 'Retired draft');
     assert.equal(f.saved().drafts[sdkScope].draft, 'Current draft');
   } finally { f.win.close(); }
@@ -1593,7 +1696,7 @@ test('Resume cannot reuse an open Pi file with a different saved identity', asyn
     assert.equal(f.rows().length, 1);
     assert.equal(prompt.value, 'Keep original draft');
     assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false, 'Pi-only projects need no Copilot discovery process');
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false, 'Pi-only projects do not launch Antigravity');
   } finally { f.win.close(); }
 });
 
@@ -2807,7 +2910,7 @@ test('new sessions use creation time, Send updates recency immediately and timer
     const timestamp = rows[0].querySelector('time')!, node = timestamp;
     const calls = f.calls.length, state = JSON.stringify(f.preferences.value.state), selected = rows[0].getAttribute('aria-current');
     now += 120_000; refresh[0]();
-    assert.match(timestamp.textContent!, /^2 minutes ago · /); assert.equal(rows[0].querySelector('time'), node);
+    assert.match(timestamp.textContent!, /^2m · /); assert.equal(rows[0].querySelector('time'), node);
     assert.deepEqual(order(), [rows[1], rows[0]]); assert.equal(rows[0].getAttribute('aria-current'), selected);
     assert.equal(f.win.document.activeElement, prompt); assert.equal(prompt.value, 'Keep newer draft');
     assert.equal(f.calls.length, calls); assert.equal(JSON.stringify(f.preferences.value.state), state);
@@ -5775,6 +5878,30 @@ test('Codex MCP inspection supplements missing runtime state and checks the sele
   } finally { f.win.close(); }
 });
 
+test('Antigravity MCP count and palette inspection share fresh CLI configuration, not inferred connections', async () => {
+  const options: ShellOptions = { windowWorkspace: '/project', runtimeAvailable: () => true,
+    acpCatalog: () => [{ cwd: '/project', sessionId: 'mcp-fixture' }],
+    appState: { 'nimrod.tabs.v1:/project': { active: 'antigravity:"mcp-fixture"', tabs: [{ kind: 'antigravity', sessionId: 'mcp-fixture' }] } },
+    agyMcp: [{ name: 'example', transport: 'stdio', enabled: true }, { name: 'offline', transport: 'http', enabled: false }] };
+  const f = await fixture(undefined, options);
+  try {
+    await f.tick(); await f.tick();
+    const button = f.element('activity').querySelector<HTMLButtonElement>('.mcp-inspector-action')!;
+    assert.equal(button.textContent, '2 MCP servers'); assert.equal(button.hidden, false);
+    button.click(); await f.tick();
+    assert.match(f.element('palette-inspection').textContent!, /Not reported/);
+    assert.match(f.element('palette-list').textContent!, /Disabled/);
+    assert.equal(f.element('palette-inspection').querySelector('button'), null);
+    const input = f.element<HTMLInputElement>('palette-input');
+    const key = (key: string) => input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    key('Escape'); await f.tick(); options.agyMcp = [];
+    f.openPalette(); input.value = 'MCP servers'; input.dispatchEvent(new f.win.Event('input')); key('Enter'); await f.tick();
+    assert.equal(button.hidden, true); assert.match(f.element('palette-status').textContent!, /No MCP servers/);
+    assert.equal(f.calls.filter(call => call.command === 'antigravity_mcp_servers').length, 3);
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt'), false);
+  } finally { f.win.close(); }
+});
+
 test('Copilot MCP inspection rereads on reopen, labels reported states and hides an empty count', async () => {
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
@@ -6136,6 +6263,20 @@ test('the session notes browser searches captures and opens or deletes only the 
     const deleted = f.calls.find(c => c.command === 'delete_session_note')!.args;
     assert.equal(deleted.session, session); assert.equal(deleted.id, 'one');
     assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 1);
+  } finally { f.win.close(); }
+});
+
+test('restored namespaced sessions sync only native owner fields, not saved sidebar metadata', async () => {
+  const kinds = ['antigravity', 'codex', 'copilot-sdk'];
+  const tabs = kinds.map(kind => ({ kind, sessionId: 'same-id', name: kind, lastUsed: 123, pinned: true }));
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => false,
+    appState: { 'nimrod.tabs.v1:/project': { tabs, active: 'antigravity:"same-id"' } } });
+  try {
+    await f.tick();
+    const sync = f.calls.filter(call => call.command === 'sync_popout_sessions').at(-1)!.args;
+    const bindings = JSON.parse(JSON.stringify(sync.sessions)) as { runtimeId: string; named: unknown }[];
+    assert.deepEqual(bindings.map(binding => binding.named), kinds.map(kind => ({ kind, sessionId: 'same-id' })));
+    assert.equal(sync.active, bindings[0].runtimeId);
   } finally { f.win.close(); }
 });
 

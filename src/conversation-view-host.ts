@@ -1,4 +1,4 @@
-import type { CardPluginContext, ToolCardData, CardPluginTarget } from './card-plugin-api';
+import type { CardPluginContext, ToolCardData, CardSource } from './card-plugin-api';
 import type { ComposerKeyboardEvent, KeyboardSubmissionMode } from './pi/composer-dom';
 import type { SlashCommand } from './pi/slash-completion';
 import type { SteeringStatus } from './pi/steering-transcript';
@@ -53,7 +53,7 @@ export interface ConversationViewHost {
   commands?: import('./session-commands').SessionCommands;
   performance?: import('./performance-diagnostics').PerformanceProbe;
   /** Owning registration supplies the source for generic items that omit one. Legacy callers default to Pi. */
-  readonly cardSource?: Readonly<CardPluginTarget>;
+  readonly cardSource?: Readonly<CardSource>;
   cardRenderer?: (data: Readonly<import('./card-plugin-api').ToolCardData>) => import('./pi/tool-card').ToolCardRenderer;
   cardActions?: Pick<CardPluginContext, 'copy' | 'openLink'> & { popOutCode(text: string, language: string): Promise<void> };
   attachments?: import('./image-attachments').AttachmentHost;
@@ -128,7 +128,7 @@ export interface RenderMessage {
   content?: unknown | RenderBlock[];
   toolCallId?: string;
   toolName?: string;
-  toolSource?: CardPluginTarget;
+  toolSource?: CardSource;
   toolTitle?: string;
   toolKind?: string;
   toolNative?: unknown;

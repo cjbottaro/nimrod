@@ -43,7 +43,7 @@ One canonical directory per window with independently owned sessions. New is per
 | `index.html` | Project bar: sidebar toggle, identity, mode, icon-only Reload session, Settings |
 | `src/main.ts` | Mounted sessions, lifecycle transitions, first-save identity, per-token native IPC, palette commands, drafts |
 | `src/session-lifecycle.ts` | Shared persistence/connection contract, saved-reference decoding and token-scoped stop deduplication |
-| `src/pi/session-lifecycle.ts`, `src/copilot/session-lifecycle.ts`, `src/acp/session-lifecycle.ts` | Concrete implementations of saved identity/scope, state/eligibility and connect/stop/disconnect operations |
+| `src/pi/session-lifecycle.ts`, `src/copilot/session-lifecycle.ts`, `src/acp/integration.ts` | Concrete implementations of saved identity/scope, state/eligibility and connect/stop/disconnect operations |
 | `src/command-palette.ts` | Cmd/Ctrl+Shift+P, modal navigation, asynchronous pickers, name step and focus restoration |
 | `src/pi/session.ts` | Pi startup/history/identity, authoritative RPC semantics and disconnect handling |
 | `src/pi/transport.ts` | Ordered response callbacks, uncertain acknowledgements, disconnected transport invalidation |
@@ -131,7 +131,7 @@ The shell applies the navigation plan through `activate`, retaining mounted rend
 
 **Reload session** reopens the selected saved conversation with a fresh integration connection/controller, through the Project bar icon, palette or `primary+r`. It never reloads the webview and is distinct from Pi's `/reload` resource command. See the [user guide](../../../../docs/sessions.md#reload-session).
 
-`SessionReload` in `src/session-reload.ts` is a required `HarnessSession.reload` port, forwarded by the registry and consumed by the actual shell controls/dispatcher. It supplies live `available()/reason()`, detail/confirmation, `needsConfirmation(inputPending)` and `run()`. There is no optional slot, supported-false union or shared unsupported default. A new product harness must implement exact-identity reload; temporarily unavailable states need a concrete reason. The dormant ACP adapter explicitly refuses because its saved-identity/Resume path does not exist; this is not a product capability.
+`SessionReload` in `src/session-reload.ts` is a required `HarnessSession.reload` port, forwarded by the registry and consumed by the actual shell controls/dispatcher. It supplies live `available()/reason()`, detail/confirmation, `needsConfirmation(inputPending)` and `run()`. There is no optional slot, supported-false union or shared unsupported default. A new product harness must implement exact-identity reload; temporarily unavailable states need a concrete reason. [Antigravity](antigravity.md) requires catalog confirmation before replacing its connection and uses ACP load for transcript replay.
 
 Shared `reloadSession(tab)`:
 

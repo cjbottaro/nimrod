@@ -226,7 +226,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
       needsConfirmation: inputPending => inputPending || !!backend.session && !owner.ended && snapshot().destructiveBusy,
       async run() { if (!owner.file?.exists || owner.mode === 'temporary') throw new Error('Reload requires saved Pi history'); await lifecycle.stop(); inspection.cancel(); effects.retire(); effects.publish({ type: 'sessionDisconnected' }); lifecycle.disconnect('Session reloaded'); owner.ended = true; await lifecycle.connect({ acceptedAction: true }); } },
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
-    naming: { async rename(name) {
+    naming: { supported: () => true, async rename(name) {
       if (lifecycle.connection !== 'connected' || !backend.session || backend.session.state.sessionUnavailable) throw new Error('Resume this Pi session before renaming it.');
       await backend.session.rename(sessionName(name));
     } },
