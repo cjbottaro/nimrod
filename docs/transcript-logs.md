@@ -4,7 +4,7 @@ Enable **Transcript debug logs** in **Global Settings → Diagnostics** to captu
 
 ## What is recorded
 
-Pi (including extension tools), Codex and built-in Copilot logs include full prompts, responses, reasoning, tools, streaming fragments, errors, usage/configuration events, requests/replies, permission/question traffic and session UI actions. History delivered during normal connection/Resume or refresh is marked separately. Dormant ACP infrastructure uses the same logger. Unsent drafts, DOM snapshots and OS-wide activity are not collected; already-mounted conversation content is not backfilled.
+Pi (including extension tools), Codex and built-in Copilot logs include full prompts, responses, reasoning, tools, streaming fragments, errors, usage/configuration events, requests/replies, permission/question traffic and session UI actions. History delivered during normal connection/Resume or refresh is marked separately. Antigravity uses the same logger for ACP activity. Unsent drafts, DOM snapshots and OS-wide activity are not collected; already-mounted conversation content is not backfilled.
 
 **Logs can contain secrets, image bytes and other full conversation content.** They are neither redacted nor uploaded. Performance diagnostics are separate timing-only reports.
 

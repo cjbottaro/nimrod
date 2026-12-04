@@ -61,11 +61,6 @@ export class AcpClient {
   /** Preserves agent-specific capabilities/configuration without claiming support. */
   get initialization(): AcpRecord | undefined { return this.initialized; }
   get sessionConfiguration(): AcpRecord | undefined { return this.created; }
-  get supportsSessionDeletion(): boolean {
-    const capabilities = this.initialized?.agentCapabilities;
-    const sessions = isRecord(capabilities) ? capabilities.sessionCapabilities : undefined;
-    return isRecord(sessions) && isRecord(sessions.delete);
-  }
   get supportsSessionListing(): boolean {
     const capabilities = this.initialized?.agentCapabilities;
     const sessions = isRecord(capabilities) ? capabilities.sessionCapabilities : undefined;
@@ -174,16 +169,6 @@ export class AcpClient {
     });
     if (!page) throw new Error('ACP session list response was not applied');
     return page;
-  }
-
-  /** Project history validates membership; this connection must not own a conversation. */
-  async deleteSession(sessionId: string): Promise<void> {
-    this.requirePhase('ready');
-    if (!sessionId.trim()) throw new Error('ACP deletion requires a session ID');
-    if (!this.supportsSessionDeletion) throw new Error('This ACP agent does not advertise session deletion.');
-    await this.connection.request('session/delete', { sessionId }, value => {
-      if (!isRecord(value)) throw new Error('Invalid ACP session deletion response');
-    });
   }
 
   async prompt(text: string): Promise<string> {

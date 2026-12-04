@@ -610,7 +610,6 @@ fn main() {
             start_pi,
             acp::antigravity_runtime_available,
             acp::start_antigravity,
-            acp::start_acp,
             acp::write_acp,
             acp::stop_acp,
             copilot::start_copilot,

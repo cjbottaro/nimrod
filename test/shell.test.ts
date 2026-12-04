@@ -311,9 +311,9 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const error = options.stopError?.(); if (error) throw new Error(error);
         await options.stopGate;
       }
-      if (command === 'start_acp' || command === 'start_antigravity') {
+      if (command === 'start_antigravity') {
         acpSessions.set(String(args.token), { channel: args.onEvent as typeof channel });
-        return command === 'start_antigravity' ? args.cwd : (args.config as JsonRecord).cwd;
+        return args.cwd;
       }
       if (command === 'start_copilot') {
         if (options.copilotStartError) throw new Error(options.copilotStartError);
@@ -421,7 +421,11 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         send({ kind: 'result', id: request.id, result: request.method === 'list' ? (options.copilotHistory || []).filter(session => (session.context as JsonRecord)?.workingDirectory === workspace && session.isRemote === false) : result ?? null });
         return;
       }
-      if (command === 'stop_acp') { if (options.acpCleanupError) throw new Error(options.acpCleanupError); acpSessions.delete(String(args.token)); return; }
+      if (command === 'stop_acp') {
+        if (options.acpCleanupError) throw new Error(options.acpCleanupError);
+        if (typeof args.token === 'string') acpSessions.delete(args.token); else acpSessions.clear();
+        return;
+      }
       if (command === 'write_acp') {
         const target = acpSessions.get(String(args.token)); assert.ok(target);
         const request = args.message as JsonRecord;
@@ -1304,7 +1308,7 @@ test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches',
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
     f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New ACP session/);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
   } finally { f.win.close(); }
 });
 
@@ -1322,7 +1326,7 @@ test('the Harness picker launches the fixed Antigravity transport when agy is av
     assert.equal(start.args.cwd, '/project');
     assert.equal(start.args.config, undefined);
     assert.ok(f.calls.some(call => call.command === 'write_acp' && (call.args.message as JsonRecord).method === 'session/new'));
-    assert.equal(f.calls.some(call => ['start_pi', 'start_acp'].includes(call.command)), false);
+    assert.equal(f.calls.some(call => call.command === 'start_pi'), false);
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
   } finally { f.win.close(); }
 });
@@ -1340,7 +1344,7 @@ test('Copilot SDK coexists with Pi without changing its draft, default backend o
     f.element('palette-list').querySelector<HTMLElement>('[data-key="copilot-sdk"]')!.click(); await f.tick(); await f.tick();
     assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
     assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'one discovery process plus one conversation');
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
     assert.equal(f.element('mode-badge').textContent, 'Copilot');
     const copilotRoot = f.win.document.querySelector('.session-view:not([hidden])')!;
     const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.value = 'Copilot request'; prompt.dispatchEvent(new f.win.Event('input'));
@@ -1483,10 +1487,9 @@ test('retired Copilot ACP records never launch, restore rows or alias SDK drafts
     assert.match(f.rows()[0].textContent!, /Current Copilot/);
     assert.doesNotMatch(f.rows()[0].textContent!, /ACP|SDK/);
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Current draft');
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
     assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'the valid fallback selection reconnects when the persisted target is retired');
     assert.equal(f.calls.some(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'connect'), true);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false);
     assert.equal(f.saved().drafts[legacyScope].draft, 'Retired draft');
     assert.equal(f.saved().drafts[sdkScope].draft, 'Current draft');
   } finally { f.win.close(); }
@@ -1595,7 +1598,7 @@ test('Resume cannot reuse an open Pi file with a different saved identity', asyn
     assert.equal(f.rows().length, 1);
     assert.equal(prompt.value, 'Keep original draft');
     assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
-    assert.equal(f.calls.some(call => call.command === 'start_acp'), false, 'Pi-only projects need no Copilot discovery process');
+    assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false, 'Pi-only projects do not launch Antigravity');
   } finally { f.win.close(); }
 });
 

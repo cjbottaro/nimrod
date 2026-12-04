@@ -57,7 +57,7 @@ test('offline SDK bridge uses the shared shell for optimistic send, permissions,
     await page.locator(visible('send')).click();
     await expect(page.locator(visible('send'))).toHaveAttribute('aria-label', 'Send message');
     await expect(page.locator(visible('prompt'))).toHaveValue('Keep newer draft');
-    expect(demo.calls.some(call => call.command === 'start_acp')).toBe(false);
+    expect(demo.calls.some(call => call.command === 'start_antigravity')).toBe(false);
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

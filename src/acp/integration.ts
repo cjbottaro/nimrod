@@ -1,55 +1,30 @@
-import { invoke } from '@tauri-apps/api/core';
 import { AcpSession, type AcpOption } from './session';
-import type { AcpProfile } from './profiles';
-import { acpSessionLifecycle } from './session-lifecycle';
 import { acpInteraction, acpSessionActions } from './view-policy';
 import { renderPermissionDetails } from './tool-state';
 import type { AcpPermissionRequest } from './client';
-import { acpToolPlugin } from './card-plugins';
-import { defineHarness } from '../harness-registry';
-import { configurationActions, noProjectActions, noHistory, noDeletion, noReferences, noSavedSessions, savedClose } from '../harness-defaults';
+import { configurationActions, noReferences, savedClose } from '../harness-defaults';
 import { conversationPort } from '../harness-conversation';
 import { bindSessionCommands } from '../session-commands';
-import { ownedProcessStop, type SavedSessionIdentity, type ConnectSessionOptions } from '../session-lifecycle';
+import { ownedProcessStop, sessionConnectionState, type SessionLifecycle, type SavedSessionIdentity, type ConnectSessionOptions } from '../session-lifecycle';
 import { savedDraftScope } from '../draft-scope';
-import { nativeAcpTransport, type AcpTransport } from './native-transport';
+import type { AcpTransport } from './native-transport';
 import type { SessionRetention } from '../session-retention';
 import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
 import type { HarnessActionMetadata, HarnessSession, SessionRequest } from '../harness-contract';
 
-/** Retained adapter factory, not a product creation/profile UI. */
-export function createAcpHarness(profile: AcpProfile) {
-  const creation = { defaultMode: 'saved', modes: ['saved'] as const, named: false, title: `${profile.name} session` } satisfies import('../harness-contract').HarnessCreation;
-  return defineHarness({ creation, cards: () => acpToolPlugin, id: 'acp', label: profile.name, actions: [{ id: 'harness-acp-options', label: 'ACP session options…', detail: 'Configuration selectors advertised by this ACP agent', context: 'session' }], create(project: HarnessProjectHost) {
-    let ready = false;
-    return { id: 'acp', label: profile.name,
-      creation, actions: noProjectActions,
-      availability: { async discover() {}, available: () => true },
-      initialization: { blocking: false, ready: () => ready, async run() { try { await invoke('stop_acp'); if (project.current()) { ready = true; project.changed(); } }
-        catch (error) { project.notice({ id: 'acp-startup', operation: 'Clean up agents', message: String(error) }); } } },
-      saved: noSavedSessions('ACP Resume is not exposed; its drafts are memory-only'),
-      history: noHistory(), deletion: noDeletion, create: (host: HarnessSessionHost, request: SessionRequest) => createAcpSession(host, request, project, {
-        label: profile.name, ready: () => ready, profile,
-        transport: nativeAcpTransport((token, onEvent) => invoke('start_acp', { token, onEvent,
-          config: { cwd: host.project, command: profile.command, args: profile.args, env: profile.env, node: project.runtime().node } })),
-      }), dispose() {},
-    };
-  } });
-}
-type AcpSessionAdapter = {
+/** App policy inputs, not inferred from ACP wire capabilities or an arbitrary executable profile. */
+interface AcpSessionAdapter {
   label: string;
   ready(): boolean;
   transport: AcpTransport;
   optionsAction?: HarnessActionMetadata;
-} & (
-  | { profile: AcpProfile; saved?: never }
-  | { profile?: never; saved: { kind: string; retention(id: string): ReturnType<SessionRetention['check']> } }
-);
+  saved: { kind: string; retention(id: string): ReturnType<SessionRetention['check']> };
+}
 
 export function createAcpSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, adapter: AcpSessionAdapter): HarnessSession {
   const { label, ready, transport, saved, optionsAction } = adapter;
   const { ownership: owner, lifetime, effects } = host;
-  const backend = { profile: adapter.profile ?? { name: label }, session: undefined as AcpSession | undefined };
+  const backend: { session?: AcpSession } = {};
   let reference: SavedSessionIdentity | undefined = request.mode === 'resume' ? request.reference : undefined;
   let attemptedCreation = false, retiring = false;
   let signature = '', sequence = 0, cancelOption: (() => void) | undefined;
@@ -59,21 +34,24 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     await transport.stop(token);
   });
   const gate = () => ready() && !project.deletionPending() && !lifetime.deleting() ? 'ready' : 'blocked';
-  const base = acpSessionLifecycle(() => owner, backend, { connect, stop: stopToken, gate });
-  const lifecycle = saved ? {
-    ...base,
-    get connection() { return base.connection; },
+  const scope = () => reference && savedDraftScope(saved.kind, reference.sessionId);
+  const lifecycle: SessionLifecycle = {
+    label,
+    get connection() { return sessionConnectionState(owner, !!backend.session && !backend.session.state.sessionUnavailable); },
     get identity() { return reference; },
-    get key() { return reference && savedDraftScope(saved.kind, reference.sessionId); },
-    get draftScope() { return this.key; },
-    eligibility: () => attemptedCreation && !reference ? 'unavailable' as const : gate(),
-  } : base;
+    get key() { return scope(); },
+    get draftScope() { return scope(); },
+    eligibility: () => attemptedCreation && !reference ? 'unavailable' : gate(),
+    connect: (options = {}) => connect(options),
+    async stop() { if (owner.token) await stopToken(owner.token); },
+    disconnect: reason => backend.session?.disconnect(reason),
+  };
   const allowed = (options: ConnectSessionOptions) => gate() === 'ready' && lifetime.current() && lifetime.available(options) && (!lifetime.reloading() || options.acceptedAction);
   async function connect(options: ConnectSessionOptions, verifiedReference?: SavedSessionIdentity) {
     if (!allowed(options) || owner.starting || backend.session && !owner.ended || attemptedCreation && !reference) return;
     if (reference && lifetime.conflicts(reference)) { effects.connection(`This ${label} session is already open in this window.`); return; }
     owner.starting = true; effects.changed();
-    if (saved && reference && reference !== verifiedReference) {
+    if (reference && reference !== verifiedReference) {
       const recoverable = await saved.retention(reference.sessionId);
       if (recoverable !== 'saved') {
         owner.starting = false;
@@ -94,24 +72,24 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
     const session = new AcpSession(message => transport.write(token, message), {
-      backend: saved?.kind, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
-      identified: saved ? id => {
+      backend: saved.kind, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      identified: id => {
         if (!active()) throw new Error('ACP creation was retired');
         const next = { kind: saved.kind, sessionId: id };
         if (reference || lifetime.conflicts(next)) throw new Error('ACP returned a conflicting session identity');
         host.drafts.bindScope(savedDraftScope(saved.kind, id));
         reference = next;
         effects.identified();
-      } : undefined,
+      },
       changed: () => {
         if (!valid()) return;
         const state = session.state, first = state.messages.find(message => message.role === 'user');
-        const firstText = typeof first?.content === 'string' ? first.content : first?.content.map(block => block.text ?? '').join('') ?? '';
+        const firstText = typeof first?.content === 'string' ? first.content : first?.content?.map(block => block.text ?? '').join('') ?? '';
         const title = state.sessionName || (effects.title() === `${label} session` && firstText.trim().replace(/\s+/g, ' ').slice(0, 70)) || effects.title();
         const next = JSON.stringify([state.busy, state.sessionUnavailable, title]);
         if (next !== signature) { signature = next; effects.changed({ title, clearFailed: state.busy, persist: !!lifecycle.identity }); }
       },
-      notice: message => { if (valid() && !lifetime.closing()) effects.notice({ id: `acp:${++sequence}`, operation: 'ACP session', message }); },
+      notice: message => { if (valid() && !lifetime.closing()) effects.notice({ id: `acp:${++sequence}`, operation: label, message }); },
       permission: (request, signal) => valid() ? permission(host, label, request, signal) : Promise.resolve(undefined),
       disconnected: message => {
         if (!valid()) return;
@@ -158,7 +136,12 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
   return {
     lifecycle, conversation: conversationPort(host, () => backend.session, acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text))),
     configuration: { current: () => backend.session?.configuration },
-    actions: { current: () => configurationActions(acpSessionActions(owner.ended ? undefined : backend.session).map(action => action.id === 'harness-acp-options' ? { ...(optionsAction ?? action), run: () => pick() } : action), { model: 'model', thinking: 'effort' }),
+    actions: { current: () => {
+      const session = owner.ended || owner.starting ? undefined : backend.session;
+      const actions = configurationActions(acpSessionActions(session), { model: 'model', thinking: 'effort' });
+      if (optionsAction && session?.options.length) actions.push({ ...optionsAction, run: () => pick() });
+      return actions;
+    },
       async control(id) { const option = backend.session?.controlOption(id); if (!option) throw new Error('This ACP option is no longer available'); await pick(option); } },
     presentation: { snapshot: () => ({ harnessLabel: label, badge: label, badgeTitle: '', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.client.phase === 'working', compacting: false, queuePending: false, destructiveBusy: backend.session?.state.busy === true }) },
@@ -167,13 +150,13 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     naming: { async rename() { throw new Error('Rename session is not supported by this ACP integration.'); } },
     deletion: { current: () => undefined },
     reload: {
-      available: () => !!saved && !!reference && ready() && !owner.starting,
+      available: () => !!reference && ready() && !owner.starting,
       reason: () => reference ? 'Reload session' : 'Reload session — requires an exact saved session',
       detail: `Reconnect and load this ${label} conversation`,
       confirmation: `This stops this ${label} process and loads the same conversation. Your draft stays and nothing is sent again.`,
       needsConfirmation: inputPending => inputPending || !owner.ended && !!backend.session && !backend.session.canSubmit,
       async run() {
-        if (!saved || !reference || !ready() || owner.starting) throw new Error('Reload requires an exact saved session');
+        if (!reference || !ready() || owner.starting) throw new Error('Reload requires an exact saved session');
         const target = reference;
         if (await saved.retention(target.sessionId) !== 'saved') throw new Error(`Could not confirm saved ${label} history. The current connection was not stopped.`);
         if (!allowed({ acceptedAction: true })) return;
@@ -188,12 +171,11 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       },
     },
     retention: { async check() {
-      if (!saved) return 'absent';
       if (reference) return saved.retention(reference.sessionId);
       return attemptedCreation ? 'unknown' : 'absent';
     }, forget() {} },
-    close: saved ? savedClose : { alwaysConfirm: true, label: 'Close ACP session', message: 'This stops this ACP agent and discards Nimrod’s in-memory transcript, draft and pop-outs. The agent may keep its own history; this does not delete it.' },
-    references: noReferences, interactions: { setActive(active) { if (!active) backend.session?.slashCommands.cancel(); }, dispose() { backend.session?.slashCommands.cancel(); cancelOption?.(); } }, drafts: { durability: saved ? 'persistent' : 'memory' },
+    close: savedClose,
+    references: noReferences, interactions: { setActive(active) { if (!active) backend.session?.slashCommands.cancel(); }, dispose() { backend.session?.slashCommands.cancel(); cancelOption?.(); } }, drafts: { durability: 'persistent' },
   };
 }
 function permission(host: HarnessSessionHost, label: string, request: AcpPermissionRequest, signal: AbortSignal): Promise<string | undefined> {

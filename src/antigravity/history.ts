@@ -38,10 +38,9 @@ export class AntigravityHistory implements SessionHistory {
       do {
         const page = await this.page(cursor);
         if (page.sessions.some(session => session.cwd === this.cwd && session.sessionId === id)) return 'saved';
-        // If a server reports this ID for another cwd, don't treat that as authoritative absence.
-        if (page.sessions.some(session => session.sessionId === id)) return 'unknown';
         cursor = page.nextCursor;
-        if (cursor === undefined) return 'absent';
+        // A catalog miss is not proof of deletion or of a draft being disposable.
+        if (cursor === undefined) return 'unknown';
         if (seen.has(cursor) || seen.size >= 100) return 'unknown';
         seen.add(cursor);
       } while (true);
@@ -60,11 +59,16 @@ export class AntigravityHistory implements SessionHistory {
       // Only a subsequent explicit read may connect again, and only after release.
       await old.release();
       if (this.connection === old) this.connection = undefined;
+      if (cursor !== undefined) throw new Error('Antigravity history connection changed; reopen Resume to refresh the list');
     }
     if (this.disposed) throw new Error('Antigravity history is closed');
     const connection = this.connection ??= this.start();
     await connection.ready;
-    return this.deadline(connection.client, connection.client.listSessions(this.cwd, cursor));
+    try { return await this.deadline(connection.client, connection.client.listSessions(this.cwd, cursor)); }
+    catch (error) {
+      if (connection.client.phase === 'disconnected') await connection.release();
+      throw error;
+    }
   }
 
   private start() {

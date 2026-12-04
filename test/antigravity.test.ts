@@ -14,7 +14,7 @@ const scope = savedDraftScope(reference.kind, sessionId);
 function agentFixture() {
   const events: { token: string; method: string; params?: unknown }[] = [];
   const peers = new Map<string, { receive(packet: unknown): void; disconnect(reason: string): void }>();
-  let listed = true, dropNew = false;
+  let listed = true, dropNew = false, rejectLoad = false;
   const transport: AcpTransport = {
     async start(token, receive, disconnect) { peers.set(token, { receive, disconnect }); return cwd; },
     async stop(token) { events.push({ token, method: 'stop' }); peers.delete(token); },
@@ -32,6 +32,10 @@ function agentFixture() {
           return respond({ sessions: listed ? [{ sessionId, cwd, title: 'From the CLI' }] : [] });
         }
         case 'session/load':
+          if (rejectLoad) {
+            peer.receive({ jsonrpc: '2.0', id: packet.id, error: { code: -32603, message: 'Fixture could not load' } });
+            return;
+          }
           peer.receive({ jsonrpc: '2.0', method: 'session/update', params: {
             sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Restored transcript' } },
           } });
@@ -40,7 +44,8 @@ function agentFixture() {
       }
     },
   };
-  return { transport, events, listing: (value: boolean) => { listed = value; }, loseNew: () => { dropNew = true; } };
+  return { transport, events, listing: (value: boolean) => { listed = value; },
+    loseNew: () => { dropNew = true; }, rejectLoad: () => { rejectLoad = true; } };
 }
 
 test('Antigravity registers without unretiring saved generic ACP references', () => {
@@ -62,7 +67,7 @@ test('Antigravity catalog is paginated, cwd-scoped and never opens a conversatio
     assert.equal(await catalog.retention('other'), 'unknown');
     assert.equal(await catalog.retention(sessionId), 'saved');
     agent.listing(false);
-    assert.equal(await catalog.retention(sessionId), 'absent');
+    assert.equal(await catalog.retention(sessionId), 'unknown', 'catalog omissions must preserve drafts');
     assert.ok(agent.events.every(event => ['initialize', 'session/list'].includes(event.method)));
     assert.equal(new Set(agent.events.map(event => event.token)).size, 1);
   } finally { await catalog.dispose(); }
@@ -99,6 +104,25 @@ test('Antigravity promotes drafts, then reloads the same saved session with tran
   } finally { await session.lifecycle.stop(); await catalog.dispose(); f.dom.window.close(); }
 });
 
+test('a failed Antigravity load preserves the original reference and draft without creating a replacement', async () => {
+  const f = harnessHostFixture(), agent = agentFixture();
+  f.host.drafts.select(scope);
+  f.host.drafts.write({ draft: 'Original draft' });
+  agent.rejectLoad();
+  const session = createAcpSession(f.host, { mode: 'resume', reference }, f.project, {
+    label: 'Antigravity', ready: () => true, transport: agent.transport,
+    saved: { kind: reference.kind, retention: async () => 'saved' },
+  });
+  try {
+    await session.lifecycle.connect();
+    assert.equal(session.lifecycle.connection, 'disconnected');
+    assert.deepEqual(session.lifecycle.identity, reference);
+    assert.deepEqual(f.host.drafts.read(), { draft: 'Original draft' });
+    assert.equal(agent.events.filter(event => event.method === 'session/load').length, 1);
+    assert.equal(agent.events.some(event => ['session/new', 'session/prompt'].includes(event.method)), false);
+  } finally { await session.lifecycle.stop(); f.dom.window.close(); }
+});
+
 test('Antigravity never repeats creation after an ambiguous session/new', async () => {
   const f = harnessHostFixture(), agent = agentFixture();
   agent.loseNew();
@@ -112,5 +136,6 @@ test('Antigravity never repeats creation after an ambiguous session/new', async 
     assert.equal(session.lifecycle.identity, undefined);
     assert.equal(session.lifecycle.connection, 'disconnected');
     assert.equal(agent.events.filter(event => event.method === 'session/new').length, 1);
+    assert.equal(await session.retention.check(), 'unknown');
   } finally { await session.lifecycle.stop(); f.dom.window.close(); }
 });

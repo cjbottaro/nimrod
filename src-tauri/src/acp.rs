@@ -4,7 +4,6 @@ use crate::{
     workspace_windows::WorkspaceWindows,
 };
 use futures_util::StreamExt;
-use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -41,16 +40,6 @@ struct Owned {
 pub struct AcpHost {
     sessions: Mutex<HashMap<String, Arc<Owned>>>,
     lifecycle: Mutex<HashSet<String>>,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Config {
-    cwd: PathBuf,
-    command: String,
-    args: Vec<String>,
-    #[serde(default)]
-    env: HashMap<String, String>,
-    node: Option<PathBuf>,
 }
 impl AcpHost {
     async fn start(
@@ -216,7 +205,6 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
             | "session/new"
             | "session/load"
             | "session/list"
-            | "session/delete"
             | "session/prompt"
             | "session/set_config_option"
             | "session/set_mode"
@@ -230,12 +218,12 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
         {
             return Err("ACP session cwd must match its project".into());
         }
-        if matches!(method, "session/load" | "session/delete")
+        if method == "session/load"
             && message["params"]["sessionId"]
                 .as_str()
                 .is_none_or(|id| id.trim().is_empty())
         {
-            return Err("ACP loading/deletion requires a session ID".into());
+            return Err("ACP loading requires a session ID".into());
         }
         if method == "session/list"
             && message["params"]
@@ -248,28 +236,6 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
         || (message.get("result").is_some() == message.get("error").is_some())
     {
         return Err("Invalid ACP client response".into());
-    }
-    Ok(())
-}
-fn validate_config(config: &Config) -> Result<(), String> {
-    if config.command.is_empty()
-        || config.command.len() > 4096
-        || config.command.contains('\0')
-        || config.args.len() > 128
-        || config
-            .args
-            .iter()
-            .any(|arg| arg.len() > 8192 || arg.contains('\0'))
-        || config.env.len() > 64
-        || config.env.iter().any(|(key, value)| {
-            key.is_empty()
-                || key.contains(['=', '\0'])
-                || key.len() > 128
-                || value.len() > 8192
-                || value.contains('\0')
-        })
-    {
-        return Err("Invalid ACP launch configuration".into());
     }
     Ok(())
 }
@@ -298,8 +264,7 @@ pub async fn start_antigravity(
     token: String,
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
-    let executable = antigravity_executable(&app)
-        .ok_or("Antigravity CLI (agy) not found")?;
+    let executable = antigravity_executable(&app).ok_or("Antigravity CLI (agy) not found")?;
     let cwd = validate_launch(&app, &window, &token, &cwd)?;
     let mut command = Command::new(executable);
     command.arg("acp");
@@ -345,73 +310,6 @@ fn validate_launch(
     Ok(cwd)
 }
 
-#[tauri::command]
-pub async fn start_acp(
-    app: tauri::AppHandle,
-    window: tauri::Window,
-    host: tauri::State<'_, AcpHost>,
-    config: Config,
-    token: String,
-    on_event: Channel<Packet>,
-) -> Result<PathBuf, String> {
-    validate_config(&config)?;
-    let cwd = validate_launch(&app, &window, &token, &config.cwd)?;
-    let executable = if Path::new(&config.command).is_absolute() {
-        PathBuf::from(&config.command)
-    } else if let Some(path) = config.env.get("PATH") {
-        which::which_in(&config.command, Some(path), &cwd)
-            .map_err(|_| "ACP executable not found on the configured PATH".to_string())?
-    } else {
-        crate::find_program(&config.command)
-            .ok_or("ACP executable not found; configure its absolute path")?
-    };
-    if !executable.is_file() {
-        return Err("ACP executable does not exist".into());
-    }
-    #[cfg(windows)]
-    if executable
-        .extension()
-        .is_some_and(|extension| extension == "cmd" || extension == "bat")
-    {
-        return Err("Use the agent's executable or node.exe plus its JS entry point, not a Windows command wrapper".into());
-    }
-    let mut command = Command::new(&executable);
-    command.args(&config.args).envs(&config.env);
-    let mut paths = Vec::new();
-    // Native ACP agents do not require Node. Enrich PATH when a configured
-    // Node is available, without turning Pi's runtime into an ACP prerequisite.
-    let node_parent = config
-        .node
-        .as_ref()
-        .and_then(|node| crate::executable(node).ok())
-        .and_then(|node| node.parent().map(Path::to_path_buf));
-    if let Some(parent) = node_parent {
-        paths.push(parent);
-    }
-    if let Some(parent) = executable.parent() {
-        paths.push(parent.to_path_buf());
-    }
-    let inherited_path = std::env::var_os("PATH").unwrap_or_default();
-    let search_path = config
-        .env
-        .get("PATH")
-        .map(std::ffi::OsStr::new)
-        .unwrap_or(inherited_path.as_os_str());
-    paths.extend(std::env::split_paths(search_path));
-    command.env(
-        "PATH",
-        std::env::join_paths(paths).map_err(|error| error.to_string())?,
-    );
-    host.start(
-        window.label(),
-        token,
-        cwd.clone(),
-        command,
-        Output::channel(on_event),
-    )
-    .await?;
-    Ok(cwd)
-}
 #[tauri::command]
 pub async fn write_acp(
     host: tauri::State<'_, AcpHost>,
@@ -508,11 +406,10 @@ async fn write_records(
 }
 
 async fn terminate(child: &mut Child) -> Result<(), String> {
-    if child
-        .try_wait()
-        .map_err(|error| error.to_string())?
-        .is_some()
-    {
+    // stdin was closed by the supervisor. Give the CLI a brief chance to
+    // release its own resources before signalling the owned process.
+    if let Ok(status) = timeout(Duration::from_millis(500), child.wait()).await {
+        status.map_err(|error| error.to_string())?;
         return Ok(());
     }
     #[cfg(unix)]
@@ -554,7 +451,7 @@ mod tests {
         );
         assert!(
             validate_message(
-                &json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{}}),
+                &json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{"sessionId":"saved-id"}}),
                 cwd
             )
             .is_err()
@@ -595,24 +492,6 @@ mod tests {
             )
             .is_err());
         }
-    }
-    #[test]
-    fn deletion_requires_an_explicit_saved_identity_and_request_id() {
-        let cwd = Path::new("/fixture/project");
-        let delete = |id: Value| {
-            json!({"jsonrpc":"2.0","id":1,"method":"session/delete","params":{"sessionId":id}})
-        };
-        assert!(validate_message(&delete(json!("saved-id")), cwd).is_ok());
-        for id in [Value::Null, json!(""), json!(" "), json!(42)] {
-            assert!(validate_message(&delete(id), cwd).is_err());
-        }
-        assert!(
-            validate_message(
-                &json!({"jsonrpc":"2.0","method":"session/delete","params":{"sessionId":"saved-id"}}),
-                cwd
-            )
-            .is_err()
-        );
     }
     #[cfg(unix)]
     #[tokio::test]
