@@ -106,7 +106,10 @@ export class CopilotSession {
       return send(ui.diagnosticLog ? { ...message, diagnostics: ui.diagnosticLog.enabled } : message);
     }, packet => this.packet(packet), reason => {
       this.capture('bridge.disconnected', { reason });
-      this.ended = true; this.acceptedCompletion = undefined; this.cancelDecisions(); this.commandQueue?.cancel(reason); this.configuration?.dispose(reason); this.usage?.dispose(); this.finish();
+      this.ended = true; this.acceptedCompletion = undefined; this.cancelDecisions();
+      // Queue cancellation publishes a snapshot. Settle configuration first so
+      // publishing cannot revalidate queued choices against a disconnected owner.
+      this.configuration?.dispose(reason); this.commandQueue?.cancel(reason); this.usage?.dispose(); this.finish();
       this.state = { ...this.state, sessionUnavailable: true, busy: false, status: 'Disconnected' };
       this.publish(); ui.disconnected(reason);
     });

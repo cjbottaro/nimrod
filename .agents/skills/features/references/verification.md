@@ -1,8 +1,14 @@
 # Verification status
 
+## Offline test gate
+
+On macOS, the full `mise run test` gate passes: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.
+
+The previously failing suite exposed one user-visible regression: Copilot disconnect could mark an undispatched configuration intent Failed. Its regression verifies Not applied and no native dispatch or replay. Most failures were fixture drift: declarative Project bar setup, exact event/request and identity shapes, authoritative replay data, cross-realm IPC assertions, and stale UI expectations. The Claude bridge fixture now uses a canonical temporary path. A follow-up run with unrestricted Node workers hit bridge fixture timeouts under load; the test gate now bounds concurrent Node test files. Rust checks also surfaced format/lint drift and two stale or timing-sensitive fixtures. This is offline fixture evidence, not installed-runtime or native UI acceptance.
+
 ## Claude Code SDK
 
-Source and isolated bridge fixtures cover saved create/Resume, exact-project catalog and deletion, decision replies, and sanitized MCP inspection. The fixtures have not been run for this revision. Native macOS/Linux CLI discovery, subscription-backed turns, tool/permission UI, restart and deletion on disposable sessions, and packaged installation still need acceptance. No live queries or user-session mutations were performed during development.
+Isolated fake-SDK bridge fixtures pass on macOS for exact-project catalog and deletion, Resume without Send, scoped decision replies, sanitized MCP inspection, and background-task follow-up/correlation. Native macOS/Linux CLI discovery, subscription-backed turns, tool/permission UI, restart and deletion on disposable sessions, and packaged installation still need acceptance. No live queries or user-session mutations were performed.
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 

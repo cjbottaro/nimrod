@@ -639,10 +639,10 @@ for (const fresh of [true, false]) test(`missing startup context tier still show
     f.reply('usage', {}); f.reply('context', null); await flush();
     assert.match(f.session.state.statusArea!.metrics!, /~272k/);
     assert.deepEqual(f.sent.map(request => request.method), ['initialize', 'connect', 'usage', 'context']);
-    f.event('session.model_change', { newModel: capturedModel.id, contextTier: 'default' });
+    f.event('session.model_change', { newModel: capturedModel.id, reasoningEffort: 'medium', contextTier: 'default' });
     assert.match(f.session.state.statusArea!.metrics!, /~272k/);
     assert.doesNotMatch(f.session.state.statusArea!.metricsTitle!, /tier has not been reported/);
-    f.event('session.model_change', { newModel: capturedModel.id, contextTier: 'long_context' });
+    f.event('session.model_change', { newModel: capturedModel.id, reasoningEffort: 'medium', contextTier: 'long_context' });
     assert.match(f.session.state.statusArea!.metrics!, /~1\.1M/);
     f.event('session.usage_info', { currentTokens: 2500, tokenLimit: 250_000 });
     assert.match(f.session.state.statusArea!.metrics!, /1% \/ 250k/);
@@ -760,10 +760,11 @@ test('SDK usage consumes aggregate totals including child activity and never tre
     assert.equal(f.session.state.statusArea!.metrics, '≥$0.246 · 25.5% / 125k');
     assert.equal(f.session.state.statusArea!.controls, status.controls);
     assert.match(f.session.state.statusArea!.metricsTitle!, /24\.6 AIC reported subtotal/);
+    f.event('assistant.turn_start', {});
     f.event('session.idle', {});
     assert.equal(f.sent.filter(request => request.method === 'usage').length, 4, 'idle reconciles final accounting');
     assert.equal(f.sent.some(request => ['prompt', 'configure'].includes(request.method)), false);
-    assert.deepEqual(f.completed, []);
+    assert.deepEqual(f.completed, [false]);
   } finally { f.session.disconnect('fixture complete'); }
 });
 
@@ -788,7 +789,7 @@ test('SDK busy configuration replaces one transcript operation and applies only 
   f.reply('configure', { modelId: 'large' }); await flush();
   assert.equal(f.session.state.statusArea!.controls[0].label, 'large');
   assert.equal(f.session.configuration.operations[0].phase, 'completed');
-  assert.equal(f.session.state.configurationOperations, f.session.configuration.operations);
+  assert.deepEqual(f.session.state.configurationOperations, f.session.configuration.operations);
   assert.equal(f.sent.some(request => request.method === 'prompt'), false);
   f.session.disconnect('fixture complete');
 });
@@ -876,8 +877,10 @@ test('SDK dependent effort uses the pending target model and waits for its autho
 test('SDK disconnect cancels queued configuration and never replays it on a new owner', async () => {
   const f = await fixture(); f.event('assistant.turn_start', {});
   await f.session.selectPreference('model', async values => values[1]);
+  assert.equal(f.session.configuration.operations[0].phase, 'queued');
   f.session.disconnect('fixture disconnected');
   assert.equal(f.session.configuration.operations[0].phase, 'not-applied');
+  assert.match(f.session.configuration.operations[0].details!, /not dispatched/);
   assert.equal(f.sent.some(request => request.method === 'configure'), false);
   const replacement = await fixture();
   assert.deepEqual(replacement.session.configuration.operations, []);

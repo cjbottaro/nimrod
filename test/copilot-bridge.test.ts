@@ -365,10 +365,10 @@ for (const modelState of ['resolved', 'model-only', 'unresolved']) {
 }
 
 for (const scenario of [
-  { defaults: { model: null, effortLevel: null }, model: 'default model', effort: 'default effort', disabled: true },
-  { defaults: {}, model: 'default model', effort: 'default effort', disabled: true },
+  { defaults: { model: null, effortLevel: null }, model: 'default model', effort: 'default effort', disabled: false },
+  { defaults: {}, model: 'default model', effort: 'default effort', disabled: false },
   { defaults: { model: 'small', effortLevel: null }, model: 'small', effort: 'default effort', disabled: false },
-  { defaults: { model: null, effortLevel: 'high' }, model: 'default model', effort: 'high', disabled: true },
+  { defaults: { model: null, effortLevel: 'high' }, model: 'default model', effort: 'high', disabled: false },
   { defaults: { model: 'small', effortLevel: 'high', unrelatedSecret: 'must-not-be-published' }, model: 'small', effort: 'high', disabled: false },
 ]) {
   test(`SDK defaults are independent creation inputs and lowercase unknown labels (${JSON.stringify(scenario.defaults)})`, { timeout: 5000 }, async () => {
@@ -623,7 +623,8 @@ test('SDK commands use discovery/invocation, retain arguments and choices, and n
   const f = bridge();
   try {
     await f.request('initialize'); await f.request('connect', { sessionId: 'fixture-sdk' });
-    assert.equal(f.packets.find(packet => packet.kind === 'commands')?.commands[0].input.choices[0].name, 'show');
+    const commands = f.packets.find(packet => packet.kind === 'commands')?.commands;
+    assert.ok(commands.find((command: { name: string }) => command.name === 'permissions').input.choices.some((choice: { name: string }) => choice.name === 'show'));
     const config = f.packets.find(packet => packet.kind === 'commands')?.commands.find((command: { name: string }) => command.name === 'config');
     assert.ok(config.input.choices.some((choice: { name: string }) => choice.name === 'dynamicRetrieval.mcp'));
     assert.equal(config.input.valueHint, '[value]');

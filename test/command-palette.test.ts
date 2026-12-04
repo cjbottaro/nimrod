@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { installCommandPalette, type PalettePage, type PaletteOptions } from '../src/command-palette';
 import { vscodeMruRanking, type CommandRanking } from '../src/command-ranking';
 import { stubDialogs } from './dialog-fixture';
+import { mountProjectBarFixture } from './project-bar-fixture';
 import { sessionIndicator, sessionTime, type SidebarState } from '../src/session-sidebar';
 
 const namedChoices = { harnesses: [{ id: 'pi', label: 'Pi' }], current: 'pi' };
@@ -13,6 +14,7 @@ function fixture(load: () => Promise<PalettePage> = async () => ({ items: [] }),
   if (typeof projects !== 'function') { ranking = projects; projects = load; }
   const dom = new JSDOM(readFileSync('index.html', 'utf8'), { pretendToBeVisual: true });
   const win = dom.window; stubDialogs(win);
+  mountProjectBarFixture(win.document);
   const dialog = win.document.querySelector<HTMLDialogElement>('#command-palette')!;
   const input = win.document.querySelector<HTMLInputElement>('#palette-input')!;
   const opener = win.document.querySelector<HTMLButtonElement>('#open-settings')!; opener.focus();

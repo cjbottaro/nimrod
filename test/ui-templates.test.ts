@@ -16,8 +16,7 @@ async function fixture(files: UiTemplateFiles = {}) {
     } }],
   }).then(result => result.outputFiles[0].text);
   const dom = new JSDOM(readFileSync('index.html', 'utf8'), { runScripts: 'outside-only', pretendToBeVisual: true });
-  dom.window.eval(await bundle);
-  const api = (dom.window as unknown as { Templates: { installUiTemplates: typeof installUiTemplates } }).Templates;
+  const api = dom.window.eval(`${await bundle}\nTemplates`) as { installUiTemplates: typeof installUiTemplates };
   const document = dom.window.document, notices: string[] = [];
   const sidebar = document.getElementById('session-sidebar'), content = document.getElementById('workspace-content');
   const ui = api.installUiTemplates(document, files, message => notices.push(message));

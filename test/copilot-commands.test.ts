@@ -101,21 +101,28 @@ test('text commands invoke the SDK once, render labelled output, and never becom
   } finally { f.session.disconnect('fixture complete'); }
 });
 
-for (const captured of readOnlyCommands) test(`captured read-only /${captured.name} uses generic command output`, async () => {
+for (const captured of readOnlyCommands) test(`captured read-only /${captured.name} follows the advertised command policy`, async () => {
   const f = await fixture(undefined, [captured.command]);
   try {
     const text = `/${captured.command.name}${captured.input === undefined ? '' : ` ${captured.input}`}`;
-    const handling = f.session.handle({ type: 'command', id: captured.name, text });
-    assert.equal(f.sent.at(-1)?.method, 'command');
-    assert.equal(f.sent.at(-1)?.name, captured.command.name);
-    assert.equal(f.sent.at(-1)?.input, captured.input);
-    f.reply(captured.result); await handling;
-    const output = f.session.slashCommands.operations.at(-1)!;
-    assert.equal(output.phase, 'completed');
-    assert.equal(output.text, text);
-    assert.ok(output.commandOutput?.length);
+    if (captured.command.name === 'mcp') {
+      assert.equal(f.session.slashCommands.catalog().commands.some(command => command.name === 'mcp'), false);
+      assert.match(f.session.validatePrompt(text)!, /MCP slash commands are unavailable/);
+      await f.session.handle({ type: 'command', id: captured.name, text });
+      assert.equal(f.sent.some(request => request.method === 'command'), false);
+    } else {
+      const handling = f.session.handle({ type: 'command', id: captured.name, text });
+      assert.equal(f.sent.at(-1)?.method, 'command');
+      assert.equal(f.sent.at(-1)?.name, captured.command.name);
+      assert.equal(f.sent.at(-1)?.input, captured.input);
+      f.reply(captured.result); await handling;
+      const output = f.session.slashCommands.operations.at(-1)!;
+      assert.equal(output.phase, 'completed');
+      assert.equal(output.text, text);
+      assert.ok(output.commandOutput?.length);
+    }
+    assert.equal(f.sent.some(request => ['prompt', 'configure'].includes(request.method)), false);
     assert.equal(f.session.state.messages.length, 0);
-    assert.equal(f.sent.some(request => request.method === 'prompt' || request.method === 'configure'), false);
     assert.deepEqual(f.completions, []);
   } finally { f.session.disconnect('fixture complete'); }
 });
@@ -403,12 +410,15 @@ test('new catalog commands work mechanically; unknown, malformed and unsupported
 });
 
 test('finalized harness model effects reconcile configuration without invoking Nimrod actions', async () => {
-  const f = await fixture(undefined, [{ name: 'model', description: 'Select model', kind: 'builtin' }]);
+  const f = await fixture(undefined, [{ name: 'model', description: 'Select model', kind: 'builtin' }],
+    [{ id: 'large', name: 'Large', supportedReasoningEfforts: ['high'] }]);
   try {
     const handling = f.session.handle({ type: 'command', id: 'model', text: '/model large' });
     f.reply({ kind: 'set-model', model: 'large', reasoningEffort: 'high', effectFinalized: true, commandApplied: true,
       configuration: { modelId: 'large', reasoningEffort: 'high' }, warning: 'Preview model' });
     await handling;
+    const operation = f.session.slashCommands.operations.at(-1)!;
+    assert.equal(operation.phase, 'completed', operation.inlineError ?? operation.details);
     assert.equal(f.session.configuration.get('model'), 'large');
     assert.equal(f.session.configuration.get('effort'), 'high');
     assert.deepEqual(f.notices, ['Preview model']);
@@ -518,7 +528,7 @@ test('busy /allow-all and subsequent commands queue FIFO until terminal root idl
 test('queued command choices wait for idle, and switching away, Stop or disconnect prevents dispatch', async () => {
   for (const cancel of ['hidden', 'stop', 'disconnect']) {
     let shown = 0;
-    const f = await fixture(async () => { shown++; return 'show'; });
+    const f = await fixture(async () => { shown++; return 'show'; }, catalog.map(command => ({ ...command, allowDuringAgentExecution: false })));
     f.session.receive({ kind: 'event', event: { id: 'working', type: 'assistant.turn_start', data: {} } });
     const handling = f.session.handle({ type: 'command', id: cancel, text: '/permissions' });
     assert.equal(shown, 0);
@@ -539,7 +549,7 @@ test('queued command choices wait for idle, and switching away, Stop or disconne
 });
 
 test('queued commands revalidate revoked advertisement without invoking or replaying', async () => {
-  const f = await fixture();
+  const f = await fixture(undefined, catalog.map(command => ({ ...command, allowDuringAgentExecution: false })));
   try {
     f.session.receive({ kind: 'event', event: { id: 'working', type: 'assistant.turn_start', data: {} } });
     const handling = f.session.handle({ type: 'command', id: 'revoked', text: '/permissions show' });

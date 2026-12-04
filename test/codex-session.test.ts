@@ -247,8 +247,11 @@ test('Codex project catalog reports reject cross-project native responses', asyn
   });
   try {
     await f.session.initialize(cwd); await f.session.slashCommands.invoke({ id: 'skills', text: '/skills' });
-    assert.equal(f.session.slashCommands.operations.at(-1)?.phase, 'failed');
-    assert.match(f.session.slashCommands.operations.at(-1)?.inlineError!, /different project/);
+    const report = f.session.slashCommands.operations.at(-1)!;
+    assert.equal(f.session.state.sessionUnavailable, true, 'a mismatched project is a protocol violation');
+    assert.equal(report.phase, 'unknown');
+    assert.match(report.details!, /different project/);
+    assert.equal(report.commandOutput, undefined);
     assert.equal(f.notices.length, 0);
   } finally { f.session.disconnect('done'); }
 });

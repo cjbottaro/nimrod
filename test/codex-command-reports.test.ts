@@ -18,7 +18,7 @@ test('Codex reports preserve literal native labels without inferring executable 
 test('Codex skills/hooks reports explicitly expose only a read-only subset and retain diagnostics', () => {
   const skills = projectEntry({ data: [{ cwd: '/fixture', skills: [{ name: 'review', description: 'Review changes', path: '/skills/review', enabled: false }],
     errors: [{ path: '/skills/bad', message: 'Invalid metadata' }] }] }, '/fixture', 'skills');
-  assert.match(skillReport(skills), /no invocation or configuration/); assert.match(skillReport(skills), /disabled/); assert.match(skillReport(skills), /Invalid metadata/);
+  assert.match(skillReport(skills), /Invocation and enable\/disable are not implemented here/); assert.match(skillReport(skills), /disabled/); assert.match(skillReport(skills), /Invalid metadata/);
   const hooks = projectEntry({ data: [{ cwd: '/fixture', hooks: [{ eventName: 'SessionStart', enabled: true, trustStatus: 'untrusted', handlerType: 'command', command: 'echo fixture', sourcePath: '/fixture/hooks.json' }], warnings: ['Fixture warning'], errors: [] }] }, '/fixture', 'hooks');
   assert.match(hookReport(hooks), /no.*trust changes|trust changes are not implemented/); assert.match(hookReport(hooks), /untrusted/); assert.match(hookReport(hooks), /Fixture warning/);
   assert.throws(() => projectEntry({ data: [{ cwd: '/elsewhere', skills: [], errors: [] }] }, '/fixture', 'skills'), /different project/);

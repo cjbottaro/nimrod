@@ -13,7 +13,12 @@ for (const mode of ['normal', 'steer', 'followUp'] as const) for (const text of 
   projection.reconcile('send', 'actual');
   projection.snapshot([actual], [], []);
   projection.receipt('send', 'accepted');
-  assert.deepEqual(projection.project([actual]), [{ ...actual, key: 'steering:send' }]);
+  const [delivered] = projection.project([actual]);
+  assert.equal(delivered.key, 'steering:send');
+  assert.equal(delivered.role, 'user');
+  assert.deepEqual(delivered.content, actual.content);
+  assert.equal(delivered.operation?.state, mode === 'normal' ? undefined : 'succeeded');
+  assert.equal(delivered.operation?.title, mode === 'steer' ? 'Steering' : mode === 'followUp' ? 'Queued' : undefined);
   projection.snapshot([actual, { key: 'assistant', role: 'assistant', content: 'Working' }], [], []);
   assert.equal(projection.project([actual]).length, 1, 'streaming must not resurrect the original image preview');
 });
@@ -39,7 +44,9 @@ for (const outcome of ['rejected', 'cancelled'] as const) test(`${outcome} image
   projection.reconcile('send', 'actual');
   const actual = user('actual', 'caption');
   projection.snapshot([actual]);
-  assert.deepEqual(projection.project([actual]).map(message => message.key), ['actual', 'steering:send']);
+  const display = projection.project([actual]);
+  assert.deepEqual(display.map(message => message.key), outcome === 'rejected' ? ['steering:send', 'actual'] : ['actual']);
+  if (outcome === 'rejected') assert.equal(display[0].operation?.state, 'failed');
 });
 
 test('without explicit correlation, normalization and caption-only history never infer image delivery', () => {

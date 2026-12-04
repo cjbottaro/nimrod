@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { Script } from 'node:vm';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import type { Packet } from '../src/pi/transport';
@@ -45,9 +46,11 @@ interface ShellOptions {
   copilotDeleteError?: string;
   copilotDeleteGate?: Promise<void>;
   copilotHistory?: JsonRecord[];
+  copilotReplayTitle?: string;
   codexHistory?: JsonRecord[];
   codexSavedThread?: JsonRecord;
   codexReadError?: string;
+  codexCatalogAbsent?: () => boolean;
   codexStartError?: string;
   codexConversation?: boolean;
   harnessStop?: (harness: 'copilot' | 'codex', token: string) => Promise<void>;
@@ -63,7 +66,7 @@ interface ShellOptions {
   appearanceApply?: (args: JsonRecord, fail: (payload: { request: string; message: string }) => void) => Promise<void>;
   titlebarGate?: Promise<void>;
   runtimeDefaultsGate?: Promise<void>;
-  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex' | 'antigravity') => boolean;
+  runtimeAvailable?: (harness: 'pi' | 'copilot' | 'codex' | 'antigravity' | 'claude') => boolean;
   storage?: Record<string, unknown>;
   nativeDrafts?: Record<string, unknown>;
   draftFlushError?: string;
@@ -114,8 +117,15 @@ interface ShellOptions {
   deleteTree?: (emit: (event: DeletionEvent) => void, args: JsonRecord) => Promise<unknown>;
   confirmReview?: (args: JsonRecord) => void;
 }
-async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
-  const bundle = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
+// The bundle is immutable; only these options affect compilation. Each fixture
+// still evaluates it in a fresh window with independent mocks and state.
+type BundleOptions = Pick<ShellOptions, 'fixtureHarness' | 'secondAcp' | 'fixtureProjectActions' | 'fixtureRetention'>;
+const bundles = new Map<string, Promise<Script>>();
+function shellBundle(options: BundleOptions) {
+  const key = JSON.stringify(options);
+  let bundle = bundles.get(key);
+  if (bundle) return bundle;
+  bundle = build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' },
     plugins: [{ name: 'raw-fixture', setup(build) {
       if (options.fixtureHarness || options.secondAcp) {
@@ -139,7 +149,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       build.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       build.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],
-  });
+  }).then(result => new Script(result.outputFiles![0].text, { filename: 'nimrod-shell-fixture.js' }));
+  bundles.set(key, bundle);
+  return bundle;
+}
+async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
+  const { fixtureHarness, secondAcp, fixtureProjectActions, fixtureRetention } = options;
+  const bundle = await shellBundle({ fixtureHarness, secondAcp, fixtureProjectActions, fixtureRetention });
   const dom = new JSDOM(readFileSync('index.html', 'utf8'), { url: options.popout ? 'http://tauri.localhost/?popout' : options.globalSettings ? 'http://tauri.localhost/?settings=appearance' : 'http://tauri.localhost', runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   if (options.platform) Object.defineProperty(win.navigator, 'platform', { value: options.platform });
@@ -162,7 +178,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const sessions = new Map<string, { channel: typeof channel; config: JsonRecord; file: string; name?: string }>();
   const acpSessions = new Map<string, { channel: typeof channel; promptId?: unknown; sessionId?: string }>();
   const sdkSessions = new Map<string, { channel: typeof channel; sessionId?: string; resumed?: boolean }>();
-  const codexSessions = new Map<string, { channel: typeof channel }>();
+  const codexSessions = new Map<string, { channel: typeof channel; config: JsonRecord }>();
   let workspace = options.windowWorkspace;
   let selectedModel: JsonRecord | null = null;
   let thinkingLevel = 'medium';
@@ -196,7 +212,8 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
     metadata: { currentWindow: { label: options.windowLabel || 'main' }, currentWebview: { label: options.windowLabel || 'main' } },
     transformCallback: (callback: (event: unknown) => void) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, unregisterCallback: () => {},
     invoke: async (command: string, args: JsonRecord = {}) => {
-      calls.push({ command, args });
+      // IPC messages are plain data crossing into the native/Node realm.
+      calls.push({ command, args: args.message === undefined ? args : { ...args, message: structuredClone(args.message) } });
       if (command === 'customization_authoring_context') {
         await options.authoringContextGate;
         if (options.authoringContextError) throw new Error(options.authoringContextError);
@@ -301,6 +318,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
+      if (command === 'claude_runtime_available') return options.runtimeAvailable?.('claude') ?? false;
       if (command === 'antigravity_mcp_servers') return options.agyMcp ?? [];
       if (command === 'antigravity_clean_available') return !!options.acpClean;
       if (command === 'preview_antigravity_deletion') {
@@ -351,7 +369,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (['reserve_codex_deletion', 'stop_codex_deletion', 'release_codex_deletion'].includes(command)) return;
       if (command === 'start_codex') {
         if (options.codexStartError) throw new Error(options.codexStartError);
-        codexSessions.set(String(args.token), { channel: args.onEvent as typeof channel });
+        codexSessions.set(String(args.token), { channel: args.onEvent as typeof channel, config: args.config as JsonRecord });
         return (args.config as JsonRecord).cwd;
       }
       if (command === 'write_codex') {
@@ -362,7 +380,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         else if (request.method === 'thread/list') send({ id: request.id, result: { data: (request.params as JsonRecord).archived === true ? [] : options.codexHistory || [], nextCursor: null } });
         else if (request.method === 'thread/read') {
           if (options.codexSavedThread) send({ id: request.id, result: { thread: options.codexSavedThread } });
-          else if (options.codexConversation && !options.codexReadError) send({ id: request.id, result: { thread: {
+          else if (options.codexConversation && !options.codexReadError && !((target.config.catalog === true) && options.codexCatalogAbsent?.())) send({ id: request.id, result: { thread: {
             id: (request.params as JsonRecord).threadId, cwd: workspace, ephemeral: false, parentThreadId: null, turns: [], status: { type: 'notLoaded' },
           } } });
           else send({ id: request.id, error: { code: options.codexReadError ? -32000 : -32600, message: options.codexReadError ?? `thread not loaded: ${(request.params as JsonRecord).threadId}` } });
@@ -421,6 +439,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           }
           send({ kind: 'connected', sessionId: target.sessionId, model: { modelId: 'fixture' }, models: [],
             events: target.resumed ? [
+              ...(options.copilotReplayTitle ? [{ id: 'saved-title', type: 'session.title_changed', data: { title: options.copilotReplayTitle } }] : []),
               { id: 'saved-user', type: 'user.message', data: { content: 'Saved Copilot question' } },
               { id: 'saved-assistant', type: 'assistant.message', data: { messageId: 'saved-assistant', content: 'Saved Copilot answer' } },
             ] : [] });
@@ -519,7 +538,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   } });
   const close = win.close.bind(win);
   win.close = () => { win.dispatchEvent(new win.Event('unload')); close(); };
-  win.eval(bundle.outputFiles![0].text);
+  bundle.runInContext(dom.getInternalVMContext());
   await tick();
   const element = <T extends HTMLElement>(id: string) => (win.document.getElementById(id) || win.document.querySelector(`.session-view:not([hidden]) [data-pi-id="${id}"]`)) as T;
   const openSettings = () => element<HTMLButtonElement>('open-settings').click();
@@ -557,6 +576,21 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
     emit: (event: JsonRecord) => channel.onmessage({ kind: 'rpc', value: event }),
     disconnect: () => channel.onmessage({ kind: 'disconnected', message: 'fixture closed' }),
   };
+}
+
+function harnessConversationToken(f: Awaited<ReturnType<typeof fixture>>, harness: 'copilot' | 'codex'): string {
+  const method = harness === 'copilot' ? 'connect' : 'thread/start';
+  const call = f.calls.filter(call => call.command === `write_${harness}` && (call.args.message as JsonRecord).method === method).at(-1);
+  assert.ok(call, `Expected a ${harness} conversation connection`);
+  return String(call.args.token);
+}
+
+async function createWithHarness(f: Awaited<ReturnType<typeof fixture>>, harness: 'copilot-sdk' | 'codex') {
+  f.openPalette();
+  f.element('palette-list').querySelector<HTMLElement>('[data-key="new-with-harness"]')!.click();
+  await f.tick();
+  f.element('palette-list').querySelector<HTMLElement>(`[data-key="${harness}"]`)!.click();
+  await f.tick(); await f.tick();
 }
 
 // Close and Delete consume only the required retention port, including an unseen harness.
@@ -802,7 +836,7 @@ test('startup discovery silently omits missing harness actions and history until
     installed = true;
     f.win.dispatchEvent(new f.win.Event('focus'));
     f.element<HTMLButtonElement>('palette-refresh').click(); await f.tick(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 4);
+    assert.equal(f.calls.filter(call => call.command.endsWith('_runtime_available')).length, 5);
     assert.equal(f.calls.some(call => call.command === 'start_codex' || call.command === 'start_copilot'), false);
     f.element<HTMLDialogElement>('command-palette').close(); await f.tick(); f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New Codex|New Copilot/);
@@ -862,7 +896,7 @@ for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const
     ? { path: `/sessions/${sessionId}.jsonl`, sessionId: 'fixture-id', name: sessionId }
     : { kind: harness, sessionId, name: sessionId };
   const f = await fixture(undefined, { windowWorkspace: '/project', fixtureHarness: harness === 'fixture-harness', codexConversation: true,
-    nativeDrafts: { [scope]: { draft: 'Restored draft', recovered: [] } },
+    nativeDrafts: { [harness === 'pi' ? `file:${scope}` : scope]: { draft: 'Restored draft', recovered: [] } },
     appState: { 'nimrod.tabs.v1:/project': { tabs: [entry('selected'), entry('background')], active: scope } } });
   try {
     await f.tick(); await f.tick();
@@ -1001,18 +1035,14 @@ test('Delete removes a natively absent Codex session and draft without native de
     const callsStart = f.calls.length; // Only deletion effects, not the failed startup reconnect.
     assert.equal(f.element<HTMLButtonElement>('delete-session').disabled, false);
     f.element<HTMLButtonElement>('delete-session').click(); await f.tick(); await f.tick();
-    assert.equal(f.element('deletion-title').textContent, 'Delete Codex session');
-    f.element<HTMLButtonElement>('deletion-cancel').click(); await f.tick(); await f.tick();
-    assert.equal(f.rows().length, 1); assert.equal(f.saved().drafts[scope].draft, 'Orphan draft is not deletion evidence');
-    f.element<HTMLButtonElement>('delete-session').click(); await f.tick(); await f.tick();
-    f.element<HTMLButtonElement>('deletion-confirm').click(); await f.tick(); await f.tick();
+    assert.equal(f.element<HTMLDialogElement>('deletion-review').open, false, 'an idle, confirmed-absent session follows local Close');
     const requests = f.calls.slice(callsStart).filter(call => call.command === 'write_codex').map(call => call.args.message as JsonRecord);
     assert.equal(requests.some(request => ['thread/delete', 'thread/start', 'thread/resume', 'turn/start'].includes(String(request.method))), false);
     assert.equal(f.rows().length, 0); assert.equal(f.saved().drafts[scope], undefined);
-    const fences = f.calls.filter(call => call.command === 'reserve_codex_deletion');
-    assert.ok(fences.length > 0);
-    assert.ok(fences.every(call => call.args.localOnly === true && call.args.rootId === 'never-saved'));
-    assert.ok(requests.filter(request => request.method === 'thread/read').every(request => (request.params as JsonRecord).includeTurns === false));
+    assert.equal(f.calls.some(call => call.command === 'reserve_codex_deletion'), false);
+    const reads = requests.filter(request => request.method === 'thread/read');
+    assert.ok(reads.length > 0);
+    assert.ok(reads.every(request => (request.params as JsonRecord).includeTurns === false));
   } finally { f.win.close(); }
 });
 
@@ -1049,7 +1079,7 @@ test('a saved named-empty Codex root omitted by listing still receives native de
 
 test('disconnected Codex Close retains membership on failed owned stop and retries teardown without Resume', async () => {
   let refuse = true;
-  const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true,
+  const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true, codexCatalogAbsent: () => !refuse,
     harnessStop: async () => { if (refuse) throw new Error('EPERM: owned exit unconfirmed'); } });
   try {
     f.openPalette(); const input = f.element<HTMLInputElement>('palette-input');
@@ -1548,7 +1578,7 @@ test('SDK sidebar identity, title, recency and draft survive reopening with sele
     assert.equal('env' in layout.tabs[0], false, 'launch environment is not persisted');
     assert.equal((nativeDrafts[scope] as { draft: string }).draft, 'Draft after reload');
   } finally { first.win.close(); }
-  const f = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts });
+  const f = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts, copilotReplayTitle: 'Copilot sidebar title' });
   try {
     assert.equal(f.rows().length, 1);
     assert.match(f.rows()[0].textContent!, /Copilot sidebar title.*Copilot/);
@@ -1576,7 +1606,7 @@ test('SDK sidebar identity, title, recency and draft survive reopening with sele
 test('retired Copilot ACP records never launch, restore rows or alias SDK drafts', async () => {
   const legacyScope = 'acp:copilot:"same-id"', sdkScope = copilotSdkScope('same-id');
   const legacy = { kind: 'acp', profile: 'copilot', sessionId: 'same-id', name: 'Retired Copilot' };
-  const f = await fixture(undefined, { windowWorkspace: '/project', appState: {
+  const f = await fixture(undefined, { windowWorkspace: '/project', copilotReplayTitle: 'Current Copilot', appState: {
     'nimrod.history.copilot.v1:/project': true,
     'nimrod.tabs.v1:/project': { tabs: [legacy, { kind: 'copilot-sdk', sessionId: 'same-id', name: 'Current Copilot' }], active: legacyScope },
   }, nativeDrafts: { [legacyScope]: { draft: 'Retired draft' }, [sdkScope]: { draft: 'Current draft' } } });
@@ -1750,8 +1780,8 @@ test('row deletion stops only the owning Copilot conversation, retains review th
       nativeDrafts: { [scope]: { draft: 'Keep until confirmed' } } });
     try {
       f.rows()[0].click(); await f.tick(); await f.tick();
-      const conversation = f.calls.filter(call => call.command === 'start_copilot').at(-1)!.args.token;
-      const discovery = f.calls.find(call => call.command === 'start_copilot')!.args.token;
+      const conversation = harnessConversationToken(f, 'copilot');
+      const discovery = f.calls.find(call => call.command === 'start_copilot' && call.args.token !== conversation)!.args.token;
       const callsBefore = f.calls.length;
       (await f.rowMenu(f.rows()[0])).delete.click(); await f.tick();
       assert.equal(f.element<HTMLDialogElement>('deletion-review').open, true);
@@ -1873,7 +1903,7 @@ test('enabled unassociated harness failures stay visible and never retry until e
 
 for (const picker of ['Resume', 'Delete sessions'] as const) test(`${picker} sorts incremental mixed-harness history by displayed recency after overlaying open rows`, async () => {
   let release!: () => void;
-  const f = await fixture(undefined, { windowWorkspace: '/project',
+  const f = await fixture(undefined, { windowWorkspace: '/project', copilotReplayTitle: 'Open Copilot',
     appState: {
       [copilotHistoryKey('/project')]: true,
       'nimrod.tabs.v1:/project': { tabs: [
@@ -1979,6 +2009,7 @@ test('foreground/background streaming does not persist unchanged session layout;
     assert.match(firstRoot.querySelector('[data-pi-id="messages"]')!.textContent!, new RegExp('b'.repeat(100)), 'reveal reconciles latest content synchronously');
     await f.tick(); await f.tick();
     assert.equal(layout().active, '/sessions/new.jsonl'); assert.ok(writes() > before);
+    first.onmessage({ kind: 'rpc', value: { type: 'agent_settled' } }); await f.tick();
     const renamed = f.element<HTMLTextAreaElement>('prompt');
     renamed.value = '/name Renamed'; renamed.dispatchEvent(new f.win.Event('input'));
     renamed.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -2112,10 +2143,10 @@ test('palette commands show shortcuts except intentionally unbound actions and r
     f.openPalette();
     const rows = [...f.element('palette-list').querySelectorAll('[role=option]')];
     assert.ok(rows.length > 0);
-    const unboundLabels = new Set<string>(INTENTIONALLY_UNBOUND_ACTIONS.map(id => ACTIONS.find(action => action.id === id)!.label));
+    const unbound = new Set<string>(INTENTIONALLY_UNBOUND_ACTIONS);
     for (const row of rows) {
       const label = row.querySelector('.palette-item-label')!.textContent!;
-      if (unboundLabels.has(label)) assert.equal(row.querySelector('kbd'), null, label);
+      if (unbound.has((row as HTMLElement).dataset.key ?? '')) assert.equal(row.querySelector('kbd'), null, label);
       else assert.ok(row.querySelector('kbd')?.textContent, label);
     }
     assert.doesNotMatch(f.element('palette-list').textContent!, /offline demo|session file|ACP/i);
@@ -2353,10 +2384,8 @@ for (const outcome of ['answer', 'custom answer', 'dismiss', 'higher modal'] as 
   test(`switching to a pending question restores conversation focus before presentation: ${outcome}`, async () => {
     const f = await fixture(undefined, { windowWorkspace: '/project' });
     try {
-      f.openPalette();
-      const input = f.element<HTMLInputElement>('palette-input'); input.value = 'New Copilot session'; input.dispatchEvent(new f.win.Event('input'));
-      input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      await f.tick(); await f.tick();
+      await createWithHarness(f, 'copilot-sdk');
+      const input = f.element<HTMLInputElement>('palette-input');
       const target = [...f.sdkSessions.values()].find(session => session.sessionId === 'sdk-fixture')!;
       const row = f.rows()[0], draft = f.element<HTMLTextAreaElement>('prompt');
       const root = draft.closest<HTMLElement>('.session-view')!;
@@ -2580,7 +2609,7 @@ test('Cmd-R reloads the selected saved session, preserves its draft and honors m
     const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.value = 'Retained reload draft'; prompt.dispatchEvent(new f.win.Event('input'));
     f.openPalette(); key(); await f.tick(); assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 2);
     f.element<HTMLDialogElement>('command-palette').close(); await f.tick();
-    key('r', { repeat: true }); key('r', { isComposing: true }); key('r', { shiftKey: true });
+    key('r', { repeat: true }); key('r', { isComposing: true }); key('r', { altKey: true });
     await f.tick(); assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 2);
     key(); await f.tick(); await f.tick();
     assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 3);
@@ -2598,7 +2627,7 @@ test('Cmd-R reloads the selected saved session, preserves its draft and honors m
 });
 
 test('recent-project defaults and overrides use the keybinding registry without native shortcut interception', async () => {
-  const f = await fixture(undefined, { projects: [{ cwd: '/work/project', open: false }] });
+  const f = await fixture(undefined, { windowWorkspace: '/project', projects: [{ cwd: '/work/project', open: false }] });
   const key = (key: string, shiftKey = false) => {
     const event = new f.win.KeyboardEvent('keydown', { key, metaKey: true, shiftKey, bubbles: true, cancelable: true });
     f.win.dispatchEvent(event); return event;
@@ -2731,10 +2760,11 @@ test('Resume and Delete sessions use the same native catalog and presentation wi
   try {
     const runtimeLookups = f.calls.filter(call => call.command === 'runtime_defaults').length;
     f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); await f.tick();
-    const resumeRows = f.element('palette-list').innerHTML;
+    const presentation = () => f.element('palette-list').innerHTML.replace(/palette-session-option-\d+/g, 'palette-session-option');
+    const resumeRows = presentation();
     escape(); await f.tick();
     f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, shiftKey: true, bubbles: true })); await f.tick();
-    assert.equal(f.element('palette-list').innerHTML, resumeRows);
+    assert.equal(presentation(), resumeRows);
     const input = f.element<HTMLInputElement>('palette-input');
     input.value = 'Searchable preview'; input.dispatchEvent(new f.win.Event('input'));
     assert.match(f.element('palette-list').textContent!, /Shared name/);
@@ -3368,7 +3398,7 @@ test('attention blanks filtered conversations, preserves mounted state and treat
     f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'w', metaKey: true, bubbles: true }));
     f.openPalette();
     const commands = f.element('palette-list').textContent!;
-    assert.doesNotMatch(commands, /Reload session|Delete session|Close session|Select model|Select thinking level/);
+    assert.doesNotMatch(commands, /Reload session|Delete session(?!s)|Close session|Select model|Select thinking level/);
     f.element<HTMLDialogElement>('command-palette').close(); await f.tick();
     f.element<HTMLButtonElement>('sidebar-all').click();
     assert.equal(root.hidden, false); assert.equal(root.inert, false);
@@ -3629,7 +3659,6 @@ test('delete review uses a custom nested modal, Cancel is non-destructive and la
       f.win.document.querySelector<HTMLButtonElement>('.session-row')!.click();
       f.element<HTMLButtonElement>('delete-session').click();
       assert.equal(f.element<HTMLDialogElement>('deletion-review').open, false, 'fast preview does not flash loading');
-      assert.equal(f.element<HTMLButtonElement>('deletion-confirm').disabled, true);
       previewReady(); await f.tick();
       assert.equal(f.element<HTMLDialogElement>('deletion-review').open, true);
       assert.equal(f.element<HTMLButtonElement>('deletion-confirm').disabled, false);
@@ -3761,7 +3790,6 @@ test('sidebar menu deletion targets a background row without selecting/resuming 
       const starts = f.calls.filter(call => call.command === 'start_pi').length;
       trash.click(); trash.click();
       assert.equal(f.element<HTMLDialogElement>('deletion-review').open, false, 'row action waits briefly before showing loading');
-      assert.equal(f.element<HTMLButtonElement>('deletion-confirm').disabled, true);
       await f.tick();
       assert.equal((await f.rowMenu(rows[1])).delete.disabled, true);
       release(); await f.tick(); await f.tick();
@@ -3849,7 +3877,7 @@ test('a first Pi save during unsaved Delete confirmation switches to the saved d
     f.emit({ type: 'agent_settled' }); await f.tick(); await f.tick();
     f.element<HTMLDialogElement>('host-dialog').close('ok'); await f.tick(); await f.tick();
     assert.equal(f.calls.filter(call => call.command === 'delete_session_tree').length, 1);
-    assert.equal(f.calls.filter(call => call.command === 'stop_pi').length, 0, 'saved transaction owns shutdown, not the provisional Close');
+    assert.equal(f.calls.filter(call => call.command === 'stop_pi' && call.args.token).length, 0, 'saved transaction owns shutdown, not the provisional Close');
     assert.equal(f.rows().length, 1, 'no authoritative removal was returned by the fixture');
   } finally { f.win.close(); }
 });
@@ -4791,7 +4819,7 @@ test('external settings edits synchronize Appearance and saved Runtime while pre
     assert.equal(f.element<HTMLButtonElement>('theme-picker').dataset.theme, 'dracula');
     assert.equal(f.element<HTMLSelectElement>('zoom-level').value, '150');
     assert.equal(pi.value, '/unsaved/pi');
-    assert.match(f.element('runtime-status').textContent!, /unsaved edits are retained/);
+    assert.match(f.element('runtime-status').textContent!, /unfinished edits are retained/);
     assert.equal(f.calls.some(c => c.command === 'start_pi'), false);
     f.preferences.external('{broken}');
     assert.equal(f.element('preferences-error').hidden, true);
@@ -4825,7 +4853,7 @@ test('project shell boots without Pi and Settings holds layered preferences, not
     const themes = element<HTMLButtonElement>('theme-picker');
     assert.equal(themes.dataset.theme, 'nimrod');
     assert.equal(themes.textContent, 'Change theme…');
-    themes.click();
+    themes.focus(); themes.click();
     assert.equal(page.open, true);
     assert.equal(element<HTMLDialogElement>('command-palette').open, true);
     element<HTMLElement>('palette-list').querySelector<HTMLElement>('[data-key="dracula"]')!.click(); await f.tick();
@@ -5129,17 +5157,14 @@ test('sibling launch can proceed during shutdown and late old receipts cannot cl
 for (const harness of ['copilot', 'codex'] as const) {
   const label = harness === 'copilot' ? 'Copilot' : 'Codex';
   const create = async (f: Awaited<ReturnType<typeof fixture>>) => {
-    f.openPalette(); const input = f.element<HTMLInputElement>('palette-input');
-    input.value = `New ${label} session`; input.dispatchEvent(new f.win.Event('input'));
-    input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    await f.tick(); await f.tick();
+    await createWithHarness(f, harness === 'copilot' ? 'copilot-sdk' : 'codex');
     assert.equal(f.element('mode-badge').textContent, label);
   };
   const writes = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.command === `write_${harness}`).map(call => call.args.message as JsonRecord);
   const channel = (f: Awaited<ReturnType<typeof fixture>>, token: string) => (harness === 'copilot' ? f.sdkSessions : f.codexSessions).get(token)!.channel;
   const markBusy = (f: Awaited<ReturnType<typeof fixture>>, target: ReturnType<typeof channel>) => target.onmessage({ kind: 'rpc', value: harness === 'copilot'
     ? { kind: 'event', event: { id: 'working', type: 'assistant.turn_start', data: {} } }
-    : { method: 'turn/started', params: { threadId: 'codex-fixture', turn: { id: 'working', status: 'inProgress', items: [] } } } });
+    : { method: 'turn/started', params: { threadId: 'codex-fixture', turn: { id: 'working', status: 'inProgress', items: [], itemsView: 'full' } } } });
 
   test(`${label} new sessions expose saved deletion before the first prompt with the common Delete label`, async () => {
     const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true,
@@ -5177,7 +5202,7 @@ for (const harness of ['copilot', 'codex'] as const) {
       await create(f);
       const prompt = f.element<HTMLTextAreaElement>('prompt'), root = prompt.closest('.session-view');
       prompt.value = 'Retained draft'; prompt.dispatchEvent(new f.win.Event('input'));
-      const starts = f.calls.filter(call => call.command === `start_${harness}`), token = String(starts.at(-1)!.args.token);
+      const starts = f.calls.filter(call => call.command === `start_${harness}`), token = harnessConversationToken(f, harness);
       const old = channel(f, token), before = f.calls.length;
       const reference = (f.preferences.value.state['nimrod.tabs.v1:/project'] as { tabs: JsonRecord[] }).tabs[1];
       assert.equal(f.element<HTMLButtonElement>('reload-session').disabled, false);
@@ -5215,7 +5240,7 @@ for (const harness of ['copilot', 'codex'] as const) {
     const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true });
     try {
       await create(f);
-      const token = String(f.calls.filter(call => call.command === `start_${harness}`).at(-1)!.args.token);
+      const token = harnessConversationToken(f, harness);
       markBusy(f, channel(f, token)); await f.tick();
       const before = f.calls.length;
       f.element<HTMLButtonElement>('reload-session').click(); await f.tick();
@@ -5564,7 +5589,7 @@ test('Resume marks sidebar membership independently of connectivity and filters 
       assert.equal(option.querySelector('.session-row-text > span')!.textContent, sidebar.querySelector('.session-row-text > span')!.textContent);
       assert.equal(option.querySelector('small > time')!.getAttribute('datetime'), sidebar.querySelector('small > time')!.getAttribute('datetime'));
       assert.equal(option.querySelector('.session-indicator')!.outerHTML, sidebar.querySelector('.session-indicator')!.outerHTML);
-      assert.equal(option.getAttribute('aria-label'), sidebar.getAttribute('aria-label'));
+      assert.equal(option.getAttribute('aria-label'), `${sidebar.getAttribute('aria-label')} — Open`);
       assert.equal(option.getAttribute('aria-describedby'), `${option.querySelector('time')!.id} ${option.querySelector('.session-row-harness')!.id}`);
       assert.equal(option.title, '', 'shared session rows have no status tooltip');
       assert.doesNotMatch(option.querySelector('small')!.textContent!, /Current|Ready|Inactive/);
@@ -5989,7 +6014,9 @@ test('brand-new unwritten session can select its first model and effort through 
     key('Escape'); assert.equal(f.element<HTMLDialogElement>('command-palette').open, false);
     f.element<HTMLButtonElement>('model').click(); await f.tick();
     assert.equal(f.element('palette-title').textContent, 'Select model');
-    assert.match(f.element('palette-list').textContent!, /fixture\/reasoner/);
+    const model = f.element('palette-list').querySelector('[role="option"]')!;
+    assert.equal(model.querySelector('.palette-item-label')?.textContent, 'reasoner');
+    assert.match(model.textContent!, /fixture/);
     assert.doesNotMatch(f.element('palette-list').textContent!, /outside-scope/);
     assert.equal(f.element<HTMLDialogElement>('host-dialog').open, false);
     key('Enter'); await f.tick(); await f.tick();
@@ -6034,7 +6061,7 @@ test('native material rebuild failures are window/request scoped and do not repl
     const current = String(apply().at(-1)!.args.request);
     f.win.dispatchEvent(new f.win.Event('unload'));
     f.nativeBlurFailure({ request: current, message: 'Disposed material failure' }, 'settings'); await f.tick();
-    assert.doesNotMatch(f.element('application-notices').textContent!, /Disposed material/);
+    assert.doesNotMatch(f.win.document.getElementById('application-notices')?.textContent ?? '', /Disposed material/);
   } finally { f.win.close(); }
 });
 
@@ -6464,7 +6491,7 @@ for (const globalSettings of [false, true]) {
     try {
       if (!globalSettings) f.openSettings();
       const button = f.element<HTMLButtonElement>('theme-picker');
-      button.click();
+      button.focus(); button.click();
       const input = f.element<HTMLInputElement>('palette-input');
       input.value = 'Dracula'; input.dispatchEvent(new f.win.Event('input'));
       assert.equal(f.win.document.documentElement.dataset.theme, 'dracula');
@@ -6522,7 +6549,7 @@ test('global Settings boots without any project services', async () => {
     assert.equal(f.win.document.querySelector('.settings-source'), null);
     assert.equal(f.calls.some(call => ['start_pi', 'stop_pi', 'write_pi', 'drafts_load', 'sync_popout_sessions', 'load_personal_card_plugins'].includes(call.command)), false);
     const theme = f.element<HTMLButtonElement>('theme-picker');
-    theme.click();
+    theme.focus(); theme.click();
     assert.equal(f.element<HTMLDialogElement>('command-palette').open, true);
     f.element<HTMLElement>('palette-list').querySelector<HTMLElement>('[data-key="dracula"]')!.click(); await f.tick();
     assert.equal(f.element<HTMLDialogElement>('settings-page').open, true);

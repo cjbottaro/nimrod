@@ -175,7 +175,7 @@ test('inconsistent identity/key projections are refused before a session reaches
     } };
   } });
   const registry = new HarnessRegistry([registration], f.project, registration.id), project = registry.get(registration.id);
-  assert.throws(() => registry.create(project, f.host, { mode: 'saved' }), /without a durable identity/);
+  assert.throws(() => registry.create(project, f.host, { mode: 'saved' }), /without a layout identity/);
   assert.throws(() => registry.create(project, f.host, { mode: 'resume', reference: { kind: registration.id, sessionId: 'saved' } }), /disagree/);
   assert.equal(f.publications.length, 0); f.dom.window.close();
 });

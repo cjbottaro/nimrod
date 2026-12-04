@@ -276,8 +276,8 @@ reapplied. Buffered event/history ordering remains unchanged. The shared
 the shell/renderer do not query the SDK or interpret its settings.
 
 Unknown values use independent lowercase **`default model`** / **`default effort`**
-labels. When the model is unresolved, show the effort value/placeholder disabled
-until actual supported effort choices are known. A known non-reasoning model
+labels. When the model is unresolved, the effort value/placeholder can explain
+why no effort choices are available; it does not offer unadvertised choices. A known non-reasoning model
 still omits the unsupported effort control. Reported values retain their exact
 SDK IDs/effort strings, without case coercion.
 
@@ -305,8 +305,8 @@ payload and malformed/unsupported settings before writing. Regression fixtures
 in `src-tauri/src/copilot_tests.rs` cover all four settings and invalid shapes;
 these new fixtures are authored but unrun. This corrects native rejection that
 previously disconnected idle sessions before configuration reached Copilot.
-Disconnection cancels intent;
-there is no durable queue or replay. Idle-only `setModel` and
+Disconnection settles an undispatched intent as Not applied before publishing
+command cancellation; there is no durable queue or replay. Idle-only `setModel` and
 the pinned release's experimental `session.rpc.model.getCurrent()` read actual
 model/effort state; later native events outrank older results. Failed configuration
 disconnects instead of continuing with unconfirmed settings. No synthetic Pi

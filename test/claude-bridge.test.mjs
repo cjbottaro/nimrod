@@ -1,7 +1,7 @@
 // Real bridge framing, fake SDK, isolated HOME; never consult user CLI state.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const bridge = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
 const sessionId = '00000000-0000-4000-8000-000000000001';
 async function fixture(t, scenario = 'ordinary') {
-  const home = await mkdtemp(join(tmpdir(), 'nimrod-claude-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'nimrod-claude-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   const dir = join(home, '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
   await mkdir(dir, { recursive: true });
@@ -75,6 +75,7 @@ async function fixture(t, scenario = 'ordinary') {
   const ended = new Promise((resolve) => child.once('exit', resolve));
   t.after(async () => {
     child.stdin.end();
+    if (t.signal.aborted) child.kill();
     await ended;
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -97,6 +98,7 @@ async function fixture(t, scenario = 'ordinary') {
         r = await read();
       assert.equal(r.id, id);
       assert.equal(r.kind, 'response');
+      if (m !== 'delete') assert.equal(r.error, undefined, `${m}: ${r.error}`);
       return r;
     },
   };

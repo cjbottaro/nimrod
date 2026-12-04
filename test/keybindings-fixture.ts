@@ -9,6 +9,8 @@ export const INTENTIONALLY_UNBOUND_ACTIONS = [
   'new-with-harness',
   'temporary-with-harness',
   'pin',
+  'browse-skills',
+  'session-notes',
   'recover-draft',
   'capture-performance',
   'reload-customizations',

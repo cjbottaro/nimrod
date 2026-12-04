@@ -62,7 +62,7 @@ test('config command writes and confirms top-level and nested free-form values',
   assert.equal(Object.hasOwn(f.values, 'memory'), false);
   await applyConfigCommand(f.client, 'model LARGE');
   assert.equal(f.values.model, 'large');
-  assert.equal(f.values.modelProviderId, null);
+  assert.equal(Object.hasOwn(f.values, 'modelProviderId'), false, 'null clears the saved provider');
   assert.deepEqual(f.writes, [
     { memory: false },
     { dynamicRetrieval: { mcp: true, skills: true } },

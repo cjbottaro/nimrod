@@ -1241,7 +1241,7 @@ for (const outcome of ['rejected', 'unknown'] as const) test(`image send ${outco
   try {
     f.snapshot({ sessionUnavailable: false, messages: [] }); f.draft('caption'); f.paste(); await tickImages(); f.send(); await tickImages();
     const submission = f.sent.find(message => message.type === 'prompt')!;
-    f.receive({ type: 'submissionReceipt', id: submission.id, outcome, error: 'Fixture error' });
+    f.receive({ type: 'submissionReceipt', id: submission.id, outcome, error: 'Fixture error' }); f.flush();
     assert.equal(f.win.document.querySelector('.image-recovery'), null);
     assert.equal(f.win.document.querySelector('[data-recovery-id]'), null);
     assert.equal(f.prompt.value, '');

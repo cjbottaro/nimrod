@@ -35,7 +35,8 @@ test('Copilot unknown model/effort values have independent lowercase placeholder
   const both = project(unresolved);
   assert.deepEqual(both.controls.map(control => control.label), ['default model', 'default effort']);
   assert.equal(both.controls[0].disabled, false);
-  assert.equal(both.controls[1].disabled, true, 'unknown model cannot invent selectable effort levels');
+  assert.equal(both.controls[1].disabled, false, 'show why effort choices are unavailable');
+  assert.match(both.controls[1].title, /Select a model/);
   assert.equal(project({ ...unresolved }), both);
   const effortOnly = project({ ...unresolved, effort: 'high' });
   assert.deepEqual(effortOnly.controls.map(control => control.label), ['default model', 'high']);

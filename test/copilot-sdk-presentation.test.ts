@@ -31,7 +31,7 @@ test('SDK command replacement snapshots retain raw recovery through formatted/pl
   try {
     f.details.open = true;
     emit('tool.execution_partial_result', { toolCallId: 'command', partialOutput: 'plain initial output' }); patch();
-    assert.equal(f.details.querySelector('.tool-raw-output'), null, 'literal-only output needs no duplicate');
+    assert.equal(f.details.querySelector('.tool-raw-output pre')?.textContent, 'plain initial output', 'the bundled shell card provides raw recovery from the first output');
     const output = f.details.querySelector('.card-plugin-body .tool-output');
     const indicator = f.details.querySelector('.tool-card-spinner');
     emit('tool.execution_partial_result', { toolCallId: 'command', partialOutput: '\x1b[32mformatted\x1b[0m' }); patch();
@@ -220,6 +220,7 @@ test('SDK tool generation and late metadata update one mounted card without rewi
     assert.equal(f.dom.window.document.activeElement, output); assert.equal(f.details.open, true);
     assert.equal(f.details.querySelector('.tool-raw-inputs:not(.tool-raw-output)'), inputs); assert.equal(inputs.open, true);
     assert.equal(Object.isFrozen((message().toolNative as Record<string, unknown>)['tool.execution_complete']), true);
+    emit('assistant.turn_start', {});
     emit('assistant.tool_call_delta', { toolCallId: 'unstarted', toolName: 'bash', inputDelta: '{"command":"fixture"}' });
     emit('session.idle', {});
     assert.equal(session.state.messages.find(row => row.toolCallId === 'unstarted')?.uiPhase, 'stopped');

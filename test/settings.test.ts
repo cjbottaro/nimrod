@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { installRuntimeSettings, installSettings, runtimePaths, type RuntimePaths } from '../src/settings';
 import { stubDialogs } from './dialog-fixture';
+import { mountProjectBarFixture } from './project-bar-fixture';
 
 function fixture() {
   const dom = new JSDOM(readFileSync('index.html', 'utf8'), { pretendToBeVisual: true });
   stubDialogs(dom.window);
   const document = dom.window.document;
+  mountProjectBarFixture(document);
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   get('welcome').hidden = false; // Simulate a completed normal-launch boot.
   const settings = installSettings(dom.window as unknown as Window, get('settings-page'), get('open-settings'), get('settings-back'));
