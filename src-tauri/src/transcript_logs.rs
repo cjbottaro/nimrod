@@ -559,7 +559,10 @@ pub fn append_diagnostic_logs(
         if let Err(error) = window.emit_to(
             window.label(),
             "diagnostic-log-error",
-            WriteFailure { capture_id, message },
+            WriteFailure {
+                capture_id,
+                message,
+            },
         ) {
             eprintln!("Could not report diagnostic log writer failure: {error}");
         }
@@ -889,8 +892,15 @@ mod tests {
         snapshot.text = r#"{"diagnostics.diagnosticLogs":true}"#.into();
         assert!(!enabled(&snapshot));
         assert!(diagnostics_enabled(&snapshot));
-        assert_ne!(directory(&snapshot).unwrap(), diagnostic_directory(&snapshot).unwrap());
-        assert!(diagnostic_directory(&snapshot).unwrap().ends_with("diagnostic-logs"));
+        assert_ne!(
+            directory(&snapshot).unwrap(),
+            diagnostic_directory(&snapshot).unwrap()
+        );
+        assert!(
+            diagnostic_directory(&snapshot)
+                .unwrap()
+                .ends_with("diagnostic-logs")
+        );
         crate::preferences::validate(&snapshot.text).unwrap();
         assert!(crate::preferences::validate(r#"{"diagnostics.diagnosticLogs":"true"}"#).is_err());
     }

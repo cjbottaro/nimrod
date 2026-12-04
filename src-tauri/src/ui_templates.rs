@@ -51,7 +51,9 @@ fn read(root: &Path, name: &str) -> Result<Option<String>, String> {
 fn load(root: &Path) -> Result<UiTemplates, String> {
     let root = match fs::canonicalize(root) {
         Ok(root) => root,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(UiTemplates::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(UiTemplates::default());
+        }
         Err(error) => return Err(error.to_string()),
     };
     Ok(UiTemplates {
@@ -96,12 +98,21 @@ mod tests {
     #[test]
     fn optional_user_files_and_size_limit() {
         let directory = tempfile::tempdir().unwrap();
-        assert!(load(&directory.path().join("absent")).unwrap().layout.is_none());
+        assert!(
+            load(&directory.path().join("absent"))
+                .unwrap()
+                .layout
+                .is_none()
+        );
         fs::write(directory.path().join("layout.html"), "<main></main>").unwrap();
         let files = load(directory.path()).unwrap();
         assert_eq!(files.layout.as_deref(), Some("<main></main>"));
         assert!(files.project_bar.is_none());
-        fs::write(directory.path().join("project-bar.css"), vec![b'x'; MAX_BYTES as usize + 1]).unwrap();
+        fs::write(
+            directory.path().join("project-bar.css"),
+            vec![b'x'; MAX_BYTES as usize + 1],
+        )
+        .unwrap();
         assert!(load(directory.path()).is_err());
     }
 

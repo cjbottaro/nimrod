@@ -166,4 +166,3 @@ pub fn tint_titlebar(window: &tauri::WebviewWindow, color: [u8; 4]) -> Result<()
     }
     Ok(())
 }
-

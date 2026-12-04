@@ -437,13 +437,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let endpoint = endpoint(dir.path());
         let lock = try_lock(&endpoint.lock).unwrap().unwrap();
-        let stale = UnixListener::bind(&endpoint.socket).unwrap();
-        drop(stale);
+        // Exercise the real startup state: the owner acquired the lock but
+        // has not yet published a listener. Stale sockets are tested separately.
         let error = claim(&endpoint, &payload(), Duration::ZERO).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(
-            endpoint.socket.exists(),
-            "a secondary must not unlink even a stale endpoint"
+            !endpoint.socket.exists(),
+            "a secondary must not publish a listener"
         );
         drop(lock);
         assert!(

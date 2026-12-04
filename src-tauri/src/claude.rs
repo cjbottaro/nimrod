@@ -1,6 +1,6 @@
 //! Claude Agent SDK commands. The native host owns directory, executable and token scope.
 use crate::{
-    copilot::{SdkBridgeHost, launch_bridge, write_bridge},
+    copilot::{BridgeLaunch, SdkBridgeHost, launch_bridge, write_bridge},
     process::Packet,
 };
 use serde_json::Value;
@@ -33,6 +33,8 @@ fn paths(app: &tauri::AppHandle, node: Option<PathBuf>) -> Result<(PathBuf, Path
 pub fn claude_runtime_available(app: tauri::AppHandle, node: Option<PathBuf>) -> bool {
     paths(&app, node).is_ok()
 }
+// Keep the Tauri IPC arguments flat; the shared launcher receives a typed config.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn start_claude(
     app: tauri::AppHandle,
@@ -54,7 +56,18 @@ pub async fn start_claude(
             .join("resources/claude/bridge.mjs")
     };
     launch_bridge(
-        &app, &window, &host.0, cwd, generation, node, cli, bridge, token, on_event,
+        &app,
+        &window,
+        &host.0,
+        BridgeLaunch {
+            directory: cwd,
+            generation,
+            node,
+            cli,
+            bridge,
+            token,
+            on_event,
+        },
     )
     .await
 }

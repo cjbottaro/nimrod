@@ -22,7 +22,9 @@ pub fn application_action(
     match action {
         ApplicationAction::OpenProject => crate::native_menu::open_project_in(&window),
         ApplicationAction::Quit => crate::request_exit(app),
-        ApplicationAction::MinimizeWindow => window.minimize().map_err(|error| error.to_string())?,
+        ApplicationAction::MinimizeWindow => {
+            window.minimize().map_err(|error| error.to_string())?
+        }
         ApplicationAction::ToggleMaximizeWindow => {
             if window.is_maximized().map_err(|error| error.to_string())? {
                 window.unmaximize().map_err(|error| error.to_string())?;
@@ -63,7 +65,9 @@ mod tests {
             assert!(serde_json::from_value::<ApplicationAction>(serde_json::json!(action)).is_ok());
         }
         for action in ["exit", "kill", "close-session", "unknown"] {
-            assert!(serde_json::from_value::<ApplicationAction>(serde_json::json!(action)).is_err());
+            assert!(
+                serde_json::from_value::<ApplicationAction>(serde_json::json!(action)).is_err()
+            );
         }
     }
 }

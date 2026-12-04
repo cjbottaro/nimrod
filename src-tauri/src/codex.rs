@@ -30,7 +30,12 @@ struct StopState {
 }
 #[path = "codex_deletion.rs"]
 pub(crate) mod deletion;
-struct CatalogThread { cwd: PathBuf, parent: Option<String>, fork: Option<String>, ephemeral: bool }
+struct CatalogThread {
+    cwd: PathBuf,
+    parent: Option<String>,
+    fork: Option<String>,
+    ephemeral: bool,
+}
 struct Owned {
     window: String,
     catalog: bool,
@@ -107,8 +112,11 @@ impl CodexHost {
         }
         self.stop_matching(|id, owner| {
             owner.window == window && token.is_none_or(|token| id == token)
-        }).await?;
-        if closing { self.release_window_deletion(window).await; }
+        })
+        .await?;
+        if closing {
+            self.release_window_deletion(window).await;
+        }
         Ok(())
     }
     async fn reset_window(&self, window: &str) -> Result<String, String> {
@@ -175,116 +183,273 @@ impl CodexHost {
     }
 }
 fn validate_message(value: &Value) -> Result<(), String> {
-    if !value.is_object() || value.get("jsonrpc").is_some()
-        || serde_json::to_vec(value).map_err(|error| error.to_string())?.len() > 16 * 1024 * 1024 {
+    if !value.is_object()
+        || value.get("jsonrpc").is_some()
+        || serde_json::to_vec(value)
+            .map_err(|error| error.to_string())?
+            .len()
+            > 16 * 1024 * 1024
+    {
         return Err("Invalid or oversized Codex record".into());
     }
-    let valid_id = |id: &Value| id.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128)
-        || id.as_i64().is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991);
+    let valid_id = |id: &Value| {
+        id.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128)
+            || id
+                .as_i64()
+                .is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991)
+    };
     if let Some(method) = value.get("method") {
-        if !value["params"].is_object() || value.get("result").is_some() || value.get("error").is_some() {
+        if !value["params"].is_object()
+            || value.get("result").is_some()
+            || value.get("error").is_some()
+        {
             return Err("Invalid Codex request".into());
         }
         match method.as_str() {
-            Some("initialized") if value.get("id").is_none() => {},
-            Some("initialize" | "thread/start" | "thread/resume" | "thread/list"
-                | "thread/turns/list" | "thread/items/list" | "config/read"
-                | "turn/start" | "turn/steer" | "turn/interrupt" | "model/list" | "thread/delete" | "thread/name/set"
-                | "thread/compact/start" | "thread/read" | "thread/settings/update" | "mcpServerStatus/list" | "thread/backgroundTerminals/list" | "skills/list" | "hooks/list") if valid_id(&value["id"]) => {},
+            Some("initialized") if value.get("id").is_none() => {}
+            Some(
+                "initialize"
+                | "thread/start"
+                | "thread/resume"
+                | "thread/list"
+                | "thread/turns/list"
+                | "thread/items/list"
+                | "config/read"
+                | "turn/start"
+                | "turn/steer"
+                | "turn/interrupt"
+                | "model/list"
+                | "thread/delete"
+                | "thread/name/set"
+                | "thread/compact/start"
+                | "thread/read"
+                | "thread/settings/update"
+                | "mcpServerStatus/list"
+                | "thread/backgroundTerminals/list"
+                | "skills/list"
+                | "hooks/list",
+            ) if valid_id(&value["id"]) => {}
             _ => return Err("Unsupported Codex operation".into()),
         }
-        if matches!(method.as_str(), Some("thread/resume" | "thread/turns/list" | "thread/items/list" | "turn/start" | "turn/steer" | "turn/interrupt" | "thread/delete" | "thread/name/set"
-            | "thread/compact/start" | "thread/read" | "thread/settings/update" | "mcpServerStatus/list" | "thread/backgroundTerminals/list"))
-            && value["params"]["threadId"].as_str().is_none_or(|id| id.is_empty() || id.len() > 128) {
+        if matches!(
+            method.as_str(),
+            Some(
+                "thread/resume"
+                    | "thread/turns/list"
+                    | "thread/items/list"
+                    | "turn/start"
+                    | "turn/steer"
+                    | "turn/interrupt"
+                    | "thread/delete"
+                    | "thread/name/set"
+                    | "thread/compact/start"
+                    | "thread/read"
+                    | "thread/settings/update"
+                    | "mcpServerStatus/list"
+                    | "thread/backgroundTerminals/list"
+            )
+        ) && value["params"]["threadId"]
+            .as_str()
+            .is_none_or(|id| id.is_empty() || id.len() > 128)
+        {
             return Err("Codex operation requires a thread ID".into());
         }
-        if matches!(method.as_str(), Some("thread/compact/start" | "thread/read" | "mcpServerStatus/list" | "thread/backgroundTerminals/list" | "skills/list" | "hooks/list")) {
-            let params = value["params"].as_object().ok_or("Invalid Codex command parameters")?;
+        if matches!(
+            method.as_str(),
+            Some(
+                "thread/compact/start"
+                    | "thread/read"
+                    | "mcpServerStatus/list"
+                    | "thread/backgroundTerminals/list"
+                    | "skills/list"
+                    | "hooks/list"
+            )
+        ) {
+            let params = value["params"]
+                .as_object()
+                .ok_or("Invalid Codex command parameters")?;
             let allowed: &[&str] = match method.as_str() {
                 Some("thread/compact/start") => &["threadId"],
                 Some("thread/read") => &["threadId", "includeTurns"],
-                Some("mcpServerStatus/list") => &["threadId", "cursor", "limit", "detail", "serverName"],
+                Some("mcpServerStatus/list") => {
+                    &["threadId", "cursor", "limit", "detail", "serverName"]
+                }
                 Some("thread/backgroundTerminals/list") => &["threadId", "cursor", "limit"],
                 _ => &["cwds"],
             };
-            if params.keys().any(|key| !allowed.contains(&key.as_str())) { return Err("Unsupported Codex command parameter".into()); }
-            if method.as_str() == Some("thread/read") && value["params"]["includeTurns"] != false { return Err("Command reports require metadata-only thread reads".into()); }
-            if matches!(method.as_str(), Some("skills/list" | "hooks/list")) && value["params"]["cwds"].as_array().is_none_or(|cwds|
-                cwds.len() != 1 || cwds[0].as_str().is_none_or(|cwd| cwd.is_empty())) { return Err("Codex catalog report requires one project".into()); }
-            if matches!(method.as_str(), Some("mcpServerStatus/list" | "thread/backgroundTerminals/list")) {
-                if value["params"]["limit"] != 100 || value["params"].get("cursor").is_some_and(|cursor| cursor.as_str().is_none_or(|cursor| cursor.is_empty())) {
+            if params.keys().any(|key| !allowed.contains(&key.as_str())) {
+                return Err("Unsupported Codex command parameter".into());
+            }
+            if method.as_str() == Some("thread/read") && value["params"]["includeTurns"] != false {
+                return Err("Command reports require metadata-only thread reads".into());
+            }
+            if matches!(method.as_str(), Some("skills/list" | "hooks/list"))
+                && value["params"]["cwds"].as_array().is_none_or(|cwds| {
+                    cwds.len() != 1 || cwds[0].as_str().is_none_or(|cwd| cwd.is_empty())
+                })
+            {
+                return Err("Codex catalog report requires one project".into());
+            }
+            if matches!(
+                method.as_str(),
+                Some("mcpServerStatus/list" | "thread/backgroundTerminals/list")
+            ) {
+                if value["params"]["limit"] != 100
+                    || value["params"].get("cursor").is_some_and(|cursor| {
+                        cursor.as_str().is_none_or(|cursor| cursor.is_empty())
+                    })
+                {
                     return Err("Invalid Codex command pagination".into());
                 }
-                if method.as_str() == Some("mcpServerStatus/list") && !matches!(value["params"]["detail"].as_str(), Some("full" | "toolsAndAuthOnly")) {
+                if method.as_str() == Some("mcpServerStatus/list")
+                    && !matches!(
+                        value["params"]["detail"].as_str(),
+                        Some("full" | "toolsAndAuthOnly")
+                    )
+                {
                     return Err("Invalid Codex MCP detail".into());
                 }
-                if value["params"].get("serverName").is_some_and(|name| name.as_str().is_none_or(|name|
-                    name.is_empty() || name.len() > 256 || name.trim() != name || name.chars().any(char::is_control))) {
+                if value["params"].get("serverName").is_some_and(|name| {
+                    name.as_str().is_none_or(|name| {
+                        name.is_empty()
+                            || name.len() > 256
+                            || name.trim() != name
+                            || name.chars().any(char::is_control)
+                    })
+                }) {
                     return Err("Invalid Codex MCP server name".into());
                 }
             }
         }
         if method.as_str() == Some("config/read")
-            && (value["params"].as_object().is_none_or(|params| params.len() != 1)
-                || value["params"]["cwd"].as_str().is_none_or(str::is_empty)) {
+            && (value["params"]
+                .as_object()
+                .is_none_or(|params| params.len() != 1)
+                || value["params"]["cwd"].as_str().is_none_or(str::is_empty))
+        {
             return Err("Codex display guidance requires an exact project config read".into());
         }
         if method.as_str() == Some("thread/settings/update") {
-            let params = value["params"].as_object().ok_or("Invalid Codex settings parameters")?;
+            let params = value["params"]
+                .as_object()
+                .ok_or("Invalid Codex settings parameters")?;
             // This boundary permits only one advertised model/effort change,
             // never cwd, permissions, sandbox or other settings mutations.
-            if params.len() != 2 || params.keys().any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
-                || params.get("model").is_some_and(|model| model.as_str().is_none_or(|model| model.trim().is_empty()))
-                || params.get("effort").is_some_and(|effort| !matches!(effort.as_str(), Some("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"))) {
+            if params.len() != 2
+                || params
+                    .keys()
+                    .any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
+                || params
+                    .get("model")
+                    .is_some_and(|model| model.as_str().is_none_or(|model| model.trim().is_empty()))
+                || params.get("effort").is_some_and(|effort| {
+                    !matches!(
+                        effort.as_str(),
+                        Some(
+                            "none"
+                                | "minimal"
+                                | "low"
+                                | "medium"
+                                | "high"
+                                | "xhigh"
+                                | "max"
+                                | "ultra"
+                        )
+                    )
+                })
+            {
                 return Err("Unsupported Codex settings update".into());
             }
         }
-        if method.as_str() == Some("thread/name/set") && value["params"]["name"].as_str().is_none_or(|name|
-            name.trim().is_empty() || name.chars().any(char::is_control)) {
+        if method.as_str() == Some("thread/name/set")
+            && value["params"]["name"]
+                .as_str()
+                .is_none_or(|name| name.trim().is_empty() || name.chars().any(char::is_control))
+        {
             return Err("Invalid Codex session name".into());
         }
         if matches!(method.as_str(), Some("turn/start" | "turn/steer")) {
             let params = &value["params"];
             let input = params["input"].as_array().ok_or("Invalid Codex input")?;
-            if input.is_empty() || input.len() > 9 || params["clientUserMessageId"].as_str().is_none_or(|id| id.is_empty() || id.len() > 128) {
+            if input.is_empty()
+                || input.len() > 9
+                || params["clientUserMessageId"]
+                    .as_str()
+                    .is_none_or(|id| id.is_empty() || id.len() > 128)
+            {
                 return Err("Invalid Codex message identity or input count".into());
             }
             let mut images = 0;
             let mut image_bytes = 0;
             for part in input {
                 match part["type"].as_str() {
-                    Some("text") if part["text"].as_str().is_some_and(|text| text.chars().count() <= 1_000_000)
-                        && part["text_elements"].as_array().is_some_and(Vec::is_empty) => {},
+                    Some("text")
+                        if part["text"]
+                            .as_str()
+                            .is_some_and(|text| text.chars().count() <= 1_000_000)
+                            && part["text_elements"].as_array().is_some_and(Vec::is_empty) => {}
                     Some("image") if method.as_str() == Some("turn/start") => {
                         let url = part["url"].as_str().ok_or("Invalid Codex image URL")?;
-                        let (header, data) = url.split_once(',').ok_or("Invalid Codex image URL")?;
-                        if !matches!(header, "data:image/png;base64" | "data:image/jpeg;base64" | "data:image/webp;base64" | "data:image/gif;base64") {
+                        let (header, data) =
+                            url.split_once(',').ok_or("Invalid Codex image URL")?;
+                        if !matches!(
+                            header,
+                            "data:image/png;base64"
+                                | "data:image/jpeg;base64"
+                                | "data:image/webp;base64"
+                                | "data:image/gif;base64"
+                        ) {
                             return Err("Codex accepts inline image bytes only".into());
                         }
                         let raw = data.trim_end_matches('=');
                         let padding = data.len() - raw.len();
-                        if raw.is_empty() || data.len() % 4 != 0 || padding > 2 || !raw.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/') {
+                        if raw.is_empty()
+                            || data.len() % 4 != 0
+                            || padding > 2
+                            || !raw.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/'
+                            })
+                        {
                             return Err("Invalid Codex inline image bytes".into());
                         }
                         let bytes = data.len() / 4 * 3 - padding;
-                        images += 1; image_bytes += bytes;
+                        images += 1;
+                        image_bytes += bytes;
                         if images > 8 || bytes > 4 * 1024 * 1024 || image_bytes > 8 * 1024 * 1024 {
                             return Err("Codex image input exceeds shared limits".into());
                         }
-                    },
+                    }
                     _ => return Err("Unsupported Codex input type".into()),
                 }
             }
         }
         if value["params"].get("config").is_some_and(|config| {
-            method.as_str() != Some("thread/resume") || config.as_object().is_none_or(|map|
-                map.len() != 1 || map.get("model_reasoning_effort").is_none_or(|effort|
-                    !matches!(effort.as_str(), Some("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"))))
+            method.as_str() != Some("thread/resume")
+                || config.as_object().is_none_or(|map| {
+                    map.len() != 1
+                        || map.get("model_reasoning_effort").is_none_or(|effort| {
+                            !matches!(
+                                effort.as_str(),
+                                Some(
+                                    "none"
+                                        | "minimal"
+                                        | "low"
+                                        | "medium"
+                                        | "high"
+                                        | "xhigh"
+                                        | "max"
+                                )
+                            )
+                        })
+                })
         }) || value["params"].get("path").is_some()
-            || value["params"].get("history").is_some() {
+            || value["params"].get("history").is_some()
+        {
             return Err("Codex raw configuration/history injection is unavailable".into());
         }
-    } else if !valid_id(&value["id"]) || (value.get("result").is_some() == value.get("error").is_some()) {
+    } else if !valid_id(&value["id"])
+        || (value.get("result").is_some() == value.get("error").is_some())
+    {
         return Err("Invalid Codex response".into());
     }
     Ok(())
@@ -326,8 +491,7 @@ pub async fn start_codex(
     let cli = resolve_cli(config.cli)?;
     #[cfg(not(unix))]
     return Err(
-        "Codex daemon connections are currently implemented for macOS and Linux only"
-            .into(),
+        "Codex daemon connections are currently implemented for macOS and Linux only".into(),
     );
     #[cfg(unix)]
     {
@@ -355,17 +519,29 @@ pub async fn start_codex(
         let binding = Arc::new(Mutex::new(None));
         let metadata = Arc::new(Mutex::new(HashMap::new()));
         let delete_request = Arc::new(Mutex::new(None));
-        let wire_owner = WireOwner { catalog: config.catalog, token: token.clone(), cwd: cwd.clone(),
-            binding: binding.clone(), metadata: metadata.clone(), delete_request: delete_request.clone(),
-            incoming: Arc::new(Mutex::new(HashSet::new())), gate: host.deletion.clone() };
+        let wire_owner = WireOwner {
+            catalog: config.catalog,
+            token: token.clone(),
+            cwd: cwd.clone(),
+            binding: binding.clone(),
+            metadata: metadata.clone(),
+            delete_request: delete_request.clone(),
+            incoming: Arc::new(Mutex::new(HashSet::new())),
+            gate: host.deletion.clone(),
+        };
         // Setup is cancellable and does not hold window transition locks while Codex starts.
-        let task = tokio::spawn(daemon::supervise(cli, writes, stopped, ready, output, wire_owner));
+        let task = tokio::spawn(daemon::supervise(
+            cli, writes, stopped, ready, output, wire_owner,
+        ));
         sessions.insert(
             token,
             Arc::new(Owned {
                 window: window.label().into(),
                 cwd: cwd.clone(),
-                catalog: config.catalog, binding, metadata, delete_request,
+                catalog: config.catalog,
+                binding,
+                metadata,
+                delete_request,
                 writer,
                 stop: Mutex::new(StopState {
                     task: Some((stop, task)),
@@ -377,7 +553,9 @@ pub async fn start_codex(
         drop(windows);
         // Do not start frontend RPC deadlines until the daemon socket is usable.
         // Teardown can retire/stop this token while setup is pending.
-        readiness.await.map_err(|_| "Codex daemon setup ended without readiness".to_owned())??;
+        readiness
+            .await
+            .map_err(|_| "Codex daemon setup ended without readiness".to_owned())??;
         Ok(cwd)
     }
 }
@@ -407,20 +585,33 @@ pub async fn write_codex(
         .cloned()
         .ok_or("Unknown Codex connection or wrong window")?;
     if let Some(cwd) = message["params"].get("cwd") {
-        if cwd.as_str() != owner.cwd.to_str() { return Err("Codex cwd must match its project".into()); }
+        if cwd.as_str() != owner.cwd.to_str() {
+            return Err("Codex cwd must match its project".into());
+        }
     }
-    if matches!(message["method"].as_str(), Some("skills/list" | "hooks/list"))
-        && message["params"]["cwds"].as_array().is_none_or(|cwds| cwds.len() != 1 || cwds[0].as_str() != owner.cwd.to_str()) {
+    if matches!(
+        message["method"].as_str(),
+        Some("skills/list" | "hooks/list")
+    ) && message["params"]["cwds"]
+        .as_array()
+        .is_none_or(|cwds| cwds.len() != 1 || cwds[0].as_str() != owner.cwd.to_str())
+    {
         return Err("Codex command catalog must match its project".into());
     }
-    if matches!(message["method"].as_str(), Some("thread/start" | "thread/resume"))
-        && message["params"]["cwd"].as_str() != owner.cwd.to_str() {
+    if matches!(
+        message["method"].as_str(),
+        Some("thread/start" | "thread/resume")
+    ) && message["params"]["cwd"].as_str() != owner.cwd.to_str()
+    {
         return Err("Codex opening/discovery requires its exact project".into());
     }
-    if message["method"] == "thread/list" {
-        if !owner.catalog || !valid_unfiltered_list(&message["params"]) {
-            return Err("Unfiltered Codex listing requires a catalog and reviewed history/inventory filters".into());
-        }
+    if message["method"] == "thread/list"
+        && (!owner.catalog || !valid_unfiltered_list(&message["params"]))
+    {
+        return Err(
+            "Unfiltered Codex listing requires a catalog and reviewed history/inventory filters"
+                .into(),
+        );
     }
     let (reply, result) = oneshot::channel();
     drop(windows);
@@ -448,7 +639,9 @@ pub async fn stop_codex(
 }
 #[derive(Clone)]
 struct WireOwner {
-    catalog: bool, token: String, cwd: PathBuf,
+    catalog: bool,
+    token: String,
+    cwd: PathBuf,
     binding: Arc<Mutex<Option<String>>>,
     metadata: Arc<Mutex<HashMap<String, CatalogThread>>>,
     delete_request: Arc<Mutex<Option<Value>>>,
@@ -456,26 +649,60 @@ struct WireOwner {
     gate: Arc<RwLock<deletion::Gate>>,
 }
 fn valid_unfiltered_list(params: &Value) -> bool {
-    if params.get("cwd").is_some() { return false; }
-    let Some(kinds) = params["sourceKinds"].as_array() else { return false; };
+    if params.get("cwd").is_some() {
+        return false;
+    }
+    let Some(kinds) = params["sourceKinds"].as_array() else {
+        return false;
+    };
     let history = ["cli", "vscode", "appServer"];
-    let inventory = ["cli", "vscode", "exec", "appServer", "subAgent", "subAgentReview", "subAgentCompact", "subAgentThreadSpawn", "subAgentOther", "unknown"];
-    let matches = |expected: &[&str]| kinds.len() == expected.len()
-        && expected.iter().all(|kind| kinds.iter().any(|value| value.as_str() == Some(kind)));
-    matches(&history) && params["archived"] == false || matches(&inventory) && params["archived"].is_boolean()
+    let inventory = [
+        "cli",
+        "vscode",
+        "exec",
+        "appServer",
+        "subAgent",
+        "subAgentReview",
+        "subAgentCompact",
+        "subAgentThreadSpawn",
+        "subAgentOther",
+        "unknown",
+    ];
+    let matches = |expected: &[&str]| {
+        kinds.len() == expected.len()
+            && expected
+                .iter()
+                .all(|kind| kinds.iter().any(|value| value.as_str() == Some(kind)))
+    };
+    matches(&history) && params["archived"] == false
+        || matches(&inventory) && params["archived"].is_boolean()
 }
 
 /// Runtime equivalence never grants saved-project membership. Only a preceding exact
 /// metadata response on this token permits an alias in a conversation response.
 async fn runtime_cwds(owner: &WireOwner, value: &Value) -> Result<Vec<String>, String> {
-    if owner.catalog { return Ok(Vec::new()); }
+    if owner.catalog {
+        return Ok(Vec::new());
+    }
     let mut verified = Vec::new();
-    for path in [&value["result"]["cwd"], &value["result"]["thread"]["cwd"], &value["params"]["threadSettings"]["cwd"]] {
-        let Some(path) = path.as_str() else { continue; };
-        if Some(path) == owner.cwd.to_str() { continue; }
+    for path in [
+        &value["result"]["cwd"],
+        &value["result"]["thread"]["cwd"],
+        &value["params"]["threadSettings"]["cwd"],
+    ] {
+        let Some(path) = path.as_str() else {
+            continue;
+        };
+        if Some(path) == owner.cwd.to_str() {
+            continue;
+        }
         if !PathBuf::from(path).is_absolute()
-            || tokio::fs::canonicalize(path).await.ok().as_ref() != Some(&owner.cwd) {
-            return Err(format!("Codex runtime project mismatch: expected {}, received {path}", owner.cwd.display()));
+            || tokio::fs::canonicalize(path).await.ok().as_ref() != Some(&owner.cwd)
+        {
+            return Err(format!(
+                "Codex runtime project mismatch: expected {}, received {path}",
+                owner.cwd.display()
+            ));
         }
         verified.push(path.to_owned());
     }
@@ -485,50 +712,91 @@ async fn runtime_cwds(owner: &WireOwner, value: &Value) -> Result<Vec<String>, S
 async fn observe_record(owner: &WireOwner, value: &Value) -> Result<(), String> {
     if value.get("result").is_some() || value.get("error").is_some() {
         let mut pending = owner.delete_request.lock().await;
-        if pending.as_ref().is_some_and(|id| value.get("id") == Some(id)) { *pending = None; }
+        if pending
+            .as_ref()
+            .is_some_and(|id| value.get("id") == Some(id))
+        {
+            *pending = None;
+        }
     }
     if owner.catalog {
         // A metadata-only read can recover a saved named-empty root hidden by
         // thread/list's preview filter, without binding this catalog to it.
-        let mut rows: Vec<&Value> = value["result"]["data"].as_array().into_iter().flatten().collect();
-        if let Some(thread) = value["result"].get("thread") { rows.push(thread); }
+        let mut rows: Vec<&Value> = value["result"]["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(thread) = value["result"].get("thread") {
+            rows.push(thread);
+        }
         if !rows.is_empty() {
             let mut metadata = owner.metadata.lock().await;
             for row in rows {
                 if let (Some(id), Some(cwd)) = (row["id"].as_str(), row["cwd"].as_str()) {
-                    if id.is_empty() || id.len() > 128 || cwd.is_empty() || cwd.len() > 32768 { return Err("Invalid Codex catalog identity".into()); }
+                    if id.is_empty() || id.len() > 128 || cwd.is_empty() || cwd.len() > 32768 {
+                        return Err("Invalid Codex catalog identity".into());
+                    }
                     let lineage = |field: &str| -> Result<Option<String>, String> {
                         match row.get(field) {
                             Some(Value::Null) => Ok(None),
-                            Some(Value::String(id)) if !id.is_empty() && id.len() <= 128 => Ok(Some(id.clone())),
+                            Some(Value::String(id)) if !id.is_empty() && id.len() <= 128 => {
+                                Ok(Some(id.clone()))
+                            }
                             _ => Err("Codex catalog omitted stable spawned/fork lineage".into()),
                         }
                     };
                     let parent = lineage("parentThreadId")?;
                     let fork = lineage("forkedFromId")?;
-                    let ephemeral = row["ephemeral"].as_bool().ok_or("Codex catalog omitted persistence state")?;
-                    metadata.insert(id.into(), CatalogThread { cwd: PathBuf::from(cwd), parent, fork, ephemeral });
-                    if metadata.len() > 100_000 { return Err("Codex catalog identity inventory exceeds 100,000 threads".into()); }
+                    let ephemeral = row["ephemeral"]
+                        .as_bool()
+                        .ok_or("Codex catalog omitted persistence state")?;
+                    metadata.insert(
+                        id.into(),
+                        CatalogThread {
+                            cwd: PathBuf::from(cwd),
+                            parent,
+                            fork,
+                            ephemeral,
+                        },
+                    );
+                    if metadata.len() > 100_000 {
+                        return Err(
+                            "Codex catalog identity inventory exceeds 100,000 threads".into()
+                        );
+                    }
                 }
             }
         }
     } else if let Some(id) = value["result"]["thread"]["id"].as_str() {
         let reported = value["result"]["thread"]["cwd"].as_str();
         let mut metadata = owner.metadata.lock().await;
-        if id.is_empty() || id.len() > 128 || value["result"]["thread"]["ephemeral"] != false
-            || !metadata.contains_key(id) && reported != owner.cwd.to_str() {
-            return Err(format!("Codex saved project mismatch: expected {}, received {} (thread {id})",
-                owner.cwd.display(), reported.unwrap_or("<missing cwd>")));
+        if id.is_empty()
+            || id.len() > 128
+            || value["result"]["thread"]["ephemeral"] != false
+            || !metadata.contains_key(id) && reported != owner.cwd.to_str()
+        {
+            return Err(format!(
+                "Codex saved project mismatch: expected {}, received {} (thread {id})",
+                owner.cwd.display(),
+                reported.unwrap_or("<missing cwd>")
+            ));
         }
         // First metadata read/start must match literally. Later runtime views may
         // differ only after filesystem verification by runtime_cwds before delivery.
-        metadata.entry(id.to_owned()).or_insert_with(|| CatalogThread {
-            cwd: owner.cwd.clone(), parent: None, fork: None, ephemeral: false,
-        });
+        metadata
+            .entry(id.to_owned())
+            .or_insert_with(|| CatalogThread {
+                cwd: owner.cwd.clone(),
+                parent: None,
+                fork: None,
+                ephemeral: false,
+            });
         drop(metadata);
         let gate = owner.gate.read().await;
         let mut bound = owner.binding.lock().await;
-        if bound.as_ref().is_some_and(|current| current != id) || bound.is_none() && gate.blocks(id) {
+        if bound.as_ref().is_some_and(|current| current != id) || bound.is_none() && gate.blocks(id)
+        {
             return Err("Codex identity is conflicting or reserved for deletion".into());
         }
         *bound = Some(id.into());
@@ -536,8 +804,8 @@ async fn observe_record(owner: &WireOwner, value: &Value) -> Result<(), String> 
     Ok(())
 }
 #[cfg(test)]
-#[path = "codex_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "codex_project_tests.rs"]
 mod project_tests;
+#[cfg(test)]
+#[path = "codex_tests.rs"]
+mod tests;

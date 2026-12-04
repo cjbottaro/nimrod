@@ -23,7 +23,10 @@ pub(crate) fn transcript_logs_enabled(settings: &Value) -> bool {
 }
 
 pub(crate) fn diagnostic_logs_enabled(settings: &Value) -> bool {
-    settings.get(DIAGNOSTIC_LOGS_SETTING).and_then(Value::as_bool) == Some(true)
+    settings
+        .get(DIAGNOSTIC_LOGS_SETTING)
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 #[derive(Clone, Serialize)]
@@ -252,8 +255,13 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         }
     }
     if let Some(style) = object.get("appearance.modalAnimation") {
-        if !matches!(style.as_str(), Some("none" | "subtle" | "crt" | "hologram" | "pixel")) {
-            return Err("appearance.modalAnimation must be none, subtle, crt, hologram or pixel".into());
+        if !matches!(
+            style.as_str(),
+            Some("none" | "subtle" | "crt" | "hologram" | "pixel")
+        ) {
+            return Err(
+                "appearance.modalAnimation must be none, subtle, crt, hologram or pixel".into(),
+            );
         }
     }
     for (key, min, max) in [
@@ -298,12 +306,20 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         }
     }
     if let Some(value) = object.get("sessions.defaultHarness") {
-        let valid = value.as_str().map(|id| {
-            !id.is_empty() && id.len() <= 64
-                && id.as_bytes()[0].is_ascii_lowercase()
-                && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-        }).unwrap_or(false);
-        if !valid { return Err("sessions.defaultHarness must be a harness ID".into()); }
+        let valid = value
+            .as_str()
+            .map(|id| {
+                !id.is_empty()
+                    && id.len() <= 64
+                    && id.as_bytes()[0].is_ascii_lowercase()
+                    && id
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            })
+            .unwrap_or(false);
+        if !valid {
+            return Err("sessions.defaultHarness must be a harness ID".into());
+        }
     }
     if let Some(mode) = object.get("interaction.autocompleteAccept") {
         if !matches!(mode.as_str(), Some("tab" | "tabOrEnter")) {
@@ -833,18 +849,37 @@ mod tests {
         for id in ["pi", "copilot", "codex", "future-harness"] {
             validate(&serde_json::json!({"sessions.defaultHarness": id}).to_string()).unwrap();
         }
-        for value in [serde_json::json!(""), serde_json::json!("Pi"), serde_json::json!("../pi"), serde_json::json!("a".repeat(65)), serde_json::Value::Null, serde_json::json!(true)] {
-            assert!(validate(&serde_json::json!({"sessions.defaultHarness": value}).to_string()).is_err());
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("Pi"),
+            serde_json::json!("../pi"),
+            serde_json::json!("a".repeat(65)),
+            serde_json::Value::Null,
+            serde_json::json!(true),
+        ] {
+            assert!(
+                validate(&serde_json::json!({"sessions.defaultHarness": value}).to_string())
+                    .is_err()
+            );
         }
     }
 
     #[test]
     fn autocomplete_acceptance_validation() {
         for mode in ["tab", "tabOrEnter"] {
-            validate(&serde_json::json!({"interaction.autocompleteAccept": mode}).to_string()).unwrap();
+            validate(&serde_json::json!({"interaction.autocompleteAccept": mode}).to_string())
+                .unwrap();
         }
-        for value in [serde_json::json!("enter"), serde_json::json!(true), serde_json::json!(null), serde_json::json!(1)] {
-            assert!(validate(&serde_json::json!({"interaction.autocompleteAccept": value}).to_string()).is_err());
+        for value in [
+            serde_json::json!("enter"),
+            serde_json::json!(true),
+            serde_json::json!(null),
+            serde_json::json!(1),
+        ] {
+            assert!(
+                validate(&serde_json::json!({"interaction.autocompleteAccept": value}).to_string())
+                    .is_err()
+            );
         }
     }
 

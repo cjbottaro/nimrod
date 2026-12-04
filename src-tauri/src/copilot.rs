@@ -31,11 +31,11 @@ struct FailedStop {
     group: u32,
     error: String,
 }
-type Stop = (oneshot::Sender<()>, JoinHandle<Result<(), FailedStop>>);
+type Stop = (oneshot::Sender<()>, JoinHandle<Result<(), Box<FailedStop>>>);
 #[derive(Default)]
 struct StopState {
     task: Option<Stop>,
-    failed: Option<FailedStop>,
+    failed: Option<Box<FailedStop>>,
     poison: Option<String>,
 }
 struct Owned {
@@ -87,8 +87,11 @@ fn resolve_cli(configured: Option<PathBuf>) -> Result<PathBuf, String> {
 pub fn copilot_runtime_available(cli: Option<PathBuf>, node: Option<PathBuf>) -> bool {
     cfg!(unix)
         && resolve_cli(cli).is_ok_and(|path| which::which(path).is_ok())
-        && node.or_else(|| crate::find_program("node"))
-            .is_some_and(|path| crate::executable(&path).is_ok_and(|path| which::which(path).is_ok()))
+        && node
+            .or_else(|| crate::find_program("node"))
+            .is_some_and(|path| {
+                crate::executable(&path).is_ok_and(|path| which::which(path).is_ok())
+            })
 }
 
 impl SdkBridgeHost {
@@ -199,29 +202,33 @@ fn validate_message(value: &Value) -> Result<(), String> {
     {
         return Err("Invalid Copilot SDK bridge record".into());
     }
-    if value.get("diagnostics").is_some_and(|flag| !flag.is_boolean()) {
+    if value
+        .get("diagnostics")
+        .is_some_and(|flag| !flag.is_boolean())
+    {
         return Err("Invalid Copilot diagnostic logging flag".into());
     }
     match value["method"].as_str() {
         Some(
-            "initialize"
-            | "list"
-            | "connect"
-            | "cancel"
-            | "commands"
-            | "command-skills"
-            | "usage"
+            "initialize" | "list" | "connect" | "cancel" | "commands" | "command-skills" | "usage"
             | "context",
         ) => {}
         Some("mcp-configured")
             if value.as_object().is_some_and(|record| {
-                record.keys().all(|key| matches!(key.as_str(), "id" | "method" | "diagnostics"))
+                record
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "id" | "method" | "diagnostics"))
             }) => {}
         Some("mcp-connect" | "mcp-reconnect")
             if value.as_object().is_some_and(|record| {
-                record.keys().all(|key| matches!(key.as_str(), "id" | "method" | "diagnostics" | "serverName"))
+                record.keys().all(|key| {
+                    matches!(key.as_str(), "id" | "method" | "diagnostics" | "serverName")
+                })
             }) && value["serverName"].as_str().is_some_and(|name| {
-                !name.is_empty() && name.len() <= 256 && name.trim() == name && !name.chars().any(char::is_control)
+                !name.is_empty()
+                    && name.len() <= 256
+                    && name.trim() == name
+                    && !name.chars().any(char::is_control)
             }) => {}
         Some("command")
             if value["name"].as_str().is_some_and(|name| {
@@ -230,8 +237,12 @@ fn validate_message(value: &Value) -> Result<(), String> {
                         .chars()
                         .any(|c| c.is_whitespace() || c.is_control() || c == '/')
             }) && value.get("input").is_none_or(|input| input.is_string()) => {}
-        Some("rename") if value["name"].as_str().is_some_and(|name|
-            !name.trim().is_empty() && name.trim().chars().count() <= 100 && !name.chars().any(char::is_control)) => {}
+        Some("rename")
+            if value["name"].as_str().is_some_and(|name| {
+                !name.trim().is_empty()
+                    && name.trim().chars().count() <= 100
+                    && !name.chars().any(char::is_control)
+            }) => {}
         Some("folder-trust") if value["trust"].is_boolean() => {}
         Some("prompt") => validate_prompt(value)?,
         Some("configure")
@@ -239,7 +250,8 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 value["setting"].as_str(),
                 Some("model" | "effort" | "mode" | "context-tier")
             ) && value["value"].is_string() => {}
-        Some("delete" | "retention") if value["sessionId"].as_str().is_some_and(|id| !id.is_empty()) => {}
+        Some("delete" | "retention")
+            if value["sessionId"].as_str().is_some_and(|id| !id.is_empty()) => {}
         Some("decision") if value["decisionId"].is_string() && value["value"].is_object() => {}
         _ => return Err("Unsupported Copilot SDK bridge operation".into()),
     }
@@ -261,7 +273,8 @@ pub async fn start_copilot(
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
     let node = config
-        .node.clone()
+        .node
+        .clone()
         .or_else(|| crate::find_program("node"))
         .ok_or("Node was not found; configure Runtime paths")?;
     let node = crate::executable(&node)?;
@@ -274,15 +287,49 @@ pub async fn start_copilot(
             .map_err(|error| error.to_string())?
             .join("resources/copilot/bridge.mjs")
     };
-    launch_bridge(&app, &window, &host, config.cwd, config.generation, node, cli, bridge, token, on_event).await
+    launch_bridge(
+        &app,
+        &window,
+        &host,
+        BridgeLaunch {
+            directory: config.cwd,
+            generation: config.generation,
+            node,
+            cli,
+            bridge,
+            token,
+            on_event,
+        },
+    )
+    .await
+}
+
+pub(crate) struct BridgeLaunch {
+    pub(crate) directory: PathBuf,
+    pub(crate) generation: String,
+    pub(crate) node: PathBuf,
+    pub(crate) cli: PathBuf,
+    pub(crate) bridge: PathBuf,
+    pub(crate) token: String,
+    pub(crate) on_event: Channel<Packet>,
 }
 
 // Share the owned process group and NDJSON framing, not the SDK command sets.
 pub(crate) async fn launch_bridge(
-    app: &tauri::AppHandle, window: &tauri::Window, host: &SdkBridgeHost,
-    directory: PathBuf, generation: String, node: PathBuf, cli: PathBuf, bridge: PathBuf,
-    token: String, on_event: Channel<Packet>,
+    app: &tauri::AppHandle,
+    window: &tauri::Window,
+    host: &SdkBridgeHost,
+    launch: BridgeLaunch,
 ) -> Result<PathBuf, String> {
+    let BridgeLaunch {
+        directory,
+        generation,
+        node,
+        cli,
+        bridge,
+        token,
+        on_event,
+    } = launch;
     if app
         .state::<crate::ExitState>()
         .closing
@@ -312,8 +359,7 @@ pub(crate) async fn launch_bridge(
     }
     #[cfg(not(unix))]
     return Err(
-        "SDK process-tree ownership is currently implemented for macOS and Linux only"
-            .into(),
+        "SDK process-tree ownership is currently implemented for macOS and Linux only".into(),
     );
     #[cfg(unix)]
     {
@@ -395,13 +441,16 @@ pub async fn write_copilot(
     validate_message(&message)?;
     write_bridge(&host, window.label(), token, message).await
 }
-pub(crate) async fn write_bridge(host: &SdkBridgeHost, window: &str, token: String, message: Value) -> Result<(), String> {
+pub(crate) async fn write_bridge(
+    host: &SdkBridgeHost,
+    window: &str,
+    token: String,
+    message: Value,
+) -> Result<(), String> {
     let windows = host.windows.lock().await;
     if windows.closing.contains(window)
         || windows.closing.contains("*")
-        || windows
-            .retired
-            .contains(&(window.into(), token.clone()))
+        || windows.retired.contains(&(window.into(), token.clone()))
     {
         return Err("SDK bridge connection was already stopped".into());
     }
@@ -445,7 +494,7 @@ async fn supervise(
     writes: mpsc::Receiver<Write>,
     mut stop: oneshot::Receiver<()>,
     output: Output,
-) -> Result<(), FailedStop> {
+) -> Result<(), Box<FailedStop>> {
     let group = child.id().expect("newly spawned owned child has a PID");
     let mut records = FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_RECORD));
     let mut errors = FramedRead::new(stderr, LinesCodec::new_with_max_length(64 * 1024));
@@ -515,10 +564,12 @@ async fn supervise(
         Err(error) => format!("{reason}; {error}"),
     };
     let _ = output.notify(Packet::Disconnected { message });
-    result.map_err(|error| FailedStop {
-        child,
-        group,
-        error,
+    result.map_err(|error| {
+        Box::new(FailedStop {
+            child,
+            group,
+            error,
+        })
     })
 }
 async fn write_records(

@@ -2,12 +2,27 @@ use super::*;
 #[test]
 fn startup_discovery_uses_configured_paths_without_launching_a_harness() {
     let binary = std::env::current_exe().unwrap();
-    let missing = binary.parent().unwrap().join(format!("missing-{}", uuid::Uuid::new_v4()));
-    assert_eq!(copilot_runtime_available(Some(binary.clone()), Some(binary.clone())), cfg!(unix));
-    assert!(!copilot_runtime_available(Some(missing.clone()), Some(binary.clone())));
+    let missing = binary
+        .parent()
+        .unwrap()
+        .join(format!("missing-{}", uuid::Uuid::new_v4()));
+    assert_eq!(
+        copilot_runtime_available(Some(binary.clone()), Some(binary.clone())),
+        cfg!(unix)
+    );
+    assert!(!copilot_runtime_available(
+        Some(missing.clone()),
+        Some(binary.clone())
+    ));
     assert_eq!(resolve_cli(Some(binary.clone())).unwrap(), binary);
-    assert!(resolve_cli(Some(missing)).is_err(), "a missing override must not fall back to an installed CLI");
-    assert!(!copilot_runtime_available(Some(binary.clone()), Some(binary.with_file_name("missing-node"))));
+    assert!(
+        resolve_cli(Some(missing)).is_err(),
+        "a missing override must not fall back to an installed CLI"
+    );
+    assert!(!copilot_runtime_available(
+        Some(binary.clone()),
+        Some(binary.with_file_name("missing-node"))
+    ));
 }
 
 use serde_json::json;
@@ -15,10 +30,16 @@ use serde_json::json;
 #[test]
 fn diagnostics_flag_is_optional_and_boolean_without_adding_a_harness_operation() {
     for enabled in [true, false] {
-        assert!(validate_message(&json!({"id":"one","method":"initialize","diagnostics":enabled})).is_ok());
+        assert!(
+            validate_message(&json!({"id":"one","method":"initialize","diagnostics":enabled}))
+                .is_ok()
+        );
     }
     for invalid in [json!(null), json!("true"), json!(1), json!({})] {
-        assert!(validate_message(&json!({"id":"one","method":"initialize","diagnostics":invalid})).is_err());
+        assert!(
+            validate_message(&json!({"id":"one","method":"initialize","diagnostics":invalid}))
+                .is_err()
+        );
     }
     assert!(validate_message(&json!({"id":"one","method":"diagnostics"})).is_err());
 }
@@ -26,18 +47,29 @@ fn diagnostics_flag_is_optional_and_boolean_without_adding_a_harness_operation()
 #[test]
 fn folder_trust_requires_an_explicit_boolean_choice() {
     for trust in [true, false] {
-        assert!(validate_message(&json!({"id":"trust","method":"folder-trust","trust":trust})).is_ok());
+        assert!(
+            validate_message(&json!({"id":"trust","method":"folder-trust","trust":trust})).is_ok()
+        );
     }
     for trust in [json!(null), json!("user"), json!(1), json!({})] {
-        assert!(validate_message(&json!({"id":"trust","method":"folder-trust","trust":trust})).is_err());
+        assert!(
+            validate_message(&json!({"id":"trust","method":"folder-trust","trust":trust})).is_err()
+        );
     }
     assert!(validate_message(&json!({"id":"trust","method":"folder-trust"})).is_err());
 }
 
 #[test]
 fn rename_validates_the_sdk_name_limits() {
-    assert!(validate_message(&json!({"id":"one","method":"rename","name":"Friendly name"})).is_ok());
-    for name in ["".to_string(), " ".into(), "two\nlines".into(), "x".repeat(101)] {
+    assert!(
+        validate_message(&json!({"id":"one","method":"rename","name":"Friendly name"})).is_ok()
+    );
+    for name in [
+        "".to_string(),
+        " ".into(),
+        "two\nlines".into(),
+        "x".repeat(101),
+    ] {
         assert!(validate_message(&json!({"id":"one","method":"rename","name":name})).is_err());
     }
 }
@@ -79,11 +111,19 @@ fn bridge_records_are_not_acp_or_pi_packets() {
         invalid["sessionId"] = json!("other");
         assert!(validate_message(&invalid).is_err());
     }
-    assert!(validate_message(&json!({"id":"one","method":"mcp-configured","diagnostics":"false"})).is_err());
+    assert!(
+        validate_message(&json!({"id":"one","method":"mcp-configured","diagnostics":"false"}))
+            .is_err()
+    );
     for method in ["mcp-connect", "mcp-reconnect"] {
-        let request = json!({"id":"one","method":method,"serverName":"fixture","diagnostics":false});
+        let request =
+            json!({"id":"one","method":method,"serverName":"fixture","diagnostics":false});
         assert!(validate_message(&request).is_ok());
-        for (key, value) in [("config", json!({})), ("sessionId", json!("other")), ("serverName", json!("\nfixture"))] {
+        for (key, value) in [
+            ("config", json!({})),
+            ("sessionId", json!("other")),
+            ("serverName", json!("\nfixture")),
+        ] {
             let mut invalid = request.clone();
             invalid[key] = value;
             assert!(validate_message(&invalid).is_err());
@@ -101,13 +141,12 @@ fn bridge_records_are_not_acp_or_pi_packets() {
         validate_message(&json!({"id":"one","method":"command","name":"/permissions"})).is_err()
     );
     assert!(
-        validate_message(&json!({"id":"one","method":"command","name":"permissions show"})).is_err()
+        validate_message(&json!({"id":"one","method":"command","name":"permissions show"}))
+            .is_err()
     );
     assert!(
-        validate_message(
-            &json!({"id":"one","method":"command","name":"permissions","input":true})
-        )
-        .is_err()
+        validate_message(&json!({"id":"one","method":"command","name":"permissions","input":true}))
+            .is_err()
     );
     assert!(validate_message(&json!({"id":"one","method":"session/prompt"})).is_err());
     assert!(validate_message(&json!({"type":"prompt","message":"fixture"})).is_err());
@@ -124,20 +163,42 @@ fn bridge_records_are_not_acp_or_pi_packets() {
 fn image_prompts_accept_inline_bytes_and_reject_invalid_or_oversized_inputs() {
     let image = json!({"type":"image","mimeType":"image/png","data":"YWJj"});
     for text in ["", "Image caption"] {
-        assert!(validate_message(&json!({"id":"image","method":"prompt","text":text,"images":[image.clone()]})).is_ok());
+        assert!(
+            validate_message(
+                &json!({"id":"image","method":"prompt","text":text,"images":[image.clone()]})
+            )
+            .is_ok()
+        );
     }
     for images in [
-        json!(null), json!({}), json!(vec![image.clone(); 9]),
+        json!(null),
+        json!({}),
+        json!(vec![image.clone(); 9]),
         json!([{"type":"image","mimeType":"image/svg+xml","data":"YWJj"}]),
         json!([{"type":"image","mimeType":"image/png","data":"javascript:evil"}]),
         json!([{"type":"image","mimeType":"image/png","data":"===="}]),
         json!([{"type":"image","mimeType":"image/png","data":"AAAA".repeat(1_400_000)}]),
-        json!(vec![json!({"type":"image","mimeType":"image/png","data":"AAAA".repeat(1_000_000)}); 3]),
+        json!(vec![
+            json!({"type":"image","mimeType":"image/png","data":"AAAA".repeat(1_000_000)});
+            3
+        ]),
     ] {
-        assert!(validate_message(&json!({"id":"image","method":"prompt","text":"caption","images":images})).is_err());
+        assert!(
+            validate_message(
+                &json!({"id":"image","method":"prompt","text":"caption","images":images})
+            )
+            .is_err()
+        );
     }
-    assert!(validate_message(&json!({"id":"image","method":"prompt","text":"/command","images":[image]})).is_err());
-    assert!(validate_message(&json!({"id":"image","method":"prompt","text":"","images":[]})).is_err());
+    assert!(
+        validate_message(
+            &json!({"id":"image","method":"prompt","text":"/command","images":[image]})
+        )
+        .is_err()
+    );
+    assert!(
+        validate_message(&json!({"id":"image","method":"prompt","text":"","images":[]})).is_err()
+    );
 }
 
 #[test]
@@ -263,10 +324,7 @@ async fn owned_offline_sdk_bridge_drains_and_exits_without_a_real_cli() {
         assert!(validate_message(&message).is_ok(), "{message}");
         let id = message["id"].clone();
         let (reply, delivered) = oneshot::channel();
-        writer
-            .send((message, reply))
-            .await
-            .unwrap();
+        writer.send((message, reply)).await.unwrap();
         assert!(delivered.await.unwrap().is_ok());
         timeout(Duration::from_secs(5), async {
             loop {

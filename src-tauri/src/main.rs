@@ -3,15 +3,13 @@ mod acp;
 mod antigravity;
 mod application_actions;
 mod card_plugins;
+mod claude;
 mod cli;
 mod cli_actions;
+mod codex;
 mod command_usage;
 mod copilot;
-mod claude;
-mod sdk_prompt;
 mod customization_authoring;
-mod codex;
-mod owned_process;
 mod drafts;
 mod fonts;
 mod keybindings;
@@ -21,8 +19,8 @@ mod linux_window_appearance;
 #[cfg(target_os = "macos")]
 mod macos_window_appearance;
 mod native_menu;
-mod session_menu;
 mod notifications;
+mod owned_process;
 mod performance_diagnostics;
 mod plugin_compiler;
 mod popout_store;
@@ -31,9 +29,11 @@ mod popouts;
 mod preferences;
 mod process;
 mod project_preferences;
+mod sdk_prompt;
 mod session_catalog;
 mod session_deletion;
 mod session_files;
+mod session_menu;
 #[cfg(test)]
 mod session_smoke;
 mod sessions;
@@ -146,11 +146,19 @@ fn executable(path: &Path) -> Result<PathBuf, String> {
 fn pi_runtime_available(pi: PathBuf, node: PathBuf) -> bool {
     executable(&node).is_ok_and(|path| which::which(path).is_ok())
         && executable(&pi).is_ok_and(|path| {
-            if path.extension().is_some_and(|ext| ext == "js" || ext == "mjs" || ext == "cjs") {
+            if path
+                .extension()
+                .is_some_and(|ext| ext == "js" || ext == "mjs" || ext == "cjs")
+            {
                 return true; // Pi's JavaScript entry point is launched through Node.
             }
             #[cfg(windows)]
-            if path.extension().is_some_and(|ext| ext == "cmd" || ext == "bat") { return false; }
+            if path
+                .extension()
+                .is_some_and(|ext| ext == "cmd" || ext == "bat")
+            {
+                return false;
+            }
             which::which(path).is_ok()
         })
 }
@@ -440,8 +448,12 @@ fn request_exit(app: &tauri::AppHandle) {
             codex.shutdown(),
             compiler.shutdown()
         );
-        if let Err(error) = claude_result { eprintln!("Nimrod Claude shutdown: {error}"); }
-        if let Err(error) = codex_result { eprintln!("Nimrod Codex shutdown: {error}"); }
+        if let Err(error) = claude_result {
+            eprintln!("Nimrod Claude shutdown: {error}");
+        }
+        if let Err(error) = codex_result {
+            eprintln!("Nimrod Codex shutdown: {error}");
+        }
         if let Err(error) = copilot_result {
             eprintln!("Nimrod Copilot shutdown: {error}");
         }
@@ -461,7 +473,9 @@ fn main() {
         .map_err(|e| e.to_string())
         .and_then(|cwd| cli::parse(std::env::args_os().skip(1), &cwd))
     {
-        Ok(cli::Request::Action(request, json)) => std::process::exit(cli_actions::client(request, json)),
+        Ok(cli::Request::Action(request, json)) => {
+            std::process::exit(cli_actions::client(request, json))
+        }
         Ok(cli::Request::Help) => {
             print!("{}", cli::HELP);
             return;

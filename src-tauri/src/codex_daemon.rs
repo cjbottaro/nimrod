@@ -24,7 +24,10 @@ use {
     futures_util::{SinkExt, StreamExt},
     std::process::Stdio,
     tokio::{io::AsyncReadExt, net::UnixStream, process::Command, time::timeout},
-    tokio_tungstenite::{WebSocketStream, client_async_with_config, tungstenite::{Message, protocol::WebSocketConfig}},
+    tokio_tungstenite::{
+        WebSocketStream, client_async_with_config,
+        tungstenite::{Message, protocol::WebSocketConfig},
+    },
 };
 #[cfg(unix)]
 type Socket = WebSocketStream<UnixStream>;
@@ -32,25 +35,54 @@ type Socket = WebSocketStream<UnixStream>;
 #[cfg(unix)]
 async fn read_setup(pipe: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    pipe.take(64 * 1024 + 1).read_to_end(&mut bytes).await.map_err(|error| error.to_string())?;
-    if bytes.len() > 64 * 1024 { return Err("Codex daemon setup output exceeds 64 KiB".into()); }
+    pipe.take(64 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > 64 * 1024 {
+        return Err("Codex daemon setup output exceeds 64 KiB".into());
+    }
     Ok(bytes)
 }
 #[cfg(unix)]
-async fn connect(cli: &PathBuf, cwd: &PathBuf, stop: &mut oneshot::Receiver<()>) -> Result<Socket, String> {
+async fn connect(
+    cli: &PathBuf,
+    cwd: &PathBuf,
+    stop: &mut oneshot::Receiver<()>,
+) -> Result<Socket, String> {
     if !matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
         return Err("Codex connection detached before setup".into());
     }
     let mut command = Command::new(cli);
-    command.args(["app-server", "daemon", "start"]).current_dir(cwd)
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command
+        .args(["app-server", "daemon", "start"])
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     let mut paths = Vec::new();
-    if let Some(path) = cli.parent() { paths.push(path.to_path_buf()); }
-    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-    command.env("PATH", std::env::join_paths(paths).map_err(|error| error.to_string())?);
-    let mut child = command.spawn().map_err(|error| format!("Could not start Codex daemon client: {error}"))?;
-    let stdout = child.stdout.take().ok_or("Missing Codex daemon setup stdout")?;
-    let stderr = child.stderr.take().ok_or("Missing Codex daemon setup stderr")?;
+    if let Some(path) = cli.parent() {
+        paths.push(path.to_path_buf());
+    }
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    command.env(
+        "PATH",
+        std::env::join_paths(paths).map_err(|error| error.to_string())?,
+    );
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Could not start Codex daemon client: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Missing Codex daemon setup stdout")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("Missing Codex daemon setup stderr")?;
     let result = tokio::select! {
         biased;
         _ = &mut *stop => Err("Codex connection detached during setup".to_owned()),
@@ -65,20 +97,35 @@ async fn connect(cli: &PathBuf, cwd: &PathBuf, stop: &mut oneshot::Receiver<()>)
         Ok(result) => result,
         Err(error) => {
             // kill() observes exit of only our short-lived CLI command. Never signal a group.
-            if let Err(cleanup) = child.kill().await { return Err(format!("{error}; Codex setup client cleanup failed: {cleanup}")); }
+            if let Err(cleanup) = child.kill().await {
+                return Err(format!(
+                    "{error}; Codex setup client cleanup failed: {cleanup}"
+                ));
+            }
             return Err(error);
         }
     };
     if !status.success() {
-        return Err(format!("Codex shared daemon is unavailable: {}", String::from_utf8_lossy(&stderr).trim()));
+        return Err(format!(
+            "Codex shared daemon is unavailable: {}",
+            String::from_utf8_lossy(&stderr).trim()
+        ));
     }
     let path = daemon_socket(&stdout)?;
     let handshake = timeout(Duration::from_secs(5), async {
-        let stream = UnixStream::connect(&path).await.map_err(|error| format!("Could not connect to Codex daemon {}: {error}", path.display()))?;
-        let config = WebSocketConfig::default().max_message_size(Some(MAX_RECORD)).max_frame_size(Some(MAX_RECORD));
+        let stream = UnixStream::connect(&path).await.map_err(|error| {
+            format!(
+                "Could not connect to Codex daemon {}: {error}",
+                path.display()
+            )
+        })?;
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(MAX_RECORD))
+            .max_frame_size(Some(MAX_RECORD));
         // Plain native JSON text frames. No TLS, compression negotiation, private state lookup,
         // remote listener, or fallback to an independent writer on connection failure.
-        let (socket, _) = client_async_with_config("ws://localhost/", stream, Some(config)).await
+        let (socket, _) = client_async_with_config("ws://localhost/", stream, Some(config))
+            .await
             .map_err(|error| format!("Could not open Codex daemon control socket: {error}"))?;
         Ok(socket)
     });
@@ -95,76 +142,130 @@ async fn accepts(owner: &WireOwner, value: &Value) -> Result<bool, String> {
     if !value.is_object() || value.get("jsonrpc").is_some() {
         return Err("Invalid Codex daemon record".into());
     }
-    if value.get("method").is_none() { return Ok(true); }
+    if value.get("method").is_none() {
+        return Ok(true);
+    }
     let params = &value["params"];
-    let thread = params["threadId"].as_str().or_else(|| params["thread"]["id"].as_str());
+    let thread = params["threadId"]
+        .as_str()
+        .or_else(|| params["thread"]["id"].as_str());
     let is_request = value.get("id").is_some();
     if is_request {
-        if owner.catalog || thread.is_none() || thread != owner.binding.lock().await.as_deref() { return Ok(false); }
+        if owner.catalog || thread.is_none() || thread != owner.binding.lock().await.as_deref() {
+            return Ok(false);
+        }
         let id = serde_json::to_string(&value["id"]).map_err(|error| error.to_string())?;
         let mut incoming = owner.incoming.lock().await;
-        if incoming.len() >= 128 && !incoming.contains(&id) { return Err("Codex pending request limit exceeded".into()); }
+        if incoming.len() >= 128 && !incoming.contains(&id) {
+            return Err("Codex pending request limit exceeded".into());
+        }
         incoming.insert(id);
     } else if !owner.catalog {
-        if thread.is_none() || thread != owner.binding.lock().await.as_deref() { return Ok(false); }
+        if thread.is_none() || thread != owner.binding.lock().await.as_deref() {
+            return Ok(false);
+        }
         if value["method"] == "serverRequest/resolved" {
-            owner.incoming.lock().await.remove(&serde_json::to_string(&params["requestId"]).map_err(|error| error.to_string())?);
+            owner.incoming.lock().await.remove(
+                &serde_json::to_string(&params["requestId"]).map_err(|error| error.to_string())?,
+            );
         }
     }
     Ok(true)
 }
 
 #[cfg(unix)]
-async fn write(socket: &mut Socket, owner: &WireOwner, value: &Value) -> Result<Option<String>, String> {
+async fn write(
+    socket: &mut Socket,
+    owner: &WireOwner,
+    value: &Value,
+) -> Result<Option<String>, String> {
     // Keep the native read lease through the bounded write, as with the old pipe transport.
     let gate = owner.gate.read().await;
     let mut binding = owner.binding.lock().await;
-    if let Err(error) = gate.check(owner.catalog, binding.as_deref(), &owner.token, value) { return Ok(Some(error)); }
+    if let Err(error) = gate.check(owner.catalog, binding.as_deref(), &owner.token, value) {
+        return Ok(Some(error));
+    }
     if value["method"] == "config/read" && binding.is_some() {
-        return Ok(Some("Codex display guidance config is only available before opening a thread".into()));
+        return Ok(Some(
+            "Codex display guidance config is only available before opening a thread".into(),
+        ));
     }
     if value.get("method").is_none() {
         let id = serde_json::to_string(&value["id"]).map_err(|error| error.to_string())?;
-        if !owner.incoming.lock().await.remove(&id) { return Ok(Some("Codex reply has no pending request on this connection".into())); }
+        if !owner.incoming.lock().await.remove(&id) {
+            return Ok(Some(
+                "Codex reply has no pending request on this connection".into(),
+            ));
+        }
     }
     if value["method"] == "thread/delete" {
         let metadata = owner.metadata.lock().await;
-        if let Err(error) = gate.validate_deletion(&metadata, &owner.cwd) { return Ok(Some(error)); }
+        if let Err(error) = gate.validate_deletion(&metadata, &owner.cwd) {
+            return Ok(Some(error));
+        }
     }
     if !owner.catalog {
         if value["method"] == "thread/resume" {
             let metadata = owner.metadata.lock().await;
-            if value["params"]["threadId"].as_str().and_then(|id| metadata.get(id))
-                .is_none_or(|thread| thread.cwd != owner.cwd || thread.ephemeral) {
-                return Ok(Some("Codex Resume requires an exact saved-project metadata read first".into()));
+            if value["params"]["threadId"]
+                .as_str()
+                .and_then(|id| metadata.get(id))
+                .is_none_or(|thread| thread.cwd != owner.cwd || thread.ephemeral)
+            {
+                return Ok(Some(
+                    "Codex Resume requires an exact saved-project metadata read first".into(),
+                ));
             }
         }
         if let Some(id) = value["params"]["threadId"].as_str() {
-            if binding.as_ref().is_some_and(|current| current != id) { return Err("Codex connection changed its bound thread".into()); }
+            if binding.as_ref().is_some_and(|current| current != id) {
+                return Err("Codex connection changed its bound thread".into());
+            }
             *binding = Some(id.into());
         }
     }
     drop(binding);
-    if owner.catalog && value["method"] == "thread/list" && value["params"]["archived"] == false
-        && value["params"]["sourceKinds"].as_array().is_some_and(|kinds| kinds.len() == 10)
-        && value["params"].get("cwd").is_none() && value["params"].get("cursor").is_none() {
+    if owner.catalog
+        && value["method"] == "thread/list"
+        && value["params"]["archived"] == false
+        && value["params"]["sourceKinds"]
+            .as_array()
+            .is_some_and(|kinds| kinds.len() == 10)
+        && value["params"].get("cwd").is_none()
+        && value["params"].get("cursor").is_none()
+    {
         owner.metadata.lock().await.clear();
     }
     if value["method"] == "thread/delete" {
         let mut pending = owner.delete_request.lock().await;
-        if pending.is_some() { return Ok(Some("A Codex deletion is already in flight".into())); }
+        if pending.is_some() {
+            return Ok(Some("A Codex deletion is already in flight".into()));
+        }
         *pending = Some(value["id"].clone());
     }
     let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
-    match timeout(Duration::from_secs(5), socket.send(Message::Text(text.into()))).await {
+    match timeout(
+        Duration::from_secs(5),
+        socket.send(Message::Text(text.into())),
+    )
+    .await
+    {
         Ok(Ok(())) => Ok(None),
-        Ok(Err(error)) => Err(format!("Codex daemon write failed; delivery is unknown: {error}")),
+        Ok(Err(error)) => Err(format!(
+            "Codex daemon write failed; delivery is unknown: {error}"
+        )),
         Err(_) => Err("Codex daemon write timed out; delivery is unknown".into()),
     }
 }
 
 #[cfg(unix)]
-async fn run(socket: &mut Socket, writes: &mut mpsc::Receiver<Write>, stop: &mut oneshot::Receiver<()>, output: &Output, owner: &WireOwner) -> String {
+async fn run(
+    socket: &mut Socket,
+    writes: &mut mpsc::Receiver<Write>,
+    stop: &mut oneshot::Receiver<()>,
+    output: &Output,
+    owner: &WireOwner,
+) -> String {
     let mut config_read_id = None;
     loop {
         tokio::select! {
@@ -225,12 +326,22 @@ async fn run(socket: &mut Socket, writes: &mut mpsc::Receiver<Write>, stop: &mut
     }
 }
 
-pub(super) async fn supervise(cli: PathBuf, mut writes: mpsc::Receiver<Write>, mut stop: oneshot::Receiver<()>, ready: oneshot::Sender<Result<(), String>>, output: Output, owner: WireOwner) {
+pub(super) async fn supervise(
+    cli: PathBuf,
+    mut writes: mpsc::Receiver<Write>,
+    mut stop: oneshot::Receiver<()>,
+    ready: oneshot::Sender<Result<(), String>>,
+    output: Output,
+    owner: WireOwner,
+) {
     #[cfg(unix)]
     let message = {
         let connected = connect(&cli, &owner.cwd, &mut stop).await;
         match connected {
-            Err(error) => { let _ = ready.send(Err(error.clone())); error },
+            Err(error) => {
+                let _ = ready.send(Err(error.clone()));
+                error
+            }
             Ok(mut socket) => {
                 let _ = ready.send(Ok(()));
                 let reason = run(&mut socket, &mut writes, &mut stop, &output, &owner).await;
@@ -239,10 +350,13 @@ pub(super) async fn supervise(cli: PathBuf, mut writes: mpsc::Receiver<Write>, m
                 let _ = timeout(Duration::from_secs(2), async {
                     socket.close(None).await?;
                     while let Some(packet) = socket.next().await {
-                        if matches!(packet?, Message::Close(_)) { break; }
+                        if matches!(packet?, Message::Close(_)) {
+                            break;
+                        }
                     }
                     Ok::<_, tokio_tungstenite::tungstenite::Error>(())
-                }).await;
+                })
+                .await;
                 drop(socket);
                 reason
             }
@@ -252,7 +366,8 @@ pub(super) async fn supervise(cli: PathBuf, mut writes: mpsc::Receiver<Write>, m
     let message = {
         let _ = (cli, &mut writes, &mut stop, owner);
         let error = "Codex daemon connections currently support macOS and Linux only".to_owned();
-        let _ = ready.send(Err(error.clone())); error
+        let _ = ready.send(Err(error.clone()));
+        error
     };
     drop(writes);
     let _ = output.notify(Packet::Disconnected { message });
