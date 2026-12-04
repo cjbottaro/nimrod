@@ -1,7 +1,7 @@
 # Claude Code sessions
 
 1. Install Claude Code and sign in using the CLI’s normal login flow. Check the account and billing method in Claude Code. Nimrod does not sign you in, select a billing account, or require an API key.
-2. Install Node and the integration’s pinned TypeScript SDK in your home directory (not in the project). The CLI stays separately installed:
+2. If you run Nimrod from a source checkout, `mise run setup` installs Node and the pinned Agent SDK. For an existing checkout, `mise run install-claude-sdk` installs just the SDK. With a packaged app, install Node and run the following command to install the SDK in your home directory (not in the project):
 
    ```sh
    npm install --prefix "$HOME/.local/share/nimrod/claude-sdk" --omit=optional --save-exact @anthropic-ai/claude-agent-sdk@0.3.336

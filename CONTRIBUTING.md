@@ -11,10 +11,13 @@ mise run dev
 ```
 
 Run setup from the primary checkout. It installs the pinned mise toolchain, runs
-`npm ci`, and symlinks `~/.local/bin/nimrod` to this checkout's launcher. It refuses
-to overwrite another command and does not edit your shell; ensure `~/.local/bin`
-is on `PATH`. The launcher can be installed before building, but needs a built
-app to run. Setup does not build or launch the app or install system packages.
+`npm ci`, provisions the pinned Agent SDK for [Claude Code](docs/claude-code.md)
+on macOS and Linux, and symlinks `~/.local/bin/nimrod` to this checkout's launcher.
+Use `mise run install-claude-sdk` to install or refresh just the SDK.
+The launcher installer refuses to overwrite another command and does not edit
+your shell; ensure `~/.local/bin` is on `PATH`. The launcher needs a built app to
+run. Setup does not build or launch the app, install the Claude CLI, or install
+system packages.
 Re-running setup recreates `node_modules`; use `mise exec -- npm ci` alone for
 dependency updates in task worktrees so the installed launcher stays on the
 primary checkout. `mise run build` and `mise run dev` do not run setup implicitly.

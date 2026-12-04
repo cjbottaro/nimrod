@@ -19,8 +19,10 @@ Explicitly requested builds use checkout-local targets and publish verified whol
 
 - `mise run setup` sequentially installs the pinned toolchain (`mise install`),
   recreates checkout-local npm dependencies (`npm ci`, including optional native
-  dependencies), and invokes `scripts/install-cli.sh`. Run setup in the primary
-  checkout: the installer links `~/.local/bin/nimrod` to the invoking checkout,
+  dependencies), runs `install-claude-sdk` to install the pinned Agent SDK into
+  its user runtime prefix on macOS and Linux (not the CLI), and invokes
+  `scripts/install-cli.sh`. Run setup in the primary checkout: the launcher
+  installer links `~/.local/bin/nimrod` to the invoking checkout,
   refuses conflicting destinations, and never edits shell configuration. Setup
   does not build/launch the app or install platform prerequisites; dev/build do
   not invoke it. Task worktrees use `mise exec -- npm ci` without repointing the
