@@ -28,10 +28,10 @@ export function sessionTime(timestamp: unknown, now = Date.now(), locale?: strin
   const date = new Date(used), current = new Date(now);
   const elapsed = Math.max(0, now - used);
   const minute = 60_000, hour = 60 * minute, day = 24 * hour;
-  const [unit, size]: [Intl.RelativeTimeFormatUnit, number] = elapsed < hour ? ['minute', minute]
-    : elapsed < day ? ['hour', hour] : elapsed < 30 * day ? ['day', day]
-    : elapsed < 365 * day ? ['month', 30 * day] : ['year', 365 * day];
-  const relative = elapsed < minute ? 'Just now' : new Intl.RelativeTimeFormat(locale, { numeric: 'always' }).format(-Math.floor(elapsed / size), unit);
+  const relative = elapsed < minute ? 'Just now'
+    : elapsed < hour ? `${Math.floor(elapsed / minute)}m`
+    : elapsed < day ? `${Math.floor(elapsed / hour)}h`
+    : `${Math.floor(elapsed / day)}d`;
   const absolute = date.toLocaleDateString(locale, { month: 'short', day: 'numeric', ...(date.getFullYear() !== current.getFullYear() ? { year: 'numeric' } : {}) });
   return `${relative} · ${absolute}`;
 }

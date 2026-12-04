@@ -77,6 +77,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- The Session sidebar and session pickers show compact relative times such as `26m`, `3h`, and `60d`, while keeping **Just now** for the first minute.
+
 - Open the read-only **MCP servers…** inspector for Pi, Codex and Copilot from the command palette, a configurable shortcut or the inline Status area count. The count is hidden when zero or unknown. Reopen the inspector for a fresh snapshot; there is no Refresh button or help footer on populated results. `/mcp` is no longer a Nimrod composer command; other slash commands and completion stay available.
 
 - Copilot's context usage line can show a provisional catalog window (for example `0% / ~128k`) before session metadata is initialized. It uses the selected model's advertised budget for the reported tier, or previews the standard-tier budget when the session tier is still unknown. Hover identifies both the catalog source and any tier uncertainty; the actual session limit replaces it immediately. Unknown utilization remains unknown; configuration changes cannot reuse stale capacity. Copilot's `contextTier` default in `~/.copilot/settings.json` is documented for future sessions.

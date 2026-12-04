@@ -2890,7 +2890,7 @@ test('new sessions use creation time, Send updates recency immediately and timer
     const timestamp = rows[0].querySelector('time')!, node = timestamp;
     const calls = f.calls.length, state = JSON.stringify(f.preferences.value.state), selected = rows[0].getAttribute('aria-current');
     now += 120_000; refresh[0]();
-    assert.match(timestamp.textContent!, /^2 minutes ago · /); assert.equal(rows[0].querySelector('time'), node);
+    assert.match(timestamp.textContent!, /^2m · /); assert.equal(rows[0].querySelector('time'), node);
     assert.deepEqual(order(), [rows[1], rows[0]]); assert.equal(rows[0].getAttribute('aria-current'), selected);
     assert.equal(f.win.document.activeElement, prompt); assert.equal(prompt.value, 'Keep newer draft');
     assert.equal(f.calls.length, calls); assert.equal(JSON.stringify(f.preferences.value.state), state);

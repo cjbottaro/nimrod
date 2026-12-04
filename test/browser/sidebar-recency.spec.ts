@@ -112,7 +112,7 @@ test('minute refresh preserves sidebar/transcript reading, draft, focus, order a
     });
     const metrics = await demo.metrics(), calls = demo.calls.length;
     await page.clock.fastForward(120_000);
-    await expect(page.locator(`#${oldest} time`)).toContainText('2 minutes ago ·');
+    await expect(page.locator(`#${oldest} time`)).toContainText('2m ·');
     expect(await page.locator('.session-row').evaluateAll(rows => rows.map(row => row.id))).toEqual(order);
     expect(await page.locator('#sidebar-session-panel').evaluate(sidebar => ({ top: sidebar.scrollTop, rowTops: [...sidebar.querySelectorAll('.open-session')].map(row => row.getBoundingClientRect().top) }))).toEqual(snapshot);
     expect(await demo.metrics()).toEqual(metrics); await expect(prompt).toHaveValue('Retain my draft'); await expect(prompt).toBeFocused();
