@@ -239,35 +239,17 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-// Fixed product invocation: never accept executable/arguments from the webview.
-fn antigravity_executable(app: &tauri::AppHandle) -> Option<PathBuf> {
-    which::which("agy")
-        .ok()
-        .or_else(|| {
-            let home = app.path().home_dir().ok()?;
-            which::which(home.join(".local/bin/agy")).ok()
-        })
-        .or_else(|| crate::find_program("agy").and_then(|path| which::which(path).ok()))
-}
-
-#[tauri::command]
-pub fn antigravity_runtime_available(app: tauri::AppHandle) -> bool {
-    antigravity_executable(&app).is_some()
-}
-
-#[tauri::command]
-pub async fn start_antigravity(
-    app: tauri::AppHandle,
-    window: tauri::Window,
-    host: tauri::State<'_, AcpHost>,
-    cwd: PathBuf,
+/// Internal launch boundary. Only curated native commands construct the child command.
+pub(crate) async fn launch(
+    app: &tauri::AppHandle,
+    window: &tauri::Window,
+    host: &AcpHost,
+    cwd: &Path,
     token: String,
+    command: Command,
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
-    let executable = antigravity_executable(&app).ok_or("Antigravity CLI (agy) not found")?;
-    let cwd = validate_launch(&app, &window, &token, &cwd)?;
-    let mut command = Command::new(executable);
-    command.arg("acp");
+    let cwd = validate_launch(app, window, &token, cwd)?;
     host.start(
         window.label(),
         token,

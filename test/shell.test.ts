@@ -24,6 +24,8 @@ interface ShellOptions {
   authoringContextError?: string;
   authoringContextGate?: Promise<void>;
   fixtureHarness?: boolean;
+  secondAcp?: boolean;
+  acpCatalog?: () => JsonRecord[];
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
   fixtureProjectActions?: boolean;
   platform?: string;
@@ -113,7 +115,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const bundle = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' },
     plugins: [{ name: 'raw-fixture', setup(build) {
-      if (options.fixtureHarness) {
+      if (options.fixtureHarness || options.secondAcp) {
         build.onResolve({ filter: /^\.\/bundled-harnesses$/ }, () => ({ path: 'offline-harness-composition', namespace: 'fixture-harness' }));
         build.onLoad({ filter: /.*/, namespace: 'fixture-harness' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: [
           `import { HarnessRegistry, registerHarnessMetadata } from ${JSON.stringify(path.resolve('src/harness-registry.ts'))};`,
@@ -122,7 +124,12 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           `import { noProjectActions } from ${JSON.stringify(path.resolve('src/harness-defaults.ts'))};`,
           `const fixture = ${options.fixtureProjectActions === false ? '{ ...fixtureHarness, create: host => ({ ...fixtureHarness.create(host), actions: noProjectActions }) }' : 'fixtureHarness'};`,
           `const retentionFixture = ${options.fixtureRetention ? `{ ...fixture, create: host => { const project = fixture.create(host); return { ...project, create: (host, request) => ({ ...project.create(host, request), retention: { async check() { return ${JSON.stringify(options.fixtureRetention)}; }, forget() {} } }) }; } }` : 'fixture'};`,
-          'export const bundledHarnesses = [piHarness, retentionFixture]; const registrations = bundledHarnesses; registerHarnessMetadata(registrations);',
+          ...(options.secondAcp ? [
+            `import { antigravityHarness } from ${JSON.stringify(path.resolve('src/antigravity/integration.ts'))};`,
+            `import { secondAcpHarness } from ${JSON.stringify(path.resolve('test/fixtures/second-acp-harness.ts'))};`,
+            'export const bundledHarnesses = [piHarness, antigravityHarness, secondAcpHarness];',
+          ] : ['export const bundledHarnesses = [piHarness, retentionFixture];']),
+          'const registrations = bundledHarnesses; registerHarnessMetadata(registrations);',
           'export function createBundledHarnessRegistry(host) { return new HarnessRegistry(registrations, host, "pi"); }',
         ].join('\n') }));
       }
@@ -311,7 +318,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const error = options.stopError?.(); if (error) throw new Error(error);
         await options.stopGate;
       }
-      if (command === 'start_antigravity') {
+      if (command === 'start_antigravity' || command === 'start_second_fixture') {
         acpSessions.set(String(args.token), { channel: args.onEvent as typeof channel });
         return args.cwd;
       }
@@ -430,7 +437,12 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const target = acpSessions.get(String(args.token)); assert.ok(target);
         const request = args.message as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { jsonrpc: '2.0', ...value } });
-        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: {} } });
+        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } });
+        else if (request.method === 'session/list') send({ id: request.id, result: { sessions: options.acpCatalog?.() ?? [] } });
+        else if (request.method === 'session/load') {
+          target.sessionId = String((request.params as JsonRecord).sessionId);
+          send({ id: request.id, result: {} });
+        }
         else if (request.method === 'session/new') {
           target.sessionId = 'acp-fixture';
           send({ id: request.id, result: { sessionId: 'acp-fixture', configOptions: [] } });
@@ -1309,6 +1321,40 @@ test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches',
     f.openPalette();
     assert.doesNotMatch(f.element('palette-list').textContent!, /New ACP session/);
     assert.equal(f.calls.some(call => call.command === 'start_antigravity'), false);
+  } finally { f.win.close(); }
+});
+
+test('two ACP registrations restore only the selected row, isolate tokens and recover an unlisted draft', async () => {
+  let listed = true;
+  const scope = 'antigravity:"agy-saved"';
+  const f = await fixture(undefined, { windowWorkspace: '/project', secondAcp: true, runtimeAvailable: () => true,
+    acpCatalog: () => listed ? [{ cwd: '/project', sessionId: 'agy-saved' }] : [],
+    nativeDrafts: { [scope]: { draft: 'Keep my draft' } },
+    appState: { 'nimrod.tabs.v1:/project': { active: scope, tabs: [
+      { kind: 'antigravity', sessionId: 'agy-saved', name: 'First' }, { kind: 'second-acp', sessionId: 'known', name: 'Second' },
+    ] } },
+  });
+  const targets = () => [...f.acpSessions.values()].map(peer => peer.sessionId).filter(Boolean);
+  try {
+    await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['agy-saved']);
+    assert.equal(f.calls.filter(call => call.command === 'stop_acp' && !call.args.token).length, 1);
+    assert.equal(f.calls.some(call => call.command === 'start_second_fixture'), false);
+    assert.equal((await f.rowMenu(f.rows()[0])).rename.hidden, true);
+    f.rows()[1].click(); await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['agy-saved', 'known']);
+    listed = false;
+    (await f.rowMenu(f.rows()[0])).close.click(); await f.tick(); await f.tick();
+    assert.deepEqual(targets(), ['known']);
+    assert.equal(f.saved().drafts[scope].draft, 'Keep my draft');
+    assert.equal(f.saved().drafts[scope].recoverableAfterClose, true);
+    f.openPalette();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="recover-draft"]')!.click();
+    await f.confirm();
+    assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Keep my draft');
+    assert.equal(f.saved().drafts[scope].draft, 'Keep my draft', 'recovery does not steal the exact Resume draft');
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt' ||
+      (call.args.message as JsonRecord)?.type === 'prompt'), false);
   } finally { f.win.close(); }
 });
 

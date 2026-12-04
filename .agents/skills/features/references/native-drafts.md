@@ -14,6 +14,8 @@ Persistence-error routing and wording follow the [error presentation policy](err
 - `src/attachment-store.ts`: native persisted+staged image-reference query replaces localStorage scanning; failed queries disable GC. 24h grace and transactional IndexedDB quota remain.
 - `src/pi/composer-dom.ts`, `transcript.css`, `webview-client.ts`: feature-detected native field-sizing; fallback preserves shell-height hold and coalesced pre-paint geometry; immutable draft-only updates skip status/control rebuilds.
 
+On unknown-history Close, a nonempty saved draft may carry the `recoverableAfterClose` marker in its original native value. Recover draft copies composer data (not the marker) into a fresh scope and never sends. Open owners are excluded; exact Resume retains the original scope. Confirmed absence still discards it.
+
 ## Contract and limitations
 
 Built-in [Copilot SDK](copilot-sdk.md) and [Codex](../../codex-integration/SKILL.md) use `copilot-sdk:<JSON ID>` and `codex:<JSON ID>` scopes in the same native store/dirty-record writer. Frontend promotion, confirmed deletion and native staging use the structural [draft-scope contract](#draft-scope-contract), not a harness whitelist. Lifecycle-interface conformance alone does not prove that binding works: Codex's initial frontend whitelist omission broke startup despite successful native thread creation. See [startup binding](../../codex-integration/references/startup.md) and its real-draft-store fixture. Draft files from the removed integration

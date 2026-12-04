@@ -1,8 +1,10 @@
 /** Standalone type-only SDK for executable card manifest API v2. No runtime imports. */
 export interface CardPluginTarget { backend: string; agent?: string; }
+/** Concrete harness identity and optional shared protocol family are independent. */
+export interface CardSource extends CardPluginTarget { protocol?: 'acp'; }
 export interface ToolCardData {
   /** Absence means legacy Pi. Supplied by Nimrod, not inferred from a tool name. */
-  source?: CardPluginTarget;
+  source?: CardSource;
   title?: string;
   kind?: string;
   /** Retained native tool metadata, not permission to execute anything. */

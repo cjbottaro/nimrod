@@ -1,6 +1,6 @@
 # Sessions
 
-Each session has its own conversation, draft and agent process. Switching sessions leaves background work running and preserves reading position and expanded cards. The backend is fixed for that session. The saved/temporary lifecycle below describes Pi; [SDK Copilot sessions](copilot.md) also retain sidebar entries and drafts. Generic ACP is retained internally but has no session-creation UI. Earlier Copilot integration entries are no longer restored; old stored drafts and agent history are left untouched.
+Each session has its own conversation, draft and agent process. Switching sessions leaves background work running and preserves reading position and expanded cards. The backend is fixed for that session. The saved/temporary lifecycle below describes Pi; [SDK Copilot sessions](copilot.md) also retain sidebar entries and drafts. [Antigravity](antigravity.md) uses ACP and its own saved-session catalog; there is no generic ACP profile picker. Earlier Copilot integration entries are no longer restored; old stored drafts and agent history are left untouched.
 
 ## Create a session
 

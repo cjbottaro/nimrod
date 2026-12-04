@@ -1,8 +1,7 @@
 import { AcpSession, type AcpOption } from './session';
 import { acpInteraction, acpSessionActions } from './view-policy';
-import { renderPermissionDetails } from './tool-state';
-import type { AcpPermissionRequest } from './client';
-import { configurationActions, noReferences, savedClose } from '../harness-defaults';
+import { acpPermissions } from './permissions';
+import { configurationActions, noReferences } from '../harness-defaults';
 import { conversationPort } from '../harness-conversation';
 import { bindSessionCommands } from '../session-commands';
 import { ownedProcessStop, sessionConnectionState, type SessionLifecycle, type SavedSessionIdentity, type ConnectSessionOptions } from '../session-lifecycle';
@@ -13,17 +12,28 @@ import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
 import type { HarnessActionMetadata, HarnessSession, SessionRequest } from '../harness-contract';
 
 /** App policy inputs, not inferred from ACP wire capabilities or an arbitrary executable profile. */
-interface AcpSessionAdapter {
+export interface AcpSessionAdapter {
+  id: string;
+  close: HarnessSession['close'];
+  naming: HarnessSession['naming'];
+  deletion: HarnessSession['deletion'];
   label: string;
   ready(): boolean;
   transport: AcpTransport;
   optionsAction?: HarnessActionMetadata;
-  saved: { kind: string; retention(id: string): ReturnType<SessionRetention['check']> };
+  /** Omit for runtime-only conversations. Load validation and native retention are
+   * separate: an exact-ID loader need not require catalog membership. */
+  saved?: {
+    retention(id: string): ReturnType<SessionRetention['check']>;
+    confirmLoad(id: string): Promise<void>;
+  };
 }
 
 export function createAcpSession(host: HarnessSessionHost, request: SessionRequest, project: HarnessProjectHost, adapter: AcpSessionAdapter): HarnessSession {
   const { label, ready, transport, saved, optionsAction } = adapter;
   const { ownership: owner, lifetime, effects } = host;
+  const permissions = acpPermissions(host, label);
+  if (!saved && request.mode === 'resume') throw new Error(`${label} does not expose saved conversations`);
   const backend: { session?: AcpSession } = {};
   let reference: SavedSessionIdentity | undefined = request.mode === 'resume' ? request.reference : undefined;
   let attemptedCreation = false, retiring = false;
@@ -34,14 +44,18 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     await transport.stop(token);
   });
   const gate = () => ready() && !project.deletionPending() && !lifetime.deleting() ? 'ready' : 'blocked';
-  const scope = () => reference && savedDraftScope(saved.kind, reference.sessionId);
+  const scope = () => reference && savedDraftScope(adapter.id, reference.sessionId);
   const lifecycle: SessionLifecycle = {
     label,
     get connection() { return sessionConnectionState(owner, !!backend.session && !backend.session.state.sessionUnavailable); },
     get identity() { return reference; },
     get key() { return scope(); },
     get draftScope() { return scope(); },
-    eligibility: () => attemptedCreation && !reference ? 'unavailable' : gate(),
+    eligibility() {
+      if (gate() === 'blocked') return 'blocked';
+      if (owner.starting || backend.session && !owner.ended) return 'connected';
+      return attemptedCreation && !reference ? 'unavailable' : 'connectable';
+    },
     connect: (options = {}) => connect(options),
     async stop() { if (owner.token) await stopToken(owner.token); },
     disconnect: reason => backend.session?.disconnect(reason),
@@ -52,13 +66,10 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     if (reference && lifetime.conflicts(reference)) { effects.connection(`This ${label} session is already open in this window.`); return; }
     owner.starting = true; effects.changed();
     if (reference && reference !== verifiedReference) {
-      const recoverable = await saved.retention(reference.sessionId);
-      if (recoverable !== 'saved') {
+      try { await saved!.confirmLoad(reference.sessionId); }
+      catch (error) {
         owner.starting = false;
-        if (lifetime.current()) {
-          effects.connection(`Could not confirm this ${label} session in the project's saved history. No replacement was created.`, true);
-          effects.changed();
-        }
+        if (lifetime.current()) { effects.connection(String(error), true); effects.changed(); }
         return;
       }
     }
@@ -72,12 +83,13 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
     const session = new AcpSession(message => transport.write(token, message), {
-      backend: saved.kind, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
       identified: id => {
         if (!active()) throw new Error('ACP creation was retired');
-        const next = { kind: saved.kind, sessionId: id };
+        if (!saved) return;
+        const next = { kind: adapter.id, sessionId: id };
         if (reference || lifetime.conflicts(next)) throw new Error('ACP returned a conflicting session identity');
-        host.drafts.bindScope(savedDraftScope(saved.kind, id));
+        host.drafts.bindScope(savedDraftScope(adapter.id, id));
         reference = next;
         effects.identified();
       },
@@ -90,7 +102,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
         if (next !== signature) { signature = next; effects.changed({ title, clearFailed: state.busy, persist: !!lifecycle.identity }); }
       },
       notice: message => { if (valid() && !lifetime.closing()) effects.notice({ id: `acp:${++sequence}`, operation: label, message }); },
-      permission: (request, signal) => valid() ? permission(host, label, request, signal) : Promise.resolve(undefined),
+      permission: (request, signal) => valid() ? permissions.request(request, signal) : Promise.resolve(undefined),
       disconnected: message => {
         if (!valid()) return;
         owner.ended = true; cancelOption?.(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
@@ -124,12 +136,13 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const valid = () => lifetime.current() && backend.session === session && cancelOption === request.cancel && !owner.ended && !lifetime.closing();
     try {
       if (!selectedOption) {
-        const options = session.options.slice(), labels = options.map((option, index) => `${index + 1}. ${option.name}`);
-        const choice = await request.choose(labels), selected = choice ? options[labels.indexOf(choice)] : undefined;
+        const options = session.options.slice();
+        const id = await request.chooseItems(options.map(option => ({ id: option.id, label: option.name })));
+        const selected = options.find(option => option.id === id);
         if (selected && valid()) return pick(selected);
         return;
       }
-      if (valid()) await session.selectOption(selectedOption, (_title, values, current) => request.choose(values, current));
+      if (valid()) await session.selectOption(selectedOption, (values, current) => request.chooseItems(values.map(choice => ({ id: choice.value, label: choice.label, detail: choice.detail })), current), valid);
     } catch (error) { if (valid()) request.error(String(error)); }
     finally { request.finish(); if (cancelOption === request.cancel) cancelOption = undefined; }
   }
@@ -147,8 +160,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       working: backend.session?.state.busy === true, pending: backend.session?.client.phase === 'working', compacting: false, queuePending: false, destructiveBusy: backend.session?.state.busy === true }) },
     mcp: undefined,
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
-    naming: { async rename() { throw new Error('Rename session is not supported by this ACP integration.'); } },
-    deletion: { current: () => undefined },
+    naming: adapter.naming, deletion: adapter.deletion,
     reload: {
       available: () => !!reference && ready() && !owner.starting,
       reason: () => reference ? 'Reload session' : 'Reload session — requires an exact saved session',
@@ -158,7 +170,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       async run() {
         if (!reference || !ready() || owner.starting) throw new Error('Reload requires an exact saved session');
         const target = reference;
-        if (await saved.retention(target.sessionId) !== 'saved') throw new Error(`Could not confirm saved ${label} history. The current connection was not stopped.`);
+        await saved!.confirmLoad(target.sessionId);
         if (!allowed({ acceptedAction: true })) return;
         retiring = true;
         try {
@@ -171,31 +183,16 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       },
     },
     retention: { async check() {
+      if (!saved) return 'absent';
       if (reference) return saved.retention(reference.sessionId);
       return attemptedCreation ? 'unknown' : 'absent';
     }, forget() {} },
-    close: savedClose,
-    references: noReferences, interactions: { setActive(active) { if (!active) backend.session?.slashCommands.cancel(); }, dispose() { backend.session?.slashCommands.cancel(); cancelOption?.(); } }, drafts: { durability: 'persistent' },
+    close: adapter.close,
+    references: noReferences,
+    interactions: {
+      setActive(active) { permissions.setActive(active); if (!active) backend.session?.slashCommands.cancel(); },
+      dispose() { permissions.dispose(); backend.session?.slashCommands.cancel(); cancelOption?.(); },
+    },
+    drafts: { durability: saved ? 'persistent' : 'memory' },
   };
-}
-function permission(host: HarnessSessionHost, label: string, request: AcpPermissionRequest, signal: AbortSignal): Promise<string | undefined> {
-  if (signal.aborted || !host.lifetime.current() || host.lifetime.closing()) return Promise.resolve(undefined);
-  return new Promise(resolve => {
-    const region = host.ui.document.createElement('section'); region.className = 'acp-permission'; region.setAttribute('role', 'group'); region.setAttribute('aria-label', 'Agent permission request');
-    const details = renderPermissionDetails(host.ui.document, request.toolCall); region.append(details);
-    const actions = host.ui.document.createElement('div'); actions.className = 'acp-permission-actions'; region.append(actions);
-    const raw = details.querySelector('.acp-permission-raw'); if (raw) region.append(raw);
-    let settled = false;
-    const finish = (choice?: string) => { if (settled) return; settled = true; signal.removeEventListener('abort', abort);
-      const restoreFocus = region.contains(host.ui.document.activeElement); region.remove(); host.effects.input(-1); if (restoreFocus) host.ui.focusComposer(); resolve(choice); };
-    const abort = () => finish();
-    for (const option of request.options) {
-      const control = host.ui.document.createElement('button'); control.type = 'button'; control.textContent = option.name;
-      control.addEventListener('click', () => { if (!signal.aborted && host.ui.canPresent()) finish(option.optionId); });
-      control.dataset.permissionKind = option.kind; actions.append(control);
-    }
-    const cancel = host.ui.document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel request'; cancel.addEventListener('click', () => finish()); actions.append(cancel);
-    signal.addEventListener('abort', abort, { once: true }); host.effects.input(1); host.ui.root.querySelector('[data-pi-id="composer-area"]')!.prepend(region);
-    if (host.ownership.token) host.effects.attention('input', host.ownership.token, label, undefined, signal);
-  });
 }

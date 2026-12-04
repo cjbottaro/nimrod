@@ -221,12 +221,8 @@ export class AcpSession {
       if (!unknown) this.ui.completed(true);
     } finally { this.echo = undefined; this.group = undefined; }
   }
-  async selectOption(option: AcpOption, choose: (title: string, values: string[], current?: string) => Promise<string | undefined>): Promise<void> {
-    await pickConfiguration(this.configuration, this.configurationId(option), async (choices, current) => {
-      const labels = choices.map(choice => choice.detail ? `${choice.label} — ${choice.detail}` : choice.label);
-      const selected = await choose(option.name, labels, labels[choices.findIndex(choice => choice.value === current)]);
-      return choices[labels.indexOf(selected || '')]?.value;
-    });
+  async selectOption(option: AcpOption, choose: Parameters<typeof pickConfiguration>[2], valid?: () => boolean): Promise<void> {
+    await pickConfiguration(this.configuration, this.configurationId(option), choose, valid);
   }
   private async applyOption(option: AcpOption, value: string, dispatched: () => void = () => {}): Promise<void> {
     if (this.ended || this.state.sessionUnavailable) throw new Error('ACP configuration is unavailable.');
@@ -322,7 +318,7 @@ export class AcpSession {
     const output = contentText(native.content) || (native.rawOutput === undefined ? '' : stringify(native.rawOutput));
     this.replace(key, { key, role: 'tool', toolCallId: update.toolCallId,
       toolName: text(native.name) || undefined, toolKind: text(native.kind) || 'other', toolTitle: text(native.title) || 'Tool',
-      toolSource: { backend: this.ui.backend ?? 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
+      toolSource: { backend: this.ui.backend ?? 'acp', protocol: 'acp', ...(this.agent ? { agent: this.agent } : {}) }, toolNative: native,
       toolArguments: native.rawInput, output, hasStreamingOutput: !terminal && !!output,
       ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : status === 'in_progress' ? { toolStatus: 'running' as const } : {}), isError: status === 'failed' });
     return native;

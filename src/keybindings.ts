@@ -37,6 +37,7 @@ const BUILTIN_ACTIONS = [
   { id: 'zoom-in', label: 'Zoom in', scope: 'app', context: 'application', defaults: ['primary+plus'] },
   { id: 'zoom-out', label: 'Zoom out', scope: 'app', context: 'application', defaults: ['primary+-'] },
   { id: 'zoom-reset', label: 'Reset zoom to 100%', scope: 'app', context: 'application', defaults: ['primary+0'] },
+  { id: 'recover-draft', label: 'Recover draft…', scope: 'project', context: 'project', defaults: [] },
   { id: 'resume', label: 'Resume session…', scope: 'project', context: 'project', defaults: ['primary+k'] },
   { id: 'switch-session', label: 'Switch session…', scope: 'project', context: 'project', defaults: ['primary+t'] },
   { id: 'new-named', label: 'New named session…', scope: 'project', context: 'project', defaults: ['primary+alt+n'] },

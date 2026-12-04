@@ -72,7 +72,7 @@ remain independent. Authored command/palette/shell fixtures are unrun.
 
 ## ACP POC commands
 
-Only registered product actions enter the palette/shared shortcut dispatcher. `new-acp` and `acp-options` are removed; their saved overrides are inert. Generic ACP adapters remain internal, with no creation/options pages. Pi and Copilot contribute their supported session actions, revalidated against the originating session. Resume and Delete use their separate history/deletion sources. Model/thinking controls keep session-bound choices; background or stale results never open another session's picker. [ACP scope](acp-harnesses.md#command-palette-ownership) records the retained infrastructure boundary.
+Only registered product actions enter the palette/shared shortcut dispatcher. `new-acp` and `acp-options` are removed; their saved overrides are inert. Generic ACP adapters remain internal, with no creation/options pages. Pi and Copilot contribute their supported session actions, revalidated against the originating session. Resume and Delete use their separate history/deletion sources. Model/thinking controls keep session-bound choices; background or stale results never open another session's picker. [ACP scope](acp-harnesses.md#boundaries-and-code-map) records the retained infrastructure boundary.
 
 The [presentation extraction rationale](harness-presentation.md) documents this internal contribution boundary, distinct from public card-content plugins. New/updated extraction and mode fixtures pass in the full offline gates; native acceptance remains pending.
 

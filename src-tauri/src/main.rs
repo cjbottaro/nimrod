@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acp;
+mod antigravity;
 mod application_actions;
 mod card_plugins;
 mod cli;
@@ -608,8 +609,8 @@ fn main() {
             inspect_workspace_session,
             workspace_windows::workspace_session_file_info,
             start_pi,
-            acp::antigravity_runtime_available,
-            acp::start_antigravity,
+            antigravity::antigravity_runtime_available,
+            antigravity::start_antigravity,
             acp::write_acp,
             acp::stop_acp,
             copilot::start_copilot,

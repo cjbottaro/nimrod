@@ -139,7 +139,7 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
       },
     },
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
-    naming: { async rename(name) {
+    naming: { supported: () => true, async rename(name) {
       if (lifecycle.connection !== 'connected' || !backend.session) throw new Error('Resume this Codex session before renaming it.');
       await backend.session.rename(name);
     } },

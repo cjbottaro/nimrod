@@ -80,6 +80,11 @@ test('ACP plugin selection distinguishes names from kinds and ranks exact agent 
   const named: CardPlugin = { ...specific, id: 'fixture.named', kinds: undefined, tools: ['run_shell'] };
   const catalog = await catalogWith([generic, specific, named]);
   assert.equal(catalog.select(data).id, 'fixture.named');
+  const curated = { ...data, name: undefined, source: { backend: 'antigravity', protocol: 'acp' as const } };
+  assert.equal(catalog.select(curated).id, 'fixture.generic');
+  assert.equal(generic.supports(curated), true);
+  assert.equal(matchesTarget([{ backend: 'antigravity' }], curated), true);
+  assert.equal(matchesTarget([{ backend: 'another-agent' }], curated), false);
   assert.equal(catalog.select({ ...data, name: 'another_tool' }).id, 'fixture.specific');
   assert.equal(catalog.select({ ...data, name: undefined, source: { backend: 'acp', agent: 'unknown' } }).id, 'fixture.generic');
   assert.equal(catalog.select({ ...data, kind: 'other', name: 'execute' }).id, 'nimrod.acp.tool', 'a tool named execute is not necessarily an execute-category tool');

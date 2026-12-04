@@ -15,7 +15,7 @@ export interface ToolCallUpdate {
 }
 
 /** Standalone placement is only an envelope; cards always consume the same model. */
-export function toolMessageBlock(message: Pick<DisplayMessage, "toolCallId" | "toolName" | "output" | "hasStreamingOutput" | "resultOutput" | "isError" | "toolStatus" | "uiPhase"> & { content?: unknown; toolArguments?: unknown; toolSource?: import('../card-plugin-api').CardPluginTarget; toolTitle?: string; toolKind?: string; toolNative?: unknown; parentToolCallId?: string; toolNestedCalls?: unknown }): ContentBlock {
+export function toolMessageBlock(message: Pick<DisplayMessage, "toolCallId" | "toolName" | "output" | "hasStreamingOutput" | "resultOutput" | "isError" | "toolStatus" | "uiPhase"> & { content?: unknown; toolArguments?: unknown; toolSource?: import('../card-plugin-api').CardSource; toolTitle?: string; toolKind?: string; toolNative?: unknown; parentToolCallId?: string; toolNestedCalls?: unknown }): ContentBlock {
   let args: unknown = message.toolArguments !== undefined ? message.toolArguments : message.content;
   if (message.toolArguments === undefined && typeof args === "string") {
     try { args = JSON.parse(args); } catch { /* Keep non-JSON inputs intact. */ }

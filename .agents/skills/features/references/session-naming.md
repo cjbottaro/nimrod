@@ -8,7 +8,7 @@ The selected-session palette action, configurable `rename` keybinding (`primary+
 and native session-row menu share `runSessionRowAction` / `renameSession` in
 `src/main.ts`. A row action captures that row, never the later selected session.
 Every `HarnessSession` must supply `naming: SessionNaming`
-(`src/session-naming.ts`) with `rename(name): Promise<void>`. The registry
+(`src/session-naming.ts`) with `supported()` and `rename(name): Promise<void>`. Palette, shortcut and row menu consult support before requesting a name. The registry
 preserves the live port, including prototype implementations. Unsupported adapters
 must reject explicitly rather than omit the port, succeed silently or persist a
 Nimrod-only alias. This is a naming consumer interface, not a harness protocol.
@@ -65,7 +65,7 @@ Fixtures: registry/type preflight assertions; `test/codex-connection.test.ts` co
 | Pi | Existing native `set_session_name {name}`; public `PiSession.rename` shared with its existing naming path. Apply successful acknowledgement synchronously. Temporary names are runtime-only; naming alone need not create saved history. |
 | Copilot SDK | New narrow bridge `rename` operation calls the pinned SDK's experimental `session.rpc.name.set({name})`, then `name.get()` for the authoritative returned name. SDK documents 1–100 characters; frontend, bridge and Rust enforce the limit. Native `session.title_changed` events continue to reconcile names. This is distinct from the existing harness-owned `/session rename` command, which is not substituted or intercepted. Missing/unsupported SDK/runtime methods surface errors without fallback. |
 | Codex | `thread/name/set {threadId,name}`, empty-object response and `thread/name/updated {threadId,threadName}`. Native allowlist admits this one operation, validates name/ID, requires the writer's bound thread, rejects catalog use and observes deletion reservations. No raw file writes. |
-| Retained ACP | Explicit unsupported rejection; no generic ACP rename API is assumed. |
+| Antigravity | No naming capability; Rename is not offered. No generic ACP rename API is assumed. |
 
 Copilot's wire shapes are from pinned SDK 1.0.22 generated `NameSetRequest`,
 `NameGetResult` and `SessionRpc.name` definitions; see the SDK integration reference.

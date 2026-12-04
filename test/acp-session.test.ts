@@ -98,7 +98,7 @@ test('ACP presentation correlates one local user turn and preserves native tool 
   f.update({ sessionUpdate: 'tool_call', toolCallId: 'one', title: 'Real title', kind: 'execute', status: 'pending', rawInput: { command: 'fixture' } });
   f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'one', status: 'in_progress', content: [{ type: 'content', content: { type: 'text', text: 'output' } }] });
   const tool = f.session.state.messages.find(message => message.role === 'tool')!;
-  assert.deepEqual(tool.toolSource, { backend: 'acp', agent: 'fixture-agent' });
+  assert.deepEqual(tool.toolSource, { backend: 'acp', protocol: 'acp', agent: 'fixture-agent' });
   assert.equal(tool.toolName, undefined); assert.equal(tool.toolKind, 'execute'); assert.equal(tool.toolTitle, 'Real title'); assert.equal(tool.output, 'output');
   assert.equal((tool.toolNative as AcpRecord).toolCallId, 'one');
   assert.equal(Object.isFrozen(tool.toolArguments), true);
@@ -112,9 +112,19 @@ test('ACP presentation correlates one local user turn and preserves native tool 
   assert.equal(f.sent.some(packet => 'type' in packet), false, 'only real ACP requests reach the writer');
 });
 
+test('duplicate ACP configuration labels dispatch the selected opaque value', async () => {
+  const f = await fixture();
+  const configOptions = options().map(option => ({ ...option, options: option.options.map(choice => ({ ...choice, name: 'Same' })) }));
+  f.update({ sessionUpdate: 'config_option_update', configOptions });
+  await f.session.selectOption(f.session.options[0], async choices => choices[1].value);
+  await flush();
+  assert.equal((f.last('session/set_config_option').params as AcpRecord).value, 'large');
+  f.reply('session/set_config_option', { configOptions: options('large') });
+});
+
 test('ACP applies configuration results in wire order, never over a later update', async () => {
   const f = await fixture();
-  const selected = f.session.selectOption(f.session.options[0], async (_title, choices) => choices[1]);
+  const selected = f.session.selectOption(f.session.options[0], async choices => choices[1].value);
   await flush();
   f.reply('session/set_config_option', { configOptions: options('large') });
   f.update({ sessionUpdate: 'config_option_update', configOptions: options('small') });
@@ -127,10 +137,10 @@ test('ACP applies configuration results in wire order, never over a later update
 test('dormant ACP configuration accepts one latest-wins intent while working and applies at the real idle boundary', async () => {
   const f = await fixture();
   const turn = f.session.handle({ type: 'prompt', id: 'working-config', text: 'Work' });
-  await f.session.selectOption(f.session.options[0], async (_title, choices) => choices[1]);
+  await f.session.selectOption(f.session.options[0], async choices => choices[1].value);
   const key = f.session.configuration.operations[0].key;
-  await f.session.selectOption(f.session.options[0], async (_title, choices) => choices[0]);
-  await f.session.selectOption(f.session.options[0], async (_title, choices) => choices[1]);
+  await f.session.selectOption(f.session.options[0], async choices => choices[0].value);
+  await f.session.selectOption(f.session.options[0], async choices => choices[1].value);
   assert.equal(f.session.configuration.operations.length, 1);
   assert.equal(f.session.configuration.operations[0].key, key);
   assert.equal(f.session.configuration.operations[0].phase, 'queued');
