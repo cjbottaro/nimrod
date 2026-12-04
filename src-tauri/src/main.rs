@@ -7,6 +7,7 @@ mod cli;
 mod cli_actions;
 mod command_usage;
 mod copilot;
+mod claude;
 mod customization_authoring;
 mod codex;
 mod owned_process;
@@ -419,13 +420,16 @@ fn request_exit(app: &tauri::AppHandle) {
         let acp = app.state::<acp::AcpHost>();
         let copilot = app.state::<copilot::CopilotHost>();
         let codex = app.state::<codex::CodexHost>();
-        let (result, acp_result, copilot_result, codex_result, ()) = tokio::join!(
+        let claude = app.state::<claude::ClaudeHost>();
+        let (claude_result, result, acp_result, copilot_result, codex_result, ()) = tokio::join!(
+            claude.0.shutdown(),
             host.shutdown(),
             acp.shutdown(),
             copilot.shutdown(),
             codex.shutdown(),
             compiler.shutdown()
         );
+        if let Err(error) = claude_result { eprintln!("Nimrod Claude shutdown: {error}"); }
         if let Err(error) = codex_result { eprintln!("Nimrod Codex shutdown: {error}"); }
         if let Err(error) = copilot_result {
             eprintln!("Nimrod Copilot shutdown: {error}");
@@ -472,6 +476,7 @@ fn main() {
         .manage(acp::AcpHost::default())
         .manage(antigravity::deletion::AntigravityDeletion::default())
         .manage(copilot::CopilotHost::default())
+        .manage(claude::ClaudeHost::default())
         .manage(codex::CodexHost::default())
         .manage(WorkspaceWindows::default())
         .manage(project_preferences::ProjectPreferences::default())
@@ -552,6 +557,10 @@ fn main() {
             runtime_defaults,
             pi_runtime_available,
             codex::codex_runtime_available,
+            claude::claude_runtime_available,
+            claude::start_claude,
+            claude::write_claude,
+            claude::stop_claude,
             copilot::copilot_runtime_available,
             fonts::installed_fonts,
             window_appearance::window_appearance_capabilities,
@@ -743,6 +752,7 @@ fn main() {
                     app.state::<copilot::CopilotHost>()
                         .retire_window(window.label())
                         .await;
+                    app.state::<claude::ClaudeHost>().0.retire_window(window.label()).await;
                     app.state::<codex::CodexHost>().retire_window(window.label()).await;
                     popouts::close_project(app, window.label()).await;
                     let store = app.state::<drafts::Drafts>().inner().clone();
@@ -757,13 +767,16 @@ fn main() {
                     let acp = app.state::<acp::AcpHost>();
                     let copilot = app.state::<copilot::CopilotHost>();
                     let codex = app.state::<codex::CodexHost>();
-                    let (pi_result, acp_result, copilot_result, codex_result) = tokio::join!(
+                    let claude = app.state::<claude::ClaudeHost>();
+                    let (claude_result, pi_result, acp_result, copilot_result, codex_result) = tokio::join!(
+                        claude.0.stop_window(window.label(), None, true),
                         pi.close_window(window.label()),
                         acp.stop_window(window.label(), None, true),
                         copilot.stop_window(window.label(), None, true),
                         codex.stop_window(window.label(), None, true),
                     );
                     if let Err(error) = codex_result { eprintln!("Nimrod Codex window shutdown: {error}"); }
+                    if let Err(error) = claude_result { eprintln!("Nimrod Claude window shutdown: {error}"); }
                     if let Err(error) = pi_result {
                         eprintln!("Nimrod window shutdown: {error}");
                     }

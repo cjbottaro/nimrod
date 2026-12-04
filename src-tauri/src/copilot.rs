@@ -50,10 +50,12 @@ struct Windows {
     retired: HashSet<(String, String)>,
 }
 #[derive(Default)]
-pub struct CopilotHost {
+pub struct SdkBridgeHost {
     sessions: Mutex<HashMap<String, Arc<Owned>>>,
     windows: Mutex<Windows>,
 }
+pub type CopilotHost = SdkBridgeHost;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
@@ -89,7 +91,7 @@ pub fn copilot_runtime_available(cli: Option<PathBuf>, node: Option<PathBuf>) ->
             .is_some_and(|path| crate::executable(&path).is_ok_and(|path| which::which(path).is_ok()))
 }
 
-impl CopilotHost {
+impl SdkBridgeHost {
     pub async fn retire_window(&self, window: &str) {
         self.windows.lock().await.closing.insert(window.into());
     }
@@ -113,7 +115,7 @@ impl CopilotHost {
         })
         .await
     }
-    async fn reset_window(&self, window: &str) -> Result<String, String> {
+    pub(crate) async fn reset_window(&self, window: &str) -> Result<String, String> {
         let generation = uuid::Uuid::new_v4().to_string();
         {
             let mut state = self.windows.lock().await;
@@ -306,6 +308,29 @@ pub async fn start_copilot(
     token: String,
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
+    let node = config
+        .node.clone()
+        .or_else(|| crate::find_program("node"))
+        .ok_or("Node was not found; configure Runtime paths")?;
+    let node = crate::executable(&node)?;
+    let cli = resolve_cli(config.cli.clone())?;
+    let bridge = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../copilot/bridge.mjs")
+    } else {
+        app.path()
+            .resource_dir()
+            .map_err(|error| error.to_string())?
+            .join("resources/copilot/bridge.mjs")
+    };
+    launch_bridge(&app, &window, &host, config.cwd, config.generation, node, cli, bridge, token, on_event).await
+}
+
+// Share the owned process group and NDJSON framing, not the SDK command sets.
+pub(crate) async fn launch_bridge(
+    app: &tauri::AppHandle, window: &tauri::Window, host: &SdkBridgeHost,
+    directory: PathBuf, generation: String, node: PathBuf, cli: PathBuf, bridge: PathBuf,
+    token: String, on_event: Channel<Packet>,
+) -> Result<PathBuf, String> {
     if app
         .state::<crate::ExitState>()
         .closing
@@ -314,10 +339,9 @@ pub async fn start_copilot(
         return Err("Nimrod is shutting down".into());
     }
     if token.is_empty() || token.len() > 128 {
-        return Err("Invalid Copilot token".into());
+        return Err("Invalid SDK bridge token".into());
     }
-    let cwd = config
-        .cwd
+    let cwd = directory
         .canonicalize()
         .map_err(|error| error.to_string())?;
     if !cwd.is_dir()
@@ -329,28 +353,14 @@ pub async fn start_copilot(
             .get(window.label())
             != Some(&cwd)
     {
-        return Err("Copilot requires this window's canonical project directory".into());
+        return Err("SDK bridge requires this window's canonical project directory".into());
     }
-    let node = config
-        .node
-        .or_else(|| crate::find_program("node"))
-        .ok_or("Node was not found; configure Runtime paths")?;
-    let node = crate::executable(&node)?;
-    let cli = resolve_cli(config.cli)?;
-    let bridge = if cfg!(debug_assertions) {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../copilot/bridge.mjs")
-    } else {
-        app.path()
-            .resource_dir()
-            .map_err(|error| error.to_string())?
-            .join("resources/copilot/bridge.mjs")
-    };
     if !bridge.is_file() {
-        return Err("The bundled Copilot SDK bridge is missing".into());
+        return Err("The bundled SDK bridge is missing".into());
     }
     #[cfg(not(unix))]
     return Err(
-        "Copilot SDK process-tree ownership is currently implemented for macOS and Linux only"
+        "SDK process-tree ownership is currently implemented for macOS and Linux only"
             .into(),
     );
     #[cfg(unix)]
@@ -359,18 +369,18 @@ pub async fn start_copilot(
         if windows.closing.contains(window.label()) || windows.closing.contains("*") {
             return Err("Project is closing".into());
         }
-        if windows.generations.get(window.label()) != Some(&config.generation) {
-            return Err("Copilot launch belongs to an obsolete window generation".into());
+        if windows.generations.get(window.label()) != Some(&generation) {
+            return Err("SDK bridge launch belongs to an obsolete window generation".into());
         }
         if windows
             .retired
             .contains(&(window.label().into(), token.clone()))
         {
-            return Err("Copilot launch token was already stopped".into());
+            return Err("SDK bridge launch token was already stopped".into());
         }
         let mut sessions = host.sessions.lock().await;
         if sessions.contains_key(&token) {
-            return Err("Copilot token is already owned".into());
+            return Err("SDK bridge token is already owned".into());
         }
         let mut command = Command::new(&node);
         command
@@ -399,7 +409,7 @@ pub async fn start_copilot(
         );
         let mut child = command
             .spawn()
-            .map_err(|error| format!("Could not start Copilot SDK bridge: {error}"))?;
+            .map_err(|error| format!("Could not start SDK bridge: {error}"))?;
         let stdin = child.stdin.take().ok_or("Missing bridge stdin")?;
         let stdout = child.stdout.take().ok_or("Missing bridge stdout")?;
         let stderr = child.stderr.take().ok_or("Missing bridge stderr")?;
@@ -431,33 +441,36 @@ pub async fn write_copilot(
     message: Value,
 ) -> Result<(), String> {
     validate_message(&message)?;
+    write_bridge(&host, window.label(), token, message).await
+}
+pub(crate) async fn write_bridge(host: &SdkBridgeHost, window: &str, token: String, message: Value) -> Result<(), String> {
     let windows = host.windows.lock().await;
-    if windows.closing.contains(window.label())
+    if windows.closing.contains(window)
         || windows.closing.contains("*")
         || windows
             .retired
-            .contains(&(window.label().into(), token.clone()))
+            .contains(&(window.into(), token.clone()))
     {
-        return Err("Copilot connection was already stopped".into());
+        return Err("SDK bridge connection was already stopped".into());
     }
     let owner = host
         .sessions
         .lock()
         .await
         .get(&token)
-        .filter(|owner| owner.window == window.label())
+        .filter(|owner| owner.window == window)
         .cloned()
-        .ok_or("Unknown Copilot connection or wrong window")?;
+        .ok_or("Unknown SDK bridge connection or wrong window")?;
     let (reply, result) = oneshot::channel();
     drop(windows);
     owner
         .writer
         .send((message, reply))
         .await
-        .map_err(|_| "Copilot bridge disconnected")?;
+        .map_err(|_| "SDK bridge disconnected")?;
     result
         .await
-        .map_err(|_| "Copilot delivery outcome is unknown".to_owned())?
+        .map_err(|_| "SDK bridge delivery outcome is unknown".to_owned())?
 }
 #[tauri::command]
 pub async fn stop_copilot(
@@ -493,26 +506,26 @@ async fn supervise(
         loop {
             tokio::select! {
                 reason = &mut writer => break reason,
-                _ = &mut stop => break "Copilot connection stopped by Nimrod".to_owned(),
+                _ = &mut stop => break "SDK bridge connection stopped by Nimrod".to_owned(),
                 record = records.next() => match record {
                     Some(Ok(line)) if line.trim().is_empty() => {},
                     Some(Ok(line)) => match serde_json::from_str::<Value>(&line) {
-                        Ok(value) if value["kind"] == "stopped" => { graceful = true; break "Copilot bridge stopped".into(); },
+                        Ok(value) if value["kind"] == "stopped" => { graceful = true; break "SDK bridge stopped".into(); },
                         Ok(value) if value.is_object() && value["kind"].is_string() => {
                             tokio::select! {
-                                _ = &mut stop => break "Copilot connection stopped by Nimrod".to_owned(),
-                                result = output.send(Packet::Rpc { value }) => if result.is_err() { break "Copilot frontend disconnected".into(); },
+                                _ = &mut stop => break "SDK bridge connection stopped by Nimrod".to_owned(),
+                                result = output.send(Packet::Rpc { value }) => if result.is_err() { break "SDK bridge frontend disconnected".into(); },
                                 reason = &mut writer => break reason,
                             }
                         },
-                        _ => break "Invalid Copilot bridge record".into(),
+                        _ => break "Invalid SDK bridge record".into(),
                     },
-                    Some(Err(error)) => break format!("Invalid Copilot bridge stdout: {error}"),
-                    None => break format!("Copilot bridge closed: {tail}"),
+                    Some(Err(error)) => break format!("Invalid SDK bridge stdout: {error}"),
+                    None => break format!("SDK bridge closed: {tail}"),
                 },
                 line = errors.next(), if stderr_open => match line {
                     Some(Ok(line)) => tail = line.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect(),
-                    Some(Err(error)) => break format!("Copilot stderr framing failed: {error}"),
+                    Some(Err(error)) => break format!("SDK bridge stderr framing failed: {error}"),
                     None => stderr_open = false,
                 },
             }
@@ -566,9 +579,9 @@ async fn write_records(
         let result = match timeout(Duration::from_secs(5), stdin.write_all(&bytes)).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => Err(format!(
-                "Copilot bridge write failed; delivery is unknown: {error}"
+                "SDK bridge write failed; delivery is unknown: {error}"
             )),
-            Err(_) => Err("Copilot bridge write timed out; delivery is unknown".into()),
+            Err(_) => Err("SDK bridge write timed out; delivery is unknown".into()),
         };
         let error = result.as_ref().err().cloned();
         let _ = reply.send(result);
@@ -576,7 +589,7 @@ async fn write_records(
             return error;
         }
     }
-    "Copilot bridge writer closed".into()
+    "SDK bridge writer closed".into()
 }
 #[cfg(test)]
 #[path = "copilot_tests.rs"]
