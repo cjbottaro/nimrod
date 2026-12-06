@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const bridge = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
 const sessionId = '00000000-0000-4000-8000-000000000001';
-async function fixture(t) {
+async function fixture(t, busyInput = false) {
   const home = await mkdtemp(join(tmpdir(), 'nimrod-claude-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const dir = join(home, '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
@@ -24,7 +24,34 @@ async function fixture(t) {
     export async function getSessionInfo(s,{dir}){if(dir!==process.cwd())throw Error('unscoped');return s===id&&!removed?entry:s==='foreign'?{...entry,cwd:'/another',sessionId:s}:undefined;}
     export async function deleteSession(s,{dir}){if(s!==id||dir!==process.cwd())throw Error('wrong target');removed=true;}
     export async function getSessionMessages(s){return [{session_id:s,type:'user',uuid:'u',message:{content:'history'}}];}
+    ${busyInput ? `
+    export function query({prompt}) {
+      const input = prompt[Symbol.asyncIterator]();
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      return {
+        initializationResult: async () => ({claude_code_version:'2.1.332'}),
+        interrupt: async () => release(),
+        async *[Symbol.asyncIterator]() {
+          const initial = (await input.next()).value;
+          yield {type:'assistant',session_id:id,user_message_uuid:initial.uuid};
+          const queue = (await input.next()).value;
+          const steer = (await input.next()).value;
+          if (queue.priority !== 'later' || steer.priority !== 'next' || steer.message.content[1]?.source?.data !== 'Zg==')
+            throw Error('wrong priorities or image block');
+          await gate;
+          yield {type:'assistant',session_id:id,user_message_uuids:[initial.uuid,steer.uuid]};
+          yield {type:'result',session_id:id,user_message_uuids:[initial.uuid,steer.uuid],queued_turn_count:1,is_error:false};
+          yield {type:'assistant',session_id:id,user_message_uuid:queue.uuid};
+          yield {type:'result',session_id:id,user_message_uuid:queue.uuid,queued_turn_count:0,is_error:false};
+          await input.next();
+        },
+        close() {},
+      };
+    }
+    ` : `
     export function query({options:o,prompt}){if(o.resume!==id||o.sessionId||o.permissionMode!=='default')throw Error('unexpected launch');return {initializationResult:async()=>({}),async *[Symbol.asyncIterator](){for await(const m of prompt){if(m.message.content[0].text!=='hello')throw Error('unexpected prompt');const p=await o.canUseTool('Bash',{command:'fixture'},{signal:new AbortController().signal});yield {type:'result',session_id:id,is_error:p.behavior!=='allow'};}},close(){},mcpServerStatus:async()=>[{name:'one',status:'connected',config:{secret:'omit'},tools:[{name:'read'}]}]};}
+    `}
   `,
   );
   const child = spawn(process.execPath, [bridge, '/fixture/claude', home], {
@@ -85,4 +112,20 @@ test('resume without a send, sanitized MCP read and one scoped permission answer
   f.write('decision', { decision: decision.decision, allow: true });
   const end = [await f.read(), await f.read(), await f.read()];
   assert.equal(end.find((r) => r.kind === 'result').failed, false);
+});
+test('native Claude inputs correlate merged steering and a later queued turn by SDK UUID', { timeout: 8000 }, async (t) => {
+  const f = await fixture(t, true);
+  assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.busyInput, true);
+  const initial = (await f.request('prompt', { mode: 'normal', text: 'Start' })).id;
+  assert.deepEqual((await f.read()).ids, [initial]);
+  const queued = (await f.request('prompt', { mode: 'followUp', text: 'Same caption' })).id;
+  const steered = (await f.request('prompt', { mode: 'steer', text: 'Same caption',
+    images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }] })).id;
+  const stop = f.write('interrupt');
+  const frames = [];
+  for (let i = 0; i < 5; i++) frames.push(await f.read());
+  assert.ok(frames.some(frame => frame.kind === 'response' && frame.id === stop && !frame.error));
+  assert.deepEqual(frames.filter(frame => frame.kind === 'event').map(frame => frame.ids), [[steered], [queued]]);
+  assert.deepEqual(frames.filter(frame => frame.kind === 'result').map(frame => frame.ids), [[initial, steered], [queued]]);
+  assert.ok(frames.filter(frame => frame.kind === 'result').every(frame => frame.uncertain.length === 0));
 });

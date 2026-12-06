@@ -5,13 +5,15 @@ import { sessionConnectionState } from '../session-lifecycle';
 import { genericInteraction, noReferences, savedClose, temporaryClose } from '../harness-defaults';
 import { conversationPort } from '../harness-conversation';
 import { bindSessionCommands } from '../session-commands';
-import { DEFAULT_IMAGE_INPUT, validateMessageImages, type SessionMessageInput } from '../session-message-input';
+import { DEFAULT_IMAGE_INPUT, validateMessageImages, type OutgoingMessage, type SessionMessageInput } from '../session-message-input';
+import { keyboardSubmissionMode } from '../pi/composer-dom';
+import { newlineHint } from '../composer-hints';
 import { createMcpInspector } from '../mcp-inspector';
 import { pickConfiguration } from '../configuration-picker';
 import { sessionName } from '../session-naming';
 import { ClaudeTranscript, type ClaudeMessage } from './transcript';
 import { id, label, scope, type ClaudeCatalog } from './catalog';
-import { ClaudeClient, type ClaudeEvent } from './client';
+import { ClaudeClient, ClaudeRequestRejected, type ClaudeEvent } from './client';
 import { controls } from './controls';
 import { permissions, inspect } from './interactions';
 
@@ -28,19 +30,24 @@ export function createClaudeSession(
   let initialName = request.mode === 'saved' ? request.initialName : undefined,
     attempted = false,
     retiring = false,
-    ready = false;
+    ready = false,
+    busyInput = false,
+    streaming = false;
+  const submissions = new Map<string, { message: OutgoingMessage; visible: boolean; uncertain: boolean }>();
   let client: ClaudeClient | undefined,
-    active: string | undefined,
+    activeSkill: string | undefined,
     transcript = new ClaudeTranscript(),
     control: ReturnType<typeof controls> | undefined;
   let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
+  const pending = () => [...submissions.values()].filter((entry) => !entry.uncertain);
+  const busy = () => !!activeSkill || streaming || pending().length > 0;
   const state = () => ({
-    busy: !!active,
+    busy: busy(),
     sessionUnavailable: !ready,
     messages: transcript.rows,
-    status: ready ? (active ? 'Working…' : 'Idle') : 'Disconnected',
+    status: ready ? (busy() ? 'Working…' : 'Idle') : 'Disconnected',
     configurationOperations: [...(control?.configuration.operations ?? []), ...(control?.commands.operations ?? [])],
     statusArea: {
       capabilities: { metrics: { label: 'Claude Code context usage' } },
@@ -62,11 +69,21 @@ export function createClaudeSession(
   });
   const publish = () => effects.publish({ type: 'snapshot', state: state() });
   const valid = (c: ClaudeClient) => lifetime.current() && client === c && !owner.ended;
+  function reveal(submission: string) {
+    const entry = submissions.get(submission);
+    if (!entry || entry.visible) return;
+    entry.visible = true;
+    const { text, images } = entry.message;
+    const key = `user:${submission}`;
+    effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
+    transcript.put({ key, role: 'user', content: images?.length ? [{ type: 'text', text }, ...images] : text });
+  }
   function disconnect(message: string) {
     if (owner.ended) return;
     owner.ended = true;
-    ready = false;
-    active = undefined;
+    ready = busyInput = streaming = false;
+    activeSkill = undefined;
+    submissions.clear();
     inspector.cancel();
     decisions.clear();
     control?.dispose(message);
@@ -121,22 +138,41 @@ export function createClaudeSession(
           } else if (e.kind === 'model') {
             control?.setModel(e.model, e.mode);
             publish();
-          } else if (e.kind === 'event' && active === e.id) {
+          } else if (e.kind === 'event') {
+            const wasBusy = busy();
+            for (const submission of e.ids) reveal(submission);
+            if (e.event.type !== 'user') streaming = true;
             transcript.receive(e.event);
             publish();
-          } else if (e.kind === 'result' && active === e.id) {
-            const skill = skillDone;
-            skillDone = undefined;
-            skill?.(e.failed ? new Error(e.message || 'Skill failed') : undefined);
-            active = undefined;
+            if (!wasBusy || e.ids.length) effects.changed();
+          } else if (e.kind === 'result') {
+            const skill = activeSkill && e.ids.includes(activeSkill) ? skillDone : undefined;
+            if (skill) {
+              activeSkill = undefined;
+              skillDone = undefined;
+              skill(e.failed ? new Error(e.message || 'Skill failed') : undefined);
+            }
+            for (const submission of e.ids) {
+              reveal(submission);
+              submissions.delete(submission);
+            }
+            for (const submission of e.uncertain) {
+              const entry = submissions.get(submission);
+              if (!entry) continue;
+              entry.uncertain = true;
+              effects.publish({ type: 'submissionReceipt', id: submission, outcome: 'unknown',
+                error: 'Claude Code did not confirm processing this message. Nothing was replayed.' });
+            }
+            for (const submission of e.retired) submissions.delete(submission);
+            streaming = false;
             cost = typeof e.cost === 'number' && Number.isFinite(e.cost) ? e.cost : undefined;
             transcript.finish();
             publish();
             effects.changed();
             control?.update();
-            effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
+            if (e.failed || !busy()) effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
             if (e.failed && !skill)
-              effects.notice({ id: `claude:${e.id}`, operation: label, message: e.message || 'Turn failed' });
+              effects.notice({ id: `claude:${e.ids[0] ?? 'turn'}`, operation: label, message: e.message || 'Turn failed' });
           }
         },
         (err) => {
@@ -149,21 +185,21 @@ export function createClaudeSession(
       owner.ended = false;
       control = controls(
         c,
-        () => ready && !active,
+        () => ready && !busy(),
         () => transcript.rows.at(-1)?.key ?? null,
         publish,
         (id, text) =>
           new Promise<void>((resolve, reject) => {
-            if (active || !valid(c) || !ready) {
+            if (busy() || !valid(c) || !ready) {
               reject(new Error('Claude Code is not ready'));
               return;
             }
-            active = id;
+            activeSkill = id;
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();
             void c.request('skill', { text }, id).catch((error) => {
-              if (valid(c) && active === id) {
+              if (valid(c) && activeSkill === id) {
                 disconnect(String(error));
                 void c.stop().catch((e) => effects.connection(String(e)));
               }
@@ -181,6 +217,7 @@ export function createClaudeSession(
         title?: string;
         skills: { name: string; description: string }[];
         history: (ClaudeMessage & { uuid: string })[];
+        busyInput?: boolean;
       }>(
         'open',
         ref ? { mode: 'resume', sessionId: ref.sessionId } : { mode: temporary ? 'temporary' : 'saved', title: name },
@@ -212,6 +249,7 @@ export function createClaudeSession(
           });
       }
       transcript.finish();
+      busyInput = result.busyInput === true;
       ready = true;
       effects.publish({ type: 'sessionReset', composerState: host.drafts.read() });
       publish();
@@ -257,29 +295,37 @@ export function createClaudeSession(
   };
   const messageInput: SessionMessageInput = {
     capabilities: () => ({ images: DEFAULT_IMAGE_INPUT }),
-    async submit({ id: submission, text, images }) {
+    async submit(message) {
+      const { id: submission, text, images, mode } = message;
       const c = client;
-      if (!ready || !c || active || (!text.trim() && !images?.length) || text.trimStart().startsWith('/')) {
+      if (!ready || !c || activeSkill || !busyInput && (busy() || mode !== 'normal')
+        || pending().length >= 8 || (!text.trim() && !images?.length) || text.trimStart().startsWith('/')) {
         effects.publish({
           type: 'submissionReceipt',
           id: submission,
           outcome: 'rejected',
-          error: 'Claude Code needs an idle session and a message.',
+          error: 'Claude Code cannot accept this message right now. Nothing was sent.',
         });
         return;
       }
       if (images?.length) validateMessageImages(images, { images: DEFAULT_IMAGE_INPUT });
-      active = submission;
-      const key = `user:${submission}`;
-      effects.publish({ type: 'submissionMessage', id: submission, key });
-      transcript.put({ key, role: 'user', content: images?.length ? [{ type: 'text', text }, ...images] : text });
+      submissions.set(submission, { message, visible: false, uncertain: false });
+      if (!busyInput) reveal(submission);
       publish();
       if (effects.title() === 'Claude Code session' && text.trim())
         effects.changed({ title: text.replace(/\s+/g, ' ').slice(0, 70), persist: !!ref });
       try {
-        await c.request('prompt', { text, images }, submission);
+        await c.request('prompt', { text, images, mode }, submission);
         if (valid(c)) effects.publish({ type: 'submissionReceipt', id: submission, outcome: 'accepted' });
       } catch (error) {
+        if (error instanceof ClaudeRequestRejected && valid(c)) {
+          submissions.delete(submission);
+          effects.publish({ type: 'submissionReceipt', id: submission, outcome: 'rejected', error: error.message });
+          publish();
+          effects.changed();
+          control?.update();
+          return;
+        }
         if (valid(c)) disconnect(`Claude Code delivery not confirmed: ${error}. Nothing was replayed.`);
         await c.stop();
         throw error;
@@ -292,7 +338,7 @@ export function createClaudeSession(
     },
     messageInput,
     async handle(m: Record<string, unknown>) {
-      if (m.type === 'stop' && active) await client?.request('interrupt');
+      if (m.type === 'stop' && busy()) await client?.request('interrupt');
       if (m.type === 'renderError') effects.notice({ id: 'claude-render', operation: label, message: String(m.error) });
     },
   };
@@ -306,10 +352,18 @@ export function createClaudeSession(
     conversation: conversationPort(host, () => conversation, {
       ...interaction,
       commands: () => [...commands.catalog().commands],
-      prepare: (text, s) =>
-        text.trimStart().startsWith('/') && !commands.validate(text) && ready
-          ? { kind: 'request', message: { type: 'prompt' }, preview: false, navigate: true }
-          : interaction.prepare(text, s),
+      keyboardMode: (event) => keyboardSubmissionMode(event, busyInput && busy()),
+      composer: (s) => busyInput && s.busy && !activeSkill
+        ? { ...interaction.composer(s), hint: [{ text: 'Enter to steer' }, { text: 'Alt/Option+Enter to queue', modifiers: ['alt'] }, newlineHint] }
+        : interaction.composer(s),
+      prepare: (text, s) => {
+        if (busyInput && ready && !s.sessionUnavailable && !text.trimStart().startsWith('/')) {
+          if (activeSkill || pending().length >= 8)
+            return { kind: 'reject', error: 'Claude Code cannot accept another message right now. Your draft was kept.' };
+          return { kind: 'request', message: { type: 'prompt' }, preview: true, navigate: true };
+        }
+        return interaction.prepare(text, s);
+      },
     }),
     configuration: { current: () => (ready ? control?.configuration : undefined) },
     commands,
@@ -362,12 +416,12 @@ export function createClaudeSession(
         harnessLabel: label,
         badge: label,
         badgeTitle: 'Claude Agent SDK',
-        busy: !!active,
-        working: !!active,
+        busy: busy(),
+        working: busy(),
         pending: false,
         compacting: false,
-        queuePending: false,
-        destructiveBusy: !!active,
+        queuePending: pending().some(({ message, visible }) => message.mode === 'followUp' && !visible),
+        destructiveBusy: busy(),
       }),
     },
     retention: {
@@ -398,7 +452,7 @@ export function createClaudeSession(
       reason: () => (ref ? 'Reload session' : 'Requires saved Claude Code history'),
       detail: 'Reconnect the exact Claude Code session',
       confirmation: 'Stop this agent and load the same saved conversation? Your draft stays; nothing is replayed.',
-      needsConfirmation: (pending) => pending || !!active,
+      needsConfirmation: (pending) => pending || busy(),
       async run() {
         if (!ref || (await catalog()?.retention(ref.sessionId)) !== 'saved')
           throw new Error('Saved Claude Code history could not be confirmed. No replacement was created.');

@@ -5,8 +5,8 @@ import type { ClaudeMessage } from './transcript';
 export type Skill = { name: string; description: string };
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }
-  | { kind: 'event'; id: string; event: ClaudeMessage }
-  | { kind: 'result'; id: string; cost?: number; failed: boolean; message?: string }
+  | { kind: 'event'; ids: string[]; event: ClaudeMessage }
+  | { kind: 'result'; ids: string[]; uncertain: string[]; retired: string[]; cost?: number; failed: boolean; message?: string }
   | { kind: 'model'; model: string; mode?: string }
   | { kind: 'permission'; decision: string; name: string; input: unknown }
   | { kind: 'retired'; decision: string };
@@ -14,6 +14,9 @@ type Packet =
   | ClaudeEvent
   | { kind: 'fatal'; message: string }
   | { kind: 'response'; id: string; value?: unknown; error?: string };
+/** The bridge rejected before enqueue; unlike transport failure this is definitive. */
+export class ClaudeRequestRejected extends Error {}
+
 export class ClaudeClient {
   readonly token = crypto.randomUUID();
   private pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -40,7 +43,7 @@ export class ClaudeClient {
         const task = this.pending.get(p.id);
         if (!task) return;
         this.pending.delete(p.id);
-        if (p.error !== undefined) task.reject(new Error(p.error));
+        if (p.error !== undefined) task.reject(new ClaudeRequestRejected(p.error));
         else task.resolve(p.value);
       } else this.event(p);
     };

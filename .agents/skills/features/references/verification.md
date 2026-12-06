@@ -2,7 +2,7 @@
 
 ## Claude Code SDK
 
-Source and isolated bridge fixtures cover saved create/Resume, exact-project catalog and deletion, decision replies, and sanitized MCP inspection. The fixtures have not been run for this revision. Native macOS/Linux CLI discovery, subscription-backed turns, tool/permission UI, restart and deletion on disposable sessions, and packaged installation still need acceptance. No live queries or user-session mutations were performed during development.
+Source and isolated bridge fixtures cover saved create/Resume, exact-project catalog and deletion, decision replies, and sanitized MCP inspection. Additional unrun fixtures cover native priority and image framing, merged UUID attribution, later queued results after Stop, and out-of-order equal-caption adoption. Native text/image steer and queue delivery, including Stop behavior and transcript reconciliation, remain unverified. Native macOS/Linux CLI discovery, subscription-backed turns, tool/permission UI, restart and deletion on disposable sessions, and packaged installation still need acceptance. No live queries or user-session mutations were performed during development.
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 

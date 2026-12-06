@@ -109,7 +109,8 @@ pub async fn write_claude(
                 && message.get("images").is_none()
         }
         Some("prompt") => {
-            crate::sdk_prompt::validate_prompt(&message).is_ok()
+            matches!(message["mode"].as_str(), Some("normal" | "steer" | "followUp"))
+                && crate::sdk_prompt::validate_prompt(&message).is_ok()
                 && !message["text"]
                     .as_str()
                     .unwrap_or("")

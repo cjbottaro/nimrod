@@ -23,6 +23,17 @@ test('identical steers reconcile FIFO and never match existing history', () => {
   assert.ok(transcript.project([old, first, second]).every(message => !message.steeringStatus));
 });
 
+test('explicitly correlated text adopts only the exact submission even with equal queued and steering captions', () => {
+  const transcript = new SteeringTranscript();
+  transcript.begin('steer', 'same');
+  transcript.begin('queue', 'same', 'sending', undefined, 'followUp');
+  transcript.receipt('queue', 'unknown');
+  const delivered = user('native', 'same');
+  transcript.reconcile('queue', 'native', true);
+  transcript.snapshot([delivered]);
+  assert.deepEqual(transcript.project([delivered]).map(message => message.key), ['steering:queue', 'steering:steer']);
+});
+
 test('idle sends retain FIFO identity and handle disconnect', () => {
   const transcript = new SteeringTranscript();
   const old = user('old', 'repeat');

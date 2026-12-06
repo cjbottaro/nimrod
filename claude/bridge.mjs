@@ -16,11 +16,15 @@ const sdk = (async () => {
 void sdk.catch(() => {}); // reported by the requesting operation
 let query,
   wake,
-  active,
+  exclusive,
+  busyInput = false,
   identity,
   opened = false,
   closed = false;
 const input = [],
+  pending = new Map(),
+  unconfirmed = new Map(),
+  turn = new Set(),
   decisions = new Map(),
   project = { dir: cwd };
 async function* prompts() {
@@ -85,6 +89,15 @@ function skills(rows = []) {
     )
     .map(({ name, description }) => ({ name, description }));
 }
+function supportsBusyInput(version) {
+  const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '');
+  return !!v && (+v[1] > 2 || +v[1] === 2 && (+v[2] > 1 || +v[2] === 1 && +v[3] >= 296));
+}
+function correlations(event) {
+  const keys = Array.isArray(event.user_message_uuids) ? event.user_message_uuids.slice(0, 64) : [];
+  if (event.user_message_uuid) keys.push(event.user_message_uuid);
+  return [...new Set(keys)].filter((key) => pending.has(key) || unconfirmed.has(key));
+}
 async function pump() {
   try {
     for await (const event of query) {
@@ -94,17 +107,49 @@ async function pump() {
         send({ kind: 'model', model: event.model, mode: event.permissionMode });
       if (event.type === 'system' && event.subtype === 'commands_changed')
         send({ kind: 'skills', skills: skills(event.commands) });
-      if (!active) continue;
+      if (!exclusive && !pending.size && !unconfirmed.size && !turn.size) continue;
+      const keys = correlations(event);
       if (event.type === 'result') {
+        for (const key of keys) turn.add(key);
+        const ids = [...turn].map((key) => pending.get(key) ?? unconfirmed.get(key)).filter(Boolean);
+        for (const key of turn) { pending.delete(key); unconfirmed.delete(key); }
+        turn.clear();
+        const exclusiveMatched = event.user_message_uuid === exclusive?.uuid
+          || Array.isArray(event.user_message_uuids) && event.user_message_uuids.includes(exclusive?.uuid);
+        if (exclusive && (exclusiveMatched || !busyInput || !ids.length && !event.user_message_uuid && !event.user_message_uuids?.length)) {
+          ids.push(exclusive.id);
+          exclusive = undefined;
+        }
+        const uncertain = [];
+        if (event.queued_turn_count === 0) {
+          // Zero is queue evidence, not proof of delivery or rejection for any ID.
+          // Keep recent UUIDs for late attribution if input crossed the result.
+          for (const [key, id] of pending) {
+            uncertain.push(id);
+            unconfirmed.set(key, id);
+          }
+          pending.clear();
+        }
+        const retired = [];
+        while (unconfirmed.size > 8) {
+          const key = unconfirmed.keys().next().value;
+          retired.push(unconfirmed.get(key));
+          unconfirmed.delete(key);
+        }
         send({
-          kind: 'result',
-          id: active,
+          kind: 'result', ids, uncertain, retired,
           cost: event.total_cost_usd,
           failed: event.is_error,
           message: event.errors?.join('\n') || (event.is_error ? event.result : undefined),
         });
-        active = undefined;
-      } else if (['stream_event', 'assistant', 'user'].includes(event.type)) send({ kind: 'event', id: active, event });
+      } else if (['stream_event', 'assistant', 'user'].includes(event.type)) {
+        const ids = [];
+        for (const key of keys) {
+          if (!turn.has(key)) ids.push(pending.get(key) ?? unconfirmed.get(key));
+          turn.add(key);
+        }
+        send({ kind: 'event', ids, event });
+      }
     }
     if (!closed) throw new Error('Claude Code ended the session');
   } catch (error) {
@@ -159,8 +204,9 @@ async function dispatch(r) {
         },
       });
       const init = await query.initializationResult();
+      busyInput = supportsBusyInput(init.claude_code_version);
       void pump();
-      return { sessionId: identity, title, history, skills: skills(init.commands) };
+      return { sessionId: identity, title, history, skills: skills(init.commands), busyInput };
     }
     case 'rename':
       await saved(identity);
@@ -199,7 +245,7 @@ async function dispatch(r) {
       decisions.get(r.decision)?.(r.allow === true, r.answers);
       return;
     case 'interrupt':
-      if (active) await query.interrupt();
+      if (exclusive || pending.size || turn.size || unconfirmed.size) await query.interrupt();
       return;
     case 'skill':
     case 'prompt': {
@@ -208,8 +254,15 @@ async function dispatch(r) {
         if (!skills(await query.supportedCommands()).some((s) => s.name === name))
           throw new Error('Claude Code no longer advertises that skill. Nothing was sent.');
       }
-      if (!query || active) throw new Error('Session is not idle');
-      active = r.id;
+      const skill = r.method === 'skill';
+      const mode = r.mode ?? 'normal';
+      if (!['normal', 'steer', 'followUp'].includes(mode)) throw new Error('Unsupported Claude delivery mode');
+      if (!query || exclusive || (skill && pending.size) || (!busyInput && mode !== 'normal'))
+        throw new Error('Claude Code cannot accept this message right now');
+      if (pending.size >= 8) throw new Error('Too many pending Claude messages');
+      const uuid = randomUUID();
+      if (skill || !busyInput) exclusive = { id: r.id, uuid };
+      else pending.set(uuid, r.id);
       const content = [
         ...(r.text ? [{ type: 'text', text: r.text }] : []),
         ...(r.images ?? []).map((i) => ({
@@ -219,6 +272,8 @@ async function dispatch(r) {
       ];
       input.push({
         type: 'user',
+        uuid,
+        ...(busyInput && mode !== 'normal' ? { priority: mode === 'followUp' ? 'later' : 'next' } : {}),
         origin: { kind: 'human' },
         session_id: identity,
         parent_tool_use_id: null,

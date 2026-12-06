@@ -1259,7 +1259,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {
-      steeringTranscript.reconcile(data.id, data.key);
+      steeringTranscript.reconcile(data.id, data.key, data.exact === true);
       // The following ordered snapshot supplies the authoritative content/position.
     }
     if (data.type === "submissionReceipt" && typeof data.id === "string" && (data.outcome === "accepted" || data.outcome === "rejected" || data.outcome === "cancelled" || data.outcome === "unknown")) {
