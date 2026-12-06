@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { defineHarness } from '../harness-registry';
 import { startupAvailability } from '../harness-availability';
-import { genericCards } from '../card-renderers';
+import { claudeCards } from './cards';
 import { noProjectActions, taggedSavedSessions } from '../harness-defaults';
 import { claudeSessionName } from './name';
 import type { HarnessCreation } from '../harness-contract';
@@ -20,7 +20,7 @@ export const claudeHarness = defineHarness({
   id,
   label,
   creation,
-  cards: genericCards,
+  cards: claudeCards,
   actions: [],
   create(project) {
     const availability = startupAvailability(() =>

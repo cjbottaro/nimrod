@@ -38,6 +38,7 @@ function block(b: Block): ContentBlock[] {
 export class ClaudeTranscript {
   private streams = new Map<string, string>();
   private next = new Map<string, number>();
+  private childMessages = new Map<string, string>();
   private detached = new Set<string>();
   private positions = new Map<string, number>();
   rows: DisplayMessage[] = [];
@@ -116,6 +117,11 @@ export class ClaudeTranscript {
       }
     } else if (m.type === 'assistant' && m.message?.id && Array.isArray(m.message.content)) {
       const id = m.message.id;
+      if (channel) {
+        const last = this.childMessages.get(channel);
+        if (last && last !== id) this.next.delete(last);
+        this.childMessages.set(channel, id);
+      }
       let i = this.next.get(id) ?? 0;
       for (const b of m.message.content) push(id, i++, b, false);
       this.next.set(id, i);
@@ -127,33 +133,32 @@ export class ClaudeTranscript {
         const output = m.tool_use_result;
         if (output?.detachedToolCall) this.detached.add(row.key);
         else this.detached.delete(row.key);
-        const patch =
-          Array.isArray(output?.structuredPatch) &&
-          output.structuredPatch
-            .flatMap((h) =>
-              Array.isArray(h?.lines)
-                ? [`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`, ...h.lines]
-                : [],
-            )
-            .join('\n');
         this.put({
           ...row,
           toolStatus: output?.detachedToolCall ? 'running' : 'result',
           uiPhase: undefined,
           isError: b.is_error,
           toolNative: output === undefined ? row.toolNative : { invocation: row.toolArguments, result: output },
-          resultOutput: patch || (typeof b.content === 'string' ? b.content : JSON.stringify(b.content)),
+          resultOutput: typeof b.content === 'string' ? b.content : JSON.stringify(b.content),
         });
       }
     }
   }
   finish(disconnected = false) {
-    this.streams.clear();
-    this.next.clear();
+    if (disconnected) {
+      this.streams.clear();
+      this.next.clear();
+      this.childMessages.clear();
+    } else {
+      // A main result is not a terminal boundary for a background child.
+      this.streams.delete('');
+      const children = new Set(this.childMessages.values());
+      for (const id of this.next.keys()) if (!children.has(id)) this.next.delete(id);
+    }
     this.rows = this.rows.map((row) =>
       row.toolStatus === 'running' && (disconnected || (!this.detached.has(row.key) && !row.parentToolCallId))
         ? { ...row, toolStatus: 'finished', uiPhase: 'stopped', resultOutput: 'No terminal tool result was reported.' }
-        : row.streaming
+        : row.streaming && (disconnected || !row.parentToolCallId)
           ? { ...row, streaming: false }
           : row,
     );
