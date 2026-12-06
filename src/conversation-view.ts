@@ -23,8 +23,8 @@ import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "
 import { isEmptyAssistantMessage, transcriptRolePresentation } from "./pi/transcript-presentation";
 import { SteeringTranscript } from "./pi/steering-transcript";
 import { renderOperationCard } from './operation-card';
-import { clipboardImages, imageContent, validImageContent, validateAttachments } from './image-attachments';
-import { validateImageSelection, validateMessageImages } from './session-message-input';
+import { clipboardImages, fitPastedImage, imageContent, validImageContent, validateAttachments } from './image-attachments';
+import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 import { renderParallelToolCard } from "./pi/tool-progress";
 import { customizationUserText } from './customization-message';
 
@@ -1092,6 +1092,10 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const node = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-control-id]') : undefined;
     if (node && !node.disabled && active && !disposed) post('selectControl', { id: node.dataset.controlId });
   }, { signal: listeners.signal });
+  function reportImagePasteError(message: string): void {
+    if (host.reportNotice) host.reportNotice({ id: `paste-image:${++errorNoticeSequence}`, operation: 'Paste image', message });
+    else updateComposer({ ...composer, lastError: message });
+  }
   prompt.addEventListener('paste', event => {
     if (!active || disposed || prompt.readOnly || document.querySelector('dialog[open]')) return;
     const files = clipboardImages(event.clipboardData);
@@ -1100,7 +1104,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (!capabilities.images && files.length) {
       event.preventDefault();
       if (text) { prompt.setRangeText(text, prompt.selectionStart, prompt.selectionEnd, 'end'); updateComposer(updateDraft(composer, prompt.value)); }
-      updateComposer({ ...composer, lastError: capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.' });
+      reportImagePasteError(capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.');
       return;
     }
     if (!files.length && (text || event.clipboardData?.types.includes('text/html') || event.clipboardData?.files.length)) return;
@@ -1118,15 +1122,21 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         if (!blobs.length) { const blob = await host.attachments.readClipboard?.(); if (blob) blobs.push({ blob, name: 'Pasted image' }); }
         for (const { blob, name } of blobs) {
           if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
-          validateImageSelection([...(composer.attachments ?? []), { mimeType: blob.type, size: blob.size }], host.messageInput.capabilities());
-          const image = await host.attachments.put(blob, name);
+          const imageCapabilities = host.messageInput.capabilities();
+          const budget = pastedImageBudget(blob.type, composer.attachments ?? [], imageCapabilities);
+          const fitted = await fitPastedImage(blob, budget, imageCapabilities.images?.mimeTypes.includes('image/png'));
+          if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
+          validateImageSelection([...(composer.attachments ?? []), { mimeType: fitted.type, size: fitted.size }], host.messageInput.capabilities());
+          const image = await host.attachments.put(fitted, name);
           if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
           const attachments = [...(composer.attachments ?? []), image]; validateAttachments(attachments);
           validateImageSelection(attachments, host.messageInput.capabilities());
           updateComposer({ ...composer, attachments, lastError: undefined });
         }
-      } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
-      finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); transcriptScroll.resize(); } }
+      } catch (error) {
+        if (!disposed && generation === composerGeneration && !deletionLocked && !prompt.readOnly)
+          reportImagePasteError(error instanceof Error ? error.message : String(error));
+      } finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); transcriptScroll.resize(); } }
     })();
   }, { signal: listeners.signal });
   prompt.addEventListener("input", () => {

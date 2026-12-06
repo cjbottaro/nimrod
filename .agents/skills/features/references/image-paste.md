@@ -4,7 +4,7 @@
 
 ## Specification and acceptance criteria
 
-Explicit focused paste attaches bounded original image bytes to the originating session. Image-only prompts clear the editable composer immediately; receipts preserve newer drafts. Successful sends retain no image backup UI or draft copies; definitive failures retain a renderer-local Not sent turn, and uncertainty is explicit with no replay. Never infer image consumption from text-only queues.
+Explicit focused paste attaches bounded image bytes to the originating session. Paste preserves originals that fit. Oversized still images are proportionally scaled before storing or previewing, to the smaller of the live per-image limit and remaining draft byte budget. Bound resize sources to 32 MiB and the shared pixel limit, retry encoding at most eight times, and use PNG fallback only if the session accepts it. GIF and animated PNG/WebP are not flattened. Failures report directly to the owning session notice, even if selection changes; no automatic dispatch. Image-only prompts clear the editable composer immediately; receipts preserve newer drafts. Successful sends retain no image backup UI or draft copies; definitive failures retain a renderer-local Not sent turn, and uncertainty is explicit with no replay. Never infer image consumption from text-only queues.
 
 ## Code map
 
@@ -38,7 +38,7 @@ Explicit focused paste attaches bounded original image bytes to the originating 
 ## Invariants
 
 - Attachments are `{id,name,mimeType,size}` references in editable drafts. Send-local image reads capture bytes before the draft is cleared; there is no submission ownership record or persisted recovery. Retired imageRecovery fields and unsent recovered items are ignored, removed on the next write and excluded from native GC reference protection. Never put image bytes in localStorage or app preferences.
-- Original PNG/JPEG/WebP/GIF bytes retained; native pixel clipboard becomes PNG. No URL fetches, SVG, HTML extraction, file-manager path importing, implicit resizes or model requests.
+- Fitting PNG/JPEG/WebP/GIF bytes are retained; native pixel clipboard becomes PNG. Only the explicit paste path may resize an oversized image, before draft storage and without changing existing attachments. No URL fetches, SVG, HTML extraction, file-manager path importing or model requests.
 - Limit 8 images / 4 MiB each / 8 MiB total / 32 megapixels. MIME validation does not authorize markup; images render via img, not innerHTML.
 - Only explicit focused composer paste reads clipboard. Prefer event image files and never also read native clipboard. Mixed text is inserted with native textarea selection semantics; ordinary text/HTML/non-image file paste unchanged.
 - Paste may finish after selection changes: it belongs to its originating mounted session. Reset/disposal/Stop generation invalidation blocks late insertion or sends. Preparation blocks submission. Revalidate readiness/deletion/compaction immediately before posting.

@@ -28,6 +28,7 @@ interface ShellOptions {
   secondAcp?: boolean;
   agyMcp?: { name: string; enabled: boolean; transport: string }[];
   acpCatalog?: () => JsonRecord[];
+  acpImages?: boolean;
   acpClean?: (ticket: string) => void;
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
   fixtureProjectActions?: boolean;
@@ -451,7 +452,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const target = acpSessions.get(String(args.token)); assert.ok(target);
         const request = args.message as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { jsonrpc: '2.0', ...value } });
-        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } });
+        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} }, promptCapabilities: { image: options.acpImages === true } } } });
         else if (request.method === 'session/list') send({ id: request.id, result: { sessions: options.acpCatalog?.() ?? [] } });
         else if (request.method === 'session/load') {
           target.sessionId = String((request.params as JsonRecord).sessionId);
@@ -1426,6 +1427,41 @@ test('the Harness picker launches the fixed Antigravity transport when agy is av
     assert.ok(f.calls.some(call => call.command === 'write_acp' && (call.args.message as JsonRecord).method === 'session/new'));
     assert.equal(f.calls.some(call => call.command === 'start_pi'), false);
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
+  } finally { f.win.close(); }
+});
+
+test('an oversized Antigravity paste is visible only in its owning session, not Pi or the window', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true, acpImages: true });
+  try {
+    f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
+    const pi = f.rows()[0];
+    const piPrompt = f.element<HTMLTextAreaElement>('prompt');
+    piPrompt.value = 'Pi draft'; piPrompt.dispatchEvent(new f.win.Event('input'));
+    f.openPalette();
+    const input = f.element<HTMLInputElement>('palette-input');
+    input.value = 'New session with harness'; input.dispatchEvent(new f.win.Event('input'));
+    input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="antigravity"]')!.click();
+    await f.tick(); await f.tick();
+    const acp = f.rows().find(row => row !== pi)!;
+    const activeStrip = f.element('session-notices');
+    const paste = new f.win.Event('paste', { bubbles: true, cancelable: true });
+    const gif = new f.win.File([new Uint8Array(4 * 1024 * 1024 + 1)], 'Animation.gif', { type: 'image/gif' });
+    Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', type: gif.type, getAsFile: () => gif }], getData: () => '' } });
+    f.element('prompt').dispatchEvent(paste);
+    // Switch before async paste processing can report the error.
+    pi.click(); await f.tick(); await f.tick();
+    assert.equal(f.element('prompt'), piPrompt);
+    assert.equal(piPrompt.value, 'Pi draft');
+    assert.equal(f.element('session-notices').hidden, true);
+    assert.equal(f.element('application-notices').hidden, true);
+    assert.equal(activeStrip.hidden, true);
+    acp.click(); await f.tick();
+    assert.equal(f.element('session-notices'), activeStrip);
+    assert.equal(activeStrip.hidden, false);
+    assert.match(activeStrip.textContent!, /size limit.*without losing animation.*Paste image/);
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt'), false);
   } finally { f.win.close(); }
 });
 

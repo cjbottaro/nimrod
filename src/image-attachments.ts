@@ -2,6 +2,7 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_PROMPT_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_IMAGES = 8;
 export const MAX_IMAGE_PIXELS = 32 * 1024 * 1024;
+const MAX_RESIZE_SOURCE_BYTES = 32 * 1024 * 1024;
 export const IMAGE_MIME_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const);
 const MIME_TYPES: ReadonlySet<string> = new Set(IMAGE_MIME_TYPES);
 
@@ -68,19 +69,76 @@ export function clipboardImages(data: DataTransfer | null): File[] {
   });
 }
 
-/** Decode for validation only. Preserve the original encoding, transparency and resolution. */
-export async function validateImageDimensions(blob: Blob): Promise<void> {
-  validateImageBlob(blob);
+async function withDecodedImage<T>(blob: Blob, use: (image: HTMLImageElement) => T | Promise<T>): Promise<T> {
   const url = URL.createObjectURL(blob);
   try {
-    await new Promise<void>((resolve, reject) => {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
-      image.onload = () => image.naturalWidth * image.naturalHeight <= MAX_IMAGE_PIXELS
-        ? resolve() : reject(new Error('Image exceeds the 32-megapixel limit.'));
+      image.onload = () => {
+        if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > MAX_IMAGE_PIXELS)
+          reject(new Error('Image exceeds the 32-megapixel limit.'));
+        else resolve(image);
+      };
       image.onerror = () => reject(new Error('Clipboard image could not be decoded.'));
       image.src = url;
     });
+    return await use(image);
   } finally { URL.revokeObjectURL(url); }
+}
+
+export async function validateImageDimensions(blob: Blob): Promise<void> {
+  validateImageBlob(blob);
+  await withDecodedImage(blob, () => {});
+}
+
+async function isAnimatedImage(blob: Blob): Promise<boolean> {
+  if (blob.type === 'image/gif') return true; // Keep GIF bytes intact rather than guessing frame count.
+  if (blob.type === 'image/webp') {
+    const prefix = new Uint8Array(await blob.slice(12, 21).arrayBuffer());
+    return String.fromCharCode(...prefix.subarray(0, 4)) === 'VP8X' && !!(prefix[8] & 2);
+  }
+  if (blob.type !== 'image/png') return false;
+  // APNG places its animation-control chunk before the first image-data chunk.
+  const png = new DataView(await blob.arrayBuffer());
+  for (let offset = 8; offset + 12 <= png.byteLength;) {
+    const length = png.getUint32(offset), type = png.getUint32(offset + 4);
+    if (type === 0x6163544c) return true; // acTL
+    if (type === 0x49444154) return false; // IDAT
+    offset += length + 12;
+  }
+  return false;
+}
+
+/** Normalize only oversized clipboard images, before creating a draft reference. */
+export async function fitPastedImage(blob: Blob, budget: number, allowPngFallback = false): Promise<Blob> {
+  if (!MIME_TYPES.has(blob.type) || !blob.size) throw new Error('Paste a nonempty PNG, JPEG, WebP or GIF image.');
+  if (budget <= 0) throw new Error('No image space remains in this draft. Remove an attachment and paste again.');
+  if (blob.size <= budget) return blob;
+  if (blob.size > MAX_RESIZE_SOURCE_BYTES) throw new Error('Pasted image exceeds the 32 MiB resize input limit.');
+  if (await isAnimatedImage(blob)) throw new Error('The image exceeds this session’s size limit and cannot be resized without losing animation.');
+  return withDecodedImage(blob, async image => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not resize the pasted image.');
+    const factor = (bytes: number) => Math.max(0.25, Math.min(0.85, Math.sqrt(budget / bytes) * 0.95));
+    try {
+      let scale = factor(blob.size);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const width = Math.max(1, Math.floor(image.naturalWidth * scale));
+        const height = Math.max(1, Math.floor(image.naturalHeight * scale));
+        canvas.width = width; canvas.height = height;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(image, 0, 0, width, height);
+        const output = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, blob.type, 0.9));
+        if (!output?.size || (output.type !== blob.type && !(allowPngFallback && output.type === 'image/png')))
+          throw new Error('Could not encode a resized image in a format this session accepts.');
+        if (output.size <= budget) return output;
+        if (width === 1 && height === 1) break;
+        scale *= factor(output.size);
+      }
+      throw new Error('Could not resize the pasted image to fit this session’s attachment limit.');
+    } finally { canvas.width = canvas.height = 0; }
+  });
 }
 
 export function referencedAttachments(value: unknown): Set<string> {

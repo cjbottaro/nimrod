@@ -950,7 +950,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     performance: settingsSurface.performanceProbe,
     reportNotice: notice => {
       if (unloading || tab.closing || !tabs.includes(tab)) return;
-      notices.report({ ...notice, id: `${tab.id}:${notice.id}`, owner: notice.cause === 'draft-storage' ? undefined : tab.id, operation: notice.operation });
+      notices.report({ ...notice, id: `${tab.id}:${notice.id}`, owner: tab.id });
     },
     resolveNotice: id => notices.resolve(`${tab.id}:${id}`),
     resolveNoticeCause: cause => notices.store.resolveCause(cause, tab.id),
