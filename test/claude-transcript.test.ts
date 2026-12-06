@@ -14,6 +14,7 @@ test('orders canonical blocks across tools; a disconnect never invents tool succ
   );
   view.finish(true);
   assert.equal(view.rows[1].toolStatus, 'finished');
+  assert.equal(view.rows[1].uiPhase, 'stopped');
   assert.match(view.rows[1].resultOutput!, /No terminal/);
 });
 test('does not duplicate streamed text when the SDK publishes its completed block', () => {

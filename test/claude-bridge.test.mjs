@@ -107,6 +107,40 @@ test(
     assert.equal((await f.request('retention', { sessionId })).value, 'unknown');
   },
 );
+test('all three native delivery modes retain image-only and captioned content', { timeout: 8000 }, async (t) => {
+  const f = await fixture(
+    t,
+    false,
+    `
+    export function query({prompt}) {
+      return { initializationResult:async()=>({claude_code_version:'2.1.332'}), close(){},
+        async *[Symbol.asyncIterator]() {
+          for await (const m of prompt) yield {type:'assistant',session_id:m.session_id,user_message_uuid:m.uuid,
+            message:{content:m.message.content},priority:m.priority};
+        }
+      };
+    }`,
+  );
+  await f.request('open', { mode: 'temporary' });
+  for (const [mode, priority] of [
+    ['normal', undefined],
+    ['steer', 'next'],
+    ['followUp', 'later'],
+  ]) {
+    for (const text of ['', 'caption']) {
+      const id = f.write('prompt', { mode, text, images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }] });
+      const frames = [await f.read(), await f.read()];
+      const event = frames.find((frame) => frame.kind === 'event');
+      assert.ok(frames.some((frame) => frame.id === id && !frame.error));
+      assert.deepEqual(event.ids, [id]);
+      assert.equal(event.event.priority, priority);
+      assert.deepEqual(event.event.message.content, [
+        ...(text ? [{ type: 'text', text }] : []),
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'Zg==' } },
+      ]);
+    }
+  }
+});
 test('resume without a send, sanitized MCP read and one scoped permission answer', { timeout: 8000 }, async (t) => {
   const f = await fixture(t);
   assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.history[0].message.content, 'history');

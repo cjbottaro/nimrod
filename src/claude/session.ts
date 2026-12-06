@@ -42,7 +42,10 @@ export function createClaudeSession(
     compacting = false,
     savedEvidence = false;
   const tasks = new Map<string, string>();
-  const submissions = new Map<string, { message: OutgoingMessage; visible: boolean; uncertain: boolean }>();
+  const submissions = new Map<
+    string,
+    { message: OutgoingMessage; visible: boolean; uncertain: boolean; nativeQueued?: boolean }
+  >();
   let client: ClaudeClient | undefined,
     activeSkill: string | undefined,
     transcript = new ClaudeTranscript(),
@@ -463,8 +466,8 @@ export function createClaudeSession(
           if (!valid(c)) return;
           for (const id of queued ?? []) {
             const entry = submissions.get(id);
-            if (entry && !entry.visible) {
-              entry.uncertain = false;
+            if (entry && !entry.visible && !entry.uncertain) {
+              entry.nativeQueued = true;
               effects.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
             }
           }
@@ -582,7 +585,9 @@ export function createClaudeSession(
         working: busy() || tasks.size > 0,
         pending: pending().some((e) => !e.visible),
         compacting,
-        queuePending: pending().some(({ message, visible }) => message.mode === 'followUp' && !visible),
+        queuePending: pending().some(
+          ({ message, visible, nativeQueued }) => !visible && (nativeQueued || message.mode === 'followUp'),
+        ),
         destructiveBusy: busy() || tasks.size > 0,
       }),
     },

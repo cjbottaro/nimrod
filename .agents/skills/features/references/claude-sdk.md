@@ -21,7 +21,7 @@ Evidence: [pinned SDK 0.3.336 declarations](https://unpkg.com/@anthropic-ai/clau
 | Reviewed Delete | Scoped catalog deleteSession after participant stop | Implemented; partial failure not retried, no cleanup on uncertain result | Mounted Delete / history picker; bridge scope fixture |
 | Idle Send | UUID/echo/turn attribution, conservative unknown on older CLI | Implemented; local acceptance never promotes the preview | Mounted composer; registered shell fixture |
 | Steer / follow-up | SDK next/later priorities on initialized CLI ≥2.1.296 | Implemented separately; no local replay | Keyboard, pending cards; same-caption merged results bridge fixture |
-| Image-only / captioned | Base64 SDK blocks on each supported delivery mode | Implemented; older CLI idle-only, local paste independent | Composer/draft store; bridge framing; native input pending |
+| Image-only / captioned | Base64 SDK blocks on each supported delivery mode | Implemented; older CLI idle-only, local paste independent | Composer/draft store; bridge fixtures for image-only/captioned in all three modes; native input pending |
 | Stop and receipts | interrupt and optional still_queued UUIDs | Implemented; Stop withdraws local waiting commands, not surviving native backlog | Composer Stop; bridge and registered shell fixtures |
 | Session events / diagnostics | Per-session pump independent of pending UUIDs; startup reason, write loss, warnings | Implemented; early output after history baseline | Transcript log, notices and attention; registered shell fixture |
 | Ordered text/reasoning/tools | Deltas and canonical envelopes keyed by message/block, results by tool use ID | Implemented; unknown tool termination never displays success | Transcript ordering and disconnect fixture |
