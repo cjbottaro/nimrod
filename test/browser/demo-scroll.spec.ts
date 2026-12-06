@@ -87,6 +87,60 @@ test('single-line typing keeps composer height stable', async ({ page }) => {
   } finally { await demo.close(); }
 });
 
+test('long text wraps while wide blocks scroll without shifting the transcript pane', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const demo = await demoFixture(page);
+  try {
+    const token = 'unbroken'.repeat(120);
+    const tableRow = (value: string) => `| ${Array(40).fill(value).join(' | ')} |`;
+    const content = [
+      token,
+      `[https://example.com/${token}](https://example.com/${token})`,
+      `\`${token}\``,
+      `\`\`\`text\n${token}\n\`\`\``,
+      [tableRow('Column'), tableRow('---'), tableRow('Value')].join('\n'),
+    ].join('\n\n');
+    await page.evaluate(content => {
+      const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
+      Object.values(channels)[0].onmessage({ kind: 'rpc', value: {
+        type: 'message_end', message: { role: 'assistant', timestamp: 1, content },
+      } });
+    }, content);
+    const pane = page.locator(visible('transcript-viewport'));
+    const response = pane.locator('.assistant .markdown');
+    const prose = response.locator('p');
+    await expect(prose).toHaveCount(3);
+    for (const paragraph of await prose.all()) {
+      expect(await paragraph.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return {
+          wraps: element.clientHeight > 2 * parseFloat(getComputedStyle(element).lineHeight),
+          fits: range.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1,
+        };
+      })).toEqual({ wraps: true, fits: true });
+    }
+    for (const block of [response.locator('pre'), response.locator('table')]) {
+      expect(await block.evaluate(element => {
+        element.scrollLeft = 100;
+        return element.scrollLeft;
+      })).toBeGreaterThan(0);
+    }
+    const geometry = await pane.evaluate(element => {
+      element.scrollLeft = 100;
+      return { left: element.scrollLeft, horizontalOverflow: element.scrollWidth - element.clientWidth };
+    });
+    expect(geometry).toEqual({ left: 0, horizontalOverflow: 0 });
+    await pane.hover({ position: { x: 8, y: 30 } });
+    await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);
+    const bottom = (await demo.metrics()).top;
+    expect(bottom).toBeGreaterThan(100);
+    await page.mouse.wheel(35, -180);
+    await expect.poll(async () => (await demo.metrics()).top).toBeLessThan(bottom - 50);
+    expect(await pane.evaluate(element => element.scrollLeft)).toBe(0);
+  } finally { await demo.close(); }
+});
+
 test('horizontal scrolling in assistant code does not unanchor the next single-line turn', async ({ page }) => {
   const demo = await demoFixture(page);
   try {

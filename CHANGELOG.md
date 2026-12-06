@@ -150,6 +150,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Keep the Transcript pane from scrolling sideways. Long text and links wrap, while wide code blocks, tables and tool output can still scroll independently.
+
 - Automatically resize oversized pasted still images to fit the session’s attachment limits. Paste failures are shown only in the originating session.
 
 - Paste and preview images in a working Antigravity session. Antigravity and Codex keep image drafts intact until you explicitly send them when idle or remove the attachments to steer with text.

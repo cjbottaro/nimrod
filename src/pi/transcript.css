@@ -18,17 +18,18 @@
 :root { color:var(--vscode-foreground); background:var(--vscode-editor-background); font-family:var(--vscode-font-family); }
 html { height:100%; overflow:hidden; }
 body { margin:0; height:100vh; height:100dvh; overflow:hidden; display:grid; grid-template-rows:minmax(0, 1fr) auto; }
-:is(#transcript-viewport, [data-pi-id="transcript-viewport"]) { min-height:0; min-width:0; overflow:auto; scrollbar-gutter:stable; }
+:is(#transcript-viewport, [data-pi-id="transcript-viewport"]) { min-height:0; min-width:0; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; }
 /* Tiny scroll-only overlay; no background strip or layout space. */
 body::before { content:""; position:fixed; inset:0 0 auto; height:5px; z-index:2; pointer-events:none; background:linear-gradient(to bottom, var(--vscode-editor-background), transparent); opacity:0; }
 body.transcript-scrolled::before { opacity:1; }
-:is(#app, [data-pi-id="app"]) { max-width:960px; margin:0 auto; padding:18px 20px; }
+/* Clip stray horizontal overflow without creating another scroll container for sticky turns. */
+:is(#app, [data-pi-id="app"]) { max-width:960px; margin:0 auto; padding:18px 20px; overflow-x:clip; }
 :is(#messages, [data-pi-id="messages"], .queued-turns) > .message:first-child { margin-top:0; }
 .tool-phase { margin:8px 0 4px 14px; color:var(--vscode-descriptionForeground); font-size:.85em; }
 .parallel-tool-list { max-height:12em; overflow:auto; padding-left:14px; list-style:none; } .parallel-tool-row { display:flex; align-items:center; gap:7px; min-width:0; padding:3px 0; } .parallel-tool-card { margin-top:6px; }
 button { color:var(--nimrod-button-foreground, var(--vscode-button-foreground)); background:var(--nimrod-button-background, var(--vscode-button-background)); border:1px solid transparent; border-radius:3px; padding:6px 10px; cursor:pointer; } button:hover { background:var(--nimrod-button-hover-background, var(--vscode-button-hoverBackground)); } button:disabled { opacity:.55; cursor:default; } button:focus-visible, textarea:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:1px; }
 .message[hidden] { display:none; }
-.message { margin:16px 0; border-left:3px solid var(--vscode-panel-border); padding:2px 12px; } .message:is(.user, .configuration) { border-left-color:var(--vscode-textLink-foreground); background:var(--vscode-textBlockQuote-background); padding-top:6px; padding-bottom:6px; }
+.message { margin:16px 0; border-left:3px solid var(--vscode-panel-border); padding:2px 12px; overflow-wrap:anywhere; } .message:is(.user, .configuration) { border-left-color:var(--vscode-textLink-foreground); background:var(--vscode-textBlockQuote-background); padding-top:6px; padding-bottom:6px; }
 .composer-attachments { display:flex; gap:8px; padding:4px 10px 8px; overflow-x:auto; max-height:96px; align-items:center; }
 .composer-attachments[hidden] { display:none; }
 .composer-attachment { position:relative; flex:none; width:72px; height:72px; border:1px solid var(--vscode-panel-border); border-radius:6px; overflow:hidden; }
@@ -61,7 +62,7 @@ button { color:var(--nimrod-button-foreground, var(--vscode-button-foreground));
 :is(#app, [data-pi-id="app"]):has(.queued-turns:not([hidden])) { min-height:100%; display:flex; flex-direction:column; }
 :is(#messages, [data-pi-id="messages"]):has(> .queued-turns:not([hidden])) { flex:1; display:flex; flex-direction:column; }
 :is(#messages, [data-pi-id="messages"]):has(> .queued-turns:not([hidden])) > .message { flex:none; margin:0 0 16px; }
-.queued-turns { position:sticky; bottom:0; z-index:1; flex:none; margin-top:auto; max-height:40vh; overflow:auto; overscroll-behavior:contain; background:var(--vscode-editor-background); }
+.queued-turns { position:sticky; bottom:0; z-index:1; flex:none; margin-top:auto; max-height:40vh; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; background:var(--vscode-editor-background); }
 /* Keep the opaque sticky backing flush with the final card, not its turn margin. */
 .queued-turns > .message:last-child { margin-bottom:0; }
 .queued-turns[hidden] { display:none; }
