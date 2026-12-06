@@ -2,13 +2,32 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { ownedProcessStop } from '../session-lifecycle';
 import type { ClaudeMessage } from './transcript';
 
-export type Skill = { name: string; description: string };
+export type Skill = { name: string; description: string; aliases?: string[]; input?: { hint: string } };
+export interface ClaudeModel {
+  value: string;
+  label: string;
+  resolvedModel?: string;
+  levels?: string[];
+}
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }
   | { kind: 'event'; ids: string[]; event: ClaudeMessage }
-  | { kind: 'result'; ids: string[]; uncertain: string[]; retired: string[]; cost?: number; failed: boolean; message?: string }
-  | { kind: 'model'; model: string; mode?: string }
-  | { kind: 'permission'; decision: string; name: string; input: unknown }
+  | {
+      kind: 'result';
+      ids: string[];
+      uncertain: string[];
+      retired: string[];
+      cost?: number;
+      failed: boolean;
+      interrupted?: boolean;
+      message?: string;
+    }
+  | { kind: 'model'; model: string; mode?: string; effort?: string | null }
+  | { kind: 'status'; status: string | null; mode?: string }
+  | { kind: 'task'; id: string; active: boolean; description?: string }
+  | { kind: 'notice'; id: string; message: string }
+  | { kind: 'elicitation'; decision: string; request: Record<string, unknown> }
+  | { kind: 'permission'; decision: string; name: string; input: unknown; description?: string; rules?: unknown[] }
   | { kind: 'retired'; decision: string };
 type Packet =
   | ClaudeEvent
@@ -28,6 +47,7 @@ export class ClaudeClient {
     private generation: string,
     private event: (packet: ClaudeEvent) => void,
     private disconnected: (error: Error) => void,
+    private cli?: string,
   ) {}
   async start() {
     const onEvent = new Channel<{ kind: 'rpc'; value: Packet } | { kind: 'disconnected'; message: string }>();
@@ -50,6 +70,7 @@ export class ClaudeClient {
     await invoke('start_claude', {
       cwd: this.cwd,
       node: this.node,
+      cli: this.cli,
       generation: this.generation,
       token: this.token,
       onEvent,
@@ -74,7 +95,14 @@ export class ClaudeClient {
         },
         reject: fail,
       });
-      void invoke('write_claude', { token: this.token, message: { ...params, id, method } }).catch(fail);
+      void invoke('write_claude', { token: this.token, message: { ...params, id, method } }).catch((error) => {
+        const message = String(error);
+        fail(
+          message === 'Invalid Claude SDK bridge request' || message === 'Invalid or oversized Claude request'
+            ? new ClaudeRequestRejected(message)
+            : error,
+        );
+      });
     });
   }
   disconnect(reason: string) {

@@ -9,6 +9,9 @@ const [, , cli, cwd] = process.argv;
 const sdkDir = join(homedir(), '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
 const sdk = (async () => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 18 || (major === 18 && minor < 14))
+    throw new Error('Install Node 18.14 or newer for the Claude Agent SDK');
   if (JSON.parse(await readFile(join(sdkDir, 'package.json'), 'utf8')).version !== '0.3.336')
     throw new Error('Install Claude Agent SDK version 0.3.336');
   return import(pathToFileURL(join(sdkDir, 'sdk.mjs')));
@@ -17,6 +20,7 @@ void sdk.catch(() => {}); // reported by the requesting operation
 let query,
   wake,
   exclusive,
+  stopEpoch = 0,
   busyInput = false,
   identity,
   opened = false,
@@ -40,7 +44,7 @@ function close() {
   if (closed) return;
   closed = true;
   wake?.();
-  for (const answer of decisions.values()) answer(false);
+  for (const answer of decisions.values()) answer();
   query?.close();
   send({ kind: 'stopped' });
 }
@@ -54,25 +58,56 @@ async function saved(id) {
   if (!info) throw new Error('Exact saved session not found in this project');
   return info;
 }
-function canUseTool(name, input, { signal }) {
-  if (closed || signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'Request retired' });
+function decision(packet, signal, settle) {
+  if (closed || signal.aborted) return Promise.resolve(settle({}));
   const decision = randomUUID();
   return new Promise((resolve) => {
-    const answer = (allow, answers) => {
+    const answer = (reply = {}) => {
       if (!decisions.delete(decision)) return;
       signal.removeEventListener('abort', abort);
       send({ kind: 'retired', decision });
-      resolve(
-        allow
-          ? { behavior: 'allow', updatedInput: name === 'AskUserQuestion' ? { ...input, answers } : input }
-          : { behavior: 'deny', message: 'Permission not granted' },
-      );
+      resolve(settle(reply));
     };
-    const abort = () => answer(false);
+    const abort = () => answer();
     decisions.set(decision, answer);
     signal.addEventListener('abort', abort, { once: true });
-    send({ kind: 'permission', decision, name, input });
+    send({ ...packet, decision });
   });
+}
+function canUseTool(name, input, options) {
+  const { signal, title, description, decisionReason, blockedPath, suggestions } = options;
+  // Never filter a suggested rule set into a broader or different grant. Only offer the entire session-only set.
+  const rules =
+    !options.suppressAlwaysAllowRule &&
+    suggestions?.length &&
+    suggestions.every((s) => s.destination === 'session' && s.type === 'addRules' && s.behavior === 'allow')
+      ? suggestions
+      : undefined;
+  return decision(
+    {
+      kind: 'permission',
+      name,
+      input,
+      rules,
+      description: [title, description, decisionReason, blockedPath].filter(Boolean).join('\n'),
+    },
+    signal,
+    (reply) =>
+      reply.allow === true
+        ? {
+            behavior: 'allow',
+            updatedInput: name === 'AskUserQuestion' ? { ...input, answers: reply.answers } : input,
+            ...(rules && reply.useRules === true ? { updatedPermissions: rules } : {}),
+          }
+        : { behavior: 'deny', message: 'Permission not granted' },
+  );
+}
+function onElicitation(request, { signal }) {
+  return decision({ kind: 'elicitation', request }, signal, (reply) =>
+    reply.action === 'accept'
+      ? { action: 'accept', ...(request.mode === 'url' ? {} : { content: reply.content }) }
+      : { action: reply.action === 'decline' ? 'decline' : 'cancel' },
+  );
 }
 // Only identify custom invocations when the CLI distinguishes built-ins.
 function skills(rows = []) {
@@ -87,11 +122,35 @@ function skills(rows = []) {
         /^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$/.test(c.name) &&
         rows.filter((other) => other.name === c.name).length === 1,
     )
-    .map(({ name, description }) => ({ name, description }));
+    .map(({ name, description, argumentHint, aliases }) => ({
+      name,
+      description,
+      input: argumentHint ? { hint: argumentHint } : undefined,
+      aliases: aliases?.filter(
+        (a) =>
+          /^[\w][\w.:-]*$/.test(a) &&
+          !reserved.has(a) &&
+          !['context', 'usage'].includes(a) &&
+          !rows.some((row) => row.name === a) &&
+          rows.filter((row) => row.aliases?.includes(a)).length === 1,
+      ),
+    }));
 }
 function supportsBusyInput(version) {
   const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '');
-  return !!v && (+v[1] > 2 || +v[1] === 2 && (+v[2] > 1 || +v[2] === 1 && +v[3] >= 296));
+  return !!v && (+v[1] > 2 || (+v[1] === 2 && (+v[2] > 1 || (+v[2] === 1 && +v[3] >= 296))));
+}
+function models(rows = []) {
+  return rows.map(({ value, displayName, resolvedModel, supportedEffortLevels }) => ({
+    value,
+    label: displayName,
+    resolvedModel,
+    levels: supportedEffortLevels,
+  }));
+}
+function supportsModeReadback(version) {
+  const [major, minor, patch] = String(version).split('.').map(Number);
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 332)));
 }
 function correlations(event) {
   const keys = Array.isArray(event.user_message_uuids) ? event.user_message_uuids.slice(0, 64) : [];
@@ -101,27 +160,53 @@ function correlations(event) {
 async function pump() {
   try {
     for await (const event of query) {
-      if (closed || event.parent_tool_use_id) continue;
+      if (closed) continue;
       if (event.session_id && event.session_id !== identity) throw new Error('Claude returned another session ID');
       if (event.type === 'system' && event.subtype === 'init')
-        send({ kind: 'model', model: event.model, mode: event.permissionMode });
+        send({ kind: 'model', model: event.model, mode: event.permissionMode, effort: event.effort });
       if (event.type === 'system' && event.subtype === 'commands_changed')
         send({ kind: 'skills', skills: skills(event.commands) });
-      if (!exclusive && !pending.size && !unconfirmed.size && !turn.size) continue;
+      if (event.type === 'system' && event.subtype === 'status')
+        send({ kind: 'status', status: event.status, mode: event.permissionMode });
+      if (event.type === 'system' && ['task_started', 'task_notification'].includes(event.subtype) && event.task_id)
+        send({
+          kind: 'task',
+          id: event.task_id,
+          active: event.subtype === 'task_started',
+          description: event.description,
+        });
+      if (event.type === 'system' && event.subtype === 'session_writes_lost')
+        send({
+          kind: 'notice',
+          id: event.uuid,
+          message: `Claude could not save ${event.lost.join(', ')} (${event.error_code}). Saved history may be incomplete.`,
+        });
+      if (
+        event.type === 'system' &&
+        event.subtype === 'informational' &&
+        (event.level === 'warning' || event.prevent_continuation) &&
+        event.content
+      )
+        send({ kind: 'notice', id: event.uuid, message: event.content });
+      if (event.parent_tool_use_id) {
+        if (['stream_event', 'assistant', 'user'].includes(event.type)) send({ kind: 'event', ids: [], event });
+        continue;
+      }
+      if (event.type === 'result' && event.startup_failure_reason)
+        throw new Error([event.startup_failure_reason, ...(event.errors ?? [])].join(': '));
       const keys = correlations(event);
       if (event.type === 'result') {
         for (const key of keys) turn.add(key);
         const ids = [...turn].map((key) => pending.get(key) ?? unconfirmed.get(key)).filter(Boolean);
-        for (const key of turn) { pending.delete(key); unconfirmed.delete(key); }
-        turn.clear();
-        const exclusiveMatched = event.user_message_uuid === exclusive?.uuid
-          || Array.isArray(event.user_message_uuids) && event.user_message_uuids.includes(exclusive?.uuid);
-        if (exclusive && (exclusiveMatched || !busyInput || !ids.length && !event.user_message_uuid && !event.user_message_uuids?.length)) {
-          ids.push(exclusive.id);
-          exclusive = undefined;
+        for (const key of turn) {
+          pending.delete(key);
+          unconfirmed.delete(key);
         }
+        turn.clear();
         const uncertain = [];
-        if (event.queued_turn_count === 0) {
+        if (exclusive && ids.includes(exclusive.id)) exclusive = undefined;
+        if (event.queued_turn_count === 0 || (!busyInput && event.queued_turn_count === undefined)) {
+          exclusive = undefined;
           // Zero is queue evidence, not proof of delivery or rejection for any ID.
           // Keep recent UUIDs for late attribution if input crossed the result.
           for (const [key, id] of pending) {
@@ -137,9 +222,13 @@ async function pump() {
           unconfirmed.delete(key);
         }
         send({
-          kind: 'result', ids, uncertain, retired,
+          kind: 'result',
+          ids,
+          uncertain,
+          retired,
           cost: event.total_cost_usd,
           failed: event.is_error,
+          interrupted: ['aborted_streaming', 'aborted_tools'].includes(event.terminal_reason),
           message: event.errors?.join('\n') || (event.is_error ? event.result : undefined),
         });
       } else if (['stream_event', 'assistant', 'user'].includes(event.type)) {
@@ -148,6 +237,13 @@ async function pump() {
           if (!turn.has(key)) ids.push(pending.get(key) ?? unconfirmed.get(key));
           turn.add(key);
         }
+        if (
+          event.type === 'user' &&
+          event.isReplay &&
+          pending.has(event.uuid) &&
+          !ids.includes(pending.get(event.uuid))
+        )
+          ids.push(pending.get(event.uuid));
         send({ kind: 'event', ids, event });
       }
     }
@@ -187,6 +283,51 @@ async function dispatch(r) {
         title = info.customTitle || info.summary;
         history = await api.getSessionMessages(identity, project);
         if (history.some((m) => m.session_id !== identity)) throw new Error('History identity mismatch');
+        // SDK history orders each conversation independently. Group each child's replay after its parent call,
+        // rather than assigning invented timestamps to messages across agents.
+        const nested = new Map(),
+          other = [];
+        const warn = (error) =>
+          send({
+            kind: 'notice',
+            id: 'subagent-history',
+            message: `Subagent history could not be loaded completely: ${error}`,
+          });
+        for (const agent of await api.listSubagents(identity, project).catch((error) => {
+          warn(error);
+          return [];
+        })) {
+          const rows = await api.getSubagentMessages(identity, agent, project).catch((error) => {
+            warn(error);
+            return [];
+          });
+          for (const row of rows) {
+            if (row.session_id !== identity) throw new Error('Subagent history identity mismatch');
+            const parent = row.parent_tool_use_id;
+            if (parent && !nested.has(parent)) nested.set(parent, []);
+            (parent ? nested.get(parent) : other).push({ ...row, historyAgent: agent });
+          }
+        }
+        const merged = [];
+        function append(row) {
+          merged.push(row);
+          if (!Array.isArray(row.message?.content)) return;
+          for (const block of row.message.content) {
+            if (block.type !== 'tool_use') continue;
+            const children = nested.get(block.id);
+            if (children) {
+              nested.delete(block.id);
+              children.forEach(append);
+            }
+          }
+        }
+        history.forEach(append);
+        other.forEach(append);
+        for (const [key, rows] of nested) {
+          nested.delete(key);
+          rows.forEach(append);
+        }
+        history = merged;
       }
       if (closed) throw new Error('Connection retired');
       query = api.query({
@@ -197,16 +338,31 @@ async function dispatch(r) {
           persistSession: r.mode !== 'temporary',
           ...(r.mode === 'resume' ? { resume: identity } : { sessionId: identity, title }),
           includePartialMessages: true,
+          forwardSubagentText: true,
+          extraArgs: { 'replay-user-messages': null },
           permissionMode: 'default',
-          systemPrompt: { type: 'preset', preset: 'claude_code' },
+          systemPrompt: {
+            type: 'preset',
+            preset: 'claude_code',
+            ...(r.mode !== 'resume' && r.guidance ? { append: r.guidance } : {}),
+          },
           settingSources: ['user'],
           canUseTool,
+          onElicitation,
         },
       });
       const init = await query.initializationResult();
       busyInput = supportsBusyInput(init.claude_code_version);
-      void pump();
-      return { sessionId: identity, title, history, skills: skills(init.commands), busyInput };
+      // Start pumping only after the open response has been written (history baseline first).
+      return {
+        sessionId: identity,
+        title,
+        history,
+        skills: skills(init.commands),
+        models: models(init.models),
+        modesConfirmed: supportsModeReadback(init.claude_code_version),
+        busyInput,
+      };
     }
     case 'rename':
       await saved(identity);
@@ -229,30 +385,50 @@ async function dispatch(r) {
         tools: tools?.map((t) => t.name),
       }));
     case 'reconnect':
+      if (!(await query.mcpServerStatus()).some((row) => row.name === r.name && row.status === 'failed'))
+        throw new Error('Server is no longer failed. Nothing was reconnected.');
       await query.reconnectMcpServer(r.name);
       return;
     case 'mode': {
       const v = await query.setPermissionMode(r.value);
-      if (!v?.mode) throw new Error('Claude Code did not confirm the permission mode');
-      return v.mode;
+      return v?.mode ?? null;
     }
     case 'models':
-      return (await query.supportedModels()).map(({ value, displayName }) => ({ value, label: displayName }));
+      return models(await query.supportedModels());
     case 'model':
       await query.setModel(r.value);
-      return r.value;
+      try {
+        return (await query.getContextUsage({ detail: 'summary' })).model ?? null;
+      } catch {
+        return null;
+      }
+    case 'effort': {
+      const usage = await query.getContextUsage({ detail: 'summary' });
+      const model = (await query.supportedModels()).find(
+        (m) => m.value === usage.model || (m.resolvedModel && m.resolvedModel === usage.model),
+      );
+      if (!model?.supportedEffortLevels?.includes(r.value))
+        throw new Error('The current model no longer advertises that effort level. Nothing was changed.');
+      await query.applyFlagSettings({ effortLevel: r.value });
+      return;
+    }
     case 'decision':
-      decisions.get(r.decision)?.(r.allow === true, r.answers);
+      if (!decisions.has(r.decision)) throw new Error('Decision is no longer pending');
+      decisions.get(r.decision)(r);
       return;
-    case 'interrupt':
-      if (exclusive || pending.size || turn.size || unconfirmed.size) await query.interrupt();
-      return;
+    case 'interrupt': {
+      stopEpoch++;
+      const receipt = await query.interrupt();
+      return receipt?.still_queued?.map((key) => pending.get(key) ?? unconfirmed.get(key)).filter(Boolean);
+    }
     case 'skill':
     case 'prompt': {
       if (r.method === 'skill') {
+        const epoch = stopEpoch;
         const name = r.text.trim().split(/\s/)[0].slice(1);
-        if (!skills(await query.supportedCommands()).some((s) => s.name === name))
+        if (!skills(await query.supportedCommands()).some((s) => s.name === name || s.aliases?.includes(name)))
           throw new Error('Claude Code no longer advertises that skill. Nothing was sent.');
+        if (epoch !== stopEpoch || closed) throw new Error('Skill was stopped before dispatch. Nothing was sent.');
       }
       const skill = r.method === 'skill';
       const mode = r.mode ?? 'normal';
@@ -262,7 +438,7 @@ async function dispatch(r) {
       if (pending.size >= 8) throw new Error('Too many pending Claude messages');
       const uuid = randomUUID();
       if (skill || !busyInput) exclusive = { id: r.id, uuid };
-      else pending.set(uuid, r.id);
+      pending.set(uuid, r.id);
       const content = [
         ...(r.text ? [{ type: 'text', text: r.text }] : []),
         ...(r.images ?? []).map((i) => ({
@@ -297,7 +473,10 @@ reader.on('line', (line) => {
     return;
   }
   void dispatch(r).then(
-    (value) => send({ kind: 'response', id: r.id, value }),
+    (value) => {
+      send({ kind: 'response', id: r.id, value });
+      if (r.method === 'open') void pump();
+    },
     (error) => send({ kind: 'response', id: r.id, error: String(error) }),
   );
 });

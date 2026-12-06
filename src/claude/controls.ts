@@ -1,4 +1,9 @@
-import { SessionConfigurationController, ConfigurationDeferred } from '../session-configuration';
+import {
+  SessionConfigurationController,
+  ConfigurationDeferred,
+  ConfigurationUncertain,
+  type ConfigurationSetting,
+} from '../session-configuration';
 import {
   SessionCommandQueue,
   commandCatalog,
@@ -6,7 +11,7 @@ import {
   type SessionCommands,
   type SlashCommand,
 } from '../session-commands';
-import type { ClaudeClient } from './client';
+import { ClaudeRequestRejected, type ClaudeClient, type ClaudeModel, type Skill } from './client';
 
 const reports: SlashCommand[] = [
   { name: 'context', description: 'Show Claude Code context-window usage', source: 'GUI' },
@@ -22,29 +27,79 @@ export function controls(
   let catalog: SlashCommand[] = reports;
   const allowed = (text: string) =>
     reports.some((r) => text.trim() === '/' + r.name) ||
-    catalog.some((r) => r.source === 'Skill' && r.name === parseCommand(text)?.name);
+    catalog.some(
+      (r) => r.source === 'Skill' && [r.name, ...(r.aliases ?? [])].includes(parseCommand(text)?.name ?? ''),
+    );
   let model: string | undefined, mode: string | undefined, metrics: string | undefined;
+  let effort: string | undefined,
+    models: ClaudeModel[] = [],
+    modeControl = false,
+    revision = 0;
+  const find = (v?: string) =>
+    v === undefined ? undefined : models.find((m) => m.value === v || m.resolvedModel === v);
+  const levels = (v?: string) => find(v)?.levels ?? [];
+  const invalidate = () => {
+    revision++;
+    metrics = undefined;
+  };
   const configuration = new SessionConfigurationController(
     {
-      capabilities: () => [
+      capabilities: (desired): ConfigurationSetting[] => [
         { id: 'model', label: 'Model', availability: idle() ? 'ready' : 'deferred' },
-        { id: 'mode', label: 'Permission mode', availability: idle() ? 'ready' : 'deferred' },
+        ...(modeControl
+          ? [
+              {
+                id: 'mode',
+                label: 'Permission mode',
+                availability: idle() ? ('ready' as const) : ('deferred' as const),
+              },
+            ]
+          : []),
+        ...(levels(desired.model ?? model).length
+          ? [
+              {
+                id: 'thinking',
+                label: 'Thinking level',
+                dependsOn: ['model'],
+                availability: idle() ? ('ready' as const) : ('deferred' as const),
+              },
+            ]
+          : []),
       ],
-      get: (setting) => (setting === 'mode' ? mode : model),
-      choices: async (setting) =>
+      get: (setting) => (setting === 'mode' ? mode : setting === 'thinking' ? effort : model),
+      choices: async (setting, desired) =>
         setting === 'mode'
           ? [
               { value: 'default', label: 'Default' },
               { value: 'plan', label: 'Plan' },
               { value: 'acceptEdits', label: 'Accept edits' },
             ]
-          : c.request<{ value: string; label: string }[]>('models'),
+          : setting === 'thinking'
+            ? levels(desired.model ?? model).map((value) => ({ value, label: value }))
+            : (models = await c.request<ClaudeModel[]>('models')),
       async apply(setting, value, current, dispatched) {
         if (!idle()) throw new ConfigurationDeferred();
         if (!current()) return;
         dispatched();
-        if (setting === 'mode') mode = await c.request<string>('mode', { value });
-        else model = await c.request<string>('model', { value });
+        invalidate();
+        try {
+          if (setting === 'mode') mode = (await c.request<string | undefined>('mode', { value })) || undefined;
+          else if (setting === 'model') {
+            const actual = await c.request<string | null>('model', { value });
+            model = actual ? (find(actual)?.value ?? actual) : undefined;
+            effort = undefined;
+          } else {
+            effort = undefined;
+            await c.request('effort', { value });
+            if (effort !== value)
+              throw new ConfigurationUncertain(
+                'Effort request acknowledged; effective level not reported. Nothing was retried.',
+              );
+          }
+        } catch (e) {
+          if (e instanceof ClaudeRequestRejected) throw e;
+          throw new ConfigurationUncertain(String(e));
+        }
       },
     },
     changed,
@@ -66,9 +121,11 @@ export function controls(
         );
         return;
       }
+      const start = revision;
       const v = await c.request<{ model: string; tokens: number; limit: number; percentage: number }>('context');
-      metrics = `${v.percentage}% · ${v.tokens.toLocaleString()} / ${v.limit.toLocaleString()} tokens`;
-      queue.output(`${v.model}: ${metrics}`);
+      const summary = `${v.percentage}% · ${v.tokens.toLocaleString()} / ${v.limit.toLocaleString()} tokens`;
+      if (revision === start) metrics = summary;
+      queue.output(`${v.model}: ${summary}`);
     },
     changed,
     'Claude Code',
@@ -86,7 +143,24 @@ export function controls(
   return {
     configuration,
     commands,
-    setSkills(rows: { name: string; description: string }[]) {
+    cancelWaiting() {
+      for (const op of queue.operations) if (op.cancellable) queue.cancel(undefined, op.key);
+    },
+    invalidate,
+    init(rows: ClaudeModel[], confirmed: boolean) {
+      models = rows;
+      modeControl = confirmed;
+    },
+    get hasMode() {
+      return modeControl;
+    },
+    get hasEffort() {
+      return levels(model).length > 0;
+    },
+    get effort() {
+      return effort;
+    },
+    setSkills(rows: Skill[]) {
       catalog = [...reports, ...rows.map((r) => ({ ...r, source: 'Skill' as const }))];
     },
     get model() {
@@ -98,9 +172,26 @@ export function controls(
     get metrics() {
       return metrics;
     },
-    setModel(v: string, m?: string) {
-      model = v;
+    setMode(value: string) {
+      mode = value;
+    },
+    setModel(v: string, m?: string, e?: string | null) {
+      invalidate();
+      model = find(v)?.value ?? v;
       mode = m;
+      effort = e ?? undefined;
+    },
+    async primeModel() {
+      const start = revision;
+      try {
+        const usage = await c.request<{ model: string }>('context');
+        if (revision === start && !model) {
+          model = find(usage.model)?.value ?? usage.model;
+          changed();
+        }
+      } catch {
+        /* Older CLIs may not implement summary reads. system/init remains authoritative. */
+      }
     },
     update() {
       configuration.update();

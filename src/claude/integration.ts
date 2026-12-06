@@ -3,7 +3,7 @@ import { defineHarness } from '../harness-registry';
 import { startupAvailability } from '../harness-availability';
 import { genericCards } from '../card-renderers';
 import { noProjectActions, taggedSavedSessions } from '../harness-defaults';
-import { sessionName } from '../session-naming';
+import { claudeSessionName } from './name';
 import type { HarnessCreation } from '../harness-contract';
 import { ClaudeCatalog, deletion, id, label } from './catalog';
 import { ClaudeClient } from './client';
@@ -13,7 +13,7 @@ const creation = {
   defaultMode: 'saved',
   modes: ['saved', 'temporary'],
   named: true,
-  validateName: sessionName,
+  validateName: claudeSessionName,
   title: 'Claude Code session',
 } satisfies HarnessCreation;
 export const claudeHarness = defineHarness({
@@ -24,7 +24,7 @@ export const claudeHarness = defineHarness({
   actions: [],
   create(project) {
     const availability = startupAvailability(() =>
-      invoke<boolean>('claude_runtime_available', { node: project.runtime().node }),
+      invoke<boolean>('claude_runtime_available', { node: project.runtime().node, cli: project.runtime().claude }),
     );
     let generation = '',
       initializing: Promise<void> | undefined,
@@ -41,6 +41,7 @@ export const claudeHarness = defineHarness({
             generation,
             () => {},
             () => {},
+            project.runtime().claude,
           ),
       ));
     };
@@ -52,7 +53,7 @@ export const claudeHarness = defineHarness({
       label,
       creation,
       availability,
-      displayGuidance: 'unsupported',
+      displayGuidance: 'new-session-instructions',
       actions: noProjectActions,
       saved: taggedSavedSessions(id),
       history: { source, associate() {}, dispose },
@@ -71,13 +72,15 @@ export const claudeHarness = defineHarness({
             }
           })()),
       },
-      create: (host, request) =>
+      create: (host, request, guidance) =>
         createClaudeSession(
           host,
           request,
           () => ready() && !project.deletionPending(),
-          (event, ended) => new ClaudeClient(host.project, project.runtime().node, generation, event, ended),
+          (event, ended) =>
+            new ClaudeClient(host.project, project.runtime().node, generation, event, ended, project.runtime().claude),
           source,
+          guidance,
         ),
       dispose() {
         void dispose().catch((error) => {
