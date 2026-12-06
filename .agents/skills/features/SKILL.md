@@ -90,6 +90,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Session-local notices and window/application strip, routing, deduplication, wording and lifecycle | [Error presentation](references/error-presentation.md) | [Error messages](../../../docs/error-messages.md) |
 | Pi framing, response order and result correlation | [Pi transport](references/pi-transport.md) | [Writing messages](../../../docs/writing-messages.md) |
 | Consumer-oriented interface direction, lifecycle contracts and candidate inventory | [Consumer interfaces](references/consumer-interfaces.md) | Internal architecture only |
+| New harness implementation and capability parity completion gate | [Implement a Nimrod harness](../implement-harness/SKILL.md) | Internal development only |
 | Shared presentation contracts, harness UI contributions and extraction rationale | [Harness presentation](references/harness-presentation.md) | [ACP sessions](../../../docs/acp.md), [Plugin authoring](../../../docs/card-plugin-api.md) |
 | Antigravity CLI over ACP, catalog/retention, Resume and Reload | [Antigravity integration](references/antigravity.md) | [Antigravity](../../../docs/antigravity.md) |
 | Retained internal ACP protocol/adapters and historical POC boundaries | [ACP harnesses](references/acp-harnesses.md) | [ACP sessions (POC)](../../../docs/acp.md) |
