@@ -72,6 +72,8 @@ export interface ConversationViewHost {
 export interface ConversationViewMessage {
   type?: string;
   key?: string;
+  /** For submissionMessage: the harness established exact textual or image input identity. */
+  exact?: boolean;
   build?: string;
   locked?: boolean;
   commands?: unknown;
