@@ -96,6 +96,7 @@ interface ShellOptions {
   stopGate?: Promise<void>;
   stopError?: () => string | undefined;
   startupEvents?: JsonRecord[];
+  claudeWrite?: (request: JsonRecord, send: (value: JsonRecord) => void) => void;
   catalog?: JsonRecord[];
   windowLabel?: string;
   windowWorkspace?: string;
@@ -163,6 +164,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const sessions = new Map<string, { channel: typeof channel; config: JsonRecord; file: string; name?: string }>();
   const acpSessions = new Map<string, { channel: typeof channel; promptId?: unknown; sessionId?: string }>();
   const sdkSessions = new Map<string, { channel: typeof channel; sessionId?: string; resumed?: boolean }>();
+  const claudeSessions = new Map<string, {channel: typeof channel}>();
   const codexSessions = new Map<string, { channel: typeof channel }>();
   let workspace = options.windowWorkspace;
   let selectedModel: JsonRecord | null = null;
@@ -299,6 +301,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'delete_session_tree') return options.deleteTree ? options.deleteTree(event => deletionEvent?.(event), args) : [];
       if (command === 'read_ui_templates') { if (options.uiTemplatesError) throw new Error(options.uiTemplatesError); return options.uiTemplates ?? {}; }
       if (command === 'load_personal_card_plugins') return options.personalGate ?? { entries: [], plugins: [], warnings: [] };
+      if (command === 'claude_runtime_available') return !!options.claudeWrite;
+      if (command === 'stop_claude') { claudeSessions.delete(String(args.token)); return 'claude-generation'; }
+      if (command === 'start_claude') { claudeSessions.set(String(args.token),{channel:args.onEvent as typeof channel}); return args.cwd; }
+      if (command === 'write_claude') {
+        const target = claudeSessions.get(String(args.token)); assert.ok(target);
+        options.claudeWrite!(args.message as JsonRecord, value => target.channel.onmessage({kind:'rpc',value})); return;
+      }
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
@@ -559,6 +568,40 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
     disconnect: () => channel.onmessage({ kind: 'disconnected', message: 'fixture closed' }),
   };
 }
+
+test('registered Claude composer keeps rejected idle-only delivery on its preview and withdraws an undispatched skill on Stop', async () => {
+  const methods: string[] = [], ref = {kind:'claude-code',sessionId:'11111111-2222-4333-8444-555555555555'};
+  let sendEvent: ((value:JsonRecord)=>void) | undefined, second: unknown, reject = true;
+  const f = await fixture(undefined, {windowWorkspace:'/project', appState:{
+    'nimrod.tabs.v1:/project': {tabs:[{...ref,name:'Claude fixture'}], active:'claude-code:'+JSON.stringify(ref.sessionId)}},
+    claudeWrite(r,send) {
+      methods.push(String(r.method)); sendEvent = send;
+      if (r.method === 'prompt' && !reject) second = r.id;
+      const value = r.method === 'open' ? {sessionId:ref.sessionId,history:[],skills:[{name:'task',description:'Fixture'}],models:[],busyInput:false}
+        : r.method === 'context' ? {model:'fixture'} : r.method === 'mcp' ? [] : undefined;
+      send({kind:'response',id:r.id,value,...(r.method === 'prompt' && reject ? {error:'Rejected before enqueue'} : {})});
+    }});
+  try {
+    await f.tick(); await f.tick();
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    const type = (v:string) => {prompt.value=v; prompt.dispatchEvent(new f.win.Event('input'));};
+    const enter = () => prompt.dispatchEvent(new f.win.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    type('First message'); enter(); await f.tick();
+    assert.equal(methods.filter(m=>m === 'prompt').length,1);
+    assert.match(f.element('messages').textContent!,/Failed|Rejected/i);
+    reject = false; type('Second message'); enter(); await f.tick();
+    type('/task'); enter(); await f.tick(); type('Keep this draft');
+    f.element<HTMLButtonElement>('send').click(); await f.tick();
+    sendEvent!({kind:'result',ids:[second],uncertain:[],retired:[],failed:false});
+    sendEvent!({kind:'event',ids:[],event:{type:'assistant',message:{id:'background',content:[{type:'text',text:'Independent report'}]}}});
+    sendEvent!({kind:'notice',id:'write-loss',message:'Saved history may be incomplete.'}); await f.tick();
+    assert.equal(methods.includes('interrupt'),true);
+    assert.equal(methods.includes('skill'),false);
+    assert.match(f.element('messages').textContent!,/Independent report/);
+    assert.match(f.win.document.body.textContent!,/Saved history may be incomplete/);
+    assert.equal(prompt.value,'Keep this draft');
+  } finally {f.win.close();}
+});
 
 // Close and Delete consume only the required retention port, including an unseen harness.
 for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const) {

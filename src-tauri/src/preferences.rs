@@ -332,6 +332,7 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         "runtime.nodePath",
         "runtime.copilotPath",
         "runtime.codexPath",
+        "runtime.claudePath",
         "appearance.theme",
     ] {
         if let Some(value) = object.get(key) {

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const bridge = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
 const sessionId = '00000000-0000-4000-8000-000000000001';
-async function fixture(t, busyInput = false) {
+async function fixture(t, busyInput = false, querySource) {
   const home = await mkdtemp(join(tmpdir(), 'nimrod-claude-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const dir = join(home, '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
@@ -23,8 +23,12 @@ async function fixture(t, busyInput = false) {
     export async function listSessions({dir,includeWorktrees}){if(dir!==process.cwd()||includeWorktrees!==false)throw Error('unscoped');return [entry,{...entry,cwd:'/another'}];}
     export async function getSessionInfo(s,{dir}){if(dir!==process.cwd())throw Error('unscoped');return s===id&&!removed?entry:s==='foreign'?{...entry,cwd:'/another',sessionId:s}:undefined;}
     export async function deleteSession(s,{dir}){if(s!==id||dir!==process.cwd())throw Error('wrong target');removed=true;}
+    export async function listSubagents(){return []}
     export async function getSessionMessages(s){return [{session_id:s,type:'user',uuid:'u',message:{content:'history'}}];}
-    ${busyInput ? `
+    ${
+      querySource ??
+      (busyInput
+        ? `
     export function query({prompt}) {
       const input = prompt[Symbol.asyncIterator]();
       let release;
@@ -49,9 +53,11 @@ async function fixture(t, busyInput = false) {
         close() {},
       };
     }
-    ` : `
+    `
+        : `
     export function query({options:o,prompt}){if(o.resume!==id||o.sessionId||o.permissionMode!=='default')throw Error('unexpected launch');return {initializationResult:async()=>({}),async *[Symbol.asyncIterator](){for await(const m of prompt){if(m.message.content[0].text!=='hello')throw Error('unexpected prompt');const p=await o.canUseTool('Bash',{command:'fixture'},{signal:new AbortController().signal});yield {type:'result',session_id:id,is_error:p.behavior!=='allow'};}},close(){},mcpServerStatus:async()=>[{name:'one',status:'connected',config:{secret:'omit'},tools:[{name:'read'}]}]};}
-    `}
+    `)
+    }
   `,
   );
   const child = spawn(process.execPath, [bridge, '/fixture/claude', home], {
@@ -113,19 +119,61 @@ test('resume without a send, sanitized MCP read and one scoped permission answer
   const end = [await f.read(), await f.read(), await f.read()];
   assert.equal(end.find((r) => r.kind === 'result').failed, false);
 });
-test('native Claude inputs correlate merged steering and a later queued turn by SDK UUID', { timeout: 8000 }, async (t) => {
-  const f = await fixture(t, true);
-  assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.busyInput, true);
-  const initial = (await f.request('prompt', { mode: 'normal', text: 'Start' })).id;
-  assert.deepEqual((await f.read()).ids, [initial]);
-  const queued = (await f.request('prompt', { mode: 'followUp', text: 'Same caption' })).id;
-  const steered = (await f.request('prompt', { mode: 'steer', text: 'Same caption',
-    images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }] })).id;
-  const stop = f.write('interrupt');
-  const frames = [];
-  for (let i = 0; i < 5; i++) frames.push(await f.read());
-  assert.ok(frames.some(frame => frame.kind === 'response' && frame.id === stop && !frame.error));
-  assert.deepEqual(frames.filter(frame => frame.kind === 'event').map(frame => frame.ids), [[steered], [queued]]);
-  assert.deepEqual(frames.filter(frame => frame.kind === 'result').map(frame => frame.ids), [[initial, steered], [queued]]);
-  assert.ok(frames.filter(frame => frame.kind === 'result').every(frame => frame.uncertain.length === 0));
-});
+test(
+  'open publishes its baseline before background output, subagent blocks and a post-result save error',
+  { timeout: 8000 },
+  async (t) => {
+    const f = await fixture(
+      t,
+      false,
+      `
+    export function query({options:o,prompt}) {
+      if (!o.forwardSubagentText || o.systemPrompt.append !== 'fixture guidance' || o.persistSession !== false) throw Error('wrong temporary launch');
+      return {initializationResult:async()=>({}), close(){}, async *[Symbol.asyncIterator]() {
+        const base = {session_id:o.sessionId, type:'assistant', message:{id:'background',content:[{type:'text',text:'report'}]}};
+        yield {...base,parent_tool_use_id:'agent-call'}; yield base;
+        yield {type:'result',session_id:o.sessionId,is_error:false};
+        yield {type:'system',subtype:'session_writes_lost',lost:['transcript'],error_code:'EDQUOT',uuid:'warning',session_id:o.sessionId};
+        await prompt[Symbol.asyncIterator]().next();
+      }};
+    }`,
+    );
+    const opened = await f.request('open', { mode: 'temporary', guidance: 'fixture guidance' });
+    assert.ok(opened.value.sessionId);
+    assert.equal((await f.read()).event.parent_tool_use_id, 'agent-call');
+    assert.deepEqual((await f.read()).ids, []);
+    assert.equal((await f.read()).kind, 'result');
+    assert.match((await f.read()).message, /transcript.*EDQUOT/);
+  },
+);
+test(
+  'native Claude inputs correlate merged steering and a later queued turn by SDK UUID',
+  { timeout: 8000 },
+  async (t) => {
+    const f = await fixture(t, true);
+    assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.busyInput, true);
+    const initial = (await f.request('prompt', { mode: 'normal', text: 'Start' })).id;
+    assert.deepEqual((await f.read()).ids, [initial]);
+    const queued = (await f.request('prompt', { mode: 'followUp', text: 'Same caption' })).id;
+    const steered = (
+      await f.request('prompt', {
+        mode: 'steer',
+        text: 'Same caption',
+        images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }],
+      })
+    ).id;
+    const stop = f.write('interrupt');
+    const frames = [];
+    for (let i = 0; i < 5; i++) frames.push(await f.read());
+    assert.ok(frames.some((frame) => frame.kind === 'response' && frame.id === stop && !frame.error));
+    assert.deepEqual(
+      frames.filter((frame) => frame.kind === 'event').map((frame) => frame.ids),
+      [[steered], [queued]],
+    );
+    assert.deepEqual(
+      frames.filter((frame) => frame.kind === 'result').map((frame) => frame.ids),
+      [[initial, steered], [queued]],
+    );
+    assert.ok(frames.filter((frame) => frame.kind === 'result').every((frame) => frame.uncertain.length === 0));
+  },
+);
