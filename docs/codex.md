@@ -23,7 +23,7 @@ Sending clears the composer and previews the message immediately. Native user-me
 - **Stop** interrupts the actual active Codex turn. An acknowledgement is not completion; the session stays working until Codex reports its terminal state.
 - Codex does not have a Nimrod follow-up queue. **Option/Alt+Enter** does not enqueue work or create an extra prompt.
 
-Image paste and image-only messages are enabled only when the connected model advertises image input. They use shared attachment limits, thumbnails and draft storage. Busy image sends are rejected without silently stripping attachments; text steering remains available. Saved remote/local-path image references without inline bytes appear as explicit raw data rather than being fetched or read from arbitrary paths.
+Image paste and image-only messages are enabled only when the connected model advertises image input. They use the [shared image-draft behavior](image-paste.md), including paste while working and text-only steering. Saved remote/local-path image references without inline bytes appear as explicit raw data rather than being fetched or read from arbitrary paths.
 
 ## History, drafts and Close
 

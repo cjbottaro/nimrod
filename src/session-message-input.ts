@@ -15,6 +15,8 @@ export interface MessageInputCapabilities {
   /** Absent means unsupported, not an instruction to send text without the images. */
   readonly images?: ImageInputLimits;
   readonly imageUnavailableReason?: string;
+  /** False allows drafting images but disallows sending them into an active turn. */
+  readonly imageSteering?: boolean;
 }
 export interface OutgoingMessage {
   id: string;

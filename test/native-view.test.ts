@@ -1110,6 +1110,54 @@ test('composer routes prepared images through the input port and revalidates cha
   } finally { release(); f.dom.window.close(); }
 });
 
+test('busy image drafts keep their caption and previews until explicit idle Send or the last image is removed', async () => {
+  const submitted: import('../src/session-message-input').OutgoingMessage[] = [];
+  const { DEFAULT_IMAGE_INPUT } = await import('../src/session-message-input');
+  const f = fixture({ images: true, messageInput: {
+    capabilities: () => ({ images: DEFAULT_IMAGE_INPUT, imageSteering: false }),
+    submit: async message => { submitted.push(message); },
+  } });
+  try {
+    const snapshot = { sessionUnavailable: false, messages: [] };
+    f.snapshot({ ...snapshot, busy: true }); f.draft('Caption');
+    assert.equal(f.paste().defaultPrevented, true); await tickImages();
+    const tray = f.win.document.querySelector('.composer-attachments')!;
+    const hint = f.win.document.querySelector('#keyboard-hint')!;
+    assert.equal(tray.querySelectorAll('img').length, 1);
+    assert.match(hint.textContent!, /Send images when idle/);
+    const draft = f.state();
+    f.send();
+    assert.equal(f.state(), draft);
+    assert.equal(f.submittedPrompts(), 0);
+    assert.equal(submitted.length, 0);
+    assert.equal(f.prompt.value, 'Caption');
+
+    tray.querySelector('button')!.click();
+    assert.match(hint.textContent!, /steer/i);
+    f.send();
+    assert.equal(submitted[0]?.mode, 'steer');
+    assert.equal(submitted[0]?.text, 'Caption');
+
+    f.draft('Another caption'); f.paste(); await tickImages();
+    f.snapshot({ ...snapshot, busy: false });
+    assert.equal(submitted.length, 1, 'becoming idle never sends the draft');
+    assert.equal(tray.querySelectorAll('img').length, 1);
+    assert.doesNotMatch(hint.textContent!, /Send images when idle/);
+
+    f.receive({ type: 'snapshot', state: { ...snapshot, busy: true } });
+    f.send();
+    assert.equal(f.submittedPrompts(), 1, 'a busy update blocks Send before it paints');
+    assert.equal(f.prompt.value, 'Another caption');
+    f.flush();
+    f.receive({ type: 'snapshot', state: { ...snapshot, busy: false } });
+    f.send();
+    await tickImages();
+    assert.equal(submitted[1]?.mode, 'normal', 'an idle update enables normal Send before it paints');
+    assert.equal(submitted[1]?.text, 'Another caption');
+    assert.equal(submitted[1]?.images?.length, 1);
+  } finally { f.dom.window.close(); }
+});
+
 test('paste uses event images once, preserves newer attachments on ack, and never persists base64', async () => {
   const f = fixture({ images: true, clipboard: true });
   try {

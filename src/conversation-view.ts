@@ -9,7 +9,7 @@ import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
-import { installComposerHints } from "./composer-hints";
+import { installComposerHints, newlineHint } from "./composer-hints";
 import { codeBlockSource, createSafeMarkdownRenderer, isSafeLink } from "./pi/safe-markdown";
 import { showCopyResult, setCodeIcon } from './pi/code-actions';
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
@@ -300,7 +300,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       preparing: preparing > 0,
       sessionUnavailable: displayedState.sessionUnavailable === true,
     });
-    keyboardHints.render(presentation.hint);
+    const waitingWithImages = mainBusy && !inputLocked && !deletionLocked && !displayedState.sessionUnavailable
+      && composer.attachments?.length && host.messageInput.capabilities().imageSteering === false;
+    keyboardHints.render(waitingWithImages
+      ? [{ text: 'Send images when idle' }, { text: 'Stop to cancel' }, newlineHint]
+      : presentation.hint);
     if (mainBusy || inputLocked) { send.title = presentation.stopLabel; send.setAttribute('aria-label', send.title); }
     if (host.reportNotice) {
       submissionNotice.hidden = true; submissionNotice.replaceChildren();
@@ -1004,8 +1008,14 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     dispatchPrompt({ id, text, mode: prepared.mode });
   }
 
+  function blocksImageDelivery(mode: SubmissionMode, busy: boolean | undefined): boolean {
+    return mode !== 'followUp' && (mode === 'steer' || busy === true)
+      && host.messageInput.capabilities().imageSteering === false;
+  }
+
   function submit(mode: SubmissionMode = "normal"): void {
     if (deletionLocked || preparing) return;
+    if (composer.attachments?.length && blocksImageDelivery(mode, (pendingState || displayedState).busy)) return;
     const text = composer.draft.trim();
     if (composer.attachments?.length && text.startsWith('/')) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
     try { validateImageSelection(composer.attachments ?? [], host.messageInput.capabilities()); }
@@ -1050,6 +1060,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           if (disposed || generation !== composerGeneration) return;
           const state = pendingState || displayedState;
           if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
+          if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
           validateMessageImages(images, host.messageInput.capabilities());
           steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
           dispatchPrompt({ id, text: submittedText, mode, images });
@@ -1129,7 +1140,9 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (id) updateComposer(restoreRecoveredQueueItem(composer, id));
   });
   prompt.addEventListener("keydown", (event) => {
-    const mode = host.interaction.keyboardMode(event, displayedState.busy === true);
+    const state = composer.attachments?.length && host.messageInput.capabilities().imageSteering === false
+      ? pendingState || displayedState : displayedState;
+    const mode = host.interaction.keyboardMode(event, state.busy === true);
     if (!mode) return;
     event.preventDefault();
     submit(mode);
