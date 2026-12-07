@@ -99,7 +99,10 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .image-link-preview { display:inline-block; vertical-align:middle; }
 .image-link-preview[hidden] { display:none; }
 .image-link-preview:has(button[hidden]) { width:1px; height:1px; }
-.image-link-preview:has(button:not([hidden])), .image-link-remote { margin-inline-start:0.35em; }
+.image-link-preview:not(.image-link-standalone):has(button:not([hidden])), .image-link-remote { margin-inline-start:0.35em; }
+.image-link-standalone:has(> button:not([hidden])) { display:block; }
+.markdown a:not(:focus):has(+ .image-link-standalone > button:not([hidden])) { display:none; }
+.image-link-only-list:has(a:not(:focus) + .image-link-standalone > button:not([hidden])) { list-style:none; padding-inline-start:0; }
 .image-link-remote { vertical-align:baseline; padding:0 4px; font-size:0.75em; }
 .tool-image-dialog > img { display:block; width:100%; height:100%; object-fit:contain; }
 .tool-image-dialog > [hidden] { display:none; }

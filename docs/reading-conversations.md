@@ -109,7 +109,7 @@ Linked files open in VS Code, with supported line/column forms such as `path:lin
 
 ### Image links
 
-Assistant replies across harnesses show a clickable thumbnail next to links to supported PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. Click the thumbnail to fit the whole image in the viewer. The original link, prose, and list structure stay intact. Missing or unreadable local images are left as links.
+Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Click either preview to open the viewer. Missing or unreadable local images stay as links.
 
 Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
 

@@ -6,6 +6,7 @@ import { webviewHtml } from './view-fixture';
 import { createPiViewProjection, piInteraction, piSessionActions } from '../src/pi/view-policy';
 import { acpInteraction, acpSessionActions } from '../src/acp/view-policy';
 import { antigravityAssistantImage } from '../src/antigravity/assistant-image';
+import { isStandaloneImageLink } from '../src/image-link';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
 import { customizationMessage } from '../src/customization-message';
@@ -87,6 +88,22 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   return { dom, win, sent, snapshot, receive, view, flush };
 }
 
+test('standalone image links must be the entire paragraph or list item', () => {
+  const { window } = new JSDOM();
+  try {
+    const { body } = window.document;
+    for (const paragraph of ['<p> {link} </p>', '<ul><li>{link}</li></ul>', '<ol><li><p>{link}</p></li></ol>']) {
+      body.innerHTML = paragraph.replace('{link}', '<a href="image.png">image</a>');
+      assert.equal(isStandaloneImageLink(body.querySelector('a')!), true, paragraph);
+    }
+    for (const paragraph of ['<p>See {link}</p>', '<p>{link}.</p>', '<p>{link} {link}</p>', '<h2>{link}</h2>',
+      '<li><p>{link}</p><p>Description</p></li>', '<li>{link}<ul><li>Nested note</li></ul></li>']) {
+      body.innerHTML = paragraph.replaceAll('{link}', '<a href="image.png">image</a>');
+      assert.equal(isStandaloneImageLink(body.querySelector('a')!), false, paragraph);
+    }
+  } finally { window.close(); }
+});
+
 test('image links in a Pi reply preserve list items and defer remote reads until Preview', async () => {
   const f = fixture(piInteraction);
   const calls: { command: string; href: string; remote: boolean }[] = [];
@@ -141,6 +158,8 @@ test('Antigravity assistant artifact links retain a preview across streaming tex
     reply(`Here is the concept art:\n\n- ${link}\n\n<a href="${path}">Raw HTML</a>`);
     const preview = f.win.document.querySelector('article.assistant .tool-image-thumbnail');
     assert.ok(preview);
+    assert.ok(preview.classList.contains('image-link-standalone'));
+    assert.ok(preview.closest('ul')?.classList.contains('image-link-only-list'));
     assert.equal(preview.previousElementSibling?.getAttribute('href'), path);
     assert.equal(f.win.document.querySelectorAll('.tool-image-thumbnail').length, 1);
     reply(`Here is the concept art:\n\n- ${link}\n\nThe camera is isometric.`);

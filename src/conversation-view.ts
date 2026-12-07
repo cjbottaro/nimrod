@@ -8,7 +8,7 @@ import { commandSuggestions } from './session-commands';
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
 import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
-import { imageLinkKind } from './image-link';
+import { imageLinkKind, isStandaloneImageLink } from './image-link';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
 import { installComposerHints, newlineHint } from "./composer-hints";
@@ -349,15 +349,24 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       const href = link.getAttribute('href')!;
       const kind = imageLinkKind(href);
       if (!kind) continue;
+      const standalone = kind === 'local' && isStandaloneImageLink(link);
       const artifact = kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
       const name = artifact?.name || link.textContent?.trim() || 'linked image';
       const count = (occurrences.get(href) ?? 0) + 1;
       occurrences.set(href, count);
-      const key = JSON.stringify([href, count, artifact?.key]);
+      const key = JSON.stringify([href, count, artifact?.key, standalone]);
       const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
       const preview = retained?.get(key) ?? (kind === 'remote'
         ? createRemoteImagePreview(document, name, load, listenImagePreview)
-        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview, { width: 128, height: 80, inline: true }));
+        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview,
+          standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
+      if (standalone) {
+        preview.node.classList.add('image-link-standalone');
+        const item = link.closest('li');
+        const list = item?.parentElement;
+        if (list?.tagName === 'UL' && list.parentElement === root && list.childElementCount === 1)
+          list.classList.add('image-link-only-list');
+      }
       retained?.delete(key);
       previews.set(key, preview);
       const focused = document.activeElement;
