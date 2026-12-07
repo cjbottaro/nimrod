@@ -6,7 +6,7 @@ import { CodexSessionHistory, codexHistoryKey } from './session-history';
 import { codexSessionDeletion } from './session-deletion';
 import { codexInteraction, codexSessionActions } from './view-policy';
 import { codexIntegrationUi } from './integration-ui';
-import { codexToolPlugin } from './card-plugins';
+import { codexCards } from './card-plugins';
 import { startupAvailability } from '../harness-availability';
 import { defineHarness } from '../harness-registry';
 import { configurationActions, noProjectActions, noReferences, taggedSavedSessions } from '../harness-defaults';
@@ -19,7 +19,7 @@ import type { HarnessProject, HarnessSession, SessionRequest } from '../harness-
 import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
 
 const creation = { defaultMode: 'saved', modes: ['saved'], named: true, validateName: sessionName, title: 'Codex session' } satisfies import('../harness-contract').HarnessCreation;
-export const codexHarness = defineHarness({ creation, cards: () => codexToolPlugin, id: 'codex', label: 'Codex', actions: [], create: createCodexProject });
+export const codexHarness = defineHarness({ creation, cards: codexCards, id: 'codex', label: 'Codex', actions: [], create: createCodexProject });
 function createCodexProject(projectHost: HarnessProjectHost): HarnessProject {
   const availability = startupAvailability(() => invoke<boolean>('codex_runtime_available', { cli: projectHost.runtime().codex }));
   let ready = false, generation = '', history: CodexSessionHistory | undefined;

@@ -2,6 +2,7 @@ import type { CardPlugin, CardPresentation, ToolCardData } from '../card-plugin-
 import { definePresentationPlugin, rawToolPresentation, shellPresentation, displayFilePath } from '../card-plugin-ui';
 import { isRecord } from '../json-rpc-connection';
 import { toolImagePreview } from '../tool-image-preview';
+import { mountWebSearchCard } from './web-search-card';
 
 export function codexImagePath(data: Readonly<ToolCardData>): string | undefined {
   const native = data.native;
@@ -17,6 +18,30 @@ export const codexToolPlugin: CardPlugin = definePresentationPlugin<ToolCardData
     return { update: data => preview.update(codexImagePath(data)) ?? codexToolPresentation(data, context.projectDirectory), dispose: preview.dispose };
   },
 });
+
+const codexWebSearchPlugin: CardPlugin = {
+  apiVersion: 2, id: 'nimrod.codex.web-search', supports: data => data.source?.backend === 'codex',
+  mount(context) {
+    let search: ReturnType<typeof mountWebSearchCard> | undefined;
+    return {
+      update(data, state) {
+        const native = data.native;
+        if (isRecord(native) && native.type === 'webSearch'
+          && (native.action == null || isRecord(native.action) && native.action.type === 'search')) {
+          (search ??= mountWebSearchCard(context)).update(data, state.streaming);
+        } else {
+          search?.dispose(); search = undefined;
+          context.renderPresentation(rawToolPresentation(data));
+        }
+      },
+      dispose() { search?.dispose(); },
+    };
+  },
+};
+
+export function codexCards(data: Readonly<ToolCardData>): CardPlugin {
+  return data.name === 'webSearch' ? codexWebSearchPlugin : codexToolPlugin;
+}
 
 function codexToolPresentation(data: Readonly<ToolCardData>, projectDirectory?: string): CardPresentation {
   const native = isRecord(data.native) ? data.native : {};

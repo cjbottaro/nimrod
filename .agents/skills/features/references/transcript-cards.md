@@ -45,6 +45,32 @@ Codex classifies completed native `imageView` items; Antigravity classifies comp
 
 `src-tauri/src/tool_image_preview.rs` reads absolute local regular files from a project window, including paths outside the project and symlink targets. It does not accept URLs or expose an asset protocol. It limits concurrent reads and rejects non-PNG/JPEG/GIF/WebP signatures and files over 32 MiB; the webview decodes the raster. Bytes are not persisted or added to history. A preview reflects the file at read time, not a captured tool result. Native visual acceptance remains pending.
 
+## Codex web search
+
+The Codex registration selects a mounted renderer by native `webSearch` tool
+name; start/completion use the same shell and unknown action types keep literal
+output. The December 7, 2026 app-server transcript capture showed a start with
+empty query and null action/results, then a completion with `action.query` or
+`action.queries`, a potentially lossy top-level query, and nullable result
+metadata. A batch returned an empty array; other calls returned recurring URLs,
+mixed snippets/view metadata, and a URL-less error record. The final answer had
+ordinary links, not native cross-reference IDs.
+
+`src/codex/web-search-card.ts` prefers the exact query/batch, keeps first-seen
+HTTP(S) URL order, and groups repeat validated URLs without dropping query
+strings/fragments. It shows named link rows, hostnames and snippets as literal
+text, plus a count/note for records without usable links. No source attribution
+to individual batch queries, generated citation indexes, remote images or
+automatic network access. Explicit empty results differ from absent results
+and a filter with no matches. The initial five rows can expand in a registered
+output viewport; local filtering matches all entered words across title,
+hostname and snippet. Filter and expanded-list state are invocation-local;
+unchanged snapshots retain controls and rendered rows. The existing shell owns
+disclosure/status, raw recovery, link routing and scroll intent.
+
+The synthetic lifecycle and mixed-result fixtures in `test/codex-web-search-card.test.ts`
+are modeled on those captures; they aren't native visual acceptance.
+
 ## Codex answer messages
 
 Codex contributes read-only async question/answer disclosures through `ConversationInteraction.userText`; they remain native user messages rather than tool calls. The shared [card presentation contract](card-plugins.md#codex-async-questionanswer-messages) owns summary reuse with Copilot, retained disclosure/raw recovery and test boundaries.

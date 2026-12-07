@@ -129,6 +129,15 @@ terminals; it is **not** Nimrod's Stop button and is not exposed as a slash comm
 installed-runtime acceptance remains pending. Other commands are rejected with
 the draft intact, never submitted as a model prompt.
 
+## Web search results
+
+Expand a **Web search** tool card to see the queries Codex reported and browse
+its result links, with hostnames and snippets. The card shows up to five links
+at first. **Show all** reveals the rest, and **Filter links** searches titles,
+hostnames and snippets across the entire list. Repeat URLs appear once; **Raw
+output** keeps the original records. Nimrod doesn't fetch thumbnails or pages
+to render the card. Older records may contain a query but no result list.
+
 ## Current differences
 
 Codex app-server does not advertise the CLI's complete slash-command catalog. Plan/Autopilot controls, a context-tier picker and live permission-policy editing are not provided by this integration yet. Native compaction and the read-only MCP inspector are available as described above. Unknown native item types keep raw details; command output and file changes have dedicated shared-component presentations.

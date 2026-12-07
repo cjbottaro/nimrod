@@ -147,6 +147,26 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 [data-output-kind="question-options"] .markdown ol { margin:4px 0; padding-left:1.6em; }
 [data-output-kind="question-options"] .markdown li + li { margin-top:.25em; }
 .tool-output-wrapped { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-all; }
+.codex-web-search { display:grid; gap:8px; min-width:0; margin-top:8px; overflow-wrap:anywhere; }
+.codex-web-count { flex:none; white-space:nowrap; color:var(--vscode-descriptionForeground); font-size:.82em; font-weight:400; }
+.codex-web-queries { padding:6px 9px; border-inline-start:2px solid var(--vscode-panel-border); }
+.codex-web-queries strong, .codex-web-toolbar, .codex-web-domain { color:var(--vscode-descriptionForeground); font-size:.85em; }
+.codex-web-queries ul { list-style:none; margin:3px 0 0; padding:0; }
+.codex-web-queries li { white-space:pre-wrap; }
+.codex-web-toolbar:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.codex-web-toolbar input { box-sizing:border-box; width:16em; max-width:100%; padding:4px 8px; border:1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius:5px; color:var(--vscode-input-foreground); background:var(--vscode-input-background); font:inherit; }
+.codex-web-search .codex-web-results { font-family:var(--vscode-font-family, sans-serif); padding:0 3px; }
+.codex-web-results ol { margin:0; padding:0; list-style:none; }
+.codex-web-results li { padding:6px 2px; }
+.codex-web-results li + li { border-top:1px solid var(--vscode-panel-border); }
+.codex-web-results a { color:var(--vscode-textLink-foreground); font-weight:600; text-decoration:none; }
+.codex-web-results a:hover { text-decoration:underline; }
+.codex-web-domain { display:block; }
+.codex-web-results p { margin:2px 0 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+button.utility-button.codex-web-more { justify-self:start; padding:3px 8px; font-size:.85em; }
+.codex-web-search [hidden] { display:none; }
+.codex-web-notes { color:var(--vscode-descriptionForeground); font-size:.85em; }
+.codex-web-notes p { margin:0; }
 .tool-output-web-markdown { font-family:var(--vscode-font-family, sans-serif); white-space:normal; background:transparent; padding:0; }
 .tool-output-web-markdown > .markdown { white-space:normal; overflow-wrap:anywhere; }
 .tool-output-web-markdown .markdown :is(h1, h2) { font-size:1.12em; line-height:1.4; }
