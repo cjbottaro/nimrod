@@ -44,6 +44,12 @@ A tool may keep its activity indicator after execution finishes while Pi process
 
 Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-overrides). Read summaries include the requested path and line range when supplied. Write cards show the destination and literal **Requested content**, separately scrollable from Pi's output; this previews the input, not a successful write. Grep/find show the pattern and path, and ls shows the directory. Edit cards retain requested diffs with Wrap/Copy. Unknown tools use a generic card, and personal plugins can override built-in presentation.
 
+### Images viewed by Codex and Antigravity
+
+Recognized image tool results show a thumbnail. Click it to fit the image in a preview dialog; select **100%** to inspect it at its original dimensions. Expand the tool card for raw details.
+
+Nimrod loads the file from the harness-reported local path, including files outside the project. It does not fetch URLs or store the image in history. Reopening a conversation shows the file as it exists when the preview loads, not necessarily what the agent saw. Missing, unreadable, unsupported or oversized files show **Image unavailable**.
+
 ### Pi codemode groups
 
 Codemode scripts appear as one grouped tool card. While running, **n/m calls** and a small progress bar show completed calls out of calls discovered so far. More calls can start as the script runs, so the denominator can increase; reaching n/n does not mean the script has finished. Once it finishes, the summary shows the call count, with failures called out even if the script handled them successfully.

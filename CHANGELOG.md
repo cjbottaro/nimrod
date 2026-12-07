@@ -6,6 +6,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Codex and Antigravity image-view tool cards show a local thumbnail and open a larger preview with a 100% view.
+
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.
 - **Claude Code** uses the official Agent SDK with your installed CLI for saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect and elicitation, model and supported effort/permission controls, subagent transcripts, edit patches, usage reports and advertised custom skills. Settings accepts a Claude CLI path override.
 - **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Antigravity also exposes its configured MCP servers in the Status area and command palette, supports advertised image input and text steering, and presents ACP form questions for review. Permission requests and questions can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
