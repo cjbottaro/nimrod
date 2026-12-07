@@ -27,6 +27,14 @@ One mounted card per invocation survives placement/lifecycle updates, preserving
 
 Each Pi built-in selects its own metadata-matched mounted plugin; [card plugins](card-plugins.md#built-in-tool-dogfooding) owns the IDs, matching and implementation map. Read summaries can show requested line ranges, and write bodies show literal input-backed **Requested content** alongside Pi output, not a claim of successful execution. File/search/list output remains literal. The shared generic fallback/override remains available for unknown/custom tools.
 
+## Image-view tool cards
+
+Codex classifies completed native `imageView` items; Antigravity classifies completed native `read_file` results with its `Showing binary file of type image/…` marker. The adapters use the structured path field, not a path guessed from prose or commands. Unrecognized, in-progress and failed results retain their ordinary presentation. Both observed harnesses report paths, not image bytes, including Antigravity history replay.
+
+`src/tool-image-preview.ts` mounts one fixed-footprint thumbnail per invocation/path and starts the read when it enters view. Updates for the same path retain its node and source. A failed read or decode leaves a local broken-image placeholder, not a session notice. The shared modal offers fit and 100% views using the same loaded bytes. Card disposal disconnects observation, invalidates pending publication, dismisses the viewer and revokes its Blob URL. Raw details and the tool disclosure remain independent.
+
+`src-tauri/src/tool_image_preview.rs` reads absolute local regular files from a project window, including paths outside the project and symlink targets. It does not accept URLs or expose an asset protocol. It limits concurrent reads and rejects non-PNG/JPEG/GIF/WebP signatures and files over 32 MiB; the webview decodes the raster. Bytes are not persisted or added to history. A preview reflects the file at read time, not a captured tool result. Native visual acceptance remains pending.
+
 ## Codex answer messages
 
 Codex contributes read-only async question/answer disclosures through `ConversationInteraction.userText`; they remain native user messages rather than tool calls. The shared [card presentation contract](card-plugins.md#codex-async-questionanswer-messages) owns summary reuse with Copilot, retained disclosure/raw recovery and test boundaries.
