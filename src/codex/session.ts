@@ -380,7 +380,7 @@ export class CodexSession {
   private confirmSavedHistory(): Promise<void> {
     if (this.ended || this.savedHistoryConfirmed) return Promise.resolve();
     if (this.historyCheck) return this.historyCheck;
-    const task = this.client.listTurns().then(() => this.markHistoryConfirmed()).catch(error => {
+    const task = this.client.listTurns(undefined, 1).then(() => this.markHistoryConfirmed()).catch(error => {
       this.capture('history.unconfirmed', { error: error instanceof Error ? error.message : String(error) });
     }).finally(() => { if (this.historyCheck === task) this.historyCheck = undefined; });
     this.historyCheck = task; return task;

@@ -295,16 +295,16 @@ export class CodexClient {
   }
 
   /** Separate pages are deliberate: a resume response is not a complete transcript. */
-  async listTurns(cursor?: string): Promise<CodexPage<CodexTurn>> {
+  async listTurns(cursor?: string, limit = 100): Promise<CodexPage<CodexTurn>> {
     const threadId = this.requireBound(); if (cursor !== undefined) nonempty(cursor, 'turn cursor');
     let result!: CodexPage<CodexTurn>;
-    await this.rpc('thread/turns/list', { threadId, sortDirection: 'asc', itemsView: 'full', limit: 100, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
+    await this.rpc('thread/turns/list', { threadId, sortDirection: 'asc', itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
     return result;
   }
   async listItems(turnId: string, cursor?: string): Promise<CodexPage<CodexItemEntry>> {
     const threadId = this.requireBound(); nonempty(turnId, 'history turn ID'); if (cursor !== undefined) nonempty(cursor, 'item cursor');
     let result!: CodexPage<CodexItemEntry>;
-    await this.rpc('thread/items/list', { threadId, turnId, sortDirection: 'asc', limit: 100, ...(cursor === undefined ? {} : { cursor }) }, value => {
+    await this.rpc('thread/items/list', { threadId, turnId, sortDirection: 'asc', limit: 8, ...(cursor === undefined ? {} : { cursor }) }, value => {
       result = page(value, entry => {
         const decoded = record(entry, 'item entry');
         if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');

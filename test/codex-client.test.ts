@@ -276,10 +276,11 @@ test('Codex discovery keeps pagination and filters foreign projects, ephemeral t
 
 test('Codex history exposes turn and item pages instead of assuming resume returns all history', async () => {
   const f = fixture(); await f.ready(); const turns = f.client.listTurns();
-  assert.deepEqual(f.last('thread/turns/list').params, { threadId: 'thread-a', sortDirection: 'asc', itemsView: 'full', limit: 100 });
+  assert.deepEqual(f.last('thread/turns/list').params, { threadId: 'thread-a', sortDirection: 'asc', itemsView: 'notLoaded', limit: 100 });
   f.respond('thread/turns/list', { data: [turn('completed')], nextCursor: 'older' });
   assert.equal((await turns).nextCursor, 'older');
   const items = f.client.listItems('turn-a', 'cursor');
+  assert.deepEqual(f.last('thread/items/list').params, { threadId: 'thread-a', turnId: 'turn-a', sortDirection: 'asc', limit: 8, cursor: 'cursor' });
   const native = { turnId: 'turn-a', item: { id: 'unknown-a', type: 'futureItem', nativeData: { x: 1 } } };
   f.respond('thread/items/list', { data: [native], nextCursor: null });
   assert.deepEqual(await items, { data: [native], nextCursor: null });

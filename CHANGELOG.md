@@ -153,6 +153,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Codex resumes large transcripts in smaller pages and accepts larger individual daemon messages. Messages still above the receive limit get a specific error without discarding the draft or replaying input.
+
 - Keep the Transcript pane from scrolling sideways. Long text and links wrap, while wide code blocks, tables and tool output can still scroll independently.
 
 - Automatically resize oversized pasted still images to fit the session’s attachment limits. Paste failures are shown only in the originating session.

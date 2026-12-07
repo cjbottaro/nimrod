@@ -20,7 +20,7 @@ use tokio::{
 mod daemon;
 
 // Codex history is paginated; cap each wire record independently.
-const MAX_RECORD: usize = 16 * 1024 * 1024;
+const MAX_OUTBOUND_RECORD: usize = 16 * 1024 * 1024;
 type Write = (Value, oneshot::Sender<Result<Option<String>, String>>);
 type Stop = (oneshot::Sender<()>, JoinHandle<()>);
 #[derive(Default)]
@@ -176,7 +176,7 @@ impl CodexHost {
 }
 fn validate_message(value: &Value) -> Result<(), String> {
     if !value.is_object() || value.get("jsonrpc").is_some()
-        || serde_json::to_vec(value).map_err(|error| error.to_string())?.len() > 16 * 1024 * 1024 {
+        || serde_json::to_vec(value).map_err(|error| error.to_string())?.len() > MAX_OUTBOUND_RECORD {
         return Err("Invalid or oversized Codex record".into());
     }
     let valid_id = |id: &Value| id.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128)
