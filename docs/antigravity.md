@@ -8,7 +8,7 @@ Nimrod uses the installed [Antigravity CLI](https://antigravity.google/docs/cli/
 
 Nimrod supports text and advertised image input, Stop, streamed responses and tool cards, permission requests, and the slash commands and session settings Antigravity advertises over ACP. Dismiss a Permission picker to read the transcript; **Review requests** reopens it without answering. Use **Antigravity session options…** for advertised settings beyond the inline controls.
 
-- **Generated images:** When an assistant reply links to an image in that session’s Antigravity artifact directory, the Transcript shows an inline preview. Click it to enlarge, or use the original file link. Previews read the local file, so they’re unavailable if the file has been moved or removed.
+- [Image link previews](reading-conversations.md#image-links) also support files in the current Antigravity session’s artifact directory.
 - **MCP servers…** opens the [MCP inspector](mcp.md), even with no configured servers. A nonzero count in the Status area opens the same inspector. It shows the CLI's configuration, not inferred live connections.
 - [**Paste images**](image-paste.md) when the agent advertises image prompts, even while it’s working. While a turn is running, Enter can **steer** it with a text-only draft. This is not a follow-up queue. Resolve pending decisions first; Stop cancels the active turn.
 - **Questions:** Edit the fields in the question picker, review them, and choose **Submit answers**, **Decline question**, or **Cancel question**. Escape leaves the request pending. Use **Answer question** in its session to return to it. URL-based sign-in is not a question form.

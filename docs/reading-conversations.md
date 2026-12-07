@@ -46,7 +46,7 @@ Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-over
 
 ### Images viewed by Codex and Antigravity
 
-Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the image in a preview dialog; select **100%** to inspect it at its original dimensions. Expand the tool card for raw details.
+Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the whole image in a near-full-window viewer. Press Escape or use the close button to return. Expand the tool card for raw details.
 
 Nimrod loads the file from the harness-reported local path, including files outside the project. It does not fetch URLs or store the image in history. Reopening a conversation shows the file as it exists when the preview loads, not necessarily what the agent saw. Missing, unreadable, unsupported or oversized files show **Image unavailable**.
 
@@ -106,6 +106,12 @@ Code blocks have **Pop out** and **Copy** icons. Copy returns source text and br
 Use a language label after a Markdown fence for reliable [syntax highlighting](syntax-highlighting.md). Unlabeled user code uses conservative detection; unlabeled agent/reasoning code stays plain.
 
 Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself.
+
+### Image links
+
+Assistant replies across harnesses show a small thumbnail next to links to supported PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. Click the thumbnail to fit the whole image in the viewer. The original link, prose, and list structure stay intact. Missing or unreadable local images are left as links.
+
+Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
 
 ### Mermaid diagrams
 

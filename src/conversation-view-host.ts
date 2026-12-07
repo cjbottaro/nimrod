@@ -29,7 +29,7 @@ export interface AssistantImageReference {
 }
 export interface ConversationInteraction {
   readonly label: string;
-  /** Resolve an explicit, sanitized file link in assistant Markdown. */
+  /** Optional resolver for assistant Markdown links in harness-owned artifact storage. */
   assistantImage?(href: string): AssistantImageReference | undefined;
   commands(raw: unknown): SlashCommand[];
   keyboardMode(event: ComposerKeyboardEvent, busy: boolean): KeyboardSubmissionMode | undefined;

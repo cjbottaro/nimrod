@@ -580,6 +580,7 @@ fn main() {
             window_appearance::tint_window_titlebar,
             application_actions::application_action,
             tool_image_preview::read_tool_image_preview,
+            tool_image_preview::read_transcript_image_preview,
             card_plugins::read_card_plugin,
             card_plugins::read_card_plugin_module,
             card_plugins::load_personal_card_plugins,

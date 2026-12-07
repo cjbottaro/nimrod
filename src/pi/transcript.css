@@ -96,12 +96,15 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .tool-image-thumbnail button[hidden] { display:none; }
 .tool-image-thumbnail button:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:2px; }
 .tool-image-thumbnail img { display:block; width:100%; height:auto; border-radius:inherit; }
-.markdown .tool-image-thumbnail { display:block; margin:6px 0 4px; }
-.markdown .assistant-image-caption { font-size:0.85em; }
-.markdown .tool-image-thumbnail > span:not([hidden]) { color:var(--vscode-descriptionForeground); }
-.tool-image-dialog .modal-title { overflow-wrap:anywhere; }
-.tool-image-dialog .modal-body img { display:block; margin-inline:auto; max-width:100%; max-height:56vh; object-fit:contain; }
-.tool-image-dialog .modal-body[data-actual-size] img { max-width:none; max-height:none; }
+.image-link-preview { display:inline-block; vertical-align:middle; }
+.image-link-preview[hidden] { display:none; }
+.image-link-preview:has(button[hidden]) { width:1px; height:1px; }
+.image-link-preview:has(button:not([hidden])), .image-link-remote { margin-inline-start:0.35em; }
+.image-link-remote { vertical-align:baseline; padding:0 4px; font-size:0.75em; }
+.tool-image-dialog > img { display:block; width:100%; height:100%; object-fit:contain; }
+.tool-image-dialog > [hidden] { display:none; }
+.tool-image-dialog > form { position:absolute; inset:8px 8px auto auto; margin:0; }
+.tool-image-dialog > .image-preview-status:not([hidden]) { display:grid; height:100%; place-items:center; }
 .codemode-count { min-width:0; font-weight:normal; color:var(--vscode-descriptionForeground); }
 .codemode-count.codemode-failures { color:var(--vscode-errorForeground); }
 .codemode-count::before { content:'·'; margin-right:7px; }

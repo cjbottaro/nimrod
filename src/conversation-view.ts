@@ -7,7 +7,8 @@ import { commandSuggestions } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
-import { createImagePreview } from './tool-image-preview';
+import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
+import { imageLinkKind } from './image-link';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
 import { installComposerHints, newlineHint } from "./composer-hints";
@@ -89,7 +90,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
   const pendingMediaLayout = new Map<HTMLElement, () => void>();
-  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview>>>();
+  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>>();
   let lastCommands: unknown;
   let presentationEpoch = 0;
   const outputFrames = new Set<number>();
@@ -339,37 +340,42 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
-    const resolveImage = host.interaction.assistantImage;
-    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markFileLinks: !!resolveImage });
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markImageLinks: true });
     if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
-    if (resolveImage) {
-      const retained = previous && assistantPreviews.get(previous);
-      const previews = new Map<string, ReturnType<typeof createImagePreview>>();
-      for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-file-link][href]')) {
-        const reference = resolveImage(link.getAttribute('href')!);
-        if (!reference || previews.has(reference.key)) continue;
-        const preview = retained?.get(reference.key) ?? createImagePreview(document, reference.name, reference.load,
-          mutateMediaLayout,
-          (button, click) => {
-            const handler = (event: Event) => { if (active && !disposed && !document.querySelector('dialog[open]')) click(event); };
-            button.addEventListener('click', handler);
-            return () => button.removeEventListener('click', handler);
-          }, { width: 560, height: 360 });
-        retained?.delete(reference.key);
-        previews.set(reference.key, preview);
-        const focused = document.activeElement;
-        link.before(preview.node);
-        link.classList.add('assistant-image-caption');
-        if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
-          if (active && !disposed && focused.isConnected && document.activeElement === document.body)
-            focused.focus({ preventScroll: true });
-        });
-        if (previews.size >= 8) break;
-      }
-      if (previous) disposeAssistantPreviews(previous);
-      if (previews.size) assistantPreviews.set(root, previews);
+    const retained = previous && assistantPreviews.get(previous);
+    const previews = new Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>();
+    const occurrences = new Map<string, number>();
+    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-image-link][href]')) {
+      const href = link.getAttribute('href')!;
+      const kind = imageLinkKind(href);
+      if (!kind) continue;
+      const artifact = kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
+      const name = artifact?.name || link.textContent?.trim() || 'linked image';
+      const count = (occurrences.get(href) ?? 0) + 1;
+      occurrences.set(href, count);
+      const key = JSON.stringify([href, count, artifact?.key]);
+      const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
+      const preview = retained?.get(key) ?? (kind === 'remote'
+        ? createRemoteImagePreview(document, name, load, listenImagePreview)
+        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview, { width: 32, height: 22, inline: true }));
+      retained?.delete(key);
+      previews.set(key, preview);
+      const focused = document.activeElement;
+      link.after(preview.node);
+      if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
+        if (active && !disposed && focused.isConnected && document.activeElement === document.body)
+          focused.focus({ preventScroll: true });
+      });
     }
+    if (previous) disposeAssistantPreviews(previous);
+    if (previews.size) assistantPreviews.set(root, previews);
     return root;
+  }
+
+  function listenImagePreview(button: HTMLButtonElement, click: (event: Event) => void): () => void {
+    const handler = (event: Event) => { if (active && !disposed && !document.querySelector('dialog[open]')) click(event); };
+    button.addEventListener('click', handler);
+    return () => button.removeEventListener('click', handler);
   }
 
   function mutateMediaLayout(block: HTMLElement, change: () => void): void {
@@ -580,9 +586,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
-    if (host.interaction.assistantImage) {
-      for (const block of node.children) if (block instanceof HTMLElement) disposeAssistantPreviews(block);
-    }
+    for (const block of node.children) if (block instanceof HTMLElement) disposeAssistantPreviews(block);
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.reasoning-card')) disposeReasoningCard(card);
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.parallel-tool-card')) disposeParallelCard(card);
   }

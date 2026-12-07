@@ -87,6 +87,33 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   return { dom, win, sent, snapshot, receive, view, flush };
 }
 
+test('image links in a Pi reply preserve list items and defer remote reads until Preview', async () => {
+  const f = fixture(piInteraction);
+  const calls: { command: string; href: string; remote: boolean }[] = [];
+  try {
+    Object.assign(f.win, { __TAURI_INTERNALS__: { async invoke(command: string, args: { href: string; remote: boolean }) {
+      calls.push({ command, ...args }); throw new Error('No network or filesystem in fixture');
+    } } });
+    const proto = f.win.HTMLDialogElement.prototype;
+    proto.showModal = function () { this.setAttribute('open', ''); };
+    proto.close = function () { this.removeAttribute('open'); this.dispatchEvent(new f.win.Event('close')); };
+    const href = 'https://example.test/other.webp';
+    f.snapshot({ messages: [{ key: 'assistant', role: 'assistant',
+      content: `- Look at [one](art/one.png) and [one again](art/one.png).\n- Or try [remote](${href}).` }] });
+    const items = f.win.document.querySelectorAll('article.assistant li');
+    assert.equal(items.length, 2);
+    assert.equal(items[0].querySelectorAll('a + .image-link-preview').length, 2);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.command === 'read_transcript_image_preview' && !call.remote));
+    items[1].querySelector<HTMLButtonElement>('a + .image-link-remote')!.click();
+    const viewer = f.win.document.querySelector<HTMLDialogElement>('.tool-image-dialog[open]')!;
+    assert.ok(viewer);
+    assert.equal(viewer.querySelectorAll('button').length, 1);
+    await Promise.resolve();
+    assert.deepEqual(calls.at(-1), { command: 'read_transcript_image_preview', href, remote: true });
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
 test('Antigravity assistant artifact links retain a preview across streaming text changes', async () => {
   const id = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
   const path = `file:///home/fixture/.gemini/antigravity-cli/brain/${id}/art%20concept.jpg`;
@@ -114,13 +141,13 @@ test('Antigravity assistant artifact links retain a preview across streaming tex
     reply(`Here is the concept art:\n\n- ${link}\n\n<a href="${path}">Raw HTML</a>`);
     const preview = f.win.document.querySelector('article.assistant .tool-image-thumbnail');
     assert.ok(preview);
-    assert.equal(preview.nextElementSibling?.getAttribute('href'), path);
+    assert.equal(preview.previousElementSibling?.getAttribute('href'), path);
     assert.equal(f.win.document.querySelectorAll('.tool-image-thumbnail').length, 1);
     reply(`Here is the concept art:\n\n- ${link}\n\nThe camera is isometric.`);
     assert.equal(f.win.document.querySelector('.tool-image-thumbnail'), preview);
     assert.equal(reads, 1);
     await Promise.resolve();
-    assert.match(preview.textContent!, /Image unavailable/);
+    assert.equal(preview.hasAttribute('hidden'), true);
     reply('The artifact link was withdrawn.');
     assert.equal(preview.isConnected, false);
   } finally { f.view.dispose(); f.dom.window.close(); }

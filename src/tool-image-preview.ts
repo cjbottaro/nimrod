@@ -5,7 +5,15 @@ import { closeModal, showModal } from './modal-motion';
 const mimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 export async function readLocalImagePreview(path: string, artifactSession?: string): Promise<Blob> {
-  const bytes = new Uint8Array(await invoke<ArrayBuffer>('read_tool_image_preview', { path, artifactSession }));
+  return imageBlob(await invoke<ArrayBuffer>('read_tool_image_preview', { path, artifactSession }));
+}
+
+export async function readTranscriptImagePreview(href: string, remote: boolean): Promise<Blob> {
+  return imageBlob(await invoke<ArrayBuffer>('read_transcript_image_preview', { href, remote }));
+}
+
+function imageBlob(buffer: ArrayBuffer): Blob {
+  const bytes = new Uint8Array(buffer);
   const type = mimeTypes[bytes[0]];
   if (!type || bytes.byteLength < 2) throw new Error('Image unavailable');
   return new Blob([bytes.subarray(1)], { type });
@@ -45,10 +53,11 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
 export function createImagePreview(document: Document, name: string, load: () => Promise<Blob>,
   mutate: (node: HTMLElement, change: () => void) => void,
   listen: (button: HTMLButtonElement, click: (event: Event) => void) => () => void,
-  bounds: { width: number; height: number },
+  bounds: { width: number; height: number; inline?: boolean },
 ) {
   const slot = document.createElement('span'); slot.className = 'tool-image-thumbnail';
   const status = document.createElement('span'); status.textContent = 'Loading preview…';
+  if (bounds.inline) { slot.classList.add('image-link-preview'); status.hidden = true; }
   const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
   button.setAttribute('aria-label', `Open image preview: ${name}`);
   const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
@@ -58,7 +67,10 @@ export function createImagePreview(document: Document, name: string, load: () =>
   const fail = () => {
     releaseUrl();
     if (disposed) return;
-    mutate(slot, () => { status.textContent = 'Image unavailable'; status.dataset.broken = ''; });
+    mutate(slot, () => {
+      if (bounds.inline) slot.hidden = true;
+      else { status.textContent = 'Image unavailable'; status.dataset.broken = ''; }
+    });
   };
   const start = async () => {
     if (started || disposed) return;
@@ -96,24 +108,50 @@ export function createImagePreview(document: Document, name: string, load: () =>
   } };
 }
 
-function openPreview(document: Document, name: string, url: string, closed: () => void): () => void {
+export function createRemoteImagePreview(document: Document, name: string, load: () => Promise<Blob>,
+  listen: (button: HTMLButtonElement, click: (event: Event) => void) => () => void,
+) {
+  const node = document.createElement('button');
+  node.type = 'button'; node.className = 'image-link-remote'; node.textContent = 'Preview';
+  node.setAttribute('aria-label', `Preview remote image: ${name}`);
+  node.title = 'Load the image from its original host';
+  let dismiss: (() => void) | undefined;
+  const unlisten = listen(node, event => {
+    event.stopPropagation();
+    if (!dismiss) dismiss = openPreview(document, name, load, () => { dismiss = undefined; });
+  });
+  return { node, dispose() { unlisten(); dismiss?.(); node.remove(); } };
+}
+
+function openPreview(document: Document, name: string, source: string | (() => Promise<Blob>), closed: () => void): () => void {
   const dialog = document.createElement('dialog'); dialog.className = 'nimrod-modal tool-image-dialog';
   dialog.setAttribute('aria-label', `Image preview: ${name}`);
-  const stack = document.createElement('div'); stack.className = 'modal-stack';
-  const header = document.createElement('header'); header.className = 'modal-header';
-  const title = document.createElement('h2'); title.className = 'modal-title'; title.textContent = name; header.append(title);
-  const body = document.createElement('div'); body.className = 'modal-body'; body.tabIndex = 0; body.setAttribute('aria-label', 'Image');
-  const image = document.createElement('img'); image.src = url; image.alt = name; body.append(image);
-  const actions = document.createElement('form'); actions.className = 'modal-actions'; actions.method = 'dialog';
-  const size = document.createElement('button'); size.type = 'button'; size.textContent = '100%'; size.setAttribute('aria-pressed', 'false');
-  size.onclick = () => {
-    const actual = body.toggleAttribute('data-actual-size'); size.setAttribute('aria-pressed', String(actual));
-    body.scrollTop = 0; body.scrollLeft = 0;
+  const image = document.createElement('img'); image.alt = name;
+  const status = document.createElement('span'); status.className = 'image-preview-status';
+  status.setAttribute('role', 'status');
+  const actions = document.createElement('form'); actions.method = 'dialog';
+  const close = document.createElement('button'); close.textContent = '×'; close.autofocus = true;
+  close.setAttribute('aria-label', 'Close image preview');
+  actions.append(close); dialog.append(image, status, actions); document.body.append(dialog);
+  let ownedUrl: string | undefined, removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true; dialog.remove();
+    if (ownedUrl) URL.revokeObjectURL(ownedUrl);
+    closed();
   };
-  const close = document.createElement('button'); close.textContent = 'Close'; close.autofocus = true;
-  actions.append(size, close); stack.append(header, body, actions); dialog.append(stack); document.body.append(dialog);
-  const remove = () => { dialog.remove(); closed(); };
+  const fail = () => { image.hidden = true; status.hidden = false; status.textContent = 'Image unavailable'; };
+  image.addEventListener('error', fail, { once: true });
   dialog.addEventListener('close', remove, { once: true });
   try { showModal(dialog); } catch (error) { remove(); throw error; }
+  if (typeof source === 'string') { status.hidden = true; image.src = source; }
+  else {
+    image.hidden = true; status.textContent = 'Loading preview…';
+    image.addEventListener('load', () => { if (!removed) { status.hidden = true; image.hidden = false; } }, { once: true });
+    void Promise.resolve().then(() => removed ? undefined : source()).then(blob => {
+      if (removed || !blob) return;
+      ownedUrl = URL.createObjectURL(blob); image.src = ownedUrl;
+    }).catch(() => { if (!removed) fail(); });
+  }
   return () => { closeModal(dialog); remove(); };
 }
