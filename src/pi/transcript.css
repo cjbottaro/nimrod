@@ -79,19 +79,23 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 :is(.tool-card, .tool-raw-inputs)[open]::after { content:""; position:absolute; left:3px; top:calc(1.5em + 8px); bottom:4px; width:1px; pointer-events:none; background:var(--vscode-editorIndentGuide-background1, color-mix(in srgb, var(--vscode-descriptionForeground) 35%, transparent)); }
 .tool-card .tool-raw-inputs > pre { margin-left:14px; }
 .card-plugin-summary { display:contents; }
-.tool-image-thumbnail {
-  order:1; flex:none; display:grid; place-items:center; box-sizing:border-box;
-  width:min(112px, 27vw); height:66px; overflow:hidden; text-align:center;
-  border:1px solid var(--vscode-panel-border); border-radius:4px;
-  font-size:11px; font-weight:normal; line-height:1.2;
+.tool-card > summary.tool-image-summary {
+  display:grid; grid-template-columns:7px minmax(0, 1fr); row-gap:6px;
 }
-.tool-image-thumbnail [data-broken]::before { content:'×'; display:block; font-size:16px; }
+.tool-image-thumbnail { grid-area:2 / 2; min-width:0; }
+.tool-image-thumbnail > span:not([hidden]) {
+  display:grid; place-content:center; box-sizing:border-box; text-align:center;
+  width:min(112px, 100%); min-height:48px; border:1px solid var(--vscode-panel-border);
+  border-radius:4px; font-size:11px; font-weight:normal; line-height:1.2;
+}
+.tool-image-thumbnail [data-broken]::before { content:'×'; font-size:16px; }
 .tool-image-thumbnail button {
-  width:100%; height:100%; padding:0; border:0; border-radius:0;
+  display:block; max-width:100%; min-width:0; padding:0; border:0; border-radius:4px;
   background:transparent; cursor:zoom-in;
 }
-.tool-image-thumbnail button:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:-2px; }
-.tool-image-thumbnail img { display:block; width:100%; height:100%; object-fit:contain; }
+.tool-image-thumbnail button[hidden] { display:none; }
+.tool-image-thumbnail button:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:2px; }
+.tool-image-thumbnail img { display:block; width:100%; height:auto; border-radius:inherit; }
 .tool-image-dialog .modal-title { overflow-wrap:anywhere; }
 .tool-image-dialog .modal-body img { display:block; margin-inline:auto; max-width:100%; max-height:56vh; object-fit:contain; }
 .tool-image-dialog .modal-body[data-actual-size] img { max-width:none; max-height:none; }

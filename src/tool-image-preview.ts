@@ -33,14 +33,18 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
   const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
   button.setAttribute('aria-label', `Open image preview: ${name}`);
   const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
-  button.append(image); slot.append(status, button); summary.append(slot);
+  // A second row within <summary> stays visible while native <details> is collapsed.
+  const disclosure = summary.closest('summary') ?? summary;
+  disclosure.classList.add('tool-image-summary');
+  button.append(image); slot.append(status, button); disclosure.append(slot);
   const label = `Image viewed: ${name}`;
   summary.setAttribute('aria-label', label);
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
   const releaseUrl = () => { if (url) { URL.revokeObjectURL(url); url = undefined; } };
   const fail = () => {
     releaseUrl();
-    status.textContent = 'Image unavailable'; status.dataset.broken = '';
+    if (disposed) return;
+    context.mutate(() => { status.textContent = 'Image unavailable'; status.dataset.broken = ''; });
   };
   const start = async () => {
     if (started || disposed) return;
@@ -55,7 +59,14 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
   image.addEventListener('error', fail, { once: true });
   image.addEventListener('load', () => {
     if (disposed || !url) return;
-    status.hidden = true; button.hidden = false;
+    const { naturalWidth, naturalHeight } = image;
+    if (!naturalWidth || !naturalHeight) { fail(); return; }
+    const scale = Math.min(1, 220 / naturalWidth, 144 / naturalHeight);
+    context.mutate(() => {
+      // Scale both axes together; CSS can shrink it further in narrow panes.
+      button.style.width = `${naturalWidth * scale}px`;
+      status.hidden = true; button.hidden = false;
+    });
   }, { once: true });
   const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
     if (!entries.some(entry => entry.isIntersecting)) return;
@@ -68,6 +79,7 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
   });
   return () => {
     disposed = true; observer?.disconnect(); unlisten(); dismiss?.(); releaseUrl(); slot.remove();
+    disclosure.classList.remove('tool-image-summary');
     if (summary.getAttribute('aria-label') === label) summary.removeAttribute('aria-label');
   };
 }
