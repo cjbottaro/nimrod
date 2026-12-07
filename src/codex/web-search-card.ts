@@ -63,6 +63,8 @@ export function mountWebSearchCard(context: CardPluginContext) {
     for (const child of Array.from(list.children)) if (!keep.has(child as HTMLLIElement)) child.remove();
     for (const [i, node] of shown.entries()) if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null);
     viewport.hidden = !shown.length;
+    viewport.classList.toggle('codex-web-results-expanded', expanded);
+    viewport.tabIndex = expanded ? 0 : -1;
     more.hidden = matches.length <= previewSize;
     more.setAttribute('aria-expanded', String(expanded && !more.hidden));
     more.textContent = expanded ? 'Show fewer links' : `Show all ${matches.length} links`;

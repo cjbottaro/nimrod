@@ -49,13 +49,16 @@ test('Codex web search retains the invocation, filters all links and preserves e
     assert.equal(first.textContent, '<b>Result 0</b>');
     assert.equal(links().length, 5);
     assert.equal(more.textContent, 'Show all 7 links');
+    assert.ok(!viewport!.classList.contains('codex-web-results-expanded'));
     more.click();
+    assert.ok(viewport!.classList.contains('codex-web-results-expanded'));
     assert.equal(links().length, 7);
     assert.equal(links()[0], first);
     assert.equal(card.querySelector('.codex-web-search img, .codex-web-search b'), null);
     assert.match(card.querySelector('.codex-web-notes')?.textContent ?? '', /2 records without a usable link\. Internal Error/);
     filter.focus(); filter.value = 'docs.test distinct'; filter.dispatchEvent(new doc.defaultView!.Event('input'));
     assert.deepEqual(links().map(link => link.href), ['https://docs.test/page/6']);
+    assert.ok(!viewport!.classList.contains('codex-web-results-expanded'));
     f.update({ ...complete });
     assert.equal(doc.activeElement, filter);
     assert.equal(filter.value, 'docs.test distinct');

@@ -62,8 +62,10 @@ strings/fragments. It shows named link rows, hostnames and snippets as literal
 text, plus a count/note for records without usable links. No source attribution
 to individual batch queries, generated citation indexes, remote images or
 automatic network access. Explicit empty results differ from absent results
-and a filter with no matches. The initial five rows can expand in a registered
-output viewport; local filtering matches all entered words across title,
+and a filter with no matches. The inset body uses conversation typography and
+a readable maximum width. The five-row preview flows with the transcript;
+**Show all** enables the normal cap on the retained output viewport. Local
+filtering matches all entered words across title,
 hostname and snippet. Filter and expanded-list state are invocation-local;
 unchanged snapshots retain controls and rendered rows. The existing shell owns
 disclosure/status, raw recovery, link routing and scroll intent.
