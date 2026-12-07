@@ -357,7 +357,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
       const preview = retained?.get(key) ?? (kind === 'remote'
         ? createRemoteImagePreview(document, name, load, listenImagePreview)
-        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview, { width: 32, height: 22, inline: true }));
+        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview, { width: 128, height: 80, inline: true }));
       retained?.delete(key);
       previews.set(key, preview);
       const focused = document.activeElement;

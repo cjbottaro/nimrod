@@ -6,7 +6,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Image links in assistant replies show a small thumbnail beside supported project or session files across harnesses. Remote image links offer a Preview button without contacting the host until clicked.
+- Image links in assistant replies show a clickable thumbnail beside links to supported project or session files across harnesses. Remote image links offer a Preview button without contacting the host until clicked.
 - Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row. Tool-card and Transcript previews share a near-full-window viewer that fits the whole image without a size toggle.
 
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.
