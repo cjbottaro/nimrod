@@ -1,8 +1,9 @@
-//! Read original raster bytes for local image tool cards; no URL/asset protocol access.
+//! Read original raster bytes for local transcript previews; no URL/asset protocol access.
+use tauri::Manager;
 use std::{
     fs::OpenOptions,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Component, Path, PathBuf},
 };
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -13,17 +14,51 @@ pub async fn read_tool_image_preview(
     window: tauri::Window,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     path: String,
+    artifact_session: Option<String>,
 ) -> Result<tauri::ipc::Response, &'static str> {
     if !workspaces.directories.lock().unwrap().contains_key(window.label()) {
         return Err("Image preview unavailable");
     }
+    let home = if artifact_session.is_some() {
+        Some(window.path().home_dir().map_err(|_| "Image preview unavailable")?)
+    } else {
+        None
+    };
     let _permit = READS.acquire().await.map_err(|_| "Image preview unavailable")?;
-    tauri::async_runtime::spawn_blocking(move || read_image(Path::new(&path)))
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        match (home, artifact_session) {
+            (Some(home), Some(session)) => read_image(&antigravity_artifact(&home, &session, path)?),
+            (None, None) => read_image(path),
+            _ => None,
+        }
+    })
         .await
         .ok()
         .flatten()
         .map(tauri::ipc::Response::new)
         .ok_or("Image preview unavailable")
+}
+
+fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathBuf> {
+    let id = uuid::Uuid::parse_str(session).ok()?;
+    if id.to_string() != session {
+        return None;
+    }
+    let suffix = Path::new(".gemini").join("antigravity-cli").join("brain").join(session);
+    let real_home = home.canonicalize().ok()?;
+    let root = real_home.join(&suffix);
+    let lexical_root = home.join(&suffix);
+    let relative = path.strip_prefix(&lexical_root).or_else(|_| path.strip_prefix(&root)).ok()?;
+    if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+        return None;
+    }
+    // Neither a redirected artifact root nor an escaping file symlink grants access.
+    if root.canonicalize().ok()? != root {
+        return None;
+    }
+    let target = root.join(relative).canonicalize().ok()?;
+    (target != root && target.starts_with(root)).then_some(target)
 }
 
 fn read_image(path: &Path) -> Option<Vec<u8>> {
@@ -82,6 +117,27 @@ fn raster_tag(bytes: &[u8]) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_artifacts_stay_inside_the_exact_session_directory() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let id = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb";
+        let root = home.join(".gemini/antigravity-cli/brain").join(id);
+        std::fs::create_dir_all(&root).unwrap();
+        let good = root.join("art.jpg");
+        let outside = home.join("outside.jpg");
+        std::fs::write(&good, b"fixture").unwrap();
+        std::fs::write(&outside, b"fixture").unwrap();
+        symlink(&outside, root.join("escape.jpg")).unwrap();
+        assert_eq!(antigravity_artifact(&home, id, &good), Some(good.clone()));
+        assert!(antigravity_artifact(&home, id, &outside).is_none());
+        assert!(antigravity_artifact(&home, id, &root.join("escape.jpg")).is_none());
+        assert!(antigravity_artifact(&home, id, &root.join("../").join(id).join("art.jpg")).is_none());
+        assert!(antigravity_artifact(&home, "not-a-session", &good).is_none());
+    }
 
     #[test]
     fn returns_original_raster_bytes_but_not_other_files_or_urls() {

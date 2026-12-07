@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createAcpSession } from '../acp/integration';
+import { antigravityAssistantImage } from './assistant-image';
 import { antigravityToolPlugin } from './card-plugins';
 import { nativeAcpTransport } from '../acp/native-transport';
 import { acpWindowOwner } from '../acp/window-owner';
@@ -60,6 +61,7 @@ function createProject(project: HarnessProjectHost): HarnessProject {
     create: (host, request) => createAcpSession(host, request, project, {
       id: antigravityId, naming: noNaming, deletion: reference => reference ? { kind: 'saved', reference } : undefined, close: savedClose,
       label: antigravityLabel, ready: available, transport: antigravityTransport(host.project), optionsAction, inspectMcp: antigravityMcpPage, concurrentPromptSteering: true, elicitationForms: true,
+      assistantImage: antigravityAssistantImage,
       saved: {
         async retention(id) { return await catalog()?.retention(id) ?? 'unknown'; },
         async confirmLoad(id) {

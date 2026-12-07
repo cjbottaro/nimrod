@@ -7,6 +7,7 @@ import { commandSuggestions } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
+import { createImagePreview } from './tool-image-preview';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
 import { installComposerHints, newlineHint } from "./composer-hints";
@@ -87,7 +88,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   let receivedRevision: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
-  const pendingDiagrams = new Map<HTMLElement, () => void>();
+  const pendingMediaLayout = new Map<HTMLElement, () => void>();
+  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview>>>();
   let lastCommands: unknown;
   let presentationEpoch = 0;
   const outputFrames = new Set<number>();
@@ -158,7 +160,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   function dispose(): void {
     disposed = true;
     cancelPresentationFrames();
-    pendingState = undefined; pendingRows.clear(); pendingDiagrams.clear();
+    pendingState = undefined; pendingRows.clear(); pendingMediaLayout.clear();
     suspendedOutputPositions = undefined;
     typographyOutputs.clear();
     if (composerResizeFrame !== undefined) window.cancelAnimationFrame(composerResizeFrame);
@@ -337,15 +339,55 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
-    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true });
-    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, (block, change) => {
-      if (disposed || !block.isConnected) return;
-      if (!active) { pendingDiagrams.set(block, change); return; }
-      const follow = transcriptScroll.capture();
-      change();
-      transcriptScroll.request(follow); transcriptScroll.resize();
-    });
+    const resolveImage = host.interaction.assistantImage;
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markFileLinks: !!resolveImage });
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
+    if (resolveImage) {
+      const retained = previous && assistantPreviews.get(previous);
+      const previews = new Map<string, ReturnType<typeof createImagePreview>>();
+      for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-file-link][href]')) {
+        const reference = resolveImage(link.getAttribute('href')!);
+        if (!reference || previews.has(reference.key)) continue;
+        const preview = retained?.get(reference.key) ?? createImagePreview(document, reference.name, reference.load,
+          mutateMediaLayout,
+          (button, click) => {
+            const handler = (event: Event) => { if (active && !disposed && !document.querySelector('dialog[open]')) click(event); };
+            button.addEventListener('click', handler);
+            return () => button.removeEventListener('click', handler);
+          }, { width: 560, height: 360 });
+        retained?.delete(reference.key);
+        previews.set(reference.key, preview);
+        const focused = document.activeElement;
+        link.before(preview.node);
+        link.classList.add('assistant-image-caption');
+        if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
+          if (active && !disposed && focused.isConnected && document.activeElement === document.body)
+            focused.focus({ preventScroll: true });
+        });
+        if (previews.size >= 8) break;
+      }
+      if (previous) disposeAssistantPreviews(previous);
+      if (previews.size) assistantPreviews.set(root, previews);
+    }
     return root;
+  }
+
+  function mutateMediaLayout(block: HTMLElement, change: () => void): void {
+    if (disposed || !block.isConnected) return;
+    if (!active) { pendingMediaLayout.set(block, change); return; }
+    const follow = transcriptScroll.capture();
+    change();
+    transcriptScroll.request(follow); transcriptScroll.resize();
+  }
+
+  function disposeAssistantPreviews(block: HTMLElement): void {
+    const previews = assistantPreviews.get(block);
+    if (!previews) return;
+    assistantPreviews.delete(block);
+    for (const preview of previews.values()) {
+      pendingMediaLayout.delete(preview.node);
+      preview.dispose();
+    }
   }
 
   function cardDomHost(): import('./pi/dom-card-renderer').CardDomHost {
@@ -538,6 +580,9 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
+    if (host.interaction.assistantImage) {
+      for (const block of node.children) if (block instanceof HTMLElement) disposeAssistantPreviews(block);
+    }
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.reasoning-card')) disposeReasoningCard(card);
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.parallel-tool-card')) disposeParallelCard(card);
   }
@@ -597,13 +642,17 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         : safeText(block.type) === "thinking" && previous instanceof HTMLDetailsElement && typeof block.thinking === "string" && block.thinking.trim()
           ? (updateReasoningCard(previous, block.thinking, renderMarkdown, block.thinkingComplete === false), previous)
           : renderBlock(block, safeText(message.key), index, safeText(message.role), previous);
-      if (previous && previous !== blockNode && previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
+      if (previous && previous !== blockNode) {
+        if (previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
+        disposeAssistantPreviews(previous);
+      }
       reconcileContentBlock(node, previous, blockNode, blockChildren()[visibleIndex]);
       if (blockNode) visibleIndex++;
       existing.delete(key);
     });
     for (const stale of existing.values()) {
       if (stale.classList.contains('reasoning-card')) disposeReasoningCard(stale as HTMLDetailsElement);
+      disposeAssistantPreviews(stale);
       stale.remove();
     }
     return true;
@@ -1216,7 +1265,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingDiagrams.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
+      pendingRows.clear(); pendingMediaLayout.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
       suspendedOutputPositions = undefined;
       composerGeneration++; preparing = 0; attachmentSignature = '';
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
@@ -1353,8 +1402,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           if (card?.isConnected) restoreStreamingOutput(card, position);
         }
         flushRender();
-        for (const [block, change] of pendingDiagrams) if (block.isConnected) change();
-        pendingDiagrams.clear();
+        for (const [block, change] of pendingMediaLayout) if (block.isConnected) change();
+        pendingMediaLayout.clear();
         suspendedOutputPositions = undefined;
         transcriptScroll.setActive(true);
         toolDisclosure.setActive(true);

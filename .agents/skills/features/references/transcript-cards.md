@@ -27,6 +27,14 @@ One mounted card per invocation survives placement/lifecycle updates, preserving
 
 Each Pi built-in selects its own metadata-matched mounted plugin; [card plugins](card-plugins.md#built-in-tool-dogfooding) owns the IDs, matching and implementation map. Read summaries can show requested line ranges, and write bodies show literal input-backed **Requested content** alongside Pi output, not a claim of successful execution. File/search/list output remains literal. The shared generic fallback/override remains available for unknown/custom tools.
 
+## Assistant image references
+
+Antigravity can deliver generated images as ordinary Markdown links. The Lightning Skill Concept Art capture recorded text-only `agent_message_chunk` fragments assembling a `file://` JPG link under `~/.gemini/antigravity-cli/brain/<session UUID>/`; the completed `invoke_subagent` update had no output identifying that image. Do not infer a generated image from the tool name or prompt. Codex generation is out of scope until its result shape is observed.
+
+The Antigravity adapter opts in only for explicit, sanitized assistant Markdown file links to raster files in the same session's artifact directory. The native reader checks the actual home, exact session directory and canonical containment before the existing bounded raster read. External images, arbitrary local file links, raw HTML and other harnesses are not auto-loaded. No protocol/history edits, remote requests or image persistence. Existing file links and response source remain intact.
+
+The shared viewer mounts a lazy inline preview above the link (up to 560 × 360 CSS pixels, without upscaling), retaining one node per path per Markdown block (up to eight). Live updates reuse previews; hidden layout changes go through the existing transcript scroll owner on activation. Removal/reset/disposal releases the preview. Resume can render the same reference if replay includes the link and the local file remains available. A failed read shows a local “Image unavailable” placeholder and keeps the link.
+
 ## Image-view tool cards
 
 Codex classifies completed native `imageView` items; Antigravity classifies completed native `read_file` results with its `Showing binary file of type image/…` marker. The adapters use the structured path field, not a path guessed from prose or commands. Unrecognized, in-progress and failed results retain their ordinary presentation. Both observed harnesses report paths, not image bytes, including Antigravity history replay.

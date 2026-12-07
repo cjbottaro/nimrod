@@ -22,8 +22,15 @@ export interface ConversationViewState {
 export type PreparedSubmission =
   | { kind: 'reject'; error: string }
   | { kind: 'request'; message: Record<string, unknown>; preview: boolean; navigate: boolean };
+export interface AssistantImageReference {
+  key: string;
+  name: string;
+  load(): Promise<Blob>;
+}
 export interface ConversationInteraction {
   readonly label: string;
+  /** Resolve an explicit, sanitized file link in assistant Markdown. */
+  assistantImage?(href: string): AssistantImageReference | undefined;
   commands(raw: unknown): SlashCommand[];
   keyboardMode(event: ComposerKeyboardEvent, busy: boolean): KeyboardSubmissionMode | undefined;
   prepare(text: string, state: ConversationViewState): PreparedSubmission;

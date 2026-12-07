@@ -5,6 +5,7 @@ import { buildSync } from 'esbuild';
 import { webviewHtml } from './view-fixture';
 import { createPiViewProjection, piInteraction, piSessionActions } from '../src/pi/view-policy';
 import { acpInteraction, acpSessionActions } from '../src/acp/view-policy';
+import { antigravityAssistantImage } from '../src/antigravity/assistant-image';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
 import { customizationMessage } from '../src/customization-message';
@@ -85,6 +86,45 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   const view = (win as unknown as { testView: ConversationView }).testView;
   return { dom, win, sent, snapshot, receive, view, flush };
 }
+
+test('Antigravity assistant artifact links retain a preview across streaming text changes', async () => {
+  const id = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
+  const path = `file:///home/fixture/.gemini/antigravity-cli/brain/${id}/art%20concept.jpg`;
+  const link = `[art concept.jpg](${path})`;
+  let reads = 0;
+  const f = fixture({
+    ...acpInteraction('Antigravity fixture', () => undefined),
+    assistantImage(href) {
+      const image = antigravityAssistantImage(href, id);
+      return image && { ...image, async load() { reads++; throw new Error('missing fixture file'); } };
+    },
+  });
+  try {
+    assert.equal(antigravityAssistantImage(path, id)?.name, 'art concept.jpg');
+    for (const href of ['file:///tmp/other.jpg', path.replace(id, 'another-session'),
+      path.replace('file:///', 'file://remote/'), path.replace('.jpg', '.svg'), `${path}?other`]) {
+      assert.equal(antigravityAssistantImage(href, id), undefined);
+    }
+    const reply = (content: string) => f.snapshot({ messages: [
+      { key: 'user', role: 'user', content: link },
+      { key: 'assistant', role: 'assistant', content },
+    ] });
+    reply(link.slice(0, -1));
+    assert.equal(reads, 0);
+    reply(`Here is the concept art:\n\n- ${link}\n\n<a href="${path}">Raw HTML</a>`);
+    const preview = f.win.document.querySelector('article.assistant .tool-image-thumbnail');
+    assert.ok(preview);
+    assert.equal(preview.nextElementSibling?.getAttribute('href'), path);
+    assert.equal(f.win.document.querySelectorAll('.tool-image-thumbnail').length, 1);
+    reply(`Here is the concept art:\n\n- ${link}\n\nThe camera is isometric.`);
+    assert.equal(f.win.document.querySelector('.tool-image-thumbnail'), preview);
+    assert.equal(reads, 1);
+    await Promise.resolve();
+    assert.match(preview.textContent!, /Image unavailable/);
+    reply('The artifact link was withdrawn.');
+    assert.equal(preview.isConnected, false);
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
 
 for (const interaction of [piInteraction, copilotInteraction(() => undefined), codexInteraction(() => undefined), acpInteraction('Unknown fixture', () => undefined)]) test(`${interaction.label} submits separate-input text through ordinary delivery without consuming the Composer`, () => {
   let submissions = 0;

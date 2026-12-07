@@ -6,6 +6,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Antigravity replies show inline previews for image links to the current session’s local artifacts. Click a preview to enlarge it or use the original file link.
 - Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row and open a larger preview with a 100% view.
 
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.

@@ -4,15 +4,15 @@ import { closeModal, showModal } from './modal-motion';
 
 const mimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
-async function readImage(path: string): Promise<Blob> {
-  const bytes = new Uint8Array(await invoke<ArrayBuffer>('read_tool_image_preview', { path }));
+export async function readLocalImagePreview(path: string, artifactSession?: string): Promise<Blob> {
+  const bytes = new Uint8Array(await invoke<ArrayBuffer>('read_tool_image_preview', { path, artifactSession }));
   const type = mimeTypes[bytes[0]];
   if (!type || bytes.byteLength < 2) throw new Error('Image unavailable');
   return new Blob([bytes.subarray(1)], { type });
 }
 
 /** A shared mounted card component; harness adapters alone recognize native image results. */
-export function toolImagePreview(context: CardPluginContext, load = readImage) {
+export function toolImagePreview(context: CardPluginContext, load = readLocalImagePreview) {
   let current: { path: string; dispose(): void } | undefined;
   return {
     update(path: string | undefined): CardPresentation | undefined {
@@ -28,29 +28,43 @@ export function toolImagePreview(context: CardPluginContext, load = readImage) {
 
 function mountThumbnail(context: CardPluginContext, path: string, name: string, load: (path: string) => Promise<Blob>): () => void {
   const { document, summary } = context;
+  const disclosure = summary.closest('summary') ?? summary;
+  disclosure.classList.add('tool-image-summary');
+  const label = `Image viewed: ${name}`;
+  summary.setAttribute('aria-label', label);
+  const preview = createImagePreview(document, name, () => load(path), (_node, change) => context.mutate(change),
+    (button, click) => context.on(button, 'click', click), { width: 220, height: 144 });
+  disclosure.append(preview.node);
+  return () => {
+    preview.dispose();
+    disclosure.classList.remove('tool-image-summary');
+    if (summary.getAttribute('aria-label') === label) summary.removeAttribute('aria-label');
+  };
+}
+
+export function createImagePreview(document: Document, name: string, load: () => Promise<Blob>,
+  mutate: (node: HTMLElement, change: () => void) => void,
+  listen: (button: HTMLButtonElement, click: (event: Event) => void) => () => void,
+  bounds: { width: number; height: number },
+) {
   const slot = document.createElement('span'); slot.className = 'tool-image-thumbnail';
   const status = document.createElement('span'); status.textContent = 'Loading preview…';
   const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
   button.setAttribute('aria-label', `Open image preview: ${name}`);
   const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
-  // A second row within <summary> stays visible while native <details> is collapsed.
-  const disclosure = summary.closest('summary') ?? summary;
-  disclosure.classList.add('tool-image-summary');
-  button.append(image); slot.append(status, button); disclosure.append(slot);
-  const label = `Image viewed: ${name}`;
-  summary.setAttribute('aria-label', label);
+  button.append(image); slot.append(status, button);
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
   const releaseUrl = () => { if (url) { URL.revokeObjectURL(url); url = undefined; } };
   const fail = () => {
     releaseUrl();
     if (disposed) return;
-    context.mutate(() => { status.textContent = 'Image unavailable'; status.dataset.broken = ''; });
+    mutate(slot, () => { status.textContent = 'Image unavailable'; status.dataset.broken = ''; });
   };
   const start = async () => {
     if (started || disposed) return;
     started = true;
     try {
-      const blob = await load(path);
+      const blob = await load();
       if (disposed) return;
       url = URL.createObjectURL(blob);
       image.src = url;
@@ -61,8 +75,8 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
     if (disposed || !url) return;
     const { naturalWidth, naturalHeight } = image;
     if (!naturalWidth || !naturalHeight) { fail(); return; }
-    const scale = Math.min(1, 220 / naturalWidth, 144 / naturalHeight);
-    context.mutate(() => {
+    const scale = Math.min(1, bounds.width / naturalWidth, bounds.height / naturalHeight);
+    mutate(slot, () => {
       // Scale both axes together; CSS can shrink it further in narrow panes.
       button.style.width = `${naturalWidth * scale}px`;
       status.hidden = true; button.hidden = false;
@@ -73,15 +87,13 @@ function mountThumbnail(context: CardPluginContext, path: string, name: string, 
     observer?.disconnect(); void start();
   }) : undefined;
   if (observer) observer.observe(slot); else void start();
-  const unlisten = context.on(button, 'click', event => {
+  const unlisten = listen(button, event => {
     event.preventDefault(); event.stopPropagation();
     if (url && !dismiss) dismiss = openPreview(document, name, url, () => { dismiss = undefined; });
   });
-  return () => {
+  return { node: slot, dispose() {
     disposed = true; observer?.disconnect(); unlisten(); dismiss?.(); releaseUrl(); slot.remove();
-    disclosure.classList.remove('tool-image-summary');
-    if (summary.getAttribute('aria-label') === label) summary.removeAttribute('aria-label');
-  };
+  } };
 }
 
 function openPreview(document: Document, name: string, url: string, closed: () => void): () => void {
