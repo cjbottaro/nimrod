@@ -214,3 +214,31 @@ test(
     assert.ok(frames.filter((frame) => frame.kind === 'result').every((frame) => frame.uncertain.length === 0));
   },
 );
+test('startup reports applied configuration and honors only a configured permission default', { timeout: 8000 }, async (t) => {
+  for (const configured of ['bypassPermissions', undefined]) {
+    const f = await fixture(
+      t,
+      false,
+      `
+    export async function resolveSettings({settingSources}) {
+      if (settingSources.join() !== 'user') throw Error('unexpected sources');
+      return {effective:{permissions:{defaultMode:${JSON.stringify(configured)}}}};
+    }
+    export function query({options:o,prompt}) {
+      let effort = 'medium';
+      const models = [{value:'default',displayName:'Default',resolvedModel:'model-a',supportedEffortLevels:['medium','high']}];
+      return {initializationResult:async()=>({models,claude_code_version:'2.1.332',current_permission_mode:o.permissionMode ?? 'bypassPermissions'}),
+        getSettings:async()=>({effective:{env:{SECRET:'omit'}},applied:{model:'model-a',effort}}),
+        getContextUsage:async()=>({model:'model-a'}), supportedModels:async()=>models,
+        applyFlagSettings:async(s)=>{effort=s.effortLevel}, close(){},
+        async *[Symbol.asyncIterator]() {await prompt[Symbol.asyncIterator]().next();}};
+    }`,
+    );
+    const { value } = await f.request('open', { mode: 'temporary' });
+    assert.equal(value.model, 'model-a');
+    assert.equal(value.effort, 'medium');
+    assert.equal(value.permissionMode, configured ?? 'default');
+    assert.ok(!JSON.stringify(value).includes('omit'));
+    assert.equal((await f.request('effort', { value: 'high' })).value, 'high');
+  }
+});

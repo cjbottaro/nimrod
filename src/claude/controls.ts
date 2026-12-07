@@ -17,6 +17,14 @@ const reports: SlashCommand[] = [
   { name: 'context', description: 'Show Claude Code context-window usage', source: 'GUI' },
   { name: 'usage', description: 'Show session cost estimate and subscription type', source: 'GUI' },
 ];
+const modeLabels: Record<string, string> = {
+  default: 'Default',
+  plan: 'Plan',
+  acceptEdits: 'Accept edits',
+  auto: 'Auto',
+  dontAsk: "Don't ask",
+  bypassPermissions: 'Bypass permissions',
+};
 export function controls(
   c: ClaudeClient,
   idle: () => boolean,
@@ -31,12 +39,23 @@ export function controls(
       (r) => r.source === 'Skill' && [r.name, ...(r.aliases ?? [])].includes(parseCommand(text)?.name ?? ''),
     );
   let model: string | undefined, mode: string | undefined, metrics: string | undefined;
+  let startupMode: string | undefined;
   let effort: string | undefined,
     models: ClaudeModel[] = [],
     modeControl = false,
     revision = 0;
   const find = (v?: string) =>
-    v === undefined ? undefined : models.find((m) => m.value === v || m.resolvedModel === v);
+    v === undefined
+      ? undefined
+      : (models.find((m) => m.value === v) ??
+        // Several rows can resolve to one model. Prefer the one that names it over the "default" alias.
+        models.find((m) => m.resolvedModel === v && m.value !== 'default') ??
+        models.find((m) => m.resolvedModel === v));
+  /** Keep the selected alias while it still covers the reported model. */
+  const reported = (v: string, selected?: string) => {
+    const row = models.find((m) => m.value === selected);
+    return row && (row.value === v || row.resolvedModel === v) ? row.value : (find(v)?.value ?? v);
+  };
   const levels = (v?: string) => find(v)?.levels ?? [];
   const invalidate = () => {
     revision++;
@@ -69,11 +88,11 @@ export function controls(
       get: (setting) => (setting === 'mode' ? mode : setting === 'thinking' ? effort : model),
       choices: async (setting, desired) =>
         setting === 'mode'
-          ? [
-              { value: 'default', label: 'Default' },
-              { value: 'plan', label: 'Plan' },
-              { value: 'acceptEdits', label: 'Accept edits' },
-            ]
+          ? // A configured startup mode stays selectable; never offer a bypass the user did not configure.
+            [...new Set(['default', 'plan', 'acceptEdits', ...(startupMode ? [startupMode] : [])])].map((value) => ({
+              value,
+              label: modeLabels[value] ?? value,
+            }))
           : setting === 'thinking'
             ? levels(desired.model ?? model).map((value) => ({ value, label: value }))
             : (models = await c.request<ClaudeModel[]>('models')),
@@ -85,12 +104,12 @@ export function controls(
         try {
           if (setting === 'mode') mode = (await c.request<string | undefined>('mode', { value })) || undefined;
           else if (setting === 'model') {
-            const actual = await c.request<string | null>('model', { value });
-            model = actual ? (find(actual)?.value ?? actual) : undefined;
-            effort = undefined;
+            const actual = await c.request<{ model?: string; effort?: string | null }>('model', { value });
+            model = actual.model ? reported(actual.model, value) : undefined;
+            effort = actual.effort ?? undefined;
           } else {
             effort = undefined;
-            await c.request('effort', { value });
+            effort = (await c.request<string | null>('effort', { value })) ?? undefined;
             if (effort !== value)
               throw new ConfigurationUncertain(
                 'Effort request acknowledged; effective level not reported. Nothing was retried.',
@@ -147,9 +166,24 @@ export function controls(
       for (const op of queue.operations) if (op.cancellable) queue.cancel(undefined, op.key);
     },
     invalidate,
-    init(rows: ClaudeModel[], confirmed: boolean) {
+    init(
+      rows: ClaudeModel[],
+      confirmed: boolean,
+      startup: { model?: string; effort?: string | null; permissionMode?: string },
+    ) {
       models = rows;
       modeControl = confirmed;
+      model = startup.model ? reported(startup.model) : undefined;
+      effort = startup.effort ?? undefined;
+      mode = startupMode = startup.permissionMode;
+    },
+    get modelLabel() {
+      const row = find(model);
+      const named = row?.value === 'default' ? find(row.resolvedModel) : row;
+      return named?.value === 'default' ? (named.resolvedModel ?? named.label) : (named?.label ?? model);
+    },
+    get modeLabel() {
+      return mode && (modeLabels[mode] ?? mode);
     },
     get hasMode() {
       return modeControl;
@@ -177,16 +211,18 @@ export function controls(
     },
     setModel(v: string, m?: string, e?: string | null) {
       invalidate();
-      model = find(v)?.value ?? v;
-      mode = m;
-      effort = e ?? undefined;
+      const previous = model;
+      model = reported(v, previous);
+      mode = m ?? mode;
+      // Subprocess init frames omit effort; absence says nothing about an unchanged model's level.
+      if (e !== undefined || model !== previous) effort = e ?? undefined;
     },
     async primeModel() {
       const start = revision;
       try {
         const usage = await c.request<{ model: string }>('context');
         if (revision === start && !model) {
-          model = find(usage.model)?.value ?? usage.model;
+          model = reported(usage.model);
           changed();
         }
       } catch {

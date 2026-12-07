@@ -154,6 +154,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Claude Code sessions honor the default permission mode in your Claude Code settings, including `bypassPermissions`, instead of always starting in Default. The status area shows the active model name, thinking level and permission mode before the first message.
+
 - Codex resumes large transcripts in smaller pages and accepts larger individual daemon messages. Messages still above the receive limit get a specific error without discarding the draft or replaying input.
 
 - Keep the Transcript pane from scrolling sideways. Long text and links wrap, while wide code blocks, tables and tool output can still scroll independently.

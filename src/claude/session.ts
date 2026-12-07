@@ -76,7 +76,7 @@ export function createClaudeSession(
       controlsLabel: 'Claude Code configuration',
       controls: ready
         ? [
-            { id: 'model', label: control?.model || 'Model', title: 'Select Claude Code model', disabled: false },
+            { id: 'model', label: control?.modelLabel || 'Model', title: 'Select Claude Code model', disabled: false },
             ...(control?.hasEffort
               ? [
                   {
@@ -91,7 +91,7 @@ export function createClaudeSession(
               ? [
                   {
                     id: 'mode',
-                    label: control?.mode || 'Permissions',
+                    label: control?.modeLabel || 'Permissions',
                     title: 'Select Claude Code permission mode',
                     disabled: false,
                   },
@@ -322,6 +322,9 @@ export function createClaudeSession(
         skills: Skill[];
         models: ClaudeModel[];
         modesConfirmed: boolean;
+        model?: string;
+        effort?: string | null;
+        permissionMode?: string;
         history: (ClaudeMessage & { uuid: string })[];
         busyInput?: boolean;
       }>(
@@ -343,7 +346,7 @@ export function createClaudeSession(
         ref = identity;
         effects.identified();
       }
-      control.init(result.models, result.modesConfirmed);
+      control.init(result.models, result.modesConfirmed, result);
       control.setSkills(result.skills);
       transcript = new ClaudeTranscript();
       for (const m of result.history) {

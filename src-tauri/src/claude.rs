@@ -111,7 +111,8 @@ pub async fn write_claude(
         Some("reconnect") => string("name", 256),
         Some("mode") => matches!(
             message["value"].as_str(),
-            Some("default" | "plan" | "acceptEdits")
+            // The CLI refuses bypass unless the session launched with it enabled.
+            Some("default" | "plan" | "acceptEdits" | "auto" | "dontAsk" | "bypassPermissions")
         ),
         Some("effort") => matches!(message["value"].as_str(), Some("low" | "medium" | "high" | "xhigh" | "max")),
         Some("model") => string("value", 256),

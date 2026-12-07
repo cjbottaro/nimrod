@@ -145,6 +145,26 @@ function models(rows = []) {
     levels: supportedEffortLevels,
   }));
 }
+// get_settings is undeclared in the pinned SDK types. Return only the applied values: the full report can hold secrets.
+async function applied() {
+  try {
+    const { model, effort } = (await query.getSettings()).applied;
+    return { model, effort };
+  } catch {
+    return {};
+  }
+}
+// Omitting permissionMode lets the CLI apply the user's configured default and its own policy checks.
+// Without a configured default, keep manual approvals rather than the CLI's implicit auto mode.
+async function launchMode(api) {
+  try {
+    const { effective } = await api.resolveSettings({ cwd, settingSources: ['user'] });
+    if (effective.permissions?.defaultMode) return {};
+  } catch {
+    /* Unreadable settings never widen permissions. */
+  }
+  return { permissionMode: 'default' };
+}
 function supportsModeReadback(version) {
   const [major, minor, patch] = String(version).split('.').map(Number);
   return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 332)));
@@ -326,6 +346,7 @@ async function dispatch(r) {
         }
         history = merged;
       }
+      const permission = await launchMode(api);
       if (closed) throw new Error('Connection retired');
       query = api.query({
         prompt: prompts(),
@@ -337,7 +358,7 @@ async function dispatch(r) {
           includePartialMessages: true,
           forwardSubagentText: true,
           extraArgs: { 'replay-user-messages': null },
-          permissionMode: 'default',
+          ...permission,
           systemPrompt: {
             type: 'preset',
             preset: 'claude_code',
@@ -350,6 +371,7 @@ async function dispatch(r) {
       });
       const init = await query.initializationResult();
       busyInput = supportsBusyInput(init.claude_code_version);
+      const { model, effort } = await applied();
       // Start pumping only after the open response has been written (history baseline first).
       return {
         sessionId: identity,
@@ -357,6 +379,9 @@ async function dispatch(r) {
         history,
         skills: skills(init.commands),
         models: models(init.models),
+        model,
+        effort,
+        permissionMode: init.current_permission_mode,
         modesConfirmed: supportsModeReadback(init.claude_code_version),
         busyInput,
       };
@@ -392,13 +417,15 @@ async function dispatch(r) {
     }
     case 'models':
       return models(await query.supportedModels());
-    case 'model':
+    case 'model': {
       await query.setModel(r.value);
+      const { effort } = await applied();
       try {
-        return (await query.getContextUsage({ detail: 'summary' })).model ?? null;
+        return { model: (await query.getContextUsage({ detail: 'summary' })).model, effort };
       } catch {
-        return null;
+        return {};
       }
+    }
     case 'effort': {
       const usage = await query.getContextUsage({ detail: 'summary' });
       const model = (await query.supportedModels()).find(
@@ -407,7 +434,7 @@ async function dispatch(r) {
       if (!model?.supportedEffortLevels?.includes(r.value))
         throw new Error('The current model no longer advertises that effort level. Nothing was changed.');
       await query.applyFlagSettings({ effortLevel: r.value });
-      return;
+      return (await applied()).effort ?? null;
     }
     case 'decision':
       if (!decisions.has(r.decision)) throw new Error('Decision is no longer pending');
