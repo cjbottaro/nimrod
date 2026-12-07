@@ -15,7 +15,16 @@ export function validateSignature(details: string, identifier: string): void {
 }
 
 export function verifyMacosBundle(app: string, identifier: string): void {
-  const sdk = path.join(app, 'Contents', 'Resources', 'resources', 'copilot');
+  const resources = path.join(app, 'Contents', 'Resources', 'resources');
+  const claude = path.join(resources, 'claude');
+  const claudeModules = path.join(claude, 'node_modules', '@anthropic-ai');
+  const claudeSdk = path.join(claudeModules, 'claude-agent-sdk');
+  for (const file of [path.join(claude, 'bridge.mjs'), ...['sdk.mjs', 'package.json', 'LICENSE.md'].map(file => path.join(claudeSdk, file))]) {
+    if (!existsSync(file)) throw new Error(`Missing bundled Claude Agent SDK resource: ${file}`);
+  }
+  if (readdirSync(claudeModules).some(name => name.startsWith('claude-agent-sdk-')))
+    throw new Error('A Claude Agent SDK bundled CLI runtime must not ship');
+  const sdk = path.join(resources, 'copilot');
   for (const file of ['bridge.mjs', 'configuration.mjs', 'config-command.mjs', 'command-effects.mjs', 'permissions.mjs', 'diagnostics.mjs', 'node_modules/@microsoft/copilot-sdk/dist/client.js', 'node_modules/vscode-jsonrpc/package.json', 'node_modules/lossless-json/package.json', 'node_modules/zod/package.json', 'node_modules/koffi/package.json']) {
     if (!existsSync(path.join(sdk, file))) throw new Error(`Missing bundled Copilot SDK resource: ${file}`);
   }

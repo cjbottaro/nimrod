@@ -1,11 +1,7 @@
 # Claude Code sessions
 
 1. Install the Claude Code CLI. For the distributed SDK integration, configure API billing as described in the [Agent SDK quickstart](https://code.claude.com/docs/en/agent-sdk/quickstart), for example by setting `ANTHROPIC_API_KEY` in the environment used to launch Nimrod. Nimrod has no login flow, supplies no subscription entitlement, and does not store credentials.
-2. Install Node 18.14 or newer and the integration’s pinned TypeScript SDK in your home directory (not in the project). The CLI stays separately installed:
-
-   ```sh
-   npm install --prefix "$HOME/.local/share/nimrod/claude-sdk" --omit=optional --save-exact @anthropic-ai/claude-agent-sdk@0.3.336
-   ```
+2. Install Node 18.14 or newer. Nimrod bundles the pinned Claude Agent SDK; no separate SDK install is needed.
 
 3. If the executables are outside your desktop app’s PATH, set their locations in **Settings → Runtime**. Restart Nimrod after installing or correcting a previously unavailable runtime. Choose **New session with harness… → Claude Code** or select Claude Code as your default harness. The named and temporary creation actions also support Claude Code.
 

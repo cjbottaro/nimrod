@@ -2,7 +2,7 @@
 
 ## Claude Code SDK
 
-Claude has isolated bridge and transcript projection fixtures, plus a registered shell/composer fixture for legacy delivery rejection, Stop with a staged command, independent output and write-loss feedback. These parity fixtures were authored, not run in the remediation task. Bridge fixtures use a fake SDK, not the installed CLI. Native macOS/Linux discovery, API-backed turns, text/image steer and queue, permission/form focus, subagent replay, untouched restart and reviewed deletion on disposable sessions remain acceptance work. No live queries or user-session mutations.
+Claude has isolated bridge and transcript projection fixtures, plus a registered shell/composer fixture for legacy delivery rejection, Stop with a staged command, independent output and write-loss feedback. These parity fixtures were authored, not run in the remediation task. Bridge fixtures now model the packaged resource layout with a fake SDK beside the bridge, not the installed CLI. Packaged resource resolution and native app builds have not been verified. Native macOS/Linux discovery, API-backed turns, text/image steer and queue, permission/form focus, subagent replay, untouched restart and reviewed deletion on disposable sessions remain acceptance work. No live queries or user-session mutations.
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 

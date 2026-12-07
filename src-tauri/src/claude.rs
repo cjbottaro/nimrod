@@ -10,21 +10,31 @@ use tauri::{Manager, ipc::Channel};
 #[derive(Default)]
 pub struct ClaudeHost(pub SdkBridgeHost);
 
-fn paths(app: &tauri::AppHandle, node: Option<PathBuf>, cli: Option<PathBuf>) -> Result<(PathBuf, PathBuf), String> {
+fn paths(
+    app: &tauri::AppHandle,
+    node: Option<PathBuf>,
+    cli: Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     if !cfg!(unix) {
         return Err("Claude Code is available on Unix only".into());
     }
-    let sdk =
-        app.path().home_dir().map_err(|e| e.to_string())?.join(
-            ".local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs",
-        );
-    if !sdk.is_file() {
-        return Err("Install the Claude Agent SDK in Nimrod's SDK directory".into());
+    let directory = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/claude")
+    } else {
+        app.path()
+            .resource_dir()
+            .map_err(|e| e.to_string())?
+            .join("resources/claude")
+    };
+    let bridge = directory.join("bridge.mjs");
+    let sdk = directory.join("node_modules/@anthropic-ai/claude-agent-sdk");
+    if !bridge.is_file() || !sdk.join("sdk.mjs").is_file() {
+        return Err("Nimrod's bundled Claude Agent SDK resources are missing".into());
     }
-    let meta = std::fs::read(sdk.with_file_name("package.json")).ok()
+    let meta = std::fs::read(sdk.join("package.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     if meta.as_ref().and_then(|v| v["version"].as_str()) != Some("0.3.336") {
-        return Err("Install Claude Agent SDK 0.3.336".into());
+        return Err("Unexpected bundled Claude Agent SDK version".into());
     }
     let node = node
         .or_else(|| crate::find_program("node"))
@@ -32,7 +42,11 @@ fn paths(app: &tauri::AppHandle, node: Option<PathBuf>, cli: Option<PathBuf>) ->
     let cli = cli.filter(|p| p != std::path::Path::new("claude")).or_else(|| crate::find_program("claude"))
         .or_else(|| which::which(app.path().home_dir().ok()?.join(".local/bin/claude")).ok())
         .ok_or("Claude Code was not found")?;
-    Ok((crate::executable(&node)?, crate::executable(&cli)?))
+    Ok((
+        crate::executable(&node)?,
+        crate::executable(&cli)?,
+        bridge,
+    ))
 }
 #[tauri::command]
 pub fn claude_runtime_available(app: tauri::AppHandle, node: Option<PathBuf>, cli: Option<PathBuf>) -> bool {
@@ -50,15 +64,7 @@ pub async fn start_claude(
     token: String,
     on_event: Channel<Packet>,
 ) -> Result<PathBuf, String> {
-    let (node, cli) = paths(&app, node, cli)?;
-    let bridge = if cfg!(debug_assertions) {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../claude/bridge.mjs")
-    } else {
-        app.path()
-            .resource_dir()
-            .map_err(|e| e.to_string())?
-            .join("resources/claude/bridge.mjs")
-    };
+    let (node, cli, bridge) = paths(&app, node, cli)?;
     launch_bridge(
         &app, &window, &host.0, cwd, generation, node, cli, bridge, token, on_event,
     )

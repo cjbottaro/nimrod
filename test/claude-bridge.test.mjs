@@ -1,19 +1,22 @@
 // Real bridge framing, fake SDK, isolated HOME; never consult user CLI state.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const bridge = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
+const bridgeSource = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
 const sessionId = '00000000-0000-4000-8000-000000000001';
 async function fixture(t, busyInput = false, querySource) {
   const home = await mkdtemp(join(tmpdir(), 'nimrod-claude-'));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const dir = join(home, '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
+  const resources = join(home, 'resources/claude');
+  const bridge = join(resources, 'bridge.mjs');
+  const dir = join(resources, 'node_modules/@anthropic-ai/claude-agent-sdk');
   await mkdir(dir, { recursive: true });
+  await copyFile(bridgeSource, bridge);
   await writeFile(join(dir, 'package.json'), '{"version":"0.3.336"}');
   await writeFile(
     join(dir, 'sdk.mjs'),

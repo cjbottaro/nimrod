@@ -1,6 +1,18 @@
 # Claude Code via the Agent SDK
 
-`src/claude/integration.ts` registers saved/named/temporary creation. `claude/bridge.mjs` loads the pinned SDK from the user's install prefix and runs the unmodified installed CLI. No ACP translation, token extraction, auth-variable overrides, proprietary binary distribution, fallback session or automatic prompt replay. [User guide](../../../../docs/claude-code.md) owns installation and visible scope.
+`src/claude/integration.ts` registers saved/named/temporary creation. `claude/bridge.mjs` loads the pinned SDK staged beside it by the build and runs the unmodified installed CLI. No ACP translation, token extraction, auth-variable overrides, proprietary binary distribution, fallback session or automatic prompt replay. [User guide](../../../../docs/claude-code.md) owns installation and visible scope.
+
+The [SDK packaging policy](build-cache.md#harness-sdk-packaging) applies. The pinned
+[upstream README](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.336/README.md)
+documents bundling and notes that the root entry inlines its peers.
+`scripts/prepare-claude.mjs` stages the package's JS and metadata, not its optional
+native runtime packages. The bridge and native discovery use the same
+resource-relative package in development and packaged apps.
+
+**Public redistribution blocker:** the [pinned license notice](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.336/LICENSE.md)
+is all-rights-reserved and points to Anthropic's legal agreements. The bundling
+example is technical guidance, not an express redistribution grant. Confirm
+permission covering this artifact before any public release containing the SDK.
 
 ## Capability matrix
 
@@ -8,7 +20,7 @@ Evidence: [pinned SDK 0.3.336 declarations](https://unpkg.com/@anthropic-ai/clau
 
 | Visible behavior / port | Native path | Disposition / limit | Consumer / fixture |
 | --- | --- | --- | --- |
-| Registration / packaging / keys | Bundled resource + installed CLI, shared action IDs | Implemented on Unix; Windows unsupported | Creation/default picker, Status area, palette |
+| Registration / packaging / keys | Bundled bridge and JS SDK + installed CLI, shared action IDs | Implemented on Unix; Windows unsupported | Creation/default picker, Status area, palette |
 | Product name / auth | CLI owns auth; [SDK distribution guidance](https://code.claude.com/docs/en/agent-sdk/overview) | Distributed setup documents API billing, no subscription entitlement. Product label change deferred. | Installation guide / registration |
 | Discovery / settings | SDK package pin at discovery and launch; CLI and Node overrides | Implemented; Node ≥18.14 checked in bridge (not executed during discovery) | Runtime settings → native launch |
 | Project init / disposal | Window generation, canonical cwd and process group | Implemented; no external-writer fence | Connection coordinator / Close / shutdown |

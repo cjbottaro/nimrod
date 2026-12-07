@@ -5,6 +5,7 @@ target/
 /src-tauri/gen/
 /src-tauri/resources/plugin-compiler/
 /src-tauri/resources/copilot/
+/src-tauri/resources/claude/
 *.tsbuildinfo
 .vite/
 

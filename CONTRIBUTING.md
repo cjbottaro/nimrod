@@ -18,6 +18,8 @@ app to run. Setup does not build or launch the app or install system packages.
 Re-running setup recreates `node_modules`; use `mise exec -- npm ci` alone for
 dependency updates in task worktrees so the installed launcher stays on the
 primary checkout. `mise run build` and `mise run dev` do not run setup implicitly.
+`npm ci` installs the pinned Claude and Copilot SDKs; the build stages them as
+app resources. Install the corresponding harness CLIs separately.
 
 macOS needs Xcode Command Line Tools. See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux or possible Windows development. Keep the JS/Rust Tauri packages on compatible major/minor versions and update both lockfiles deliberately.
 

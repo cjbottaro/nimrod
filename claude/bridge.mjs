@@ -1,20 +1,17 @@
 // An idle bridge may inspect the SDK catalog. Only `open` creates a CLI query.
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 const [, , cli, cwd] = process.argv;
-const sdkDir = join(homedir(), '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
+const sdkDir = new URL('./node_modules/@anthropic-ai/claude-agent-sdk/', import.meta.url);
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
 const sdk = (async () => {
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (major < 18 || (major === 18 && minor < 14))
     throw new Error('Install Node 18.14 or newer for the Claude Agent SDK');
-  if (JSON.parse(await readFile(join(sdkDir, 'package.json'), 'utf8')).version !== '0.3.336')
-    throw new Error('Install Claude Agent SDK version 0.3.336');
-  return import(pathToFileURL(join(sdkDir, 'sdk.mjs')));
+  if (JSON.parse(await readFile(new URL('package.json', sdkDir), 'utf8')).version !== '0.3.336')
+    throw new Error('Unexpected bundled Claude Agent SDK version');
+  return import(new URL('sdk.mjs', sdkDir));
 })();
 void sdk.catch(() => {}); // reported by the requesting operation
 let query,

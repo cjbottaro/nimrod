@@ -15,6 +15,26 @@ No SDK build/staging/signature verification occurred in this task. See
 
 Explicitly requested builds use checkout-local targets and publish verified whole artifacts to the primary CLI destination; no automatic packaging, branch changes or app launch. Compiler-cache reuse must never depend on shared target directories.
 
+## Harness SDK packaging
+
+Treat the SDK and CLI as separate artifacts. Pin the SDK and runtime dependencies
+in the checkout lockfile and stage them through the normal build on each supported
+platform. A clean setup must not need a second npm command or a home-directory SDK
+install; a packaged app must resolve the same SDK from its own resources, without
+a checkout, package-manager invocation, startup download or global SDK. Keep the
+user-installed CLI and its authentication unless an explicitly approved harness
+contract says otherwise. Exclude optional vendor CLI binaries from the shipped
+artifact, and cover required and excluded files in artifact verification.
+
+Check redistribution terms for the exact packaged SDK/dependencies, preserve
+their notices, and record evidence in the harness reference. An upstream
+installation or bundling example alone is not a license grant. If terms or
+platform constraints prevent the standard path, document the exact constraint
+and get agreement on the alternative before calling the integration complete.
+Unresolved redistribution rights block public release of affected artifacts,
+not local source integration. See [Claude SDK](claude-sdk.md) and
+[Copilot SDK](copilot-sdk.md) for their concrete packaging.
+
 ## Code map and invariants
 
 - `mise run setup` sequentially installs the pinned toolchain (`mise install`),

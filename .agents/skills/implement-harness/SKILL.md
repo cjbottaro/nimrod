@@ -14,6 +14,8 @@ Start from the harness named by the user. `/implement-harness <harness>` is the 
 3. Identify supported releases, installation/authentication, and candidate public interfaces (ACP, SDK, app-server, CLI, etc.). Compare them against the inventory before choosing. Prefer the route with the best supported coverage and clean ownership; combine narrow, officially supported surfaces when justified (for example, a dedicated CLI catalog or exact-ID cleaner). Do not infer an SDK limitation from an ACP omission, a sample, a different integration, or an older version. Do not use private storage scraping, undocumented wire calls, or UI automation to manufacture parity.
 4. Inspect exact-version schemas, methods, events and docs; compare local implementation or installed runtime metadata when available. Record version gates, negotiation, delivery semantics and missing or ambiguous evidence. Runtime absence or lack of permission to do a live check is a **verification gap**, not proof of upstream absence.
 
+5. Establish the [SDK packaging contract](../features/references/build-cache.md#harness-sdk-packaging) before implementing: separate user-installed executables/auth from SDK dependencies, pin and stage the SDK through normal setup/build, inspect exact-version redistribution terms, and document any proposed exception up front. Use Copilot as the baseline for SDK-based harnesses, not as precedent to ship a vendor CLI.
+
 ## Build the parity inventory
 
 Use the current source and feature index as the source of truth; the following are prompts, not a fixed ceiling. Split each group into independently verifiable rows. Compare with the strongest established Nimrod integration **for that behavior**, not just the one that uses the same transport.
@@ -40,6 +42,8 @@ An honest absent/unsupported value is valid only for a contract that permits it 
 - Write user-facing behavior and material limits in the harness's guide; update discovery links and changelog as needed. Store executed results and pending native/platform acceptance in [verification](../features/references/verification.md), not as claims in the feature matrix.
 
 ## Completion gate
+
+For an SDK-backed harness, account for clean checkout setup, packaged resource resolution independent of user-installed SDKs, covered platform paths, and artifact checks for required files and excluded vendor CLIs. Record missing build/native evidence without performing unauthorized builds, and surface unresolved redistribution rights as release blockers.
 
 Do not send a “done” handoff while a supported row is missing, a required consumer is unconnected, a placeholder remains, or requested verification has fixable failures. Keep implementing and resolving gaps in the same run. Ask only when a real external blocker needs a decision, access or authorization; continue all independent work first.
 

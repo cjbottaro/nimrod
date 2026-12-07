@@ -161,6 +161,8 @@ fn main() {
         "copilot/permissions.mjs",
         "copilot/diagnostics.mjs",
         "scripts/prepare-copilot.mjs",
+        "claude/bridge.mjs",
+        "scripts/prepare-claude.mjs",
         "package-lock.json",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
@@ -181,6 +183,15 @@ fn main() {
     assert!(
         status.success(),
         "Could not stage the pinned Copilot SDK (run npm ci)"
+    );
+    let status = std::process::Command::new("node")
+        .arg(root.join("scripts/prepare-claude.mjs"))
+        .current_dir(&root)
+        .status()
+        .expect("Node is required to stage the bundled Claude Agent SDK");
+    assert!(
+        status.success(),
+        "Could not stage the pinned Claude Agent SDK (run npm ci)"
     );
     source_identity(&PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").unwrap(),

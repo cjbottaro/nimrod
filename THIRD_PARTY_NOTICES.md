@@ -58,6 +58,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Anthropic Claude Agent SDK
+
+Nimrod stages `@anthropic-ai/claude-agent-sdk` 0.3.336 for local builds, without its
+optional Claude Code executables. The SDK retains its upstream `LICENSE.md`;
+it is not licensed under Nimrod's AGPL.
+
+- Package: https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.336
+- License notice: https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.336/LICENSE.md
+
 ## Lucide Settings icon
 
 The Project bar uses the classic Lucide `settings` SVG from version 0.468.0,
