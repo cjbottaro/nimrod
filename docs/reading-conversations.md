@@ -46,7 +46,7 @@ Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-over
 
 ### Images viewed by Codex and Antigravity
 
-Recognized image tool results show a thumbnail. Click it to fit the image in a preview dialog; select **100%** to inspect it at its original dimensions. Expand the tool card for raw details.
+Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the image in a preview dialog; select **100%** to inspect it at its original dimensions. Expand the tool card for raw details.
 
 Nimrod loads the file from the harness-reported local path, including files outside the project. It does not fetch URLs or store the image in history. Reopening a conversation shows the file as it exists when the preview loads, not necessarily what the agent saw. Missing, unreadable, unsupported or oversized files show **Image unavailable**.
 

@@ -6,7 +6,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Codex and Antigravity image-view tool cards show a local thumbnail and open a larger preview with a 100% view.
+- Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row and open a larger preview with a 100% view.
 
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.
 - **Claude Code** uses the official Agent SDK with your installed CLI for saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect and elicitation, model and supported effort/permission controls, subagent transcripts, edit patches, usage reports and advertised custom skills. Settings accepts a Claude CLI path override.

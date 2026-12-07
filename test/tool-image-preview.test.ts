@@ -34,6 +34,9 @@ test('keeps one preview per path and retains exact raw details on read failure o
   const details = renderToolCard(doc, data, createToolDetails(doc, new Map(), 'image'), plugin);
   doc.body.append(details);
   const thumb = details.querySelector('.tool-image-thumbnail')!;
+  const summary = details.querySelector('summary')!;
+  assert.equal(thumb.parentElement, summary);
+  assert.ok(thumb.previousElementSibling?.classList.contains('tool-card-summary'));
   await Promise.resolve();
   assert.match(thumb.textContent!, /Image unavailable/);
   assert.equal(details.querySelector('.tool-raw-output pre')?.textContent, data.resultOutput);
@@ -43,4 +46,30 @@ test('keeps one preview per path and retains exact raw details on read failure o
   assert.deepEqual(reads, [codex.path]);
   disposeToolCard(details);
   assert.equal(details.querySelector('.tool-image-thumbnail'), null);
+  assert.ok(!summary.classList.contains('tool-image-summary'));
+});
+
+test('thumbnail sizing uses the tighter axis and does not upscale small images', async () => {
+  const { window } = new JSDOM();
+  const doc = window.document;
+  const plugin = definePresentationPlugin<ToolCardData>({ id: 'fixture.sizing', supports: () => true, mount(context) {
+    const preview = toolImagePreview(context, async () => new Blob(['fixture']));
+    return { update: data => preview.update(codexImagePath(data)) ?? rawToolPresentation(data), dispose: preview.dispose };
+  } });
+  for (const [naturalWidth, naturalHeight, width] of [[440, 80, 220], [400, 800, 72], [40, 30, 40]]) {
+    const data: ToolCardData = { toolStatus: 'result', native: codex };
+    const details = renderToolCard(doc, data, createToolDetails(doc, new Map(), 'image'), plugin);
+    doc.body.append(details);
+    await Promise.resolve();
+    const thumbnail = details.querySelector<HTMLButtonElement>('.tool-image-thumbnail button')!;
+    const image = thumbnail.querySelector('img')!;
+    Object.defineProperties(image, { naturalWidth: { value: naturalWidth }, naturalHeight: { value: naturalHeight } });
+    assert.equal(thumbnail.hidden, true);
+    image.dispatchEvent(new window.Event('load'));
+    assert.equal(thumbnail.hidden, false);
+    assert.equal(thumbnail.style.width, `${width}px`);
+    assert.equal(details.open, false);
+    disposeToolCard(details);
+    details.remove();
+  }
 });
