@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attachmentArray, referencedAttachments, validateImageBlob, validateImageContents, validateAttachments, MAX_IMAGE_BYTES, type ImageAttachment } from '../src/image-attachments';
+import { DEFAULT_IMAGE_INPUT, pastedImageBudget } from '../src/session-message-input';
+import { attachmentArray, fitPastedImage, referencedAttachments, validateImageBlob, validateImageContents, validateAttachments, MAX_IMAGE_BYTES, type ImageAttachment } from '../src/image-attachments';
 import { clearDraft, initialComposerState } from '../src/pi/composer-state';
 import { persistWebviewState, restoreComposerState } from '../src/pi/webview-state';
 import { SteeringTranscript } from '../src/pi/steering-transcript';
@@ -15,6 +16,18 @@ test('image validation bounds formats, encoding, count and total bytes', () => {
   assert.throws(() => validateImageBlob(new Blob([new Uint8Array(MAX_IMAGE_BYTES + 1)], { type: 'image/png' })));
   assert.throws(() => validateAttachments(Array(3).fill({ ...image('large'), size: MAX_IMAGE_BYTES })));
   assert.deepEqual(attachmentArray([{ ...image('bad'), id: '../file' }]), []);
+});
+
+test('paste uses the remaining bounded draft budget and keeps fitting bytes intact', async () => {
+  const capabilities = { images: { ...DEFAULT_IMAGE_INPUT, maxImageBytes: 100, maxTotalBytes: 120, maxImages: 2 } };
+  const existing = [{ mimeType: 'image/png', size: 80 }];
+  assert.equal(pastedImageBudget('image/jpeg', existing, capabilities), 40);
+  assert.throws(() => pastedImageBudget('image/jpeg', [...existing, ...existing], capabilities), /Attach at most 2/);
+  assert.throws(() => pastedImageBudget('image/svg+xml', [], capabilities), /format/);
+  const blob = new Blob(['animation'], { type: 'image/gif' });
+  assert.equal(await fitPastedImage(blob, 10), blob);
+  await assert.rejects(fitPastedImage(blob, 1), /without losing animation/);
+  await assert.rejects(fitPastedImage(blob, 0), /No image space remains/);
 });
 
 test('image-only sends clear editable attachments without changing a captured payload', () => {

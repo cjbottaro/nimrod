@@ -173,6 +173,21 @@ test('Antigravity steering has independent receipts, and superseded completion c
   assert.deepEqual(f.published.filter(m => m.type === 'submissionReceipt').map(m => m.id), ['a', 'b']);
 });
 
+test('working Antigravity still advertises image drafts but rejects image steering before creating a user turn', async () => {
+  const f = await fixture(undefined, true, true);
+  const turn = f.session.messageInput.submit({ id: 'start', text: 'Start', mode: 'normal' });
+  const image = { type: 'image' as const, data: 'Zg==', mimeType: 'image/png' };
+  assert.ok(f.session.messageInput.capabilities().images);
+  assert.equal(f.session.messageInput.capabilities().imageSteering, false);
+  for (const mode of ['steer', 'normal'] as const) {
+    await f.session.messageInput.submit({ id: mode, text: 'Caption', images: [image], mode });
+    assert.ok(f.published.some(m => m.type === 'submissionReceipt' && m.id === mode && m.outcome === 'rejected'));
+  }
+  assert.equal(f.sent.filter(p => p.method === 'session/prompt').length, 1);
+  assert.equal(f.session.state.messages.length, 1);
+  f.reply('session/prompt', { stopReason: 'end_turn' }); await turn;
+});
+
 test('image-only input is negotiated, projected and sent once; an exact image echo is not duplicated', async () => {
   const f = await fixture(undefined, false, true), image = { type: 'image' as const, data: 'Zg==', mimeType: 'image/png' };
   const msg = { text: '', id: 'picture', images: [image], mode: 'normal' as const };

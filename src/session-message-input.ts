@@ -15,6 +15,8 @@ export interface MessageInputCapabilities {
   /** Absent means unsupported, not an instruction to send text without the images. */
   readonly images?: ImageInputLimits;
   readonly imageUnavailableReason?: string;
+  /** False allows drafting images but disallows sending them into an active turn. */
+  readonly imageSteering?: boolean;
 }
 export interface OutgoingMessage {
   id: string;
@@ -41,6 +43,14 @@ export function validateImageSelection(images: readonly { mimeType: string; size
   if (images.some(image => image.size > Math.min(MAX_IMAGE_BYTES, limits.maxImageBytes))) throw new Error('An attached image exceeds this session’s image size limit.');
   if (images.reduce((sum, image) => sum + image.size, 0) > Math.min(MAX_PROMPT_IMAGE_BYTES, limits.maxTotalBytes)) throw new Error('Attached images exceed this session’s total image size limit.');
 }
+/** Validate format/count before decoding and reserve only the new attachment's share. */
+export function pastedImageBudget(mimeType: string, attached: readonly { mimeType: string; size: number }[], capabilities: MessageInputCapabilities): number {
+  validateImageSelection([...attached, { mimeType, size: 0 }], capabilities);
+  const limits = capabilities.images!;
+  return Math.min(MAX_IMAGE_BYTES, limits.maxImageBytes,
+    Math.min(MAX_PROMPT_IMAGE_BYTES, limits.maxTotalBytes) - attached.reduce((sum, image) => sum + image.size, 0));
+}
+
 export function validateMessageImages(value: unknown, capabilities: MessageInputCapabilities): ImageContent[] {
   const images = validateImageContents(value);
   validateImageSelection(images.map(image => ({ mimeType: image.mimeType,

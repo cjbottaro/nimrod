@@ -237,8 +237,9 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
       }
       row.node.replaceChildren(icon, text, actions);
     }
-    if (strip.hidden !== !notices.length) changed = true;
-    strip.hidden = !notices.length;
+    const hidden = !active || !notices.length;
+    if (strip.hidden !== hidden) changed = true;
+    strip.hidden = hidden;
     const signature = active ? JSON.stringify(notices.map(notice => [notice.id, notice.operation, notice.message])) : '';
     if (signature !== announced) { announced = signature; announcement.textContent = active ? notices.map(notice => hasOperationContext(notice) ? `${notice.operation}. ${notice.message}` : notice.message).join(' ') : ''; }
     position(); if (changed) scheduleMeasure(); restoreFocus(wasInStrip);

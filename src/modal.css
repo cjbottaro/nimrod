@@ -1,6 +1,6 @@
 /* Shared shell for every ordinary modal, including Pi's editor overlay.
  * Content selectors must not redefine shell geometry or surface styling.
- * Settings is the explicit full-window exception (in theme.css).
+ * The image viewer uses a viewport-fit variant; Settings lives in theme.css.
  */
 :root {
   --modal-width:620px;
@@ -44,6 +44,11 @@
   color:var(--vscode-foreground);
   box-shadow:var(--modal-shadow);
   overflow:auto;
+}
+/* Media needs the viewport, not the standard dialogue reading width. */
+dialog.tool-image-dialog {
+  --modal-top:8px; --modal-width:calc(100% - 16px); --modal-max-height:calc(100dvh - 16px); --modal-padding:4px;
+  height:var(--modal-max-height); overflow:hidden;
 }
 .nimrod-modal :is(input, textarea, select) { background:var(--modal-field-surface); color:var(--vscode-input-foreground); }
 .nimrod-modal::backdrop, .modal-overlay::before { background:var(--nimrod-modal-backdrop, var(--modal-backdrop)); }

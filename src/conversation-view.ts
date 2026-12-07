@@ -7,9 +7,11 @@ import { commandSuggestions } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
+import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
+import { imageLinkKind, isStandaloneImageLink } from './image-link';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
 import { renderPrimaryAction, resizeComposer } from "./pi/composer-dom";
-import { installComposerHints } from "./composer-hints";
+import { installComposerHints, newlineHint } from "./composer-hints";
 import { codeBlockSource, createSafeMarkdownRenderer, isSafeLink } from "./pi/safe-markdown";
 import { showCopyResult, setCodeIcon } from './pi/code-actions';
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
@@ -23,8 +25,8 @@ import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "
 import { isEmptyAssistantMessage, transcriptRolePresentation } from "./pi/transcript-presentation";
 import { SteeringTranscript } from "./pi/steering-transcript";
 import { renderOperationCard } from './operation-card';
-import { clipboardImages, imageContent, validImageContent, validateAttachments } from './image-attachments';
-import { validateImageSelection, validateMessageImages } from './session-message-input';
+import { clipboardImages, fitPastedImage, imageContent, validImageContent, validateAttachments } from './image-attachments';
+import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 import { renderParallelToolCard } from "./pi/tool-progress";
 import { customizationUserText } from './customization-message';
 
@@ -87,7 +89,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   let receivedRevision: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
-  const pendingDiagrams = new Map<HTMLElement, () => void>();
+  const pendingMediaLayout = new Map<HTMLElement, () => void>();
+  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>>();
   let lastCommands: unknown;
   let presentationEpoch = 0;
   const outputFrames = new Set<number>();
@@ -158,7 +161,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   function dispose(): void {
     disposed = true;
     cancelPresentationFrames();
-    pendingState = undefined; pendingRows.clear(); pendingDiagrams.clear();
+    pendingState = undefined; pendingRows.clear(); pendingMediaLayout.clear();
     suspendedOutputPositions = undefined;
     typographyOutputs.clear();
     if (composerResizeFrame !== undefined) window.cancelAnimationFrame(composerResizeFrame);
@@ -300,7 +303,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       preparing: preparing > 0,
       sessionUnavailable: displayedState.sessionUnavailable === true,
     });
-    keyboardHints.render(presentation.hint);
+    const waitingWithImages = mainBusy && !inputLocked && !deletionLocked && !displayedState.sessionUnavailable
+      && composer.attachments?.length && host.messageInput.capabilities().imageSteering === false;
+    keyboardHints.render(waitingWithImages
+      ? [{ text: 'Send images when idle' }, { text: 'Stop to cancel' }, newlineHint]
+      : presentation.hint);
     if (mainBusy || inputLocked) { send.title = presentation.stopLabel; send.setAttribute('aria-label', send.title); }
     if (host.reportNotice) {
       submissionNotice.hidden = true; submissionNotice.replaceChildren();
@@ -333,15 +340,69 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
-    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true });
-    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, (block, change) => {
-      if (disposed || !block.isConnected) return;
-      if (!active) { pendingDiagrams.set(block, change); return; }
-      const follow = transcriptScroll.capture();
-      change();
-      transcriptScroll.request(follow); transcriptScroll.resize();
-    });
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markImageLinks: true });
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
+    const retained = previous && assistantPreviews.get(previous);
+    const previews = new Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>();
+    const occurrences = new Map<string, number>();
+    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-image-link][href]')) {
+      const href = link.getAttribute('href')!;
+      const kind = imageLinkKind(href);
+      if (!kind) continue;
+      const standalone = kind === 'local' && isStandaloneImageLink(link);
+      const artifact = kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
+      const name = artifact?.name || link.textContent?.trim() || 'linked image';
+      const count = (occurrences.get(href) ?? 0) + 1;
+      occurrences.set(href, count);
+      const key = JSON.stringify([href, count, artifact?.key, standalone]);
+      const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
+      const preview = retained?.get(key) ?? (kind === 'remote'
+        ? createRemoteImagePreview(document, name, load, listenImagePreview)
+        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview,
+          standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
+      if (standalone) {
+        preview.node.classList.add('image-link-standalone');
+        const item = link.closest('li');
+        const list = item?.parentElement;
+        if (list?.tagName === 'UL' && list.parentElement === root && list.childElementCount === 1)
+          list.classList.add('image-link-only-list');
+      }
+      retained?.delete(key);
+      previews.set(key, preview);
+      const focused = document.activeElement;
+      link.after(preview.node);
+      if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
+        if (active && !disposed && focused.isConnected && document.activeElement === document.body)
+          focused.focus({ preventScroll: true });
+      });
+    }
+    if (previous) disposeAssistantPreviews(previous);
+    if (previews.size) assistantPreviews.set(root, previews);
     return root;
+  }
+
+  function listenImagePreview(button: HTMLButtonElement, click: (event: Event) => void): () => void {
+    const handler = (event: Event) => { if (active && !disposed && !document.querySelector('dialog[open]')) click(event); };
+    button.addEventListener('click', handler);
+    return () => button.removeEventListener('click', handler);
+  }
+
+  function mutateMediaLayout(block: HTMLElement, change: () => void): void {
+    if (disposed || !block.isConnected) return;
+    if (!active) { pendingMediaLayout.set(block, change); return; }
+    const follow = transcriptScroll.capture();
+    change();
+    transcriptScroll.request(follow); transcriptScroll.resize();
+  }
+
+  function disposeAssistantPreviews(block: HTMLElement): void {
+    const previews = assistantPreviews.get(block);
+    if (!previews) return;
+    assistantPreviews.delete(block);
+    for (const preview of previews.values()) {
+      pendingMediaLayout.delete(preview.node);
+      preview.dispose();
+    }
   }
 
   function cardDomHost(): import('./pi/dom-card-renderer').CardDomHost {
@@ -534,6 +595,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
+    for (const block of node.children) if (block instanceof HTMLElement) disposeAssistantPreviews(block);
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.reasoning-card')) disposeReasoningCard(card);
     for (const card of node.querySelectorAll<HTMLDetailsElement>('.parallel-tool-card')) disposeParallelCard(card);
   }
@@ -593,13 +655,17 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         : safeText(block.type) === "thinking" && previous instanceof HTMLDetailsElement && typeof block.thinking === "string" && block.thinking.trim()
           ? (updateReasoningCard(previous, block.thinking, renderMarkdown, block.thinkingComplete === false), previous)
           : renderBlock(block, safeText(message.key), index, safeText(message.role), previous);
-      if (previous && previous !== blockNode && previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
+      if (previous && previous !== blockNode) {
+        if (previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
+        disposeAssistantPreviews(previous);
+      }
       reconcileContentBlock(node, previous, blockNode, blockChildren()[visibleIndex]);
       if (blockNode) visibleIndex++;
       existing.delete(key);
     });
     for (const stale of existing.values()) {
       if (stale.classList.contains('reasoning-card')) disposeReasoningCard(stale as HTMLDetailsElement);
+      disposeAssistantPreviews(stale);
       stale.remove();
     }
     return true;
@@ -1004,8 +1070,14 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     dispatchPrompt({ id, text, mode: prepared.mode });
   }
 
+  function blocksImageDelivery(mode: SubmissionMode, busy: boolean | undefined): boolean {
+    return mode !== 'followUp' && (mode === 'steer' || busy === true)
+      && host.messageInput.capabilities().imageSteering === false;
+  }
+
   function submit(mode: SubmissionMode = "normal"): void {
     if (deletionLocked || preparing) return;
+    if (composer.attachments?.length && blocksImageDelivery(mode, (pendingState || displayedState).busy)) return;
     const text = composer.draft.trim();
     if (composer.attachments?.length && text.startsWith('/')) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
     try { validateImageSelection(composer.attachments ?? [], host.messageInput.capabilities()); }
@@ -1050,6 +1122,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           if (disposed || generation !== composerGeneration) return;
           const state = pendingState || displayedState;
           if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
+          if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
           validateMessageImages(images, host.messageInput.capabilities());
           steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
           dispatchPrompt({ id, text: submittedText, mode, images });
@@ -1081,6 +1154,10 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const node = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-control-id]') : undefined;
     if (node && !node.disabled && active && !disposed) post('selectControl', { id: node.dataset.controlId });
   }, { signal: listeners.signal });
+  function reportImagePasteError(message: string): void {
+    if (host.reportNotice) host.reportNotice({ id: `paste-image:${++errorNoticeSequence}`, operation: 'Paste image', message });
+    else updateComposer({ ...composer, lastError: message });
+  }
   prompt.addEventListener('paste', event => {
     if (!active || disposed || prompt.readOnly || document.querySelector('dialog[open]')) return;
     const files = clipboardImages(event.clipboardData);
@@ -1089,7 +1166,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (!capabilities.images && files.length) {
       event.preventDefault();
       if (text) { prompt.setRangeText(text, prompt.selectionStart, prompt.selectionEnd, 'end'); updateComposer(updateDraft(composer, prompt.value)); }
-      updateComposer({ ...composer, lastError: capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.' });
+      reportImagePasteError(capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.');
       return;
     }
     if (!files.length && (text || event.clipboardData?.types.includes('text/html') || event.clipboardData?.files.length)) return;
@@ -1107,15 +1184,21 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         if (!blobs.length) { const blob = await host.attachments.readClipboard?.(); if (blob) blobs.push({ blob, name: 'Pasted image' }); }
         for (const { blob, name } of blobs) {
           if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
-          validateImageSelection([...(composer.attachments ?? []), { mimeType: blob.type, size: blob.size }], host.messageInput.capabilities());
-          const image = await host.attachments.put(blob, name);
+          const imageCapabilities = host.messageInput.capabilities();
+          const budget = pastedImageBudget(blob.type, composer.attachments ?? [], imageCapabilities);
+          const fitted = await fitPastedImage(blob, budget, imageCapabilities.images?.mimeTypes.includes('image/png'));
+          if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
+          validateImageSelection([...(composer.attachments ?? []), { mimeType: fitted.type, size: fitted.size }], host.messageInput.capabilities());
+          const image = await host.attachments.put(fitted, name);
           if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
           const attachments = [...(composer.attachments ?? []), image]; validateAttachments(attachments);
           validateImageSelection(attachments, host.messageInput.capabilities());
           updateComposer({ ...composer, attachments, lastError: undefined });
         }
-      } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
-      finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); transcriptScroll.resize(); } }
+      } catch (error) {
+        if (!disposed && generation === composerGeneration && !deletionLocked && !prompt.readOnly)
+          reportImagePasteError(error instanceof Error ? error.message : String(error));
+      } finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); transcriptScroll.resize(); } }
     })();
   }, { signal: listeners.signal });
   prompt.addEventListener("input", () => {
@@ -1129,7 +1212,9 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (id) updateComposer(restoreRecoveredQueueItem(composer, id));
   });
   prompt.addEventListener("keydown", (event) => {
-    const mode = host.interaction.keyboardMode(event, displayedState.busy === true);
+    const state = composer.attachments?.length && host.messageInput.capabilities().imageSteering === false
+      ? pendingState || displayedState : displayedState;
+    const mode = host.interaction.keyboardMode(event, state.busy === true);
     if (!mode) return;
     event.preventDefault();
     submit(mode);
@@ -1193,7 +1278,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingDiagrams.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
+      pendingRows.clear(); pendingMediaLayout.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
       suspendedOutputPositions = undefined;
       composerGeneration++; preparing = 0; attachmentSignature = '';
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
@@ -1246,7 +1331,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {
-      steeringTranscript.reconcile(data.id, data.key);
+      steeringTranscript.reconcile(data.id, data.key, data.exact === true);
       // The following ordered snapshot supplies the authoritative content/position.
     }
     if (data.type === "submissionReceipt" && typeof data.id === "string" && (data.outcome === "accepted" || data.outcome === "rejected" || data.outcome === "cancelled" || data.outcome === "unknown")) {
@@ -1330,8 +1415,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           if (card?.isConnected) restoreStreamingOutput(card, position);
         }
         flushRender();
-        for (const [block, change] of pendingDiagrams) if (block.isConnected) change();
-        pendingDiagrams.clear();
+        for (const [block, change] of pendingMediaLayout) if (block.isConnected) change();
+        pendingMediaLayout.clear();
         suspendedOutputPositions = undefined;
         transcriptScroll.setActive(true);
         toolDisclosure.setActive(true);

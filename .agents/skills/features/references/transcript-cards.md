@@ -27,6 +27,52 @@ One mounted card per invocation survives placement/lifecycle updates, preserving
 
 Each Pi built-in selects its own metadata-matched mounted plugin; [card plugins](card-plugins.md#built-in-tool-dogfooding) owns the IDs, matching and implementation map. Read summaries can show requested line ranges, and write bodies show literal input-backed **Requested content** alongside Pi output, not a claim of successful execution. File/search/list output remains literal. The shared generic fallback/override remains available for unknown/custom tools.
 
+## Assistant image references
+
+Antigravity can deliver generated images as ordinary Markdown links. The Lightning Skill Concept Art capture recorded text-only `agent_message_chunk` fragments assembling a `file://` JPG link under `~/.gemini/antigravity-cli/brain/<session UUID>/`; the completed `invoke_subagent` update had no output identifying that image. Do not infer a generated image from the tool name or prompt. Codex generation is out of scope until its result shape is observed.
+
+Across harnesses, the assistant Markdown renderer recognizes genuine sanitized link tokens with supported raster filename extensions (not raw HTML or Markdown image embeds). A local link is standalone only if it is the sole non-whitespace child of a paragraph or list item; if the paragraph is inside a list item, it must also be the item's only content. Standalone links show a preview (up to 560 × 360 CSS pixels); when it decodes, the original link is hidden unless focused, and a single top-level unordered bullet loses its marker and indent. Ordered and multi-item lists retain their structure. Other local links retain the text and add an inline thumbnail (up to 128 × 80 CSS pixels). Neither preview upscales a small image or changes the Markdown source. The native resolver checks lexical and canonical project containment. A concrete harness may supply its own artifact resolver; Antigravity requires its current session's artifact directory and native home/session containment. Missing, invalid, oversized and undecodable local images leave just the original link.
+
+Remote image links get a Preview button. Only activation opens the shared viewer and starts a native fetch, using a separate concurrency limit and deadline. Requests use HTTP(S) default ports, no credentials, cookies, referrer, proxy or redirects; public DNS answers are checked and pinned for the connection. Both local and remote reads enforce raster signatures and size limits. Network and decode failures are shown in the viewer. No image bytes are persisted to history and remote URLs are never assigned to webview images.
+
+Live updates retain previews by link occurrence in the affected block; hidden layout changes go through the existing transcript scroll owner. Removal/reset/disposal releases previews. Resume can restore a local preview if replay includes the link and the file remains available. Both link and tool previews use the viewport-fit modal variant, with Escape and an accessible close button, no size toggle and no image cropping.
+
+## Image-view tool cards
+
+Codex classifies completed native `imageView` items; Antigravity classifies completed native `read_file` results with its `Showing binary file of type image/…` marker. The adapters use the structured path field, not a path guessed from prose or commands. Unrecognized, in-progress and failed results retain their ordinary presentation. Both observed harnesses report paths, not image bytes, including Antigravity history replay.
+
+`src/tool-image-preview.ts` mounts one thumbnail beneath the summary row per invocation/path, visible even when raw details are collapsed. The read starts when the thumbnail enters view. The image scales proportionally within 220 × 144 CSS pixels and shrinks further in narrow panes; small images are not enlarged. Decode-driven layout changes use the existing card scroll owner. Updates for the same path retain its node and source. A failed read or decode leaves a local broken-image placeholder, not a session notice. The shared viewer fits the entire image to the available window using the same loaded bytes. Card disposal disconnects observation, invalidates pending publication, dismisses the viewer and revokes its Blob URL. Raw details and the tool disclosure remain independent.
+
+`src-tauri/src/tool_image_preview.rs` reads absolute local regular files from a project window, including paths outside the project and symlink targets. It does not accept URLs or expose an asset protocol. It limits concurrent reads and rejects non-PNG/JPEG/GIF/WebP signatures and files over 32 MiB; the webview decodes the raster. Bytes are not persisted or added to history. A preview reflects the file at read time, not a captured tool result. Native visual acceptance remains pending.
+
+## Codex web search
+
+The Codex registration selects a mounted renderer by native `webSearch` tool
+name; start/completion use the same shell and unknown action types keep literal
+output. The December 7, 2026 app-server transcript capture showed a start with
+empty query and null action/results, then a completion with `action.query` or
+`action.queries`, a potentially lossy top-level query, and nullable result
+metadata. A batch returned an empty array; other calls returned recurring URLs,
+mixed snippets/view metadata, and a URL-less error record. The final answer had
+ordinary links, not native cross-reference IDs.
+
+`src/codex/web-search-card.ts` prefers the exact query/batch, keeps first-seen
+HTTP(S) URL order, and groups repeat validated URLs without dropping query
+strings/fragments. It shows named link rows, hostnames and snippets as literal
+text, plus a count/note for records without usable links. No source attribution
+to individual batch queries, generated citation indexes, remote images or
+automatic network access. Explicit empty results differ from absent results
+and a filter with no matches. The inset body uses conversation typography and
+a readable maximum width. The five-row preview flows with the transcript;
+**Show all** enables the normal cap on the retained output viewport. Local
+filtering matches all entered words across title,
+hostname and snippet. Filter and expanded-list state are invocation-local;
+unchanged snapshots retain controls and rendered rows. The existing shell owns
+disclosure/status, raw recovery, link routing and scroll intent.
+
+The synthetic lifecycle and mixed-result fixtures in `test/codex-web-search-card.test.ts`
+are modeled on those captures; they aren't native visual acceptance.
+
 ## Codex answer messages
 
 Codex contributes read-only async question/answer disclosures through `ConversationInteraction.userText`; they remain native user messages rather than tool calls. The shared [card presentation contract](card-plugins.md#codex-async-questionanswer-messages) owns summary reuse with Copilot, retained disclosure/raw recovery and test boundaries.

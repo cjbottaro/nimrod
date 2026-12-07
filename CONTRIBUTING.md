@@ -11,20 +11,19 @@ mise run dev
 ```
 
 Run setup from the primary checkout. It installs the pinned mise toolchain, runs
-`npm ci`, provisions the pinned Agent SDK for [Claude Code](docs/claude-code.md)
-on macOS and Linux, and symlinks `~/.local/bin/nimrod` to this checkout's launcher.
-Use `mise run install-claude-sdk` to install or refresh just the SDK.
-The launcher installer refuses to overwrite another command and does not edit
-your shell; ensure `~/.local/bin` is on `PATH`. The launcher needs a built app to
-run. Setup does not build or launch the app, install the Claude CLI, or install
-system packages.
+`npm ci`, and symlinks `~/.local/bin/nimrod` to this checkout's launcher. It refuses
+to overwrite another command and does not edit your shell; ensure `~/.local/bin`
+is on `PATH`. The launcher can be installed before building, but needs a built
+app to run. Setup does not build or launch the app or install system packages.
 Re-running setup recreates `node_modules`; use `mise exec -- npm ci` alone for
 dependency updates in task worktrees so the installed launcher stays on the
 primary checkout. `mise run build` and `mise run dev` do not run setup implicitly.
+`npm ci` installs the pinned Claude and Copilot SDKs; the build stages them as
+app resources. Install the corresponding harness CLIs separately.
 
 macOS needs Xcode Command Line Tools. See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux or possible Windows development. Keep the JS/Rust Tauri packages on compatible major/minor versions and update both lockfiles deliberately.
 
-Installed-font discovery uses `font-kit` (Core Text on macOS; Fontconfig/FreeType on Linux). Linux development also needs Fontconfig and FreeType development packages, such as `libfontconfig1-dev libfreetype6-dev` on Debian/Ubuntu. The app uses installed fonts, not bundled font files or a network font service.
+Installed-font discovery uses `font-kit` (Core Text on macOS; Fontconfig/FreeType on Linux). Linux development also needs Fontconfig and FreeType development packages, such as `libfontconfig1-dev libfreetype6-dev` on Debian/Ubuntu. The app uses installed fonts, not bundled font files or a network font service. Linux development also needs OpenSSL headers (for example, `libssl-dev`) for HTTPS image previews.
 
 ### Copilot SDK runtime
 

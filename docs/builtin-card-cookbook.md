@@ -223,6 +223,16 @@ Expect **GitHub contents** and `microsoft/TypeScript/README.md`, with the native
 outcome. Unknown successful file-content schemas remain literal rather than being
 guessed/decoded. Other MCP tools show actual server/tool identity and generic results.
 
+## Codex web search
+
+In a Codex session with native web search available, ask:
+`Use native web search to find the TypeScript handbook pages on narrowing and generics.`
+Expect a **Web search** tool card. Expand it to see the exact queries Codex
+reports and open the result links. With more than five links, try **Show all**
+and **Show fewer**; filter by a hostname or words in a title or snippet.
+Check that **Raw output** still contains the native records. If Codex doesn't
+return structured results, the card says so instead of inventing a result count.
+
 ## Generic, reasoning and parallel presentations
 
 - **Generic tool / raw fallback:** use an already-enabled custom tool without a

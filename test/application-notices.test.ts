@@ -61,6 +61,7 @@ test('session ownership controls placement and announcements, not notice lifetim
     one.setActive(true);
     store.report({ id: 'background', owner: 'two', operation: 'Pi operation', message: 'Background failure' });
     assert.equal(shell.strip.hidden, true); assert.equal(one.strip.hidden, true);
+    assert.equal(two.strip.hidden, true, 'the inactive strip is hidden independently of its parent');
     assert.equal(two.strip.querySelector('.notice-announcement')!.textContent, '');
     assert.match(two.strip.textContent!, /Background failure/);
     one.setActive(false); two.setActive(true);
@@ -71,7 +72,10 @@ test('session ownership controls placement and announcements, not notice lifetim
     assert.doesNotMatch(two.strip.textContent!, /Window failure/);
     store.resolve('window'); assert.equal(shell.strip.hidden, true);
     assert.equal(store.notices.length, 1, 'navigation and unrelated resolution retain the session error');
-    two.setActive(false); two.setActive(true);
+    two.setActive(false);
+    assert.equal(two.strip.hidden, true);
+    two.setActive(true);
+    assert.equal(two.strip.hidden, false);
     assert.match(two.strip.textContent!, /Background failure/);
     store.resolveOwner('two'); assert.equal(two.strip.hidden, true);
   } finally { two.dispose(); one.dispose(); shell.dispose(); win.close(); }

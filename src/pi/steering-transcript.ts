@@ -66,8 +66,8 @@ export class SteeringTranscript {
   }
 
   /** Explicit integration-owned live correlation; content may have been normalized. */
-  reconcile(id: string, userKey: string): void {
-    const index = this.pending.findIndex(item => item.submissionId === id && eligible(item) && !!item.images?.length);
+  reconcile(id: string, userKey: string, exact = false): void {
+    const index = this.pending.findIndex(item => item.submissionId === id && eligible(item) && (exact || !!item.images?.length));
     if (index < 0) return;
     const [entry] = this.pending.splice(index, 1);
     this.adopt(entry, userKey);

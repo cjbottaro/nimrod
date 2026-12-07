@@ -4,9 +4,10 @@ import elixir from "highlight.js/lib/languages/elixir";
 import erlang from "highlight.js/lib/languages/erlang";
 import { marked, type Token, type Tokens } from "marked";
 import { setCodeIcon } from './code-actions';
+import { imageLinkKind } from '../image-link';
 
 export const MARKDOWN_OPTIONS = { breaks: true, gfm: true } as const;
-interface MarkdownRenderOptions { detectUnlabeledCode?: boolean; mermaidFences?: boolean; }
+interface MarkdownRenderOptions { detectUnlabeledCode?: boolean; mermaidFences?: boolean; markImageLinks?: boolean; }
 export interface SafeMarkdownRenderer {
   render(markdown: string, options?: MarkdownRenderOptions): string;
   renderTokens(tokens: Token[]): string;
@@ -62,18 +63,25 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
     render(markdown, options): string {
       // Match only complete fenced blocks from Marked's code tokens, not raw HTML or an open streaming fence.
       const marker = options?.mermaidFences && /\bmermaid\b/i.test(markdown) ? `nimrod-mermaid-${window.crypto.randomUUID()}` : undefined;
-      const renderer = marker ? new marked.Renderer() : undefined;
+      const linkMarker = options?.markImageLinks && /\.(png|jpe?g|gif|webp)|%/i.test(markdown)
+        ? `nimrod-image-link-${window.crypto.randomUUID()}` : undefined;
+      const renderer = marker || linkMarker ? new marked.Renderer() : undefined;
+      if (renderer && linkMarker) renderer.link = function (token) {
+        const link = marked.Renderer.prototype.link.call(this, token);
+        return imageLinkKind(token.href) ? link.replace(/^<a /, `<a class="${linkMarker}" `)
+          : link;
+      };
       if (renderer && marker) renderer.code = function (token) {
         return marked.Renderer.prototype.code.call(this, closedMermaidFence(token) ? { ...token, lang: marker } : token);
       };
-      return renderHtml(marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }), options, marker);
+      return renderHtml(marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }), options, marker, linkMarker);
     },
     renderTokens(tokens): string {
       return renderHtml(marked.parser(tokens, MARKDOWN_OPTIONS));
     },
   };
 
-  function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string): string {
+  function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string, linkMarker?: string): string {
     const root = window.document.createElement("div");
     root.innerHTML = purifier.sanitize(html, SANITIZE_OPTIONS);
 
@@ -104,6 +112,10 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
     for (const link of root.querySelectorAll("a")) {
       const href = link.getAttribute("href") || "";
       if (!isSafeLink(href)) link.removeAttribute("href");
+      else if (linkMarker && link.classList.contains(linkMarker)) {
+        link.classList.remove(linkMarker);
+        link.setAttribute('data-markdown-image-link', '');
+      }
     }
 
     // Everything derived from Markdown was sanitized before decoration. The header is

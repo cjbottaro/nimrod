@@ -274,7 +274,7 @@ export class CodexSession {
     capabilities: () => {
       const model = this.models.find(model => model.model === this.selected.model);
       return !this.ended && !this.hydrating && Array.isArray(model?.inputModalities) && model.inputModalities.includes('image')
-        ? { images: DEFAULT_IMAGE_INPUT } : { imageUnavailableReason: 'The connected Codex model has not advertised image input.' };
+        ? { images: DEFAULT_IMAGE_INPUT, imageSteering: false } : { imageUnavailableReason: 'The connected Codex model has not advertised image input.' };
     },
     submit: message => this.submitMessage(message),
   };
@@ -283,7 +283,7 @@ export class CodexSession {
     let images;
     try { images = validateMessageImages(message.images ?? [], this.messageInput.capabilities()); }
     catch (error) { this.receipt(message.id, 'rejected', String(error)); return; }
-    if (invalid || !message.text.trim() && !images.length || message.mode === 'followUp' || this.state.busy && images.length) {
+    if (invalid || !message.text.trim() && !images.length || message.mode === 'followUp' || images.length && (message.mode === 'steer' || this.state.busy || this.client.phase === 'working')) {
       this.receipt(message.id, 'rejected', invalid || 'Codex supports text steering, not a follow-up queue or image steering.'); return;
     }
     // Ordinary follow-ups supersede optional questions; answering one preserves the others.
@@ -380,7 +380,7 @@ export class CodexSession {
   private confirmSavedHistory(): Promise<void> {
     if (this.ended || this.savedHistoryConfirmed) return Promise.resolve();
     if (this.historyCheck) return this.historyCheck;
-    const task = this.client.listTurns().then(() => this.markHistoryConfirmed()).catch(error => {
+    const task = this.client.listTurns(undefined, 1).then(() => this.markHistoryConfirmed()).catch(error => {
       this.capture('history.unconfirmed', { error: error instanceof Error ? error.message : String(error) });
     }).finally(() => { if (this.historyCheck === task) this.historyCheck = undefined; });
     this.historyCheck = task; return task;

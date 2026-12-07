@@ -2,21 +2,43 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { ownedProcessStop } from '../session-lifecycle';
 import type { ClaudeMessage, ClaudeTaskNotification } from './transcript';
 
-export type Skill = { name: string; description: string };
+export type Skill = { name: string; description: string; aliases?: string[]; input?: { hint: string } };
+export interface ClaudeModel {
+  value: string;
+  label: string;
+  resolvedModel?: string;
+  levels?: string[];
+}
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }
-  | { kind: 'event'; id: string; event: ClaudeMessage }
+  | { kind: 'event'; ids: string[]; event: ClaudeMessage }
   | { kind: 'followup'; id: string }
   | { kind: 'background'; count: number }
-  | { kind: 'task'; event: ClaudeTaskNotification }
-  | { kind: 'result'; id: string; submission?: string; cost?: number; failed: boolean; message?: string }
-  | { kind: 'model'; model: string; mode?: string }
-  | { kind: 'permission'; decision: string; name: string; input: unknown }
+  | {
+      kind: 'result';
+      followup?: string;
+      ids: string[];
+      uncertain: string[];
+      retired: string[];
+      cost?: number;
+      failed: boolean;
+      interrupted?: boolean;
+      message?: string;
+    }
+  | { kind: 'model'; model: string; mode?: string; effort?: string | null }
+  | { kind: 'status'; status: string | null; mode?: string }
+  | { kind: 'task'; id: string; active: boolean; description?: string; notification?: ClaudeTaskNotification }
+  | { kind: 'notice'; id: string; message: string }
+  | { kind: 'elicitation'; decision: string; request: Record<string, unknown> }
+  | { kind: 'permission'; decision: string; name: string; input: unknown; description?: string; rules?: unknown[] }
   | { kind: 'retired'; decision: string };
 type Packet =
   | ClaudeEvent
   | { kind: 'fatal'; message: string }
   | { kind: 'response'; id: string; value?: unknown; error?: string };
+/** The bridge rejected before enqueue; unlike transport failure this is definitive. */
+export class ClaudeRequestRejected extends Error {}
+
 export class ClaudeClient {
   readonly token = crypto.randomUUID();
   private pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -28,6 +50,7 @@ export class ClaudeClient {
     private generation: string,
     private event: (packet: ClaudeEvent) => void,
     private disconnected: (error: Error) => void,
+    private cli?: string,
   ) {}
   async start() {
     const onEvent = new Channel<{ kind: 'rpc'; value: Packet } | { kind: 'disconnected'; message: string }>();
@@ -43,13 +66,14 @@ export class ClaudeClient {
         const task = this.pending.get(p.id);
         if (!task) return;
         this.pending.delete(p.id);
-        if (p.error !== undefined) task.reject(new Error(p.error));
+        if (p.error !== undefined) task.reject(new ClaudeRequestRejected(p.error));
         else task.resolve(p.value);
       } else this.event(p);
     };
     await invoke('start_claude', {
       cwd: this.cwd,
       node: this.node,
+      cli: this.cli,
       generation: this.generation,
       token: this.token,
       onEvent,
@@ -74,7 +98,14 @@ export class ClaudeClient {
         },
         reject: fail,
       });
-      void invoke('write_claude', { token: this.token, message: { ...params, id, method } }).catch(fail);
+      void invoke('write_claude', { token: this.token, message: { ...params, id, method } }).catch((error) => {
+        const message = String(error);
+        fail(
+          message === 'Invalid Claude SDK bridge request' || message === 'Invalid or oversized Claude request'
+            ? new ClaudeRequestRejected(message)
+            : error,
+        );
+      });
     });
   }
   disconnect(reason: string) {

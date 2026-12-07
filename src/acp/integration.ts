@@ -11,6 +11,7 @@ import { savedDraftScope } from '../draft-scope';
 import type { AcpTransport } from './native-transport';
 import type { SessionRetention } from '../session-retention';
 import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
+import type { AssistantImageReference } from '../conversation-view-host';
 import type { HarnessActionMetadata, HarnessSession, SessionRequest } from '../harness-contract';
 
 /** App policy inputs, not inferred from ACP wire capabilities or an arbitrary executable profile. */
@@ -25,6 +26,7 @@ export interface AcpSessionAdapter {
   optionsAction?: HarnessActionMetadata;
   concurrentPromptSteering?: boolean;
   elicitationForms?: boolean;
+  assistantImage?(href: string, sessionId: string): AssistantImageReference | undefined;
   inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
   /** Omit for runtime-only conversations. Load validation and native retention are
    * separate: an exact-ID loader need not require catalog membership. */
@@ -156,7 +158,10 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     finally { request.finish(); if (cancelOption === request.cancel) cancelOption = undefined; }
   }
   return {
-    lifecycle, conversation: conversationPort(host, () => backend.session, acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering)),
+    lifecycle, conversation: conversationPort(host, () => backend.session, {
+      ...acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering),
+      assistantImage: adapter.assistantImage && (href => reference && adapter.assistantImage?.(href, reference.sessionId)),
+    }),
     configuration: { current: () => backend.session?.configuration },
     actions: { current: () => {
       const session = owner.ended || owner.starting ? undefined : backend.session;

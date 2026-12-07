@@ -1,0 +1,347 @@
+//! Bounded raster reads for tool cards and transcript links; no asset protocol access.
+use std::{
+    fs::OpenOptions,
+    io::{Read, Seek, SeekFrom},
+    net::{IpAddr, SocketAddr},
+    path::{Component, Path, PathBuf},
+    time::Duration,
+};
+use tauri::Manager;
+
+const MAX_BYTES: u64 = 32 * 1024 * 1024;
+static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+
+#[tauri::command]
+pub async fn read_tool_image_preview(
+    window: tauri::Window,
+    workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
+    path: String,
+    artifact_session: Option<String>,
+) -> Result<tauri::ipc::Response, &'static str> {
+    if !workspaces
+        .directories
+        .lock()
+        .unwrap()
+        .contains_key(window.label())
+    {
+        return Err("Image preview unavailable");
+    }
+    let home = if artifact_session.is_some() {
+        Some(
+            window
+                .path()
+                .home_dir()
+                .map_err(|_| "Image preview unavailable")?,
+        )
+    } else {
+        None
+    };
+    let _permit = READS
+        .acquire()
+        .await
+        .map_err(|_| "Image preview unavailable")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        match (home, artifact_session) {
+            (Some(home), Some(session)) => {
+                read_image(&antigravity_artifact(&home, &session, path)?)
+            }
+            (None, None) => read_image(path),
+            _ => None,
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+    .map(tauri::ipc::Response::new)
+    .ok_or("Image preview unavailable")
+}
+
+#[tauri::command]
+pub async fn read_transcript_image_preview(
+    window: tauri::Window,
+    workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
+    href: String,
+    remote: bool,
+) -> Result<tauri::ipc::Response, &'static str> {
+    const UNAVAILABLE: &str = "Image preview unavailable";
+    let cwd = workspaces
+        .directories
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .cloned()
+        .ok_or(UNAVAILABLE)?;
+    let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| UNAVAILABLE)? {
+        crate::links::Link::File { path, .. } if !remote => {
+            let _permit = READS.acquire().await.map_err(|_| UNAVAILABLE)?;
+            tauri::async_runtime::spawn_blocking(move || {
+                let target = project_image_path(&cwd, &path)?;
+                read_image(&target)
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+        crate::links::Link::Web(url) if remote => {
+            static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+            let _permit = FETCHES.try_acquire().map_err(|_| UNAVAILABLE)?;
+            tokio::time::timeout(Duration::from_secs(12), fetch_public_image(&url))
+                .await
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
+    bytes.map(tauri::ipc::Response::new).ok_or(UNAVAILABLE)
+}
+
+fn project_image_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
+    // Avoid even resolving arbitrary absolute paths supplied by transcript text.
+    let relative = path.strip_prefix(cwd).ok()?;
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let root = cwd.canonicalize().ok()?;
+    let target = root.join(relative).canonicalize().ok()?;
+    (target != root && target.starts_with(root)).then_some(target)
+}
+
+async fn fetch_public_image(raw: &str) -> Option<Vec<u8>> {
+    use url::Host;
+    let mut url = url::Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none());
+    match url.host()? {
+        Host::Ipv4(ip) if public_ip(ip.into()) => {}
+        Host::Ipv6(ip) if public_ip(ip.into()) => {}
+        Host::Domain(domain) if domain.contains('.') => {
+            let port = url.port_or_known_default()?;
+            let addresses: Vec<SocketAddr> = tokio::net::lookup_host((domain, port))
+                .await
+                .ok()?
+                .collect();
+            if addresses.is_empty() || addresses.iter().any(|addr| !public_ip(addr.ip())) {
+                return None;
+            }
+            // Use the vetted addresses for the actual connection, not a second DNS lookup.
+            builder = builder.resolve_to_addrs(domain, &addresses);
+        }
+        _ => return None,
+    }
+    let mut response = builder.build().ok()?.get(url).send().await.ok()?;
+    if !response.status().is_success() || response.content_length().is_some_and(|n| n > MAX_BYTES) {
+        return None;
+    }
+    let mut bytes = vec![0];
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if (bytes.len() - 1 + chunk.len()) as u64 > MAX_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() >= 13 && raster_tag(&bytes[1..]).is_none() {
+            return None;
+        }
+    }
+    bytes[0] = raster_tag(&bytes[1..])?;
+    Some(bytes)
+}
+
+fn public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !matches!(
+                (a, b, c),
+                (0 | 10 | 127 | 224..=255, _, _)
+                    | (100, 64..=127, _)
+                    | (169, 254, _)
+                    | (172, 16..=31, _)
+                    | (192, 0, 0 | 2)
+                    | (192, 88, 99)
+                    | (192, 168, _)
+                    | (198, 18 | 19, _)
+                    | (198, 51, 100)
+                    | (203, 0, 113)
+            )
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            // Global unicast only; exclude IETF assignments, docs and 6to4.
+            a & 0xe000 == 0x2000
+                && a != 0x2002
+                && a != 0x3fff
+                && !(a == 0x2001 && (b < 0x0200 || b == 0x0db8))
+        }
+    }
+}
+
+fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathBuf> {
+    let id = uuid::Uuid::parse_str(session).ok()?;
+    if id.to_string() != session {
+        return None;
+    }
+    let suffix = Path::new(".gemini")
+        .join("antigravity-cli")
+        .join("brain")
+        .join(session);
+    let real_home = home.canonicalize().ok()?;
+    let root = real_home.join(&suffix);
+    let lexical_root = home.join(&suffix);
+    let relative = path
+        .strip_prefix(&lexical_root)
+        .or_else(|_| path.strip_prefix(&root))
+        .ok()?;
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    // Neither a redirected artifact root nor an escaping file symlink grants access.
+    if root.canonicalize().ok()? != root {
+        return None;
+    }
+    let target = root.join(relative).canonicalize().ok()?;
+    (target != root && target.starts_with(root)).then_some(target)
+}
+
+fn read_image(path: &Path) -> Option<Vec<u8>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        return None;
+    }
+    // Check before opening, then validate the actual descriptor as well. Nonblocking
+    // open prevents hanging on a FIFO swapped in between the two checks on Unix.
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(nix::libc::O_NONBLOCK);
+    }
+    let mut file = options.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || !(12..=MAX_BYTES).contains(&meta.len()) {
+        return None;
+    }
+    let mut header = [0; 12];
+    file.read_exact(&mut header).ok()?;
+    let tag = raster_tag(&header)?;
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut bytes = vec![tag];
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    // Recheck the bytes returned in case the file was edited concurrently.
+    if (bytes.len() - 1) as u64 > MAX_BYTES || raster_tag(&bytes[1..]) != Some(tag) {
+        return None;
+    }
+    Some(bytes)
+}
+
+// Binary IPC uses one MIME tag byte followed by the original compressed image.
+fn raster_tag(bytes: &[u8]) -> Option<u8> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(0)
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some(1)
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some(2)
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_images_accept_only_public_addresses() {
+        for addr in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "169.254.169.254",
+            "192.168.0.1",
+            "192.0.2.1",
+            "198.19.0.1",
+            "::1",
+            "::ffff:8.8.8.8",
+            "fd00::1",
+            "fe80::1",
+            "2002:7f00:1::",
+            "2001:db8::1",
+        ] {
+            assert!(!public_ip(addr.parse().unwrap()), "{addr}");
+        }
+        for addr in ["8.8.8.8", "2606:4700::1111"] {
+            assert!(public_ip(addr.parse().unwrap()), "{addr}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_artifacts_stay_inside_the_exact_session_directory() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let id = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb";
+        let root = home.join(".gemini/antigravity-cli/brain").join(id);
+        std::fs::create_dir_all(&root).unwrap();
+        let good = root.join("art.jpg");
+        let outside = home.join("outside.jpg");
+        std::fs::write(&good, b"fixture").unwrap();
+        std::fs::write(&outside, b"fixture").unwrap();
+        symlink(&outside, root.join("escape.jpg")).unwrap();
+        assert_eq!(antigravity_artifact(&home, id, &good), Some(good.clone()));
+        assert!(antigravity_artifact(&home, id, &outside).is_none());
+        assert!(antigravity_artifact(&home, id, &root.join("escape.jpg")).is_none());
+        assert!(
+            antigravity_artifact(&home, id, &root.join("../").join(id).join("art.jpg")).is_none()
+        );
+        assert!(antigravity_artifact(&home, "not-a-session", &good).is_none());
+    }
+
+    #[test]
+    fn returns_original_raster_bytes_but_not_other_files_or_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preview");
+        let png = b"\x89PNG\r\n\x1a\nfixture";
+        std::fs::write(&path, png).unwrap();
+        let result = read_image(&path).unwrap();
+        assert_eq!(result[0], 0);
+        assert_eq!(&result[1..], png);
+        std::fs::write(&path, b"<svg>not a raster</svg>").unwrap();
+        assert!(read_image(&path).is_none());
+        assert!(read_image(dir.path()).is_none());
+        assert!(read_image(Path::new("https://example.test/image.png")).is_none());
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_BYTES + 1)
+            .unwrap();
+        assert!(read_image(&path).is_none());
+    }
+}

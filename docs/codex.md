@@ -23,13 +23,15 @@ Sending clears the composer and previews the message immediately. Native user-me
 - **Stop** interrupts the actual active Codex turn. An acknowledgement is not completion; the session stays working until Codex reports its terminal state.
 - Codex does not have a Nimrod follow-up queue. **Option/Alt+Enter** does not enqueue work or create an extra prompt.
 
-Image paste and image-only messages are enabled only when the connected model advertises image input. They use shared attachment limits, thumbnails and draft storage. Busy image sends are rejected without silently stripping attachments; text steering remains available. Saved remote/local-path image references without inline bytes appear as explicit raw data rather than being fetched or read from arbitrary paths.
+Image paste and image-only messages are enabled only when the connected model advertises image input. They use the [shared image-draft behavior](image-paste.md), including paste while working and text-only steering. Saved remote/local-path image references without inline bytes appear as explicit raw data rather than being fetched or read from arbitrary paths.
 
 ## History, drafts and Close
 
 Codex threads have their own saved identity and draft namespace; an identical Pi/Copilot ID does not alias them. **Resume session…** and **Delete sessions…** discover project-local top-level Codex history even if the project has not used Codex in Nimrod. History is paginated and does not require sending a prompt. Nimrod's catalog explicitly includes CLI, VS Code and app-server roots, including Nimrod-created history, and excludes archived threads; it is not a promise to list every headless/exec or archived thread.
 
 Reopening a project automatically reconnects its last selected Codex session when visible in the current sidebar view, just like Pi and Copilot. Other restored rows stay disconnected until selected. Reconnect always uses that exact thread ID and project, whether the thread was created by Nimrod or the native CLI. A failure never starts a replacement conversation, renames the thread or sends a prompt to force saving. Your local draft, title and pin remain; they are independent of Codex's saved history. Background sessions remain independently live once connected. Closing disconnects only Nimrod's client and keeps any saved Codex history and your draft. Closing the project or quitting Nimrod likewise leaves the shared daemon alone: active work may continue and other clients remain attached. Use **Stop** explicitly to interrupt this thread's work, including work initiated from another client. Shared-daemon activity is Codex-owned; startup reconnects only the selected session without sending a prompt, and failed attempts are not automatically retried.
+
+**Large transcripts:** Nimrod loads saved history in smaller pages. If a single reply or live message still exceeds Nimrod’s receive limit, the session notice reports the size limit. Your draft and Codex’s saved history are not removed; retrying may hit the same limit.
 
 **Untouched-session limitation:** Codex 0.164.0 can assign an ID without saving resumable history. Creating a session, sending no message and quitting can therefore leave a thread that neither native Codex nor Nimrod can reopen. An open sidebar row is not a guarantee of saved history. Native naming can persist an empty paginated thread, but Codex's ordinary history list—and consequently Resume pickers—may still omit it. Nimrod does not scan private Codex databases or fabricate history to bypass these limits. Use **New session with harness… → Codex** explicitly if the original cannot be resumed; nothing is automatically replayed.
 
@@ -126,6 +128,15 @@ of a richer terminal workflow. Native `/stop` (alias `/clean`) stops background
 terminals; it is **not** Nimrod's Stop button and is not exposed as a slash command. Model changes require effective-state confirmation;
 installed-runtime acceptance remains pending. Other commands are rejected with
 the draft intact, never submitted as a model prompt.
+
+## Web search results
+
+Expand a **Web search** tool card to see the queries Codex reported and browse
+its result links, with hostnames and snippets. The card shows up to five links
+at first. **Show all** reveals the rest, and **Filter links** searches titles,
+hostnames and snippets across the entire list. Repeat URLs appear once; **Raw
+output** keeps the original records. Nimrod doesn't fetch thumbnails or pages
+to render the card. Older records may contain a query but no result list.
 
 ## Current differences
 

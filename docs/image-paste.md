@@ -3,9 +3,9 @@
 Copy a screenshot or image, focus the **prompt field**, then press **⌘/Ctrl+V**.
 The composer shows a thumbnail with a Remove button. Paste again to attach more
 images; add an optional message, then press Enter. Image-only messages work too.
-Text paste retains normal selection/insertion behavior.
+Text paste retains normal selection/insertion behavior. If a still image is too large, Nimrod scales it down before showing the thumbnail. Images that already fit are left unchanged. If an image can’t be resized without losing animation or exceeding input limits, the error appears only in the session where you pasted it.
 
-Antigravity accepts image-only or captioned turns when idle and its ACP server advertises image input. It cannot steer with images. Images also work in **Pi and Copilot** sessions. In Pi, Enter sends/steers, and
+**Antigravity and Codex** let you paste and preview images while the session is working, when the agent or model advertises image input. An image draft can’t steer the active turn: remove all attachments to steer with text, or wait until idle and explicitly send the draft. Captions are optional. Images also work in **Pi and Copilot** sessions. In Pi, Enter sends/steers, and
 Option-Enter (Alt-Enter on Linux) queues a follow-up while Pi is working. Copilot
 sends images while idle; busy Send keeps the draft, without steering or queueing.
 Image-only messages work in both integrations. Image attachments cannot be
@@ -56,7 +56,7 @@ image-only queue text does not create a blank Restore row.
 ## Limits and platform status
 
 - PNG, JPEG, WebP and GIF; no SVG or arbitrary clipboard HTML images.
-- Up to 8 images, 4 MiB each, 8 MiB total per message, 32 megapixels per pasted image.
+- Up to 8 images, 4 MiB each, 8 MiB total per message, 32 megapixels per pasted image. The resize path accepts source files up to 32 MiB. Oversized GIFs and animated PNG/WebP files are not flattened.
 - Local image draft storage is bounded to 128 MiB. Unreferenced persistent images
   older than 24 hours are cleaned when another image is saved; temporary storage
   is released when its session closes.

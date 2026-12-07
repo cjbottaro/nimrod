@@ -29,6 +29,7 @@ interface ShellOptions {
   secondAcp?: boolean;
   agyMcp?: { name: string; enabled: boolean; transport: string }[];
   acpCatalog?: () => JsonRecord[];
+  acpImages?: boolean;
   acpClean?: (ticket: string) => void;
   fixtureRetention?: 'saved' | 'absent' | 'unknown';
   fixtureProjectActions?: boolean;
@@ -98,6 +99,7 @@ interface ShellOptions {
   stopGate?: Promise<void>;
   stopError?: () => string | undefined;
   startupEvents?: JsonRecord[];
+  claudeWrite?: (request: JsonRecord, send: (value: JsonRecord) => void) => void;
   catalog?: JsonRecord[];
   windowLabel?: string;
   windowWorkspace?: string;
@@ -178,6 +180,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const sessions = new Map<string, { channel: typeof channel; config: JsonRecord; file: string; name?: string }>();
   const acpSessions = new Map<string, { channel: typeof channel; promptId?: unknown; sessionId?: string }>();
   const sdkSessions = new Map<string, { channel: typeof channel; sessionId?: string; resumed?: boolean }>();
+  const claudeSessions = new Map<string, {channel: typeof channel}>();
   const codexSessions = new Map<string, { channel: typeof channel; config: JsonRecord }>();
   let workspace = options.windowWorkspace;
   let selectedModel: JsonRecord | null = null;
@@ -315,6 +318,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'delete_session_tree') return options.deleteTree ? options.deleteTree(event => deletionEvent?.(event), args) : [];
       if (command === 'read_ui_templates') { if (options.uiTemplatesError) throw new Error(options.uiTemplatesError); return options.uiTemplates ?? {}; }
       if (command === 'load_personal_card_plugins') return options.personalGate ?? { entries: [], plugins: [], warnings: [] };
+      if (command === 'claude_runtime_available') return !!options.claudeWrite;
+      if (command === 'stop_claude') { claudeSessions.delete(String(args.token)); return 'claude-generation'; }
+      if (command === 'start_claude') { claudeSessions.set(String(args.token),{channel:args.onEvent as typeof channel}); return args.cwd; }
+      if (command === 'write_claude') {
+        const target = claudeSessions.get(String(args.token)); assert.ok(target);
+        options.claudeWrite!(args.message as JsonRecord, value => target.channel.onmessage({kind:'rpc',value})); return;
+      }
       if (command === 'pi_runtime_available') return options.runtimeAvailable?.('pi') ?? true;
       if (command === 'copilot_runtime_available') return options.runtimeAvailable?.('copilot') ?? true;
       if (command === 'codex_runtime_available') return options.runtimeAvailable?.('codex') ?? true;
@@ -470,7 +480,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         const target = acpSessions.get(String(args.token)); assert.ok(target);
         const request = args.message as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { jsonrpc: '2.0', ...value } });
-        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } });
+        if (request.method === 'initialize') send({ id: request.id, result: { protocolVersion: 1, agentInfo: { name: 'fixture-agent', version: '1' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} }, promptCapabilities: { image: options.acpImages === true } } } });
         else if (request.method === 'session/list') send({ id: request.id, result: { sessions: options.acpCatalog?.() ?? [] } });
         else if (request.method === 'session/load') {
           target.sessionId = String((request.params as JsonRecord).sessionId);
@@ -592,6 +602,40 @@ async function createWithHarness(f: Awaited<ReturnType<typeof fixture>>, harness
   f.element('palette-list').querySelector<HTMLElement>(`[data-key="${harness}"]`)!.click();
   await f.tick(); await f.tick();
 }
+
+test('registered Claude composer keeps rejected idle-only delivery on its preview and withdraws an undispatched skill on Stop', async () => {
+  const methods: string[] = [], ref = {kind:'claude-code',sessionId:'11111111-2222-4333-8444-555555555555'};
+  let sendEvent: ((value:JsonRecord)=>void) | undefined, second: unknown, reject = true;
+  const f = await fixture(undefined, {windowWorkspace:'/project', appState:{
+    'nimrod.tabs.v1:/project': {tabs:[{...ref,name:'Claude fixture'}], active:'claude-code:'+JSON.stringify(ref.sessionId)}},
+    claudeWrite(r,send) {
+      methods.push(String(r.method)); sendEvent = send;
+      if (r.method === 'prompt' && !reject) second = r.id;
+      const value = r.method === 'open' ? {sessionId:ref.sessionId,history:[],skills:[{name:'task',description:'Fixture'}],models:[],busyInput:false}
+        : r.method === 'context' ? {model:'fixture'} : r.method === 'mcp' ? [] : undefined;
+      send({kind:'response',id:r.id,value,...(r.method === 'prompt' && reject ? {error:'Rejected before enqueue'} : {})});
+    }});
+  try {
+    await f.tick(); await f.tick();
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    const type = (v:string) => {prompt.value=v; prompt.dispatchEvent(new f.win.Event('input'));};
+    const enter = () => prompt.dispatchEvent(new f.win.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    type('First message'); enter(); await f.tick();
+    assert.equal(methods.filter(m=>m === 'prompt').length,1);
+    assert.match(f.element('messages').textContent!,/Failed|Rejected/i);
+    reject = false; type('Second message'); enter(); await f.tick();
+    type('/task'); enter(); await f.tick(); type('Keep this draft');
+    f.element<HTMLButtonElement>('send').click(); await f.tick();
+    sendEvent!({kind:'result',ids:[second],uncertain:[],retired:[],failed:false});
+    sendEvent!({kind:'event',ids:[],event:{type:'assistant',message:{id:'background',content:[{type:'text',text:'Independent report'}]}}});
+    sendEvent!({kind:'notice',id:'write-loss',message:'Saved history may be incomplete.'}); await f.tick();
+    assert.equal(methods.includes('interrupt'),true);
+    assert.equal(methods.includes('skill'),false);
+    assert.match(f.element('messages').textContent!,/Independent report/);
+    assert.match(f.win.document.body.textContent!,/Saved history may be incomplete/);
+    assert.equal(prompt.value,'Keep this draft');
+  } finally {f.win.close();}
+});
 
 // Close and Delete consume only the required retention port, including an unseen harness.
 for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const) {
@@ -1456,6 +1500,41 @@ test('the Harness picker launches the fixed Antigravity transport when agy is av
     assert.ok(f.calls.some(call => call.command === 'write_acp' && (call.args.message as JsonRecord).method === 'session/new'));
     assert.equal(f.calls.some(call => call.command === 'start_pi'), false);
     assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
+  } finally { f.win.close(); }
+});
+
+test('an oversized Antigravity paste is visible only in its owning session, not Pi or the window', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project', runtimeAvailable: () => true, acpImages: true });
+  try {
+    f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
+    const pi = f.rows()[0];
+    const piPrompt = f.element<HTMLTextAreaElement>('prompt');
+    piPrompt.value = 'Pi draft'; piPrompt.dispatchEvent(new f.win.Event('input'));
+    f.openPalette();
+    const input = f.element<HTMLInputElement>('palette-input');
+    input.value = 'New session with harness'; input.dispatchEvent(new f.win.Event('input'));
+    input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick();
+    f.element('palette-list').querySelector<HTMLElement>('[data-key="antigravity"]')!.click();
+    await f.tick(); await f.tick();
+    const acp = f.rows().find(row => row !== pi)!;
+    const activeStrip = f.element('session-notices');
+    const paste = new f.win.Event('paste', { bubbles: true, cancelable: true });
+    const gif = new f.win.File([new Uint8Array(4 * 1024 * 1024 + 1)], 'Animation.gif', { type: 'image/gif' });
+    Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', type: gif.type, getAsFile: () => gif }], getData: () => '' } });
+    f.element('prompt').dispatchEvent(paste);
+    // Switch before async paste processing can report the error.
+    pi.click(); await f.tick(); await f.tick();
+    assert.equal(f.element('prompt'), piPrompt);
+    assert.equal(piPrompt.value, 'Pi draft');
+    assert.equal(f.element('session-notices').hidden, true);
+    assert.equal(f.element('application-notices').hidden, true);
+    assert.equal(activeStrip.hidden, true);
+    acp.click(); await f.tick();
+    assert.equal(f.element('session-notices'), activeStrip);
+    assert.equal(activeStrip.hidden, false);
+    assert.match(activeStrip.textContent!, /size limit.*without losing animation.*Paste image/);
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.method === 'session/prompt'), false);
   } finally { f.win.close(); }
 });
 

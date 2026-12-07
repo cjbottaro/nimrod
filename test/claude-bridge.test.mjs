@@ -1,19 +1,22 @@
 // Real bridge framing, fake SDK, isolated HOME; never consult user CLI state.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const bridge = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
+const bridgeSource = fileURLToPath(new URL('../claude/bridge.mjs', import.meta.url));
 const sessionId = '00000000-0000-4000-8000-000000000001';
-async function fixture(t, scenario = 'ordinary') {
+async function fixture(t, busyInput = false, querySource) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'nimrod-claude-')));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const dir = join(home, '.local/share/nimrod/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk');
+  const resources = join(home, 'resources/claude');
+  const bridge = join(resources, 'bridge.mjs');
+  const dir = join(resources, 'node_modules/@anthropic-ai/claude-agent-sdk');
   await mkdir(dir, { recursive: true });
+  await copyFile(bridgeSource, bridge);
   await writeFile(join(dir, 'package.json'), '{"version":"0.3.336"}');
   await writeFile(
     join(dir, 'sdk.mjs'),
@@ -23,47 +26,40 @@ async function fixture(t, scenario = 'ordinary') {
     export async function listSessions({dir,includeWorktrees}){if(dir!==process.cwd()||includeWorktrees!==false)throw Error('unscoped');return [entry,{...entry,cwd:'/another'}];}
     export async function getSessionInfo(s,{dir}){if(dir!==process.cwd())throw Error('unscoped');return s===id&&!removed?entry:s==='foreign'?{...entry,cwd:'/another',sessionId:s}:undefined;}
     export async function deleteSession(s,{dir}){if(s!==id||dir!==process.cwd())throw Error('wrong target');removed=true;}
+    export async function listSubagents(){return []}
     export async function getSessionMessages(s){return [{session_id:s,type:'user',uuid:'u',message:{content:'history'}}];}
-    export function query({options:o,prompt}) {
-      if(o.resume!==id||o.sessionId||o.permissionMode!=='default') throw Error('unexpected launch');
-      const followup = new AbortController();
-      const native = (type, fields) => ({type,session_id:id,...fields});
+    ${
+      querySource ??
+      (busyInput
+        ? `
+    export function query({prompt}) {
+      const input = prompt[Symbol.asyncIterator]();
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
       return {
-        initializationResult:async()=>({}),
+        initializationResult: async () => ({claude_code_version:'2.1.332'}),
+        interrupt: async () => release(),
         async *[Symbol.asyncIterator]() {
-          for await(const m of prompt) {
-            if(m.message.content[0].text!=='hello') throw Error('unexpected prompt');
-            if ('${scenario}' === 'race') {
-              const origin = {kind:'task-notification',runId:'run'};
-              yield native('user',{origin,message:{content:'internal notice'}});
-              yield native('result',{origin,is_error:false});
-              yield native('assistant',{message:{id:'human-reply',content:[{type:'text',text:'Hi'}]},
-                user_message_uuid:m.uuid});
-              yield native('result',{user_message_uuid:m.uuid,is_error:false});
-              continue;
-            }
-            const p=await o.canUseTool('Bash',{command:'fixture'},{signal:new AbortController().signal});
-            if ('${scenario}' === 'followup') {
-              yield native('system',{subtype:'background_tasks_changed',tasks:[{task_id:'task'},{ambient:true}]});
-            }
-            yield native('result',{is_error:p.behavior!=='allow'});
-            if ('${scenario}' !== 'followup') continue;
-            yield native('system',{subtype:'task_notification',task_id:'task',run_id:'run',status:'completed'});
-            yield native('system',{subtype:'background_tasks_changed',tasks:[]});
-            yield native('assistant',{parent_tool_use_id:'subagent',message:{id:'nested'}});
-            yield native('stream_event',{event:{type:'ping'}});
-            // Older CLIs need no explicit user echo to identify a new turn.
-            const decision = o.canUseTool('Bash',{command:'follow-up'},{signal:followup.signal});
-            yield native('stream_event',{event:{type:'message_start',message:{id:'reply'}}});
-            yield native('assistant',{message:{id:'reply',content:[{type:'text',text:'Task finished'}]}});
-            const answer = await decision;
-            yield native('result',{is_error:answer.behavior==='deny'});
-          }
+          const initial = (await input.next()).value;
+          yield {type:'assistant',session_id:id,user_message_uuid:initial.uuid};
+          const queue = (await input.next()).value;
+          const steer = (await input.next()).value;
+          if (queue.priority !== 'later' || steer.priority !== 'next' || steer.message.content[1]?.source?.data !== 'Zg==')
+            throw Error('wrong priorities or image block');
+          await gate;
+          yield {type:'assistant',session_id:id,user_message_uuids:[initial.uuid,steer.uuid]};
+          yield {type:'result',session_id:id,user_message_uuids:[initial.uuid,steer.uuid],queued_turn_count:1,is_error:false};
+          yield {type:'assistant',session_id:id,user_message_uuid:queue.uuid};
+          yield {type:'result',session_id:id,user_message_uuid:queue.uuid,queued_turn_count:0,is_error:false};
+          await input.next();
         },
-        interrupt:async()=>followup.abort(),
-        close(){},
-        mcpServerStatus:async()=>[{name:'one',status:'connected',config:{secret:'omit'},tools:[{name:'read'}]}],
+        close() {},
       };
+    }
+    `
+        : `
+    export function query({options:o,prompt}){if(o.resume!==id||o.sessionId||o.permissionMode!=='default')throw Error('unexpected launch');return {initializationResult:async()=>({}),async *[Symbol.asyncIterator](){for await(const m of prompt){if(m.message.content[0].text!=='hello')throw Error('unexpected prompt');const p=await o.canUseTool('Bash',{command:'fixture'},{signal:new AbortController().signal});yield {type:'result',session_id:id,is_error:p.behavior!=='allow'};}},close(){},mcpServerStatus:async()=>[{name:'one',status:'connected',config:{secret:'omit'},tools:[{name:'read'}]}]};}
+    `)
     }
   `,
   );
@@ -75,7 +71,6 @@ async function fixture(t, scenario = 'ordinary') {
   const ended = new Promise((resolve) => child.once('exit', resolve));
   t.after(async () => {
     child.stdin.end();
-    if (t.signal.aborted) child.kill();
     await ended;
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -98,7 +93,6 @@ async function fixture(t, scenario = 'ordinary') {
         r = await read();
       assert.equal(r.id, id);
       assert.equal(r.kind, 'response');
-      if (m !== 'delete') assert.equal(r.error, undefined, `${m}: ${r.error}`);
       return r;
     },
   };
@@ -116,6 +110,40 @@ test(
     assert.equal((await f.request('retention', { sessionId })).value, 'unknown');
   },
 );
+test('all three native delivery modes retain image-only and captioned content', { timeout: 8000 }, async (t) => {
+  const f = await fixture(
+    t,
+    false,
+    `
+    export function query({prompt}) {
+      return { initializationResult:async()=>({claude_code_version:'2.1.332'}), close(){},
+        async *[Symbol.asyncIterator]() {
+          for await (const m of prompt) yield {type:'assistant',session_id:m.session_id,user_message_uuid:m.uuid,
+            message:{content:m.message.content},priority:m.priority};
+        }
+      };
+    }`,
+  );
+  await f.request('open', { mode: 'temporary' });
+  for (const [mode, priority] of [
+    ['normal', undefined],
+    ['steer', 'next'],
+    ['followUp', 'later'],
+  ]) {
+    for (const text of ['', 'caption']) {
+      const id = f.write('prompt', { mode, text, images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }] });
+      const frames = [await f.read(), await f.read()];
+      const event = frames.find((frame) => frame.kind === 'event');
+      assert.ok(frames.some((frame) => frame.id === id && !frame.error));
+      assert.deepEqual(event.ids, [id]);
+      assert.equal(event.event.priority, priority);
+      assert.deepEqual(event.event.message.content, [
+        ...(text ? [{ type: 'text', text }] : []),
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'Zg==' } },
+      ]);
+    }
+  }
+});
 test('resume without a send, sanitized MCP read and one scoped permission answer', { timeout: 8000 }, async (t) => {
   const f = await fixture(t);
   assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.history[0].message.content, 'history');
@@ -128,51 +156,173 @@ test('resume without a send, sanitized MCP read and one scoped permission answer
   const end = [await f.read(), await f.read(), await f.read()];
   assert.equal(end.find((r) => r.kind === 'result').failed, false);
 });
+test(
+  'open publishes its baseline before background output, subagent blocks and a post-result save error',
+  { timeout: 8000 },
+  async (t) => {
+    const f = await fixture(
+      t,
+      false,
+      `
+    export function query({options:o,prompt}) {
+      if (!o.forwardSubagentText || o.systemPrompt.append !== 'fixture guidance' || o.persistSession !== false) throw Error('wrong temporary launch');
+      return {initializationResult:async()=>({}), close(){}, async *[Symbol.asyncIterator]() {
+        const base = {session_id:o.sessionId, type:'assistant', message:{id:'background',content:[{type:'text',text:'report'}]}};
+        yield {...base,parent_tool_use_id:'agent-call'}; yield base;
+        yield {type:'result',session_id:o.sessionId,is_error:false};
+        yield {type:'system',subtype:'session_writes_lost',lost:['transcript'],error_code:'EDQUOT',uuid:'warning',session_id:o.sessionId};
+        await prompt[Symbol.asyncIterator]().next();
+      }};
+    }`,
+    );
+    const opened = await f.request('open', { mode: 'temporary', guidance: 'fixture guidance' });
+    assert.ok(opened.value.sessionId);
+    assert.equal((await f.read()).event.parent_tool_use_id, 'agent-call');
+    const followup = await f.read();
+    assert.equal(followup.kind, 'followup');
+    assert.deepEqual((await f.read()).ids, []);
+    assert.equal((await f.read()).followup, followup.id);
+    assert.match((await f.read()).message, /transcript.*EDQUOT/);
+  },
+);
+test(
+  'native Claude inputs correlate merged steering and a later queued turn by SDK UUID',
+  { timeout: 8000 },
+  async (t) => {
+    const f = await fixture(t, true);
+    assert.equal((await f.request('open', { mode: 'resume', sessionId })).value.busyInput, true);
+    const initial = (await f.request('prompt', { mode: 'normal', text: 'Start' })).id;
+    assert.deepEqual((await f.read()).ids, [initial]);
+    const queued = (await f.request('prompt', { mode: 'followUp', text: 'Same caption' })).id;
+    const steered = (
+      await f.request('prompt', {
+        mode: 'steer',
+        text: 'Same caption',
+        images: [{ type: 'image', mimeType: 'image/png', data: 'Zg==' }],
+      })
+    ).id;
+    const stop = f.write('interrupt');
+    const frames = [];
+    for (let i = 0; i < 5; i++) frames.push(await f.read());
+    assert.ok(frames.some((frame) => frame.kind === 'response' && frame.id === stop && !frame.error));
+    assert.deepEqual(
+      frames.filter((frame) => frame.kind === 'event').map((frame) => frame.ids),
+      [[steered], [queued]],
+    );
+    assert.deepEqual(
+      frames.filter((frame) => frame.kind === 'result').map((frame) => frame.ids),
+      [[initial, steered], [queued]],
+    );
+    assert.ok(frames.filter((frame) => frame.kind === 'result').every((frame) => frame.uncertain.length === 0));
+  },
+);
 test('a background-task follow-up streams, presents permission, and can be stopped', { timeout: 8000 }, async (t) => {
-  const f = await fixture(t, 'followup');
+  const f = await fixture(t, false, `
+    export function query({options:o,prompt}) {
+      const stop = new AbortController();
+      const native = (type, fields) => ({type,session_id:id,...fields});
+      return {
+        initializationResult:async()=>({}),
+        interrupt:async()=>stop.abort(),
+        close(){},
+        async *[Symbol.asyncIterator]() {
+          const input = prompt[Symbol.asyncIterator]();
+          const first = (await input.next()).value;
+          yield native('system',{subtype:'background_tasks_changed',tasks:[{task_id:'task'},{ambient:true}]});
+          yield native('result',{user_message_uuid:first.uuid,is_error:false});
+          yield native('system',{subtype:'task_notification',task_id:'task',run_id:'run',status:'completed'});
+          yield native('system',{subtype:'background_tasks_changed',tasks:[]});
+          yield native('assistant',{parent_tool_use_id:'subagent',message:{id:'nested'}});
+          yield native('stream_event',{event:{type:'ping'}});
+          const decision = o.canUseTool('Bash',{command:'follow-up'},{signal:stop.signal});
+          yield native('stream_event',{event:{type:'message_start',message:{id:'reply'}}});
+          yield native('assistant',{message:{id:'reply',content:[{type:'text',text:'Task finished'}]}});
+          const answer = await decision;
+          yield native('result',{is_error:answer.behavior==='deny',terminal_reason:'aborted_tools'});
+          await input.next();
+        },
+      };
+    }`);
   await f.request('open', { mode: 'resume', sessionId });
   const first = f.write('prompt', { text: 'hello' });
-  const firstPackets = [await f.read(), await f.read()];
-  assert.equal(firstPackets.find((r) => r.id === first).value.accepted, true);
-  const allow = firstPackets.find((r) => r.kind === 'permission');
-  f.write('decision', { decision: allow.decision, allow: true });
-  const end = [];
-  while (!end.some((r) => r.kind === 'result') || !end.some((r) => r.kind === 'response')) end.push(await f.read());
-  assert.equal(end.find((r) => r.kind === 'background').count, 1);
-  assert.equal(end.find((r) => r.kind === 'result').id, first);
+  const initial = [await f.read(), await f.read(), await f.read()];
+  assert.ok(initial.some((r) => r.kind === 'response' && r.id === first && !r.error));
+  assert.equal(initial.find((r) => r.kind === 'background').count, 1);
+  assert.deepEqual(initial.find((r) => r.kind === 'result').ids, [first]);
 
-  const task = await f.read();
-  assert.equal(task.kind, 'task');
-  assert.equal(task.event.status, 'completed');
+  assert.equal((await f.read()).notification.status, 'completed');
   assert.deepEqual(await f.read(), { kind: 'background', count: 0 });
-  const turn = await f.read();
-  assert.equal(turn.kind, 'followup');
+  assert.equal((await f.read()).event.parent_tool_use_id, 'subagent');
+  const followup = await f.read();
+  assert.equal(followup.kind, 'followup');
   const ask = await f.read();
   assert.equal(ask.kind, 'permission');
-  assert.notEqual(ask.decision, allow.decision);
-  const stream = await f.read();
-  assert.equal(stream.id, turn.id);
-  assert.equal(stream.event.event.type, 'message_start');
-  const assistant = await f.read();
-  assert.equal(assistant.id, turn.id);
-  assert.equal(assistant.event.message.id, 'reply');
-  assert.deepEqual((await f.request('prompt', { text: 'hello' })).value, { accepted: false });
+  assert.equal((await f.read()).event.event.type, 'message_start');
+  assert.equal((await f.read()).event.message.id, 'reply');
+  assert.match((await f.request('prompt', { text: 'hello' })).error, /follow-up.*Nothing was sent/);
 
   const interrupt = f.write('interrupt');
   const stopped = [await f.read(), await f.read(), await f.read()];
   assert.equal(stopped.find((r) => r.kind === 'response').id, interrupt);
   assert.equal(stopped.find((r) => r.kind === 'retired').decision, ask.decision);
   const result = stopped.find((r) => r.kind === 'result');
-  assert.equal(result.id, turn.id);
-  assert.equal(result.failed, true);
+  assert.equal(result.followup, followup.id);
+  assert.equal(result.interrupted, true);
+  assert.deepEqual(result.ids, []);
 });
 test('an unsolicited task result cannot settle an overlapping send', { timeout: 8000 }, async (t) => {
-  const f = await fixture(t, 'race');
+  const f = await fixture(t, false, `
+    export function query({prompt}) {
+      const origin = {kind:'task-notification',runId:'run'};
+      const native = (type, fields) => ({type,session_id:id,...fields});
+      return {
+        initializationResult:async()=>({claude_code_version:'2.1.332'}),
+        close(){},
+        async *[Symbol.asyncIterator]() {
+          for await(const m of prompt) {
+            yield native('user',{origin,message:{content:'internal notice'}});
+            yield native('result',{origin,is_error:false,queued_turn_count:0});
+            yield native('assistant',{message:{id:'human-reply'},user_message_uuid:m.uuid});
+            yield native('result',{user_message_uuid:m.uuid,is_error:false,queued_turn_count:0});
+          }
+        },
+      };
+    }`);
   await f.request('open', { mode: 'resume', sessionId });
   const submission = f.write('prompt', { text: 'hello' });
-  const packets = [];
-  for (let i = 0; i < 5; i++) packets.push(await f.read());
-  const turn = packets.find((r) => r.kind === 'followup');
-  assert.deepEqual(packets.filter((r) => r.kind === 'result').map((r) => r.id), [turn.id, submission]);
-  assert.equal(packets.find((r) => r.kind === 'event').id, submission);
+  const packets = [await f.read(), await f.read(), await f.read(), await f.read(), await f.read()];
+  const followup = packets.find((r) => r.kind === 'followup');
+  const results = packets.filter((r) => r.kind === 'result');
+  assert.equal(results[0].followup, followup.id);
+  assert.deepEqual(results.map((r) => r.ids), [[], [submission]]);
+  assert.deepEqual(results.map((r) => r.uncertain), [[], []]);
+  assert.deepEqual(packets.find((r) => r.kind === 'event').ids, [submission]);
+});
+test('startup reports applied configuration and honors only a configured permission default', { timeout: 8000 }, async (t) => {
+  for (const configured of ['bypassPermissions', undefined]) {
+    const f = await fixture(
+      t,
+      false,
+      `
+    export async function resolveSettings({settingSources}) {
+      if (settingSources.join() !== 'user') throw Error('unexpected sources');
+      return {effective:{permissions:{defaultMode:${JSON.stringify(configured)}}}};
+    }
+    export function query({options:o,prompt}) {
+      let effort = 'medium';
+      const models = [{value:'default',displayName:'Default',resolvedModel:'model-a',supportedEffortLevels:['medium','high']}];
+      return {initializationResult:async()=>({models,claude_code_version:'2.1.332',current_permission_mode:o.permissionMode ?? 'bypassPermissions'}),
+        getSettings:async()=>({effective:{env:{SECRET:'omit'}},applied:{model:'model-a',effort}}),
+        getContextUsage:async()=>({model:'model-a'}), supportedModels:async()=>models,
+        applyFlagSettings:async(s)=>{effort=s.effortLevel}, close(){},
+        async *[Symbol.asyncIterator]() {await prompt[Symbol.asyncIterator]().next();}};
+    }`,
+    );
+    const { value } = await f.request('open', { mode: 'temporary' });
+    assert.equal(value.model, 'model-a');
+    assert.equal(value.effort, 'medium');
+    assert.equal(value.permissionMode, configured ?? 'default');
+    assert.ok(!JSON.stringify(value).includes('omit'));
+    assert.equal((await f.request('effort', { value: 'high' })).value, 'high');
+  }
 });

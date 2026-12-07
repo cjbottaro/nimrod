@@ -1,8 +1,8 @@
 import { clearModalMotion } from './modal-motion';
 
 export const RUNTIME_STORAGE_KEY = 'nimrod.runtime.v1';
-export interface RuntimePaths { pi: string; node: string; copilot?: string; codex?: string; }
-export type RuntimeField = 'pi' | 'node' | 'copilot' | 'codex';
+export interface RuntimePaths { pi: string; node: string; copilot?: string; codex?: string; claude?: string; }
+export type RuntimeField = 'pi' | 'node' | 'copilot' | 'codex' | 'claude';
 
 /** A full-window settings page, using native modality to keep the workspace inert but laid out. */
 export function installSettings(window: Window, page: HTMLDialogElement, openButton: HTMLButtonElement, backButton: HTMLButtonElement, shortcuts = true, options: { canOpen?(): boolean; unavailable?(): void; closeWindow?(): void } = {}): {
@@ -52,12 +52,12 @@ export function runtimePaths(value: unknown): RuntimePaths {
     if (typeof value !== 'string' || !value.trim() || value.length > 4096 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error(`${name} must be a non-empty executable name or path on one line.`);
     return value.trim();
   };
-  return { pi: path(raw.pi, 'Pi'), node: path(raw.node, 'Node'), ...(raw.copilot === undefined ? {} : { copilot: path(raw.copilot, 'Copilot') }), ...(raw.codex === undefined ? {} : { codex: path(raw.codex, 'Codex') }) };
+  return { pi: path(raw.pi, 'Pi'), node: path(raw.node, 'Node'), ...(raw.copilot === undefined ? {} : { copilot: path(raw.copilot, 'Copilot') }), ...(raw.codex === undefined ? {} : { codex: path(raw.codex, 'Codex') }), ...(raw.claude === undefined ? {} : { claude: path(raw.claude, 'Claude') }) };
 }
 
 /** Commit individual runtime fields on change/blur/Enter, never on each keystroke. */
 export function installRuntimeSettings(elements: {
-  form: HTMLFormElement; fields: HTMLFieldSetElement; pi: HTMLInputElement; node: HTMLInputElement; copilot?: HTMLInputElement; codex?: HTMLInputElement; status: HTMLElement;
+  form: HTMLFormElement; fields: HTMLFieldSetElement; pi: HTMLInputElement; node: HTMLInputElement; copilot?: HTMLInputElement; codex?: HTMLInputElement; claude?: HTMLInputElement; status: HTMLElement;
 }, host: {
   read(): unknown;
   save(paths: RuntimePaths & { version: 1 }, changed: RuntimeField[]): void | RuntimePaths | Promise<void | RuntimePaths>;
@@ -69,7 +69,7 @@ export function installRuntimeSettings(elements: {
 } {
   const { form, fields, status } = elements;
   const inputs = new Map<RuntimeField, HTMLInputElement>();
-  for (const key of ['pi', 'node', 'copilot', 'codex'] as const) if (elements[key]) inputs.set(key, elements[key]!);
+  for (const key of ['pi', 'node', 'copilot', 'codex', 'claude'] as const) if (elements[key]) inputs.set(key, elements[key]!);
   let committed: RuntimePaths | undefined;
   const edited = new Set<RuntimeField>();
   const versions = new Map<RuntimeField, number>();

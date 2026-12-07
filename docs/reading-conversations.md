@@ -4,6 +4,8 @@ All buttons in the Status area—including model/thinking controls, actionable c
 
 The **transcript** contains user and assistant turns. An assistant turn can include reasoning, tool activity and response text—not just its final answer. The Status area below shows activity, model/thinking controls and Pi-reported usage metrics.
 
+The **Transcript pane** scrolls vertically only. Long text and links wrap; wide code blocks, tables and tool output can scroll sideways within their own bounds.
+
 Empty assistant text/reasoning entries do not display blank turn markers or gaps. This includes Copilot assistant messages with tool requests but no prose; their tool cards remain visible. If text arrives later, that assistant entry appears in its original position.
 
 [Typography settings](settings.md#typography) let you choose conversation/composer and code/tool-output fonts and sizes independently. Interface typography stays unchanged; zoom still scales the whole window.
@@ -41,6 +43,12 @@ A tool may keep its activity indicator after execution finishes while Pi process
 ### Built-in tool presentations
 
 Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-overrides). Read summaries include the requested path and line range when supplied. Write cards show the destination and literal **Requested content**, separately scrollable from Pi's output; this previews the input, not a successful write. Grep/find show the pattern and path, and ls shows the directory. Edit cards retain requested diffs with Wrap/Copy. Unknown tools use a generic card, and personal plugins can override built-in presentation.
+
+### Images viewed by Codex and Antigravity
+
+Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the whole image in a near-full-window viewer. Press Escape or use the close button to return. Expand the tool card for raw details.
+
+Nimrod loads the file from the harness-reported local path, including files outside the project. It does not fetch URLs or store the image in history. Reopening a conversation shows the file as it exists when the preview loads, not necessarily what the agent saw. Missing, unreadable, unsupported or oversized files show **Image unavailable**.
 
 ### Pi codemode groups
 
@@ -98,6 +106,12 @@ Code blocks have **Pop out** and **Copy** icons. Copy returns source text and br
 Use a language label after a Markdown fence for reliable [syntax highlighting](syntax-highlighting.md). Unlabeled user code uses conservative detection; unlabeled agent/reasoning code stays plain.
 
 Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself.
+
+### Image links
+
+Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Click either preview to open the viewer. Missing or unreadable local images stay as links.
+
+Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
 
 ### Mermaid diagrams
 

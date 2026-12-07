@@ -79,9 +79,9 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
     defaultWidth: () => 220, maxAvailableWidth: available => Math.min(available * .45, Math.max(0, available - 240)),
     active: () => settings.isOpen, allowedDialog: required<HTMLDialogElement>('settings-page'),
   });
-  const runtimeKeys: Record<RuntimeField, ProjectSettingKey> = { pi: 'runtime.piPath', node: 'runtime.nodePath', copilot: 'runtime.copilotPath', codex: 'runtime.codexPath' };
+  const runtimeKeys: Record<RuntimeField, ProjectSettingKey> = { pi: 'runtime.piPath', node: 'runtime.nodePath', copilot: 'runtime.copilotPath', codex: 'runtime.codexPath', claude: 'runtime.claudePath' };
   required('runtime-inheritance-hint').hidden = global;
-  if (!global) for (const id of ['pi-path', 'node-path', 'copilot-path', 'codex-path']) {
+  if (!global) for (const id of ['pi-path', 'node-path', 'copilot-path', 'codex-path', 'claude-path']) {
     const field = required<HTMLInputElement>(id);
     field.required = false;
     field.setAttribute('aria-describedby', 'runtime-inheritance-hint');
@@ -89,7 +89,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
   let runtimeDefaults: { pi: string; node: string } | undefined;
   const runtime = installRuntimeSettings({
     form: required<HTMLFormElement>('runtime-settings'), fields: required<HTMLFieldSetElement>('runtime-fields'),
-    pi: required<HTMLInputElement>('pi-path'), node: required<HTMLInputElement>('node-path'), copilot: required<HTMLInputElement>('copilot-path'), codex: required<HTMLInputElement>('codex-path'), status: required('runtime-status'),
+    pi: required<HTMLInputElement>('pi-path'), node: required<HTMLInputElement>('node-path'), copilot: required<HTMLInputElement>('copilot-path'), codex: required<HTMLInputElement>('codex-path'), claude: required<HTMLInputElement>('claude-path'), status: required('runtime-status'),
   }, {
     read: () => runtimeDefaults ? preferences.runtime(runtimeDefaults) : null,
     save: async (paths, fields) => {

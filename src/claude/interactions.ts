@@ -1,4 +1,5 @@
 import { QuestionInteraction } from '../question-interaction';
+import { elicitationForms } from '../elicitation-form';
 import { PermissionPicker } from '../permission-picker';
 import type { HarnessSessionHost } from '../harness-host';
 import type { ClaudeClient, ClaudeEvent } from './client';
@@ -7,7 +8,8 @@ import { mcpConnectionLabel, type McpSnapshot } from '../mcp-inspector';
 export function permissions(host: HarnessSessionHost) {
   const pending = new Map<string, AbortController>();
   const canPresent = () => host.lifetime.current() && !host.lifetime.closing() && host.ui.canPresent();
-  const picker = new PermissionPicker<boolean>({
+  const forms = elicitationForms(host, 'Claude Code');
+  const picker = new PermissionPicker<'once' | 'rules' | 'deny'>({
     canPresent,
     changed: host.effects.input,
     start: (d) => host.ui.palette.startRetainedSelection('Claude Code permission', d),
@@ -53,11 +55,44 @@ export function permissions(host: HarnessSessionHost) {
     },
   });
   return {
-    async request(c: ClaudeClient, e: Extract<ClaudeEvent, { kind: 'permission' }>) {
+    async request(c: ClaudeClient, e: Extract<ClaudeEvent, { kind: 'permission' | 'elicitation' }>) {
       const abort = new AbortController();
       pending.set(e.decision, abort);
+      const valid = () =>
+        !abort.signal.aborted &&
+        host.lifetime.current() &&
+        host.ownership.token === c.token &&
+        !host.lifetime.closing();
+      if (e.kind === 'elicitation') {
+        const r = e.request;
+        let reply: { action: string; content?: Record<string, unknown> } = { action: 'decline' };
+        if (!r.mode || r.mode === 'form')
+          reply = await forms.request({ ...r, message: `${r.serverName}: ${r.message}` }, abort.signal);
+        else if (r.mode === 'url' && typeof r.url === 'string' && /^https?:\/\//i.test(r.url)) {
+          host.effects.attention('input', c.token, 'Claude Code', undefined, abort.signal);
+          const answer = await questions.request(
+            {
+              question: `${r.serverName}: ${r.message}\n${r.url}`,
+              header: 'Review the address before visiting it outside Nimrod.',
+              freeform: false,
+              choices: [{ label: 'Decline' }, { label: 'I have completed the request' }],
+            },
+            abort.signal,
+          );
+          reply = { action: answer?.answer === 'I have completed the request' ? 'accept' : 'decline' };
+        }
+        if (valid()) await c.request('decision', { decision: e.decision, allow: reply.action === 'accept', ...reply });
+        return;
+      }
       const preview = host.ui.document.createElement('pre');
-      preview.textContent = `${e.name}\n${JSON.stringify(e.input, null, 2)}`;
+      preview.textContent = [
+        e.description,
+        e.name,
+        JSON.stringify(e.input, null, 2),
+        e.rules && 'Proposed session rules:\n' + JSON.stringify(e.rules, null, 2),
+      ]
+        .filter(Boolean)
+        .join('\n');
       host.effects.attention('input', c.token, 'Claude Code', undefined, abort.signal);
       if (e.name === 'AskUserQuestion') {
         const prompts = (
@@ -77,10 +112,37 @@ export function permissions(host: HarnessSessionHost) {
             allow = false;
             break;
           }
+          if (q.multiSelect) {
+            const reply = await forms.request(
+              {
+                message: q.question,
+                requestedSchema: {
+                  type: 'object',
+                  properties: {
+                    choices: {
+                      type: 'array',
+                      title: q.header || 'Choices',
+                      items: { type: 'string', oneOf: q.options.map((o) => ({ const: o.label, title: o.label })) },
+                    },
+                    other: { type: 'string', title: 'Other answer (optional)' },
+                  },
+                },
+              },
+              abort.signal,
+            );
+            const choices = reply.content?.choices;
+            const values = [...(Array.isArray(choices) ? choices : []), reply.content?.other].filter(Boolean);
+            if (reply.action !== 'accept' || !values.length) {
+              allow = false;
+              break;
+            }
+            answers[q.question] = values.join(', ');
+            continue;
+          }
           const response = await questions.request(
             {
               question: q.question,
-              header: q.multiSelect ? 'Enter the choices you want, or select one' : q.header,
+              header: q.header,
               choices: q.options.map((o) => ({ label: o.label, detail: o.description })),
               freeform: true,
             },
@@ -104,8 +166,11 @@ export function permissions(host: HarnessSessionHost) {
       const allow = await picker.request(
         preview,
         [
-          { id: 'deny', label: 'Deny', value: false },
-          { id: 'allow', label: 'Allow once', value: true },
+          { id: 'deny', label: 'Deny', value: 'deny' },
+          { id: 'allow', label: 'Allow once', value: 'once' },
+          ...(e.rules?.length
+            ? [{ id: 'rules', label: 'Allow with the displayed session rules', value: 'rules' as const }]
+            : []),
         ],
         abort.signal,
       );
@@ -115,7 +180,11 @@ export function permissions(host: HarnessSessionHost) {
         host.lifetime.current() &&
         !host.lifetime.closing()
       )
-        await c.request('decision', { decision: e.decision, allow: allow === true });
+        await c.request('decision', {
+          decision: e.decision,
+          allow: allow === 'once' || allow === 'rules',
+          useRules: allow === 'rules',
+        });
     },
     retire(id: string) {
       pending.get(id)?.abort();
@@ -128,11 +197,13 @@ export function permissions(host: HarnessSessionHost) {
     setActive(active: boolean) {
       picker.setActive(active);
       questions.setActive(active);
+      forms.setActive(active);
     },
     dispose() {
       this.clear();
       picker.dispose();
       questions.dispose();
+      forms.dispose();
     },
   };
 }

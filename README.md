@@ -2,7 +2,7 @@
 
 A dedicated cross-platform app for directory-backed coding projects and agent sessions. Conversations belong here; files, searches and diffs stay in your editor.
 
-**One project directory per window, with bespoke harness integrations.** Pi is primary, using your installed Pi and its configuration, extensions, models and authentication. Built-in [Copilot](docs/copilot.md) uses the bundled official SDK with your installed/authenticated CLI. [Codex](docs/codex.md) uses your installed CLI's native app-server; installed-runtime/native acceptance is pending. [Antigravity](docs/antigravity.md) uses your installed, signed-in Antigravity CLI over ACP. There is no generic ACP profile UI. SDK fixtures, packaging and real-agent/native acceptance are pending.
+**One project directory per window, with bespoke harness integrations.** Pi is primary, using your installed Pi and its configuration, extensions, models and authentication. Built-in [Copilot](docs/copilot.md) uses the bundled official SDK with your installed/authenticated CLI. [Claude Code](docs/claude-code.md) uses the bundled Agent SDK with your installed CLI. [Codex](docs/codex.md) uses your installed CLI's native app-server; installed-runtime/native acceptance is pending. [Antigravity](docs/antigravity.md) uses your installed, signed-in Antigravity CLI over ACP. There is no generic ACP profile UI. SDK fixtures, packaging and real-agent/native acceptance are pending.
 
 Use Nimrod to work in a session: read the transcript, invoke skills, inspect MCP
 status and change supported session controls. Use the harness's TUI or config

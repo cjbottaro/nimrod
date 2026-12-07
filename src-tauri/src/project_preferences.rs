@@ -14,6 +14,7 @@ pub const KEYS: &[&str] = &[
     "runtime.nodePath",
     "runtime.copilotPath",
     "runtime.codexPath",
+    "runtime.claudePath",
     "interaction.autocompleteAccept",
     "sessions.defaultHarness",
 ];

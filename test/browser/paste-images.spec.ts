@@ -37,6 +37,43 @@ test('paste previews, removes and sends image-only turns', async ({ page }) => {
   } finally { await fixture.close(); }
 });
 
+test('oversized screenshot is resized before preview and sent within the byte limit', async ({ page }) => {
+  const fixture = await demoFixture(page);
+  try {
+    const prompt = page.locator(visible('prompt'));
+    await prompt.focus();
+    const originalBytes = await prompt.evaluate(async node => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1600; canvas.height = 1200;
+      const context = canvas.getContext('2d')!;
+      const frame = context.createImageData(canvas.width, canvas.height);
+      let seed = 123456;
+      for (let i = 0; i < frame.data.length; i += 4) {
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+        frame.data[i] = seed & 255; frame.data[i + 1] = seed >>> 8 & 255;
+        frame.data[i + 2] = seed >>> 16 & 255; frame.data[i + 3] = 255;
+      }
+      context.putImageData(frame, 0, 0);
+      const blob = await new Promise<Blob>(resolve => canvas.toBlob(result => resolve(result!), 'image/png'));
+      const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'Oversized.png', { type: blob.type }));
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+      return blob.size;
+    });
+    expect(originalBytes).toBeGreaterThan(4 * 1024 * 1024);
+    const image = page.locator('.session-view:not([hidden]) .composer-attachments img');
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+    const width = await image.evaluate((node: HTMLImageElement) => node.naturalWidth);
+    expect(width).toBeLessThan(1600);
+    expect(fixture.calls.some(call => (call.args.message as { type?: string } | undefined)?.type === 'prompt')).toBe(false);
+    await prompt.press('Enter');
+    await expect(page.locator(`${visible('messages')} .transcript-image img`)).toHaveJSProperty('naturalWidth', width);
+    const request = fixture.calls.find(call => call.command === 'write_pi' && (call.args.message as { type?: string } | undefined)?.type === 'prompt');
+    const [sent] = (request?.args.message as { images: { mimeType: string; data: string }[] }).images;
+    expect(sent.mimeType).toBe('image/png');
+    expect(Buffer.from(sent.data, 'base64').byteLength).toBeLessThanOrEqual(4 * 1024 * 1024);
+  } finally { await fixture.close(); }
+});
+
 for (const readingHistory of [false, true]) test(`idle image Send adopts Pi-normalized content once and follows from ${readingHistory ? 'history reading' : 'bottom follow'}`, async ({ page }) => {
   const fixture = await demoFixture(page);
   try {

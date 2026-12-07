@@ -66,6 +66,8 @@ test('native saved-history evidence is separate from zero-message readiness and 
     await f.session.initialize(cwd); await flush();
     assert.equal(f.session.state.sessionUnavailable, false);
     assert.equal(confirmations, 0);
+    assert.deepEqual(f.sent.find(packet => packet.method === 'thread/turns/list')?.params,
+      { threadId: 'thread', sortDirection: 'asc', itemsView: 'notLoaded', limit: 1 });
     assert.deepEqual(f.notices, [], 'an unavailable optional history read is not a startup error');
     await f.session.rename('User-chosen native name'); await flush();
     assert.equal(confirmations, 1, 'saved history is confirmed by its successful read, not the name alone');
@@ -454,12 +456,32 @@ test('Codex history hydration does not overwrite live rows or the native delta b
       reply({ cwd, thread: thread(), model: 'fixture-model', reasoningEffort: 'low' });
       session.receive({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'live' } } }); return true;
     }
-    if (packet.method === 'thread/turns/list') { reply({ data: [{ ...turn('completed'), items: [{ id: 'assistant', type: 'agentMessage', text: 'old' }] }], nextCursor: null }); return true; }
+    if (packet.method === 'thread/turns/list') {
+      reply({ data: [{ ...turn('completed'), itemsView: 'notLoaded' }], nextCursor: null }); return true;
+    }
+    if (packet.method === 'thread/items/list') {
+      const params = packet.params as Record<string, unknown>;
+      if (!params.cursor) {
+        reply({ data: [{ turnId: 'turn', item: { id: 'earlier', type: 'agentMessage', text: 'earlier' } }], nextCursor: 'next-item' });
+      } else {
+        assert.equal(params.cursor, 'next-item');
+        reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'old' } }], nextCursor: null });
+      }
+      return true;
+    }
     return false;
   });
   await f.session.initialize(cwd, 'thread');
   f.event('item/agentMessage/delta', { turnId: 'turn', itemId: 'assistant', delta: '+' });
-  assert.deepEqual(f.session.state.messages.at(-1)!.content, [{ type: 'text', text: 'live+' }]); f.session.disconnect('done');
+  assert.deepEqual(f.session.state.messages.map(row => row.content), [
+    [{ type: 'text', text: 'earlier' }], [{ type: 'text', text: 'live+' }],
+  ]); f.session.disconnect('done');
+});
+
+test('oversized Codex messages report the receive limit rather than a generic startup failure', () => {
+  const failure = codexConnectionFailure("Codex daemon message exceeds Nimrod's receive limit: 33554433 bytes > 33554432 bytes", true);
+  assert.match(failure.message, /too large.*draft is kept/);
+  assert.match(failure.details, /33554433 bytes > 33554432 bytes/);
 });
 
 test('Codex terminal delivery during hydration cannot revive stale history spinners', async () => {

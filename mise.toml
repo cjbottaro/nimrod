@@ -9,21 +9,8 @@ RUSTC_WRAPPER = "sccache"
 CARGO_INCREMENTAL = "0"
 
 [tasks.setup]
-description = "Install the pinned toolchain, npm dependencies, Claude Agent SDK and local nimrod launcher"
-run = ["mise install", "npm ci", "mise run install-claude-sdk", "bash scripts/install-cli.sh"]
-
-[tasks.install-claude-sdk]
-description = "Install the pinned Claude Agent SDK in the user runtime directory on macOS and Linux"
-run = '''
-case "$(uname -s)" in
-  Darwin|Linux)
-    npm install --prefix "$HOME/.local/share/nimrod/claude-sdk" --omit=optional --save-exact @anthropic-ai/claude-agent-sdk@0.3.336
-    ;;
-  *)
-    echo "Skipping Claude Agent SDK: Claude Code integration targets macOS and Linux."
-    ;;
-esac
-'''
+description = "Install the pinned toolchain, npm dependencies and local nimrod launcher"
+run = ["mise install", "npm ci", "bash scripts/install-cli.sh"]
 
 [tasks.dev]
 run = "npm run tauri dev"

@@ -192,9 +192,9 @@ export class AcpSession {
     try { return await Promise.race([task, timeout]); } finally { clearTimeout(timer); }
   }
   readonly messageInput: SessionMessageInput = {
-    capabilities: () => this.client.supportsImages && !this.ended && !this.state.busy && !this.state.sessionUnavailable
-      ? { images: DEFAULT_IMAGE_INPUT }
-      : { imageUnavailableReason: this.state.busy ? 'Send images when the ACP agent is idle.' : 'The connected ACP agent has not advertised image input.' },
+    capabilities: () => this.client.supportsImages && !this.ended && !this.state.sessionUnavailable
+      ? { images: DEFAULT_IMAGE_INPUT, imageSteering: false }
+      : { imageUnavailableReason: 'The connected ACP agent has not advertised image input.' },
     submit: ({ images, ...message }) => this.handle({ ...message, ...(images?.length ? { images } : {}), type: 'prompt' }),
   };
 
@@ -209,6 +209,9 @@ export class AcpSession {
     let images: ImageContent[];
     try { images = validateMessageImages(message.images, this.messageInput.capabilities()); }
     catch (error) { this.receipt(id, 'rejected', String(error)); return; }
+    if (images.length && (steer || this.state.busy)) {
+      this.receipt(id, 'rejected', 'Send images when the ACP agent is idle. Nothing was sent.'); return;
+    }
     if (invalid || (!value.trim() && !images.length) || (images.length && value.trimStart().startsWith('/'))
       || message.mode === 'followUp' || (steer ? !this.canSteer : !this.canSubmit)) {
       this.receipt(id, 'rejected', invalid || 'This message cannot be delivered in the current turn. Nothing was sent.'); return;

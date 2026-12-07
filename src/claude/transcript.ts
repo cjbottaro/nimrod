@@ -15,6 +15,12 @@ type Block = {
 export interface ClaudeMessage {
   type: string;
   message?: { id?: string; content?: Block[] };
+  parent_tool_use_id?: string | null;
+  historyAgent?: string;
+  tool_use_result?: {
+    structuredPatch?: { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }[];
+    detachedToolCall?: boolean;
+  };
   event?: {
     type: string;
     index?: number;
@@ -34,13 +40,27 @@ function block(b: Block): ContentBlock[] {
   if (b.type === 'thinking') return [{ type: 'thinking', thinking: b.thinking ?? '' }];
   return [];
 }
-/** Streaming and canonical assistant envelopes share Claude's message ID; result never echoes response text. */
+/** A message ID is not a row ID: completed blocks arrive in separate envelopes. */
 export class ClaudeTranscript {
-  private streaming?: { id: string; blocks: Map<number, ContentBlock> };
+  private streams = new Map<string, string>();
+  private next = new Map<string, number>();
+  private childMessages = new Map<string, string>();
+  private detached = new Set<string>();
+  private positions = new Map<string, number>();
   rows: DisplayMessage[] = [];
   put(row: DisplayMessage) {
-    const index = this.rows.findIndex((r) => r.key === row.key);
-    this.rows = index < 0 ? [...this.rows, row] : this.rows.map((r, i) => (i === index ? row : r));
+    const i = this.positions.get(row.key);
+    if (i === undefined) {
+      this.positions.set(row.key, this.rows.length);
+      this.rows = [...this.rows, row];
+    } else {
+      this.rows = this.rows.slice();
+      this.rows[i] = row;
+    }
+  }
+  private row(key: string) {
+    const index = this.positions.get(key);
+    return index === undefined ? undefined : this.rows[index];
   }
   followup(id: string) {
     this.put({
@@ -61,10 +81,10 @@ export class ClaudeTranscript {
     });
   }
   history(event: ClaudeMessage & { uuid: string; parent_tool_use_id?: string | null }) {
-    if (event.parent_tool_use_id) return;
+    const originLabel = event.historyAgent ? 'Subagent ' + event.historyAgent : undefined;
     if (event.type === 'user') {
       const raw = event.message?.content;
-      if (typeof raw === 'string') this.put({ key: event.uuid, role: 'user', content: raw });
+      if (typeof raw === 'string') this.put({ key: event.uuid, originLabel, role: 'user', content: raw });
       else if (Array.isArray(raw)) {
         const content: ContentBlock[] = [];
         for (const b of raw) {
@@ -75,69 +95,97 @@ export class ClaudeTranscript {
             content.push(validImageContent(image) ? image : { type: 'text', text: '[Image unavailable]' });
           }
         }
-        if (content.length) this.put({ key: event.uuid, role: 'user', content });
+        if (content.length) this.put({ key: event.uuid, originLabel, role: 'user', content });
       }
     }
     this.receive(event);
   }
-  receive(message: ClaudeMessage) {
-    const e = message.event;
-    if (message.type === 'stream_event' && e) {
-      if (e.type === 'message_start' && e.message?.id) this.streaming = { id: e.message.id, blocks: new Map() };
-      const s = this.streaming;
-      if (!s || e.index === undefined) return;
-      if (e.type === 'content_block_start' && e.content_block) {
-        const first = block(e.content_block)[0];
-        if (!first) return;
-        s.blocks.set(e.index, first);
-      } else if (e.type === 'content_block_delta' && e.delta) {
-        const old = s.blocks.get(e.index);
-        if (!old) return;
+  receive(m: ClaudeMessage) {
+    const parent = m.parent_tool_use_id || undefined;
+    const channel = parent || m.historyAgent || '';
+    const origin = m.historyAgent || parent;
+    const metadata = origin ? { originLabel: 'Subagent ' + origin, parentToolCallId: parent } : {};
+    const key = (id: string, i: number) => (i === 0 ? id : id + ':block:' + i);
+    const push = (id: string, i: number, b: Block, streaming: boolean) => {
+      if (b.type === 'tool_use' && b.id) {
+        this.put({
+          key: 'tool:' + b.id,
+          role: 'tool',
+          toolCallId: b.id,
+          toolName: b.name,
+          toolSource: { backend: 'claude-code', agent: 'Claude Code' },
+          toolArguments: b.input,
+          toolNative: b,
+          toolStatus: 'running',
+          ...metadata,
+        });
+      } else {
+        const content = block(b);
+        if (content.length) this.put({ key: key(id, i), role: 'assistant', content, streaming, ...metadata });
+      }
+    };
+    const e = m.event;
+    if (m.type === 'stream_event' && e) {
+      if (e.type === 'message_start' && e.message?.id) this.streams.set(channel, e.message.id);
+      const id = this.streams.get(channel);
+      if (!id || e.index === undefined) return;
+      if (e.type === 'content_block_start' && e.content_block) push(id, e.index, e.content_block, true);
+      if (e.type === 'content_block_delta' && e.delta) {
+        const row = this.row(key(id, e.index));
+        const old = Array.isArray(row?.content) && row.content[0];
+        if (!row || !old) return;
         if (e.delta.type === 'text_delta')
-          s.blocks.set(e.index, { ...old, text: (old.text ?? '') + (e.delta.text ?? '') });
-        else if (e.delta.type === 'thinking_delta')
-          s.blocks.set(e.index, { ...old, thinking: (old.thinking ?? '') + (e.delta.thinking ?? '') });
-        else return;
-      } else return;
-      this.put({ key: s.id, role: 'assistant', streaming: true, content: [...s.blocks.values()] });
-    } else if (message.type === 'assistant' && message.message?.id && Array.isArray(message.message.content)) {
-      const { id, content } = message.message;
-      // SDK may emit one completed block per envelope with the same message ID.
-      const existing = this.rows.find((r) => r.key === id);
-      if (!this.streaming || this.streaming.id !== id) {
-        const prior = Array.isArray(existing?.content) ? existing.content : [];
-        const next = content.flatMap(block);
-        if (next.length) this.put({ key: id, role: 'assistant', content: [...prior, ...next] });
-      } else if (!existing && content.some((b) => block(b).length))
-        this.put({ key: id, role: 'assistant', content: content.flatMap(block) });
-      for (const b of content)
-        if (b.type === 'tool_use' && b.id)
-          this.put({
-            key: `tool:${b.id}`,
-            role: 'tool',
-            toolCallId: b.id,
-            toolName: b.name,
-            toolSource: { backend: 'claude-code', agent: 'Claude Code' },
-            toolNative: b,
-            toolArguments: b.input,
-            toolStatus: 'running',
-          });
-    } else if (message.type === 'user' && Array.isArray(message.message?.content)) {
-      for (const b of message.message.content)
-        if (b.type === 'tool_result' && b.tool_use_id) {
-          const row = this.rows.find((r) => r.key === `tool:${b.tool_use_id}`);
-          if (!row) continue;
-          this.put({
-            ...row,
-            toolStatus: 'result',
-            isError: b.is_error,
-            resultOutput: typeof b.content === 'string' ? b.content : JSON.stringify(b.content),
-          });
-        }
+          this.put({ ...row, content: [{ ...old, text: (old.text ?? '') + (e.delta.text ?? '') }] });
+        if (e.delta.type === 'thinking_delta')
+          this.put({ ...row, content: [{ ...old, thinking: (old.thinking ?? '') + (e.delta.thinking ?? '') }] });
+      }
+    } else if (m.type === 'assistant' && m.message?.id && Array.isArray(m.message.content)) {
+      const id = m.message.id;
+      if (channel) {
+        const last = this.childMessages.get(channel);
+        if (last && last !== id) this.next.delete(last);
+        this.childMessages.set(channel, id);
+      }
+      let i = this.next.get(id) ?? 0;
+      for (const b of m.message.content) push(id, i++, b, false);
+      this.next.set(id, i);
+    } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
+      for (const b of m.message.content) {
+        if (b.type !== 'tool_result' || !b.tool_use_id) continue;
+        const row = this.row('tool:' + b.tool_use_id);
+        if (!row) continue;
+        const output = m.tool_use_result;
+        if (output?.detachedToolCall) this.detached.add(row.key);
+        else this.detached.delete(row.key);
+        this.put({
+          ...row,
+          toolStatus: output?.detachedToolCall ? 'running' : 'result',
+          uiPhase: undefined,
+          isError: b.is_error,
+          toolNative: output === undefined ? row.toolNative : { invocation: row.toolArguments, result: output },
+          resultOutput: typeof b.content === 'string' ? b.content : JSON.stringify(b.content),
+        });
+      }
     }
   }
-  finish() {
-    this.streaming = undefined;
-    this.rows = this.rows.map((r) => (r.streaming ? { ...r, streaming: false } : r));
+  finish(disconnected = false) {
+    if (disconnected) {
+      this.streams.clear();
+      this.next.clear();
+      this.childMessages.clear();
+    } else {
+      // A main result is not a terminal boundary for a background child.
+      this.streams.delete('');
+      const children = new Set(this.childMessages.values());
+      for (const id of this.next.keys()) if (!children.has(id)) this.next.delete(id);
+    }
+    this.rows = this.rows.map((row) =>
+      row.toolStatus === 'running' && (disconnected || (!this.detached.has(row.key) && !row.parentToolCallId))
+        ? { ...row, toolStatus: 'finished', uiPhase: 'stopped', resultOutput: 'No terminal tool result was reported.' }
+        : row.streaming && (disconnected || !row.parentToolCallId)
+          ? { ...row, streaming: false }
+          : row,
+    );
+    if (disconnected) this.detached.clear();
   }
 }

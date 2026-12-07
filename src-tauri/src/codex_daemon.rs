@@ -26,11 +26,18 @@ use {
     tokio::{io::AsyncReadExt, net::UnixStream, process::Command, time::timeout},
     tokio_tungstenite::{
         WebSocketStream, client_async_with_config,
-        tungstenite::{Message, protocol::WebSocketConfig},
+        tungstenite::{
+            Error as WebSocketError, Message, error::CapacityError, protocol::WebSocketConfig,
+        },
     },
 };
 #[cfg(unix)]
 type Socket = WebSocketStream<UnixStream>;
+
+// Bound inbound memory independently of requests; a single saved item may
+// exceed the outbound record limit even when history is paginated.
+#[cfg(unix)]
+const MAX_INBOUND_RECORD: usize = 32 * 1024 * 1024;
 
 #[cfg(unix)]
 async fn read_setup(pipe: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>, String> {
@@ -120,8 +127,8 @@ async fn connect(
             )
         })?;
         let config = WebSocketConfig::default()
-            .max_message_size(Some(MAX_RECORD))
-            .max_frame_size(Some(MAX_RECORD));
+            .max_message_size(Some(MAX_INBOUND_RECORD))
+            .max_frame_size(Some(MAX_INBOUND_RECORD));
         // Plain native JSON text frames. No TLS, compression negotiation, private state lookup,
         // remote listener, or fallback to an independent writer on connection failure.
         let (socket, _) = client_async_with_config("ws://localhost/", stream, Some(config))
@@ -279,6 +286,8 @@ async fn run(
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
                     Some(Ok(Message::Close(_))) | None => return "Codex shared daemon disconnected. Resume explicitly to reconnect; nothing was replayed.".into(),
                     Some(Ok(_)) => return "Unsupported Codex daemon frame".into(),
+                    Some(Err(WebSocketError::Capacity(CapacityError::MessageTooLong { size, max_size }))) =>
+                        return format!("Codex daemon message exceeds Nimrod's receive limit: {size} bytes > {max_size} bytes"),
                     Some(Err(error)) => return format!("Codex daemon transport failed: {error}"),
                 };
                 // Only expose the one config key needed to avoid clobbering user instructions.

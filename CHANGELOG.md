@@ -6,8 +6,12 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Codex web searches show the exact queries and a filterable list of result links with domains and snippets. The tool card keeps raw output available and doesn't fetch thumbnails.
+- Assistant replies show clickable previews for supported project or session images across harnesses. Standalone links become larger previews; links within prose get a thumbnail beside the text. Remote image links offer a Preview button without contacting the host until clicked.
+- Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row. Tool-card and Transcript previews share a near-full-window viewer that fits the whole image without a size toggle.
+
 - Assistant replies render fenced Mermaid diagrams in the transcript, with copyable source and a code-block fallback. Nimrod automatically tells the model about rendering in new Pi, Copilot, and Codex sessions and resumed Pi and Copilot sessions, without changing your messages.
-- **Claude Code** uses the official Agent SDK with your installed CLI for saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect, model and permission-mode selection, usage reports and advertised custom skills.
+- **Claude Code** bundles the official Agent SDK and uses your installed CLI; no separate SDK install is needed. The integration supports saved, named and temporary sessions, CLI history/Resume, exact-session Reload, rename and reviewed local deletion. Sessions support image input, coding tools, permission and question pickers, MCP inspection/reconnect and elicitation, model and supported effort/permission controls, subagent transcripts, edit patches, usage reports and advertised custom skills. Settings accepts a Claude CLI path override.
 - **Antigravity** sessions use the installed `agy acp` CLI with shared text conversations, tool cards, permissions, advertised settings and commands, project history, exact-session Resume and Reload, and reviewed deletion of one conversation through the Antigravity CLI. Antigravity also exposes its configured MCP servers in the Status area and command palette, supports advertised image input and text steering, and presents ACP form questions for review. Permission requests and questions can be dismissed and reopened without answering. The retired generic ACP profile launcher is removed.
 - **Recover draft…** copies a retained draft into a new session without sending it, including after Close when the harness cannot confirm saved history.
 
@@ -78,6 +82,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Public card-plugin presentation/shell-output helpers, explicit harness/agent targeting and mount-time applicability, preserving legacy plugins as Pi-only by default.
 
 ### Changed
+
+- Claude Code supports native steering and queued follow-ups, including image attachments, on compatible CLI versions. Idle sends retain their delivery preview until confirmed; Stop withdraws waiting skill commands without clearing Claude’s native queue. Session diagnostics and background results remain visible after a turn ends.
 
 - The Session sidebar and session pickers show compact relative times such as `26m`, `3h`, and `60d`, while keeping **Just now** for the first minute.
 
@@ -150,6 +156,17 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Copilot configuration changes still queued when the session disconnects are marked **Not applied**, not **Failed**. They are never replayed on reconnect.
 - Claude Code shows background-task outcomes and automatic follow-ups in the Transcript instead of asking for permissions while apparently idle. The Status area shows reported background work, and Stop works during follow-up turns.
+
+- Claude Code sessions honor the default permission mode in your Claude Code settings, including `bypassPermissions`, instead of always starting in Default. The status area shows the active model name, thinking level and permission mode before the first message.
+
+- Codex resumes large transcripts in smaller pages and accepts larger individual daemon messages. Messages still above the receive limit get a specific error without discarding the draft or replaying input.
+
+- Keep the Transcript pane from scrolling sideways. Long text and links wrap, while wide code blocks, tables and tool output can still scroll independently.
+
+- Automatically resize oversized pasted still images to fit the session’s attachment limits. Paste failures are shown only in the originating session.
+
+- Paste and preview images in a working Antigravity session. Antigravity and Codex keep image drafts intact until you explicitly send them when idle or remove the attachments to steer with text.
+
 - Restoring saved sessions no longer triggers repeated **Reference windows** errors from sidebar metadata being sent with the session identity.
 - Codex sessions can reconnect when the daemon still reports an error from a previous turn. Reconnect opens the original thread without replaying the failed prompt.
 - The Codex MCP inspector uses the same status report as the TUI’s `/mcp` when the detailed inventory omits a server’s runtime state, while keeping tools and resources visible.
