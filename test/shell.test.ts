@@ -637,6 +637,46 @@ test('registered Claude composer keeps rejected idle-only delivery on its previe
   } finally {f.win.close();}
 });
 
+test('registered Claude skills hand off to one inline user turn before the result', async () => {
+  const ref = {kind:'claude-code',sessionId:'11111111-2222-4333-8444-555555555555'};
+  let deliver: ((value:JsonRecord)=>void) | undefined, skill: unknown;
+  const f = await fixture(undefined, {windowWorkspace:'/project', appState:{
+    'nimrod.tabs.v1:/project': {tabs:[{...ref,name:'Claude fixture'}], active:'claude-code:'+JSON.stringify(ref.sessionId)}},
+    claudeWrite(r,send) {
+      deliver = send;
+      if (r.method === 'skill') skill = r.id;
+      const value = r.method === 'open' ? {sessionId:ref.sessionId,history:[],skills:[{name:'task',description:'Fixture'}],models:[]}
+        : r.method === 'context' ? {model:'fixture'} : r.method === 'usage' ? {cost:0.25} : undefined;
+      send({kind:'response',id:r.id,value});
+    }});
+  try {
+    await f.tick(); await f.tick();
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    const type = (v:string) => {prompt.value=v; prompt.dispatchEvent(new f.win.Event('input'));};
+    const enter = () => prompt.dispatchEvent(new f.win.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    type('/task ticket'); enter(); await f.tick();
+    assert.ok(skill);
+    const messages = f.element('messages');
+    assert.equal(messages.querySelector('[aria-label="User message"]'), null);
+    deliver!({kind:'event',ids:[skill],event:{type:'user',isReplay:true}});
+    await f.tick();
+    assert.equal(messages.querySelector('[aria-label="User message"]'), null);
+    type('Next draft');
+    deliver!({kind:'event',ids:[skill],event:{type:'assistant',message:{id:'reply',content:[{type:'text',text:'First output'}]}}});
+    await f.tick();
+    const turn = messages.querySelector('[aria-label="User message"]')!;
+    assert.match(turn.textContent!, /\/task ticket/);
+    assert.match(messages.textContent!, /\/task ticket[\s\S]*First output/);
+    assert.doesNotMatch(f.win.document.body.textContent!, /Claude Code command/i);
+    deliver!({kind:'result',ids:[skill],uncertain:[],retired:[],failed:false}); await f.tick();
+    assert.deepEqual([...messages.querySelectorAll('[aria-label="User message"]')], [turn]);
+    assert.equal(prompt.value, 'Next draft');
+    type('/usage'); enter(); await f.tick();
+    assert.match(messages.textContent!, /Session estimate: \$0.250/);
+    assert.deepEqual([...messages.querySelectorAll('[aria-label="User message"]')], [turn]);
+  } finally {f.win.close();}
+});
+
 // Close and Delete consume only the required retention port, including an unseen harness.
 for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const) {
   for (const action of ['close', 'delete'] as const) test(`confirmed-absent ${harness} ${action} removes its draft without resuming or deleting native history`, async () => {

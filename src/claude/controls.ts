@@ -130,7 +130,6 @@ export function controls(
       dispatch();
       if (!reports.some((r) => _text.trim() === '/' + r.name)) {
         await runSkill(_id, _text.trimStart());
-        queue.output('Claude Code finished the skill turn.');
         return;
       }
       if (_text.trim() === '/usage') {
@@ -162,6 +161,7 @@ export function controls(
   return {
     configuration,
     commands,
+    handoffSkill: (id: string) => queue.handoff(id),
     cancelWaiting() {
       for (const op of queue.operations) if (op.cancellable) queue.cancel(undefined, op.key);
     },

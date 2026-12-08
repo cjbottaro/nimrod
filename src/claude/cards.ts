@@ -1,6 +1,16 @@
 import type { HarnessCardRenderer } from '../card-renderers';
 import { genericCards } from '../card-renderers';
-import { argumentRecord, defineToolPlugin, normalizedToolName, rawToolPresentation } from '../card-plugin-ui';
+import { argumentRecord, defineToolPlugin, firstString, normalizedToolName, rawToolPresentation, shellPresentation } from '../card-plugin-ui';
+
+const bash = defineToolPlugin('claude.bash', ['bash'], (data) => {
+  const raw = rawToolPresentation(data);
+  const native = argumentRecord(data.native);
+  const presentation = shellPresentation({ ...raw, command: firstString(argumentRecord(data.arguments), ['command']) });
+  // Keep the SDK's structured result inspectable without treating it as console output.
+  return native && Object.hasOwn(native, 'result')
+    ? { ...presentation, sections: [...presentation.sections, { key: 'native', label: 'Native details', text: JSON.stringify(native, null, 2) }] }
+    : presentation;
+});
 
 const files = ['edit', 'write'];
 const fileEdit = defineToolPlugin('claude.file-edit', files, (data) => {
@@ -32,4 +42,4 @@ const fileEdit = defineToolPlugin('claude.file-edit', files, (data) => {
 });
 
 export const claudeCards: HarnessCardRenderer = (data) =>
-  files.includes(normalizedToolName(data.name)) ? fileEdit : genericCards(data);
+  bash.supports(data) ? bash : files.includes(normalizedToolName(data.name)) ? fileEdit : genericCards(data);

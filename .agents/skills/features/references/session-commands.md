@@ -40,6 +40,7 @@ Do not satisfy the port with a success-shaped no-op.
 - `invoke()` creates one Command card synchronously on acceptance. Its promise
   waits for that operation's execution/interaction to settle, not just for a
   transport response. Consumers read `operations` for the actual outcome.
+  For a skill that starts a conversation turn, [handoff to the inline skill turn](transcript-cards.md#skill-disclosures) is the operation's success boundary; turn completion remains independently harness-owned.
 - `operations` is a stable immutable-by-convention array until changed. It uses
   existing operation phases/placement and optional typed `commandOutput` parts,
   rendered inside the same retained card. No command output is fabricated as

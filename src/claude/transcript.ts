@@ -14,7 +14,8 @@ type Block = {
 };
 export interface ClaudeMessage {
   type: string;
-  message?: { id?: string; content?: Block[] };
+  isReplay?: boolean;
+  message?: { id?: string; content?: Block[] | string };
   parent_tool_use_id?: string | null;
   historyAgent?: string;
   origin?: { kind?: string; runId?: string };
@@ -27,7 +28,7 @@ export interface ClaudeMessage {
     index?: number;
     message?: { id?: string };
     content_block?: Block;
-    delta?: { type: string; text?: string; thinking?: string };
+    delta?: { type: string; text?: string; thinking?: string; partial_json?: string };
   };
 }
 export interface ClaudeTaskNotification {
@@ -68,9 +69,15 @@ function block(b: Block): ContentBlock[] {
   if (b.type === 'thinking') return [{ type: 'thinking', thinking: b.thinking ?? '' }];
   return [];
 }
+// Native saved/replayed command header; the expansion is not part of this message.
+function savedCommand(text: string): string {
+  const command = /^<command-message>([\w:-]+)<\/command-message>\n<command-name>\/\1<\/command-name>\n<command-args>([\s\S]*)<\/command-args>\s*$/.exec(text);
+  return command ? `/${command[1]}${command[2] ? ' ' + command[2] : ''}` : text;
+}
 /** A message ID is not a row ID: completed blocks arrive in separate envelopes. */
 export class ClaudeTranscript {
   private streams = new Map<string, string>();
+  private toolInputs = new Map<string, Map<number, { id: string; json: string }>>();
   private next = new Map<string, number>();
   private childMessages = new Map<string, string>();
   private detached = new Set<string>();
@@ -141,11 +148,11 @@ export class ClaudeTranscript {
         if (text?.trim()) this.task(savedTask(text, event.origin.runId, event.uuid));
         return;
       }
-      if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: raw });
+      if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: savedCommand(raw) });
       else if (Array.isArray(raw)) {
         const content: ContentBlock[] = [];
         for (const b of raw) {
-          if (b.type === 'text') content.push({ type: 'text', text: b.text });
+          if (b.type === 'text') content.push({ type: 'text', text: raw.length === 1 && b.text ? savedCommand(b.text) : b.text });
           if (b.type === 'image' && 'source' in b) {
             const src = b.source as { media_type?: string; data?: string } | null;
             const image = { type: 'image', mimeType: src?.media_type, data: src?.data };
@@ -202,11 +209,31 @@ export class ClaudeTranscript {
     const e = m.event;
     if (parent && (m.type === 'assistant' || (m.type === 'stream_event' && e?.type === 'content_block_start'))) this.group(parent);
     if (m.type === 'stream_event' && e) {
-      if (e.type === 'message_start' && e.message?.id) this.streams.set(channel, e.message.id);
+      if (e.type === 'message_start' && e.message?.id) {
+        this.streams.set(channel, e.message.id);
+        this.toolInputs.delete(channel);
+      }
       const id = this.streams.get(channel);
       if (!id || e.index === undefined) return;
-      if (e.type === 'content_block_start' && e.content_block) push(id, e.index, e.content_block, true);
+      if (e.type === 'content_block_start' && e.content_block) {
+        const b = e.content_block;
+        if (b.type === 'tool_use' && b.id) {
+          let inputs = this.toolInputs.get(channel);
+          if (!inputs) this.toolInputs.set(channel, inputs = new Map());
+          inputs.set(e.index, { id: b.id, json: '' });
+        }
+        push(id, e.index, b, true);
+      }
       if (e.type === 'content_block_delta' && e.delta) {
+        if (e.delta.type === 'input_json_delta' && e.delta.partial_json) {
+          const input = this.toolInputs.get(channel)?.get(e.index);
+          const row = input && this.row('tool:' + input.id);
+          if (row?.toolStatus === 'running' && input) {
+            input.json += e.delta.partial_json;
+            this.put({ ...row, toolArguments: input.json });
+          }
+          return;
+        }
         const row = this.row(key(id, e.index));
         const old = Array.isArray(row?.content) && row.content[0];
         if (!row || !old) return;
@@ -223,7 +250,13 @@ export class ClaudeTranscript {
         this.childMessages.set(channel, id);
       }
       let i = this.next.get(id) ?? 0;
-      for (const b of m.message.content) push(id, i++, b, false);
+      for (const b of m.message.content) {
+        if (b.type === 'tool_use') {
+          const inputs = this.toolInputs.get(channel);
+          for (const [index, input] of inputs ?? []) if (input.id === b.id) inputs?.delete(index);
+        }
+        push(id, i++, b, false);
+      }
       this.next.set(id, i);
     } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
       for (const b of m.message.content) {
@@ -250,11 +283,13 @@ export class ClaudeTranscript {
   finish(disconnected = false) {
     if (disconnected) {
       this.streams.clear();
+      this.toolInputs.clear();
       this.next.clear();
       this.childMessages.clear();
     } else {
       // A main result is not a terminal boundary for a background child.
       this.streams.delete('');
+      this.toolInputs.delete('');
       const children = new Set(this.childMessages.values());
       for (const id of this.next.keys()) if (!children.has(id)) this.next.delete(id);
     }

@@ -34,6 +34,30 @@ test('does not duplicate streamed text when the SDK publishes its completed bloc
     { key: 'm', role: 'assistant', streaming: false, content: [{ type: 'text', text: 'Hi' }] },
   ]);
 });
+test('streamed Bash input updates one tool row and cannot overwrite canonical arguments', () => {
+  const view = new ClaudeTranscript();
+  const delta = (partial_json: string) => view.receive({ type: 'stream_event', event: {
+    type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json },
+  } });
+  view.receive({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm' } } });
+  view.receive({ type: 'stream_event', event: { type: 'content_block_start', index: 0,
+    content_block: { type: 'tool_use', id: 't', name: 'Bash', input: {} } } });
+  delta('{"command":"VAR=value');
+  delta('\\nprint"');
+  assert.equal(view.rows[0].toolArguments, '{"command":"VAR=value\\nprint"');
+  const input = { command: 'VAR=value\nprint', description: 'Fixture' };
+  view.receive({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: 't', name: 'Bash', input }] } });
+  delta('must not replace canonical input');
+  view.receive({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'output' }] } });
+  assert.deepEqual(view.rows.map(row => [row.key, row.toolArguments, row.resultOutput]), [['tool:t', input, 'output']]);
+});
+
+test('saved native skill header displays its command and arguments as a user turn', () => {
+  const view = new ClaudeTranscript();
+  view.history({ type: 'user', uuid: 'saved-skill', message: { content: '<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>7076\nand tests</command-args>\n' } });
+  assert.deepEqual(view.rows, [{ key: 'saved-skill', role: 'user', parentToolCallId: undefined, content: '/review-pr 7076\nand tests' }]);
+});
+
 test('task outcomes and unsolicited follow-ups are transcript events, not user turns', () => {
   const view = new ClaudeTranscript();
   const task = { task_id: 'task', run_id: 'run', status: 'completed' } as const;

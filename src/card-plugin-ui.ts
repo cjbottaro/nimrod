@@ -69,7 +69,10 @@ export function shellPresentation(value: { title: string; command?: string; sect
   const execution = value.sections.find(section => section.key === 'execution');
   const result = value.sections.find(section => section.key === 'result');
   const suffix = execution && result && value.format !== 'text' ? consoleOutputSuffix(execution.text, result.text) : undefined;
-  return { title: value.title, preview: value.command, rawInputsPlacement: 'after', rawOutputDisclosure: true,
+  const command = value.command?.trim() || undefined;
+  const endOfLine = command?.search(/[\r\n]/) ?? -1;
+  const preview = command && endOfLine >= 0 ? `${command.slice(0, endOfLine).trimEnd()} …` : command;
+  return { title: value.title, preview, rawInputsPlacement: 'after', rawOutputDisclosure: true,
     sections: value.sections.filter(section => section.key !== 'execution' || !result)
       .map(section => ({ ...section, ...(section === result && suffix !== undefined ? { text: execution!.text + suffix } : {}),
         hideLabel: true, wrap: true, format: value.format ?? 'console' })) };

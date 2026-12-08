@@ -146,6 +146,7 @@ outcome:
   harness readiness, invoking and settling.
 - Keep it in the shared bottom-pinned stack while any accepted work remains
   pending, including a human picker/input or a harness-required idle boundary.
+  For skill invocations that hand off to an agent turn, the pending lifetime ends at the [skill turn handoff](../features/references/transcript-cards.md#skill-disclosures), not when the resulting turn finishes.
 - Shimmer only its command title while pending.
 - Put typed command results into that same card rather than appending a separate
   request card and response row.

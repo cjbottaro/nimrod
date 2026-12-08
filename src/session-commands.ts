@@ -122,6 +122,12 @@ export class SessionCommandQueue {
       if (!intent.signal.signal.aborted) this.progress(intent, error instanceof CommandUncertain ? 'unknown' : 'failed', error instanceof Error ? error.message : String(error));
     }).finally(() => { this.active = undefined; intent.resolve(); this.changed(); this.update(); });
   }
+  /** The adapter has projected the correlated user turn; no separate success card remains. */
+  handoff(id: string): void {
+    const intent = this.active;
+    if (!intent || intent.id !== id || !intent.dispatched) return;
+    this.remove(intent);
+  }
   output(text: string, markdown = false): void {
     const intent = this.active; if (!intent || intent.signal.signal.aborted) return;
     this.operations = this.operations.map(operation => operation.key === intent.key

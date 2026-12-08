@@ -52,7 +52,7 @@ export function createClaudeSession(
     activeSkill: string | undefined,
     transcript = new ClaudeTranscript(),
     control: ReturnType<typeof controls> | undefined;
-  let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined;
+  let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined, skillText: string | undefined;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
   const pending = () => [...submissions.values()].filter((entry) => !entry.uncertain);
@@ -113,13 +113,21 @@ export function createClaudeSession(
     effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
     transcript.put({ key, role: 'user', content: images?.length ? [{ type: 'text', text }, ...images] : text });
   }
+  function revealSkill(submission: string) {
+    if (submission !== activeSkill || skillText === undefined) return;
+    transcript.put({ key: `user:${submission}`, role: 'user', content: skillText });
+    skillText = undefined;
+    control?.handoffSkill(submission);
+    skillDone?.();
+    skillDone = undefined;
+  }
   function disconnect(message: string) {
     if (owner.ended) return;
     owner.ended = true;
     ready = busyInput = streaming = compacting = false;
     followup = backgroundTasks = undefined;
     tasks.clear();
-    activeSkill = undefined;
+    activeSkill = skillText = undefined;
     submissions.clear();
     inspector.cancel();
     decisions.clear();
@@ -227,18 +235,23 @@ export function createClaudeSession(
           effects.changed();
         } else if (e.kind === 'event') {
           const wasBusy = busy();
-          for (const submission of e.ids) reveal(submission);
+          for (const submission of e.ids) {
+            reveal(submission);
+            // A replay acknowledgement alone is not evidence that the skill turn started.
+            if (!e.event.isReplay) revealSkill(submission);
+          }
           if (!e.event.parent_tool_use_id && e.event.type !== 'user') streaming = true;
           if (!wasBusy || e.ids.length) control?.invalidate();
           transcript.receive(e.event);
           publish();
           if (!wasBusy || e.ids.length) effects.changed();
         } else if (e.kind === 'result') {
+          if (!e.failed && !e.interrupted) for (const submission of e.ids) revealSkill(submission);
           const skill = activeSkill && e.ids.includes(activeSkill) ? skillDone : undefined;
-          if (skill) {
-            activeSkill = undefined;
+          if (activeSkill && e.ids.includes(activeSkill)) {
+            activeSkill = skillText = undefined;
             skillDone = undefined;
-            skill(
+            skill?.(
               e.interrupted
                 ? new CommandUncertain('Skill interrupted before completion.')
                 : e.failed
@@ -252,8 +265,10 @@ export function createClaudeSession(
           }
           for (const submission of e.uncertain) {
             if (submission === activeSkill) {
-              activeSkill = undefined;
-              skillDone?.(new CommandUncertain('Skill result was not confirmed. Nothing was replayed.'));
+              activeSkill = skillText = undefined;
+              const message = 'Claude Code did not confirm the skill result. Nothing was replayed.';
+              if (skillDone) skillDone(new CommandUncertain(message));
+              else effects.notice({ id: `claude:${submission}`, operation: label, message });
               skillDone = undefined;
             }
             const entry = submissions.get(submission);
@@ -312,13 +327,14 @@ export function createClaudeSession(
               return;
             }
             activeSkill = id;
+            skillText = text;
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();
             void c.request('skill', { text }, id).catch((error) => {
-              if (valid(c) && activeSkill === id) {
+              if (valid(c) && activeSkill === id && skillDone) {
                 if (error instanceof ClaudeRequestRejected) {
-                  activeSkill = undefined;
+                  activeSkill = skillText = undefined;
                   skillDone = undefined;
                   publish();
                   effects.changed();

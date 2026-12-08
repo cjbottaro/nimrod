@@ -12,6 +12,8 @@ const harnesses: { name: string; data: ToolCardData }[] = [
     arguments: { command: 'fixture command', cwd: '/fixture' }, native: { type: 'commandExecution', command: 'fixture command', status: 'inProgress' } } },
   { name: 'ACP', data: { source: { backend: 'acp', agent: 'fixture-agent' }, name: 'run_shell', kind: 'execute',
     title: 'Run command', arguments: { command: 'fixture command' } } },
+  { name: 'Claude Code', data: { source: { backend: 'claude-code', agent: 'Claude Code' }, name: 'Bash',
+    arguments: { command: 'fixture command' } } },
 ];
 function fixture(data: ToolCardData) {
   const dom = new JSDOM('<body></body>'), doc = dom.window.document;
@@ -63,6 +65,17 @@ for (const harness of harnesses) {
       assert.equal(f.output(), output); assert.equal(output.textContent, 'authoritative replacement');
       assert.ok(f.card.querySelector('.tool-card-failed'));
       assert.equal(output.scrollTop, 30); assert.equal(f.doc.activeElement, output);
+    } finally { f.close(); }
+  });
+
+  test(`${harness.name} shows a single-line preview without rewriting multiline inputs`, () => {
+    const command = '\n  VAR=value\n  printf "%s" "$VAR"';
+    const data = { ...harness.data, arguments: { command } };
+    if (harness.name === 'Codex') data.native = { ...harness.data.native as object, command };
+    const f = fixture(data);
+    try {
+      assert.equal(f.card.querySelector('.tool-card-preview')?.textContent, 'VAR=value …');
+      assert.equal(JSON.parse(f.card.querySelector('.tool-raw-inputs pre')!.textContent!).command, command);
     } finally { f.close(); }
   });
 

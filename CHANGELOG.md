@@ -155,6 +155,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Show Claude Code skill invocations inline once their turn starts, instead of pinning the command through the entire run. Claude Bash cards use the shared shell layout, and multiline commands show a one-line preview with full inputs preserved in the disclosure.
+
 - Claude Code sessions load project and local configuration, restoring project instructions, skills and MCP discovery without a separate Nimrod trust prompt.
 
 - Copilot configuration changes still queued when the session disconnects are marked **Not applied**, not **Failed**. They are never replayed on reconnect.

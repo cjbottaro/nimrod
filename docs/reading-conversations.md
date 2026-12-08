@@ -34,7 +34,7 @@ Click a disclosure arrow or summary to expand a card.
 - **Tool cards** show one invocation with an input preview, raw inputs and output. Expand for full details; summaries don't use hover tooltips.
 - **Reasoning cards** show thinking text actually supplied by Pi.
 - A temporary **parallel-tools overview** summarizes overlapping executions without replacing individual cards.
-- **Skill disclosures** in Pi and Copilot show the skill command collapsed within its user turn, followed by any arguments. Expand the command to read the skill instructions; Copilot's injected context and related-file listing stay inside the disclosure too.
+- **Skill invocations** appear as user turns once the harness starts them, rather than staying pinned while the agent works. When the harness supplies a recognizable skill body, expand the skill command to read its instructions; your arguments stay outside the disclosure. If no body is available, the turn just shows the invocation.
 
 Cards start closed. Sustained non-empty execution updates may open a running tool after about half a second; a fast final result alone does not. Your manual disclosure choice wins. Inspecting one tool's output does not reset another tool's reading position.
 
@@ -89,7 +89,7 @@ Web sections use compact headings and wrapping text/links; code retains its whit
 
 ### Console-style command output
 
-Shell cards use the same layout across Pi, Copilot and Codex: one output viewport without separate Live output/Result headings, soft-wrapping at the card’s edge while preserving indentation and breaking long paths/tokens as needed. Closed **Raw inputs** and **Raw output** disclosures sit underneath; Raw output retains exact supplied live/final text. A matching colorless final extension preserves live colors without repeating the log; a replacement/truncated final snapshot remains authoritative. Failures and supplied nonzero exit diagnostics stay visible. Custom plugins using the shared shell component get the same layout; fully custom cards control their own presentation.
+Shell cards share the same layout across Pi, Copilot, Claude Code, Codex and Antigravity. A multiline command shows its first nonblank line in the summary; expand **Raw inputs** for the full command. The primary output viewport has no separate Live output/Result headings and uses soft-wrapping at the card’s edge while preserving indentation and breaking long paths/tokens as needed. Closed **Raw inputs** and **Raw output** disclosures sit underneath; Raw output retains exact supplied live/final text. A matching colorless final extension preserves live colors without repeating the log; a replacement/truncated final snapshot remains authoritative. Failures and supplied nonzero exit diagnostics stay visible. Custom plugins using the shared shell component get the same layout; fully custom cards control their own presentation.
 
 Copilot’s **Running command** card additionally keeps its native final preview/metadata in Raw output instead of adding a second result block. Resumed history uses the output the harness supplies; Copilot history may contain a preview rather than the full live log.
 

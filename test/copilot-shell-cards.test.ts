@@ -24,6 +24,15 @@ function completed(live: string | undefined, code = 0): ToolCardData {
     native: { 'tool.execution_complete': { success: true, result } }, resultOutput: copilotToolResult(result) };
 }
 
+test('Copilot shell uses the same single-line preview for multiline arguments', () => {
+  const command = 'VAR=value\nprintf "%s" "$VAR"';
+  const f = fixture({ ...running, arguments: { command } });
+  try {
+    assert.equal(f.card.querySelector('.tool-card-preview')?.textContent, 'VAR=value …');
+    assert.equal(JSON.parse(f.card.querySelector('.tool-raw-inputs pre')!.textContent!).command, command);
+  } finally { f.close(); }
+});
+
 test('Copilot command has one unlabeled wrapped viewport and closed raw disclosures from first output', () => {
   const f = fixture({ ...running, executionOutput: 'literal <script>output</script>' });
   try {

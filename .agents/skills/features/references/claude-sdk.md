@@ -74,7 +74,7 @@ The bridge gives each input a UUID and associates it with the local submission I
 | --- | --- | --- |
 | /context | getContextUsage(summary) | Local summary, no full category token-count calls |
 | /usage | SDK 0.3.336 experimental usage report | Skip behavior scan, session estimate, not billed amount |
-| Advertised custom skills | Normal streaming SDK input, result-confirmed command card | Require built-in markers, filter collisions and unsafe names, recheck supportedCommands immediately before dispatch; no busy steering |
+| Advertised custom skills | Normal streaming SDK input; correlated non-replay event hands off to an inline user turn | Require built-in markers, filter collisions and unsafe names, recheck supportedCommands immediately before dispatch; no busy steering |
 | Other built-ins | Omitted | No TUI emulation, account administration, /clear or synthetic compaction |
 
 Code map: `src-tauri/src/claude.rs` validates native requests; `src/claude/client.ts` owns response correlation; `catalog.ts` owns project history/deletion; `session.ts` binds lifecycle and view ports; `controls.ts` and `interactions.ts` own commands, configuration, MCP and decisions. Fixtures: `test/claude-bridge.test.mjs`, `test/claude-transcript.test.ts`. [Verification](verification.md#claude-code-sdk) owns acceptance gaps.
