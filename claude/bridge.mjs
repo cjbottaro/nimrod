@@ -168,7 +168,7 @@ async function applied() {
 // Without a configured default, keep manual approvals rather than the CLI's implicit auto mode.
 async function launchMode(api) {
   try {
-    const { effective } = await api.resolveSettings({ cwd, settingSources: ['user'] });
+    const { effective } = await api.resolveSettings({ cwd });
     if (effective.permissions?.defaultMode) return {};
   } catch {
     /* Unreadable settings never widen permissions. */
@@ -389,7 +389,6 @@ async function dispatch(r) {
             preset: 'claude_code',
             ...(r.mode !== 'resume' && r.guidance ? { append: r.guidance } : {}),
           },
-          settingSources: ['user'],
           canUseTool,
           onElicitation,
         },

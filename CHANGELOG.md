@@ -155,6 +155,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Claude Code sessions load project and local configuration, restoring project instructions, skills and MCP discovery without a separate Nimrod trust prompt.
+
 - Copilot configuration changes still queued when the session disconnects are marked **Not applied**, not **Failed**. They are never replayed on reconnect.
 - Claude Code shows background-task outcomes and automatic follow-ups in the Transcript instead of asking for permissions while apparently idle. The Status area shows reported background work, and Stop works during follow-up turns.
 

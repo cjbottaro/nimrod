@@ -304,11 +304,12 @@ test('startup reports applied configuration and honors only a configured permiss
       t,
       false,
       `
-    export async function resolveSettings({settingSources}) {
-      if (settingSources.join() !== 'user') throw Error('unexpected sources');
+    export async function resolveSettings(options) {
+      if ('settingSources' in options) throw Error('expected default settings sources');
       return {effective:{permissions:{defaultMode:${JSON.stringify(configured)}}}};
     }
     export function query({options:o,prompt}) {
+      if ('settingSources' in o) throw Error('expected default settings sources');
       let effort = 'medium';
       const models = [{value:'default',displayName:'Default',resolvedModel:'model-a',supportedEffortLevels:['medium','high']}];
       return {initializationResult:async()=>({models,claude_code_version:'2.1.332',current_permission_mode:o.permissionMode ?? 'bypassPermissions'}),
