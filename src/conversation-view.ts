@@ -472,6 +472,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       : message.toolStatus === 'running' ? 'Running' : 'Completed');
     const text = model.failure ? `${status} · ${model.failure}` : status;
     if (group.status.textContent !== text) group.status.textContent = text;
+    group.status.hidden = status === 'Completed' && !model.failure;
     header.setAttribute('aria-label', `${message.toolTitle ?? message.toolName ?? 'Tool'} · ${text}`);
     if (group.source !== model.summary) {
       group.source = model.summary;

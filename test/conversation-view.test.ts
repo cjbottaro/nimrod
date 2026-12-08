@@ -112,7 +112,13 @@ test('tool group adopts existing rows without replacing its disclosure or the ma
     f.snapshot({ messages: [{ ...rows[0], toolStatus: 'result', toolGroup: { status: 'Completed' } }, ...rows.slice(1)] });
     assert.equal(doc.querySelector('[data-key="parent"] > details'), card);
     assert.equal(card.open, true);
-    assert.match(summary.textContent!, /Completed/);
+    const status = summary.querySelector<HTMLElement>('.tool-group-status')!;
+    assert.equal(status.hidden, true);
+    assert.ok(summary.querySelector('.tool-card-dot.tool-card-succeeded'));
+    assert.match(summary.getAttribute('aria-label')!, /Completed$/);
+    f.snapshot({ messages: [{ ...rows[0], toolStatus: 'result', isError: true, toolGroup: { status: 'Failed', failure: 'Timed out' } }, ...rows.slice(1)] });
+    assert.equal(status.hidden, false);
+    assert.equal(status.textContent, 'Failed · Timed out');
     assert.equal(card.querySelector('[data-key="report"]'), report);
     assert.equal(doc.querySelector('[data-key="answer"]'), answer);
     f.snapshot({ messages: rows.slice(1) });
