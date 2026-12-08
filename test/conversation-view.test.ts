@@ -88,6 +88,75 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   return { dom, win, sent, snapshot, receive, view, flush };
 }
 
+test('tool activity promotes a singleton in place and compacts around visible prose', () => {
+  const f = fixture();
+  try {
+    const read = { key: 'read', role: 'tool', toolCallId: 'read', toolName: 'Read', toolStatus: 'running' as const };
+    const bash = { key: 'bash', role: 'assistant', content: [{ type: 'toolCall', id: 'bash', name: 'Bash', toolStatus: 'running' as const }] };
+    const doc = f.win.document;
+    f.snapshot({ busy: true, messages: [read] });
+    const first = doc.querySelector('.tool-card');
+    assert.ok(first);
+    assert.equal(doc.querySelector('.tool-activity'), null);
+    f.snapshot({ busy: true, messages: [read, bash] });
+    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    assert.equal(group.open, true);
+    assert.equal(group.querySelector('.tool-card'), first);
+    assert.match(group.querySelector('summary')!.textContent!, /2 tool calls.*Read, Bash.*2 running/);
+    const finished = [{ ...read, toolStatus: 'result' as const }, { ...bash, content: [{ ...bash.content[0], toolStatus: 'result' as const, isError: true }] }];
+    f.snapshot({ busy: true, messages: finished });
+    assert.equal(group.open, true, 'the gap after a result is not a group boundary');
+    f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
+      { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
+    assert.equal(doc.querySelector('.tool-activity'), group);
+    assert.equal(group.open, false);
+    assert.match(group.querySelector('summary')!.textContent!, /1 failed/);
+    assert.equal(group.nextElementSibling?.textContent, 'Answer');
+    assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .tool-card'));
+    group.querySelector('summary')!.click();
+    f.snapshot({ busy: false, messages: finished });
+    assert.equal(group.open, true, 'manual disclosure survives reconciliation');
+  } finally { f.dom.window.close(); }
+});
+
+test('tool activity handles dirty lifecycle updates and hidden catch-up without reading history', () => {
+  const f = fixture();
+  try {
+    const rows = ['a', 'b'].map(key => ({ key, role: 'tool', toolCallId: key, toolName: 'Read', toolStatus: 'running' as const }));
+    f.receive({ type: 'snapshot', state: { busy: true, messages: rows }, transcript: { base: 0, revision: 1 } });
+    f.flush();
+    const group = f.win.document.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    assert.equal(group.open, true);
+    f.view.setActive(false);
+    f.receive({ type: 'snapshot', state: { busy: false, get messages(): never { throw new Error('unexpected history read'); } },
+      transcript: { base: 1, revision: 2, rows: rows.map(row => ({ ...row, toolStatus: 'result' as const, uiPhase: 'stopped' as const })) } });
+    f.flush();
+    assert.equal(group.open, true, 'hidden views do not mutate disclosure');
+    f.view.setActive(true);
+    assert.equal(group.open, false);
+    assert.match(group.querySelector('summary')!.textContent!, /2 stopped/);
+  } finally { f.dom.window.close(); }
+});
+
+test('settling tool activity does not hide a focused card, and review cards split runs', () => {
+  const f = fixture();
+  try {
+    const call = (key: string, toolName = 'Read') => ({ key, role: 'tool', toolCallId: key, toolName, toolStatus: 'running' as const });
+    const rows = [call('a'), call('b'), call('plan', 'exit_plan_mode'), call('c')];
+    f.snapshot({ busy: true, messages: rows });
+    const doc = f.win.document;
+    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    assert.equal(group.querySelectorAll('.tool-card').length, 2);
+    assert.equal(doc.querySelector('[data-key="plan"]')?.parentElement, group.parentElement);
+    const summary = group.querySelector<HTMLElement>('.tool-card > summary')!;
+    summary.tabIndex = 0;
+    summary.focus();
+    f.snapshot({ busy: false, messages: rows.map(row => ({ ...row, toolStatus: 'result' as const })) });
+    assert.equal(group.open, true);
+    assert.equal(doc.activeElement, summary);
+  } finally { f.dom.window.close(); }
+});
+
 test('tool group adopts existing rows without replacing its disclosure or the main answer', () => {
   const f = fixture();
   try {

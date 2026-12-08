@@ -20,6 +20,7 @@ import { createCardSummary } from './pi/card-shell';
 import { ToolDisclosureController } from "./pi/tool-disclosure";
 import { toolMessageBlock } from "./pi/tool-call";
 import { CodemodeGroups } from "./pi/codemode-groups";
+import { ToolActivity, toolActivityRowKind, type ToolActivityGroup } from './tool-activity';
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { disposeParallelCard } from './pi/parallel-card';
 import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "./pi/reasoning-card";
@@ -105,6 +106,10 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const toolCards = new Map<string, HTMLDetailsElement>();
   const codemodeGroups = new CodemodeGroups(block => renderToolCard(block, `tool:${safeText(block.id)}`, true));
   const transcriptScroll = new TranscriptScroll(window, transcriptViewport);
+  const toolActivity = new ToolActivity(transcriptViewport, expanded, () => {
+    transcriptScroll.cancel();
+    transcriptScroll.resize();
+  });
   const updateMotion = () => messages.classList.toggle('transcript-motion-paused', !active || document.hidden);
   document.addEventListener('visibilitychange', updateMotion, { signal: listeners.signal });
   updateMotion();
@@ -174,7 +179,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     toolDisclosure.dispose();
     for (const entry of rendered.values()) disposeMessageCards(entry.node);
     for (const card of toolCards.values()) disposeToolCard(card);
-    toolCards.clear(); codemodeGroups.clear();
+    toolCards.clear(); codemodeGroups.clear(); toolActivity.clear();
     transcriptScroll.dispose();
     transcriptResizeObserver?.disconnect();
   }
@@ -931,7 +936,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       pendingFull = true;
       // Recover from a broken incremental patch using the authoritative snapshot.
       for (const entry of rendered.values()) disposeMessageCards(entry.node);
-      rendered.clear();
+      rendered.clear(); toolActivity.clear();
       queuedTurns.replaceChildren();
       messages.replaceChildren(queuedTurns);
       const display = configurationTranscript.project(steeringTranscript.project(Array.isArray(snapshot.messages) ? snapshot.messages : []));
@@ -951,17 +956,16 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           rendered.set(key, { node: fallback, signature: JSON.stringify(message) });
         }
       }
-      placeTranscriptRows(display);
+      placeTranscriptRows(display, snapshot.busy === true, transcriptScroll.capture());
       queuedTurns.hidden = queuedTurns.childElementCount === 0;
     }
   }
 
-  function placeTranscriptRows(display: readonly DisplayMessage[]): void {
+  function placeTranscriptRows(display: readonly DisplayMessage[], busy: boolean, following: boolean): void {
     const placements = codemodeGroups.placements(display, rendered);
     const groupIds = new Set<string>();
     for (const row of display) if (row.toolGroup && row.toolCallId) groupIds.add(row.toolCallId);
-    const positions = new Map<HTMLElement, number>();
-    display.forEach((message, rowIndex) => {
+    const rows = display.map((message, rowIndex) => {
       const key = safeText(message.key) || `message-${rowIndex}`;
       const entry = rendered.get(key)!;
       const parentId = message.parentToolCallId;
@@ -969,16 +973,36 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       const group = owner && toolGroups.get(owner);
       const report = message.role === 'assistant' && Array.isArray(message.content) && message.content.some(block => block.type === 'text');
       const groupedParent = group && (report ? group.reports : group.activity);
-      const parent = placements.get(key) ?? (groupedParent && !entry.node.contains(groupedParent) ? groupedParent : undefined)
-        ?? (message.sticky ? queuedTurns : messages);
+      const parent = placements.get(key) ?? (groupedParent && !entry.node.contains(groupedParent) ? groupedParent : undefined);
+      return { key, message, node: entry.node, parent, nested: !!parent || !entry.node.matches('article.message') };
+    });
+    const activity = toolActivity.plan(rows);
+    // Set disclosure state while old placement/focus/geometry are still available.
+    toolActivity.refresh(busy, true, following);
+    const positions = new Map<HTMLElement, number>();
+    const placed = new Set<ToolActivityGroup>();
+    function place(node: HTMLElement, parent: HTMLElement): void {
       const at = positions.get(parent) ?? 0; positions.set(parent, at + 1);
       const current = parent.children.item(at);
-      if (current !== entry.node) {
-        const focused = entry.node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
-        parent.insertBefore(entry.node, current || (parent === messages && queuedTurns.parentElement === messages ? queuedTurns : null));
-        if (focused?.isConnected && document.activeElement !== focused && active && !disposed) focused.focus({ preventScroll: true });
-      }
-    });
+      if (current === node) return;
+      const focused = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+      const before = current || (parent === messages && queuedTurns.parentElement === messages ? queuedTurns : null);
+      // Use a state-preserving move when the WebView supports it. The fallback
+      // retains the same node and restores any keyboard focus without scrolling.
+      const move = (parent as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void }).moveBefore;
+      if (move && node.isConnected && parent.isConnected) move.call(parent, node, before);
+      else parent.insertBefore(node, before);
+      if (focused?.isConnected && document.activeElement !== focused && active && !disposed) focused.focus({ preventScroll: true });
+    }
+    for (const { key, node, parent, message } of rows) {
+      const group = activity.get(key);
+      if (group && !placed.has(group)) { placed.add(group); place(group.details, messages); }
+      place(node, parent ?? group?.body ?? (message.sticky ? queuedTurns : messages));
+    }
+    const retained = new Set([...placed].map(group => group.details));
+    for (const node of messages.querySelectorAll<HTMLDetailsElement>(':scope > .tool-activity')) {
+      if (!retained.has(node)) node.remove();
+    }
   }
 
   function render(state: State, rows?: readonly DisplayMessage[]): void {
@@ -988,7 +1012,13 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function renderState(state: State, rows?: readonly DisplayMessage[]): void {
     const wasAtBottom = transcriptScroll.capture();
-    if (rows?.some(row => !rendered.has(safeText(row.key)))) rows = undefined;
+    if (rows?.some(row => {
+      const entry = rendered.get(safeText(row.key));
+      if (!entry) return true;
+      const before = entry.message;
+      return !!before && (before.role !== row.role || before.parentToolCallId !== row.parentToolCallId
+        || before.sticky !== row.sticky || toolActivityRowKind(before) !== toolActivityRowKind(row));
+    })) rows = undefined;
     const full = rows === undefined;
     const display = rows === undefined ? configurationTranscript.project(steeringTranscript.project(Array.isArray(state.messages) ? state.messages : [])) : rows;
     const updates: Array<{ key: string; message: DisplayMessage; signature?: string }> = [];
@@ -1029,10 +1059,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         if (entry) { disposeMessageCards(entry.node); entry.node.replaceWith(node); }
         entry = { node, signature, message }; rendered.set(key, entry);
       }
+      if (!full) toolActivity.patch(key, message, entry.node);
     }
     if (full) {
       const nextKeys = new Set(display.map((message, index) => safeText(message.key) || `message-${index}`));
-      placeTranscriptRows(display);
+      placeTranscriptRows(display, state.busy === true, wasAtBottom);
       for (const [key, entry] of rendered) if (!nextKeys.has(key)) {
         if (entry.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
         disposeMessageCards(entry.node); entry.node.remove(); rendered.delete(key);
@@ -1044,6 +1075,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
       }
     }
+    if (!full) toolActivity.refresh(state.busy === true, previous.busy !== state.busy, wasAtBottom);
     // One deferred batch for affected live outputs, not one callback per registry entry.
     const restore = new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of new Set([...affectedTools, ...outputPositions.keys()])) {
@@ -1340,7 +1372,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       toolDisclosure.dispose();
       for (const card of toolCards.values()) disposeToolCard(card);
-      toolCards.clear(); codemodeGroups.clear();
+      toolCards.clear(); codemodeGroups.clear(); toolActivity.clear();
       expanded.clear();
       for (const entry of rendered.values()) disposeMessageCards(entry.node);
       rendered.clear();

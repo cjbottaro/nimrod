@@ -120,6 +120,14 @@ parsers, lazy/no-op work, string/block turns, visible/absent arguments, disclosu
 identity, hidden catch-up, echo adoption, duplicate removal and unknown delivery.
 Execution/native evidence is recorded in [verification](verification.md#skill-disclosures).
 
+## Tool activity
+
+`src/tool-activity.ts` groups adjacent top-level tool rows in the shared mounted transcript for Pi, Claude Code, Copilot, Codex and Antigravity. Pi already projects one row per assistant content block; other integrations project standalone calls. Visible non-tool rows and changes in tool origin separate runs. Empty assistant envelopes and the temporary parallel-tools overview do not split runs. Existing nested groups retain their own placement; Claude subagent report cards and Copilot question/plan-review cards stay outside the new disclosure. A singleton keeps the regular tool shell with its existing output disclosure policy.
+
+A group opens for observed running calls. The live transcript tail stays open across gaps between calls while the harness is busy; when the run is no longer at the tail or the turn settles, the group collapses once no member is running. Historical groups with no running members start closed. Manual choices win; keyboard focus, text selection, manually expanded children and a reader's viewport can preserve an open group after settlement. Group summaries retain failed/stopped counts without exposing raw arguments.
+
+The view composes wrappers at structural placement, keeping registered invocation nodes and existing transcript follow/inspection owners. Dirty paints update only affected groups, or the live tail on a busy-state transition; changed row eligibility requests structural reconciliation. Hidden views use normal catch-up, with no group timers or history changes. Mounted-view fixtures cover singleton promotion, visible boundaries, manual/focused disclosure and hidden dirty catch-up. Native scroll and layout are not verified.
+
 ## Pi codemode groups
 
 Pi's explicit `parentToolCallId` survives execution updates, standalone/assistant adoption and full/dirty projection. `CodemodeGroups` in `src/pi/codemode-groups.ts` composes child articles beneath a root Pi codemode shell without rewriting canonical history or inventing a shared harness protocol. Unavailable parents leave children in normal flow; tool IDs retain the same mounted shells, disclosure owners and output viewports. Nested execution events stay in progress/interruption tracking but are excluded from peer parallel-tools overviews and result-processing overlays.

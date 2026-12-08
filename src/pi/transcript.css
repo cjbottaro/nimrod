@@ -118,6 +118,12 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .codemode-progress::-moz-progress-bar { background:var(--vscode-progressBar-background); }
 .tool-group > :is(.tool-group-rows, .tool-group-summary) { margin-inline-start:14px; }
 .tool-group-rows > .message { margin:6px 0; padding:0; border:0; }
+.tool-activity > summary { display:flex; align-items:center; gap:7px; list-style:none; line-height:1.5em; }
+.tool-activity > summary::-webkit-details-marker { display:none; }
+.tool-activity > summary > .card-disclosure-arrow { flex:0 0 7px; fill:currentColor; }
+.tool-activity[open] > summary > .card-disclosure-arrow { transform:rotate(90deg); }
+.tool-activity-body { margin-inline-start:14px; }
+.tool-activity-body > .message { border:0; margin:4px 0; padding:0; }
 .tool-group > summary .card-plugin-summary { min-width:0; }
 .tool-group > summary .tool-card-title { white-space:normal; font:inherit; }
 .tool-group > summary .tool-card-preview { display:none; }
