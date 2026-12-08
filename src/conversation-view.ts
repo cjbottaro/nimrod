@@ -471,8 +471,10 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const status = model.status ?? (message.isError ? 'Failed' : message.uiPhase === 'stopped' ? 'Stopped'
       : message.toolStatus === 'running' ? 'Running' : 'Completed');
     const text = model.failure ? `${status} · ${model.failure}` : status;
-    if (group.status.textContent !== text) group.status.textContent = text;
-    group.status.hidden = status === 'Completed' && !model.failure;
+    const visibleText = status === 'Completed' || status === 'Failed' || status === 'Stopped'
+      ? model.failure ?? '' : text;
+    if (group.status.textContent !== visibleText) group.status.textContent = visibleText;
+    group.status.hidden = !visibleText;
     header.setAttribute('aria-label', `${message.toolTitle ?? message.toolName ?? 'Tool'} · ${text}`);
     if (group.source !== model.summary) {
       group.source = model.summary;
