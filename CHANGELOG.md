@@ -83,6 +83,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Claude Code groups subagent output and background-task outcomes in collapsed Tool cards, showing identical reports only once inside the card and leaving the main assistant’s answer visible.
 - Claude Code supports native steering and queued follow-ups, including image attachments, on compatible CLI versions. Idle sends retain their delivery preview until confirmed; Stop withdraws waiting skill commands without clearing Claude’s native queue. Session diagnostics and background results remain visible after a turn ends.
 
 - The Session sidebar and session pickers show compact relative times such as `26m`, `3h`, and `60d`, while keeping **Just now** for the first minute.

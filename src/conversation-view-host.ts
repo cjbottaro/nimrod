@@ -139,6 +139,7 @@ export interface RenderMessage {
   toolName?: string;
   toolSource?: CardSource;
   toolTitle?: string;
+  toolGroup?: import('./conversation-model').ToolGroup;
   toolKind?: string;
   toolNative?: unknown;
   toolArguments?: unknown;

@@ -24,6 +24,13 @@ export interface ContentBlock {
   toolStatus?: "running" | "finished" | "result";
 }
 
+/** Presentation for a tool whose child rows belong in its disclosure. */
+export interface ToolGroup {
+  status?: 'Running' | 'Completed' | 'Failed' | 'Stopped' | 'Reported';
+  summary?: string;
+  failure?: string;
+}
+
 export interface DisplayMessage {
   key: string;
   role: string;
@@ -39,6 +46,7 @@ export interface DisplayMessage {
   toolName?: string;
   toolSource?: import('./card-plugin-api').CardSource;
   toolTitle?: string;
+  toolGroup?: ToolGroup;
   toolKind?: string;
   toolNative?: unknown;
   isError?: boolean;

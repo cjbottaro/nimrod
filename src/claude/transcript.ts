@@ -17,6 +17,7 @@ export interface ClaudeMessage {
   message?: { id?: string; content?: Block[] };
   parent_tool_use_id?: string | null;
   historyAgent?: string;
+  origin?: { kind?: string; runId?: string };
   tool_use_result?: {
     structuredPatch?: { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }[];
     detachedToolCall?: boolean;
@@ -32,8 +33,35 @@ export interface ClaudeMessage {
 export interface ClaudeTaskNotification {
   task_id: string;
   run_id?: string;
-  status: 'completed' | 'failed' | 'stopped';
+  tool_use_id?: string;
+  status?: 'completed' | 'failed' | 'stopped';
   summary?: string;
+}
+const toolSource = { backend: 'claude-code', agent: 'Claude Code' };
+const taskStatus = { completed: 'Completed', failed: 'Failed', stopped: 'Stopped' } as const;
+function subagentName(name?: string): boolean { return name === 'Agent' || name === 'Task'; }
+function subagentTitle(input: unknown): string {
+  const label = input && typeof input === 'object' && 'description' in input && typeof input.description === 'string'
+    ? input.description.trim() : '';
+  return label ? `Subagent · ${label}` : 'Subagent';
+}
+// Saved task-origin inputs wrap the result in an escaped notification envelope.
+// Interpret it only when the SDK identifies the input as a task notification.
+function savedTask(text: string, run_id: string | undefined, uuid: string): ClaudeTaskNotification {
+  const raw = text.trim();
+  const envelope = /^<task-notification>\s*([\s\S]*?)\s*<\/task-notification>$/.exec(raw)?.[1];
+  const metadata = envelope?.split(/^<result>/m, 1)[0];
+  const field = (name: string) => metadata?.match(new RegExp(`^<${name}>([^<]*)</${name}>`, 'm'))?.[1];
+  const status = field('status');
+  const result = envelope?.match(/^<result>([\s\S]*)<\/result>$/m)?.[1];
+  const entities: Record<string, string> = { amp: '&', gt: '>', lt: '<', quot: '"', apos: "'", '#39': "'" };
+  return {
+    task_id: field('task-id') || uuid,
+    tool_use_id: field('tool-use-id') || undefined,
+    run_id,
+    status: status === 'failed' || status === 'stopped' || status === 'completed' ? status : undefined,
+    summary: (result?.trim() || field('summary'))?.replace(/&(amp|gt|lt|quot|apos|#39);/g, (_, name: string) => entities[name]) || (result === undefined ? raw : undefined),
+  };
 }
 function block(b: Block): ContentBlock[] {
   if (b.type === 'text') return [{ type: 'text', text: b.text ?? '' }];
@@ -47,6 +75,8 @@ export class ClaudeTranscript {
   private childMessages = new Map<string, string>();
   private detached = new Set<string>();
   private positions = new Map<string, number>();
+  private taskOutcomes = new Map<string, ClaudeTaskNotification>();
+  private childText = new Map<string, Set<string>>();
   rows: DisplayMessage[] = [];
   put(row: DisplayMessage) {
     const i = this.positions.get(row.key);
@@ -70,21 +100,48 @@ export class ClaudeTranscript {
       content: 'Claude Code continued without a new prompt.',
     });
   }
-  task(event: ClaudeTaskNotification) {
-    const outcome = { completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }[event.status];
+  private group(id: string) {
+    const row = this.row('tool:' + id);
+    if (row?.toolGroup) return;
     this.put({
-      key: `claude-task:${event.run_id ?? event.task_id}`,
-      role: 'systemEvent',
-      originLabel: 'Claude Code background task',
-      content: event.summary?.trim() ? `${outcome}\n\n${event.summary.trim()}` : outcome,
-      isError: event.status === 'failed',
+      key: 'tool:' + id, role: 'tool', toolCallId: id, toolSource, toolStatus: 'running',
+      ...row, toolTitle: row?.toolTitle ?? 'Subagent', toolGroup: {},
     });
   }
+  private settle(row: DisplayMessage, event: ClaudeTaskNotification) {
+    const status = event.status ? taskStatus[event.status] : 'Reported';
+    const summary = event.summary?.trim() || undefined;
+    const failure = event.status === 'failed' ? summary?.split('\n', 1)[0]?.slice(0, 160) : undefined;
+    this.detached.delete(row.key);
+    this.put({
+      ...row, toolStatus: event.status ? 'result' : row.toolStatus,
+      uiPhase: event.status ? (event.status === 'stopped' ? 'stopped' : undefined) : row.uiPhase,
+      isError: event.status ? event.status === 'failed' : row.isError,
+      toolGroup: { status, failure, summary: summary && !this.childText.get(row.toolCallId!)?.has(summary) ? summary : undefined },
+    });
+  }
+  task(event: ClaudeTaskNotification) {
+    const id = event.tool_use_id ?? `claude-task:${event.task_id}`;
+    const previous = this.taskOutcomes.get(id);
+    if (previous?.run_id && event.run_id && event.run_id < previous.run_id) return;
+    this.taskOutcomes.set(id, event);
+    const existing = this.row('tool:' + id);
+    this.settle({
+      key: 'tool:' + id, role: 'tool', toolCallId: id, toolSource, ...existing,
+      toolTitle: existing?.toolTitle ?? existing?.toolName ?? 'Claude Code background task',
+    }, event);
+  }
   history(event: ClaudeMessage & { uuid: string; parent_tool_use_id?: string | null }) {
-    const originLabel = event.historyAgent ? 'Subagent ' + event.historyAgent : undefined;
+    const parentToolCallId = event.parent_tool_use_id || (event.historyAgent ? `claude-child:${event.historyAgent}` : undefined);
+    if (parentToolCallId && event.type === 'user') this.group(parentToolCallId);
     if (event.type === 'user') {
       const raw = event.message?.content;
-      if (typeof raw === 'string') this.put({ key: event.uuid, originLabel, role: 'user', content: raw });
+      if (event.origin?.kind === 'task-notification') {
+        const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter(b => b.type === 'text').map(b => b.text).join('\n') : undefined;
+        if (text?.trim()) this.task(savedTask(text, event.origin.runId, event.uuid));
+        return;
+      }
+      if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: raw });
       else if (Array.isArray(raw)) {
         const content: ContentBlock[] = [];
         for (const b of raw) {
@@ -95,36 +152,55 @@ export class ClaudeTranscript {
             content.push(validImageContent(image) ? image : { type: 'text', text: '[Image unavailable]' });
           }
         }
-        if (content.length) this.put({ key: event.uuid, originLabel, role: 'user', content });
+        if (content.length) this.put({ key: event.uuid, parentToolCallId, role: 'user', content });
       }
     }
-    this.receive(event);
+    this.receive({ ...event, parent_tool_use_id: parentToolCallId });
   }
   receive(m: ClaudeMessage) {
     const parent = m.parent_tool_use_id || undefined;
-    const channel = parent || m.historyAgent || '';
-    const origin = m.historyAgent || parent;
-    const metadata = origin ? { originLabel: 'Subagent ' + origin, parentToolCallId: parent } : {};
+    const channel = parent || '';
+    const metadata = parent ? { parentToolCallId: parent } : {};
     const key = (id: string, i: number) => (i === 0 ? id : id + ':block:' + i);
     const push = (id: string, i: number, b: Block, streaming: boolean) => {
       if (b.type === 'tool_use' && b.id) {
-        this.put({
+        const previous = this.row('tool:' + b.id);
+        const task = this.taskOutcomes.get(b.id);
+        const row: DisplayMessage = {
+          ...previous,
           key: 'tool:' + b.id,
           role: 'tool',
           toolCallId: b.id,
           toolName: b.name,
-          toolSource: { backend: 'claude-code', agent: 'Claude Code' },
+          toolSource,
           toolArguments: b.input,
           toolNative: b,
-          toolStatus: 'running',
+          toolStatus: previous?.toolStatus ?? 'running',
           ...metadata,
-        });
+          ...(subagentName(b.name) || previous?.toolGroup ? {
+            toolGroup: previous?.toolGroup ?? {},
+            toolTitle: subagentName(b.name) ? subagentTitle(b.input) : b.name,
+          } : {}),
+        };
+        if (task) this.settle(row, task);
+        else this.put(row);
       } else {
         const content = block(b);
-        if (content.length) this.put({ key: key(id, i), role: 'assistant', content, streaming, ...metadata });
+        if (!content.length) return;
+        if (parent && !streaming && b.type === 'text' && b.text?.trim()) {
+          const text = b.text.trim();
+          let texts = this.childText.get(parent);
+          if (!texts) this.childText.set(parent, texts = new Set());
+          texts.add(text);
+          const task = this.taskOutcomes.get(parent);
+          const row = this.row('tool:' + parent);
+          if (task && row?.toolGroup?.summary === text) this.settle(row, task);
+        }
+        this.put({ key: key(id, i), role: 'assistant', content, streaming, ...metadata });
       }
     };
     const e = m.event;
+    if (parent && (m.type === 'assistant' || (m.type === 'stream_event' && e?.type === 'content_block_start'))) this.group(parent);
     if (m.type === 'stream_event' && e) {
       if (e.type === 'message_start' && e.message?.id) this.streams.set(channel, e.message.id);
       const id = this.streams.get(channel);
@@ -155,16 +231,19 @@ export class ClaudeTranscript {
         const row = this.row('tool:' + b.tool_use_id);
         if (!row) continue;
         const output = m.tool_use_result;
-        if (output?.detachedToolCall) this.detached.add(row.key);
+        const task = this.taskOutcomes.get(b.tool_use_id);
+        if (output?.detachedToolCall && !task) this.detached.add(row.key);
         else this.detached.delete(row.key);
-        this.put({
+        const updated: DisplayMessage = {
           ...row,
           toolStatus: output?.detachedToolCall ? 'running' : 'result',
           uiPhase: undefined,
           isError: b.is_error,
           toolNative: output === undefined ? row.toolNative : { invocation: row.toolArguments, result: output },
           resultOutput: typeof b.content === 'string' ? b.content : JSON.stringify(b.content),
-        });
+        };
+        if (task) this.settle(updated, task);
+        else this.put(updated);
       }
     }
   }

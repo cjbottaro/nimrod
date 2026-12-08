@@ -88,6 +88,38 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   return { dom, win, sent, snapshot, receive, view, flush };
 }
 
+test('tool group adopts existing rows without replacing its disclosure or the main answer', () => {
+  const f = fixture();
+  try {
+    const rows = [
+      { key: 'parent', role: 'tool', toolCallId: 'agent', toolName: 'Agent', toolTitle: 'Subagent · Check standards', toolStatus: 'running' as const, toolGroup: {} },
+      { key: 'child-tool', role: 'tool', toolCallId: 'read', toolName: 'Read', parentToolCallId: 'agent' },
+      { key: 'report', role: 'assistant', parentToolCallId: 'agent', content: [{ type: 'text', text: 'The report' }] },
+      { key: 'answer', role: 'assistant', content: 'The report' },
+    ];
+    f.snapshot({ messages: rows });
+    const doc = f.win.document;
+    const card = doc.querySelector<HTMLDetailsElement>('[data-key="parent"] > details')!;
+    const report = doc.querySelector('[data-key="report"]')!;
+    const answer = doc.querySelector('[data-key="answer"]')!;
+    const summary = card.querySelector<HTMLElement>('summary')!;
+    assert.equal(card.open, false);
+    assert.match(summary.textContent!, /Check standards.*Running/);
+    assert.ok(card.contains(report));
+    assert.ok(card.contains(doc.querySelector('[data-key="child-tool"]')));
+    assert.equal(card.contains(answer), false);
+    card.open = true;
+    f.snapshot({ messages: [{ ...rows[0], toolStatus: 'result', toolGroup: { status: 'Completed' } }, ...rows.slice(1)] });
+    assert.equal(doc.querySelector('[data-key="parent"] > details'), card);
+    assert.equal(card.open, true);
+    assert.match(summary.textContent!, /Completed/);
+    assert.equal(card.querySelector('[data-key="report"]'), report);
+    assert.equal(doc.querySelector('[data-key="answer"]'), answer);
+    f.snapshot({ messages: rows.slice(1) });
+    assert.equal(doc.querySelector('[data-key="report"]'), report, 'missing parent must not hide child content');
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('standalone image links must be the entire paragraph or list item', () => {
   const { window } = new JSDOM();
   try {

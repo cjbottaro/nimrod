@@ -42,8 +42,50 @@ test('task outcomes and unsolicited follow-ups are transcript events, not user t
   view.followup('followup');
   view.receive({ type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'Task finished' }] } });
   assert.deepEqual(view.rows.map(({ key, role, originLabel, content }) => [key, role, originLabel, content]), [
-    ['claude-task:run', 'systemEvent', 'Claude Code background task', 'Completed'],
+    ['tool:claude-task:task', 'tool', undefined, undefined],
     ['followup', 'systemEvent', 'Claude Code follow-up', 'Claude Code continued without a new prompt.'],
     ['m', 'assistant', undefined, [{ type: 'text', text: 'Task finished' }]],
   ]);
+  assert.equal(view.rows[0].toolGroup?.status, 'Completed');
+});
+
+test('task outcomes update the invocation, deduplicating only a finalized report from that call', () => {
+  for (const early of [false, true]) {
+    const view = new ClaudeTranscript();
+    const report = '**Check** > result';
+    const receiveText = (id: string, parent_tool_use_id?: string) => view.receive({
+      type: 'assistant', parent_tool_use_id, message: { id, content: [{ type: 'text', text: report }] },
+    });
+    view.receive({ type: 'assistant', message: { id: 'launch', content: [{ type: 'tool_use', id: 'agent', name: 'Agent', input: { description: 'Check standards' } }] } });
+    const complete = () => view.task({ task_id: 'task', tool_use_id: 'agent', run_id: '01', status: 'completed', summary: report });
+    if (early) {
+      complete();
+      assert.equal(view.rows[0].toolGroup?.summary, report, 'summary is available before child output');
+    }
+    receiveText('different-child', 'other');
+    receiveText('child', 'agent');
+    if (!early) complete();
+    receiveText('answer');
+    const row = view.rows[0];
+    assert.equal(row.toolTitle, 'Subagent · Check standards');
+    assert.equal(row.toolGroup?.status, 'Completed');
+    assert.equal(row.toolGroup?.summary, undefined);
+    assert.equal(view.rows.find(row => row.key === 'child')?.parentToolCallId, 'agent');
+    assert.equal(view.rows.find(row => row.key === 'answer')?.parentToolCallId, undefined);
+    assert.equal(view.rows.filter(row => row.toolCallId === 'agent').length, 1);
+    view.task({ task_id: 'task', tool_use_id: 'agent', run_id: '02', status: 'failed', summary: 'Service timed out\n\nMore detail' });
+    assert.equal(view.rows[0].toolGroup?.failure, 'Service timed out');
+    assert.equal(view.rows[0].toolGroup?.summary, 'Service timed out\n\nMore detail');
+  }
+});
+
+test('saved task-origin input is not a user turn and its escaped report deduplicates', () => {
+  const view = new ClaudeTranscript();
+  view.history({ type: 'assistant', uuid: 'child-row', parent_tool_use_id: 'agent', message: { id: 'child', content: [{ type: 'text', text: '**Check** > result' }] } });
+  const envelope = '<task-notification>\n<task-id>task</task-id>\n<tool-use-id>agent</tool-use-id>\n<status>completed</status>\n<result>**Check** &gt; result</result>\n</task-notification>';
+  view.history({ type: 'user', uuid: 'internal-input', origin: { kind: 'task-notification', runId: 'run' }, message: { content: [{ type: 'text', text: envelope }] } });
+  view.history({ type: 'user', uuid: 'real-user', message: { content: [{ type: 'text', text: envelope }] } });
+  assert.deepEqual(view.rows.map(row => row.key), ['tool:agent', 'child', 'real-user']);
+  assert.equal(view.rows[0].toolGroup?.status, 'Completed');
+  assert.equal(view.rows[0].toolGroup?.summary, undefined);
 });

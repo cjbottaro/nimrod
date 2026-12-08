@@ -16,6 +16,7 @@ import { codeBlockSource, createSafeMarkdownRenderer, isSafeLink } from "./pi/sa
 import { showCopyResult, setCodeIcon } from './pi/code-actions';
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
 import { captureStreamingOutput, createToolDetails, renderToolCard as renderToolCardDom, restoreStreamingOutput, updateToolCard, toolCardIsBusy, disposeToolCard } from "./pi/tool-card";
+import { createCardSummary } from './pi/card-shell';
 import { ToolDisclosureController } from "./pi/tool-disclosure";
 import { toolMessageBlock } from "./pi/tool-call";
 import { CodemodeGroups } from "./pi/codemode-groups";
@@ -439,6 +440,46 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     return details;
   }
 
+  const toolGroups = new WeakMap<HTMLDetailsElement, {
+    reports: HTMLElement; activity: HTMLElement; status: HTMLElement; summary: HTMLElement; source?: string;
+  }>();
+  function updateToolGroup(card: HTMLDetailsElement, message: DisplayMessage): void {
+    const model = message.toolGroup;
+    if (!model) return;
+    let group = toolGroups.get(card);
+    const header = card.querySelector<HTMLElement>(':scope > summary')!;
+    if (!group) {
+      const reports = element('div', 'tool-group-rows');
+      const activity = element('div', 'tool-group-rows');
+      const status = element('span', 'tool-group-status');
+      const summary = element('div', 'tool-group-summary');
+      header.querySelector('.tool-card-summary')!.append(status);
+      header.after(reports, summary, activity);
+      if (message.toolCallId) {
+        const raw = element('details', 'tool-raw-inputs');
+        const id = element('pre');
+        id.textContent = message.toolCallId;
+        raw.append(createCardSummary(document, 'Tool call ID'), id);
+        const metadata = element('div', 'tool-group-metadata');
+        metadata.append(raw);
+        card.append(metadata);
+      }
+      card.classList.add('tool-group');
+      group = { reports, activity, status, summary };
+      toolGroups.set(card, group);
+    }
+    const status = model.status ?? (message.isError ? 'Failed' : message.uiPhase === 'stopped' ? 'Stopped'
+      : message.toolStatus === 'running' ? 'Running' : 'Completed');
+    const text = model.failure ? `${status} · ${model.failure}` : status;
+    if (group.status.textContent !== text) group.status.textContent = text;
+    header.setAttribute('aria-label', `${message.toolTitle ?? message.toolName ?? 'Tool'} · ${text}`);
+    if (group.source !== model.summary) {
+      group.source = model.summary;
+      group.summary.replaceChildren(...(model.summary ? [renderMarkdown(model.summary)] : []));
+    }
+    group.summary.hidden = !model.summary;
+  }
+
   function contentBlockKey(block: ContentBlock, index: number): string {
     const type = safeText(block.type);
     return type === "toolCall" ? `tool:${safeText(block.id) || index}` : `${type}:${index}`;
@@ -552,6 +593,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (message.role === "tool") {
       const tool = renderToolCard(toolMessageBlock(message), `${message.key}:tool:${message.toolCallId || "unknown"}`);
       tool.dataset.blockKey = "tool:message";
+      updateToolGroup(tool, message);
       article.append(tool);
       return article;
     }
@@ -595,9 +637,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
-    for (const block of node.children) if (block instanceof HTMLElement) disposeAssistantPreviews(block);
-    for (const card of node.querySelectorAll<HTMLDetailsElement>('.reasoning-card')) disposeReasoningCard(card);
-    for (const card of node.querySelectorAll<HTMLDetailsElement>('.parallel-tool-card')) disposeParallelCard(card);
+    for (const block of node.children) {
+      if (block instanceof HTMLElement) disposeAssistantPreviews(block);
+      if (block instanceof HTMLDetailsElement && block.classList.contains('reasoning-card')) disposeReasoningCard(block);
+      if (block instanceof HTMLDetailsElement && block.classList.contains('parallel-tool-card')) disposeParallelCard(block);
+    }
   }
 
   /** Patches tool cards in their existing article so active spinner nodes never disconnect. */
@@ -630,6 +674,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       tool.classList.remove('codemode-recorded-call');
       applyToolDetailsLifecycle(tool, block);
       codemodeGroups.update(block, tool);
+      updateToolGroup(tool, message);
       return true;
     }
     if (!Array.isArray(message.content)) {
@@ -910,11 +955,19 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 
   function placeTranscriptRows(display: readonly DisplayMessage[]): void {
     const placements = codemodeGroups.placements(display, rendered);
+    const groupIds = new Set<string>();
+    for (const row of display) if (row.toolGroup && row.toolCallId) groupIds.add(row.toolCallId);
     const positions = new Map<HTMLElement, number>();
     display.forEach((message, rowIndex) => {
       const key = safeText(message.key) || `message-${rowIndex}`;
       const entry = rendered.get(key)!;
-      const parent = placements.get(key) ?? (message.sticky ? queuedTurns : messages);
+      const parentId = message.parentToolCallId;
+      const owner = parentId && groupIds.has(parentId) && toolCards.get(`tool:${parentId}`);
+      const group = owner && toolGroups.get(owner);
+      const report = message.role === 'assistant' && Array.isArray(message.content) && message.content.some(block => block.type === 'text');
+      const groupedParent = group && (report ? group.reports : group.activity);
+      const parent = placements.get(key) ?? (groupedParent && !entry.node.contains(groupedParent) ? groupedParent : undefined)
+        ?? (message.sticky ? queuedTurns : messages);
       const at = positions.get(parent) ?? 0; positions.set(parent, at + 1);
       const current = parent.children.item(at);
       if (current !== entry.node) {
