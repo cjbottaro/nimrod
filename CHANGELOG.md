@@ -83,7 +83,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
-- Group consecutive tool calls in the transcript across harnesses. A status indicator shows live activity, and groups collapse after the run, keeping failures visible and leaving individual tool details available.
+- Group consecutive tool calls in the transcript across harnesses. A status indicator stays active between calls, and groups collapse after the run, keeping failures visible and leaving individual tool details available.
 
 - Claude Code groups subagent output and background-task outcomes in collapsed Tool cards, showing identical reports only once inside the card and leaving the main assistant’s answer visible.
 - Claude Code supports native steering and queued follow-ups, including image attachments, on compatible CLI versions. Idle sends retain their delivery preview until confirmed; Stop withdraws waiting skill commands without clearing Claude’s native queue. Session diagnostics and background results remain visible after a turn ends.

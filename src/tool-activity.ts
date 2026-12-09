@@ -55,7 +55,9 @@ export interface ToolActivityGroup {
 export class ToolActivity {
   private groups = new Map<string, ToolActivityGroup>();
   private owners = new Map<string, ToolActivityGroup>();
+  private knownCalls = new Set<string>();
   private tail?: ToolActivityGroup;
+  private freshTail = false;
   private changed = new Set<ToolActivityGroup>();
 
   constructor(private readonly viewport: HTMLElement, private readonly expanded: ReadonlyMap<string, boolean>,
@@ -64,8 +66,11 @@ export class ToolActivity {
   plan(rows: readonly Row[]): Map<string, ToolActivityGroup> {
     const placements = new Map<string, ToolActivityGroup>();
     const previous = this.groups;
-    this.groups = new Map(); this.owners.clear(); this.changed.clear(); this.tail = undefined;
+    const previousCalls = this.knownCalls;
+    this.knownCalls = new Set();
+    this.groups = new Map(); this.owners.clear(); this.changed.clear(); this.tail = undefined; this.freshTail = false;
     let run: Row[] = [], members = new Map<string, Member>();
+    let hasNewCalls = false;
     let origin: string | undefined;
     const flush = (atTail: boolean) => {
       if (members.size > 1) {
@@ -76,9 +81,9 @@ export class ToolActivity {
         for (const key of members.keys()) this.owners.set(key, group);
         for (const row of run) placements.set(row.key, group);
         this.changed.add(group);
-        if (atTail) this.tail = group;
+        if (atTail) { this.tail = group; this.freshTail = hasNewCalls; }
       }
-      run = []; members = new Map(); origin = undefined;
+      run = []; members = new Map(); origin = undefined; hasNewCalls = false;
     };
     for (const row of rows) {
       if (row.nested || row.message.sticky) continue;
@@ -86,6 +91,8 @@ export class ToolActivity {
       if (value) {
         if (members.size && origin !== row.message.originLabel) flush(false);
         origin = row.message.originLabel;
+        if (!previousCalls.has(row.key)) hasNewCalls = true;
+        this.knownCalls.add(row.key);
         members.set(row.key, { call: value, node: row.node });
         run.push(row);
       } else if (isEmptyAssistantMessage(row.message) || row.message.role === 'parallel') {
@@ -116,7 +123,10 @@ export class ToolActivity {
         else if (call.status === 'failed') failed++;
         else if (call.status === 'stopped') stopped++;
       }
-      const live = running > 0 || (busy && group === this.tail && group.live);
+      // Starts and results can coalesce into one paint. New tail calls during an
+      // active turn start the live run even if none are still executing. A busy
+      // change alone must not reopen an already-rendered historical run.
+      const live = running > 0 || (busy && group === this.tail && (group.live || this.freshTail));
       const labels = [...names];
       const label = [
         `${group.members.size} tool calls`, `${labels.slice(0, 3).join(', ')}${labels.length > 3 ? ', …' : ''}`,
@@ -136,7 +146,7 @@ export class ToolActivity {
       }
       group.live = live;
     }
-    this.changed.clear();
+    this.changed.clear(); this.freshTail = false;
   }
 
   private inspecting(group: ToolActivityGroup, following: boolean): boolean {
@@ -176,6 +186,6 @@ export class ToolActivity {
   }
 
   clear(): void {
-    this.groups.clear(); this.owners.clear(); this.changed.clear(); this.tail = undefined;
+    this.groups.clear(); this.owners.clear(); this.knownCalls.clear(); this.changed.clear(); this.tail = undefined; this.freshTail = false;
   }
 }

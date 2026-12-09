@@ -127,6 +127,54 @@ test('tool activity promotes a singleton in place and compacts around visible pr
   } finally { f.dom.window.close(); }
 });
 
+test('a busy tool run first painted after its calls finish stays live through more calls and empty responses', () => {
+  const f = fixture();
+  try {
+    const call = (key: string) => ({ key, role: 'tool', toolCallId: key, toolName: 'Read', toolStatus: 'result' as const });
+    const doc = f.win.document;
+    const calls = [call('a'), call('b')];
+    const answer = { key: 'answer', role: 'assistant', content: '' };
+    f.snapshot({ busy: true, messages: calls });
+    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const indicator = group.querySelector(':scope > summary .tool-card-spinner');
+    assert.ok(indicator);
+    assert.equal(group.open, true);
+    assert.equal(group.querySelectorAll('.tool-card-succeeded').length, 2);
+    const more = [...calls, call('c')];
+    f.snapshot({ busy: true, messages: [...more, answer] });
+    assert.equal(doc.querySelector('.tool-activity'), group);
+    assert.equal(group.querySelector(':scope > summary .tool-card-spinner'), indicator);
+    assert.equal(group.querySelectorAll('.tool-card-succeeded').length, 3);
+    f.snapshot({ busy: true, messages: [...more, { ...answer, content: 'Done' }] });
+    assert.equal(group.querySelector(':scope > summary .tool-card-succeeded'), indicator);
+    assert.equal(group.open, false);
+  } finally { f.dom.window.close(); }
+});
+
+test('starting work alone does not reopen a historical tool run, but new tail calls do', () => {
+  const f = fixture();
+  try {
+    const rows = ['a', 'b', 'c'].map(key => ({ key, role: 'tool', toolCallId: key, toolName: 'Read', toolStatus: 'result' as const }));
+    const snapshot = (base: number, busy: boolean, messages: typeof rows, dirty = false) => {
+      f.receive({ type: 'snapshot', state: { busy, get messages() { assert.equal(dirty, false); return messages; } },
+        transcript: { base, revision: base + 1, rows: dirty ? [] : undefined } });
+      f.flush();
+    };
+    const history = rows.slice(0, 2);
+    snapshot(0, false, history);
+    const group = f.win.document.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    assert.equal(group.open, false);
+    snapshot(1, true, history, true);
+    assert.equal(group.open, false);
+    snapshot(2, true, rows);
+    assert.equal(group.open, true);
+    snapshot(3, false, rows, true);
+    assert.equal(group.open, false, 'authoritative turn settlement does not require a response message');
+    snapshot(4, true, rows, true);
+    assert.equal(group.open, false, 'the new-member signal is consumed during placement');
+  } finally { f.dom.window.close(); }
+});
+
 test('tool activity handles dirty lifecycle updates and hidden catch-up without reading history', () => {
   const f = fixture();
   try {
