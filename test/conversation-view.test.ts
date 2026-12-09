@@ -102,15 +102,23 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
     assert.equal(group.open, true);
     assert.equal(group.querySelector('.tool-card'), first);
-    assert.match(group.querySelector('summary')!.textContent!, /2 tool calls.*Read, Bash.*2 running/);
+    const summary = group.querySelector('summary')!;
+    const indicator = summary.querySelector('.tool-card-spinner');
+    assert.ok(indicator);
+    assert.equal(summary.textContent, '2 tool calls · Read, Bash');
+    assert.equal(summary.getAttribute('aria-label'), '2 tool calls · Read, Bash · 2 running');
     const finished = [{ ...read, toolStatus: 'result' as const }, { ...bash, content: [{ ...bash.content[0], toolStatus: 'result' as const, isError: true }] }];
     f.snapshot({ busy: true, messages: finished });
     assert.equal(group.open, true, 'the gap after a result is not a group boundary');
+    assert.equal(summary.querySelector('.tool-card-spinner'), indicator);
+    assert.equal(summary.textContent, '2 tool calls · Read, Bash · 1 failed');
+    assert.match(summary.getAttribute('aria-label')!, /Working$/);
     f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
       { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
     assert.equal(doc.querySelector('.tool-activity'), group);
     assert.equal(group.open, false);
-    assert.match(group.querySelector('summary')!.textContent!, /1 failed/);
+    assert.match(summary.textContent!, /1 failed/);
+    assert.equal(summary.querySelector('.tool-card-failed'), indicator);
     assert.equal(group.nextElementSibling?.textContent, 'Answer');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .tool-card'));
     group.querySelector('summary')!.click();
@@ -135,6 +143,7 @@ test('tool activity handles dirty lifecycle updates and hidden catch-up without 
     f.view.setActive(true);
     assert.equal(group.open, false);
     assert.match(group.querySelector('summary')!.textContent!, /2 stopped/);
+    assert.ok(group.querySelector(':scope > summary .tool-card-stopped'));
   } finally { f.dom.window.close(); }
 });
 
@@ -154,6 +163,7 @@ test('settling tool activity does not hide a focused card, and review cards spli
     f.snapshot({ busy: false, messages: rows.map(row => ({ ...row, toolStatus: 'result' as const })) });
     assert.equal(group.open, true);
     assert.equal(doc.activeElement, summary);
+    assert.ok(group.querySelector(':scope > summary .tool-card-succeeded'));
   } finally { f.dom.window.close(); }
 });
 

@@ -44,6 +44,7 @@ export interface ToolActivityGroup {
   details: HTMLDetailsElement;
   body: HTMLElement;
   summary: HTMLElement;
+  indicator: HTMLElement;
   members: Map<string, Member>;
   live: boolean;
   manual?: boolean;
@@ -117,10 +118,16 @@ export class ToolActivity {
       }
       const live = running > 0 || (busy && group === this.tail && group.live);
       const labels = [...names];
-      setCardSummaryLabel(group.summary, [
+      const label = [
         `${group.members.size} tool calls`, `${labels.slice(0, 3).join(', ')}${labels.length > 3 ? ', …' : ''}`,
-        running ? `${running} running` : live ? 'Working…' : '', failed ? `${failed} failed` : '', stopped ? `${stopped} stopped` : '',
-      ].filter(Boolean).join(' · '));
+        failed ? `${failed} failed` : '', stopped ? `${stopped} stopped` : '',
+      ].filter(Boolean).join(' · ');
+      setCardSummaryLabel(group.summary, label);
+      const status = running ? `${running} running` : live ? 'Working' : failed || stopped ? '' : 'Completed';
+      const accessibleLabel = status ? `${label} · ${status}` : label;
+      if (group.summary.getAttribute('aria-label') !== accessibleLabel) group.summary.setAttribute('aria-label', accessibleLabel);
+      const indicatorClass = live ? 'tool-card-spinner' : `tool-card-dot tool-card-${failed ? 'failed' : stopped ? 'stopped' : 'succeeded'}`;
+      if (group.indicator.className !== indicatorClass) group.indicator.className = indicatorClass;
       if (group.manual === undefined) {
         if (!live && !group.keepOpen && (group.details.open || !group.details.isConnected)
           && this.inspecting(group, following)) group.keepOpen = true;
@@ -155,8 +162,11 @@ export class ToolActivity {
     const details = document.createElement('details'); details.className = 'message tool-activity';
     const body = document.createElement('div'); body.className = 'tool-activity-body';
     const summary = createCardSummary(document);
+    const indicator = document.createElement('span');
+    indicator.setAttribute('aria-hidden', 'true');
+    summary.append(indicator);
     details.append(summary, body);
-    const group: ToolActivityGroup = { details, summary, body, members: new Map(), live: false };
+    const group: ToolActivityGroup = { details, summary, indicator, body, members: new Map(), live: false };
     summary.addEventListener('click', event => {
       event.preventDefault();
       group.manual = details.open = !details.open;
