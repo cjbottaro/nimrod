@@ -127,9 +127,8 @@ export class ToolActivity {
       // active turn start the live run even if none are still executing. A busy
       // change alone must not reopen an already-rendered historical run.
       const live = running > 0 || (busy && group === this.tail && (group.live || this.freshTail));
-      const labels = [...names];
       const label = [
-        `${group.members.size} tool calls`, `${labels.slice(0, 3).join(', ')}${labels.length > 3 ? ', …' : ''}`,
+        `${group.members.size} tool calls`, [...names].join(', '),
         failed ? `${failed} failed` : '', stopped ? `${stopped} stopped` : '',
       ].filter(Boolean).join(' · ');
       setCardSummaryLabel(group.summary, label);

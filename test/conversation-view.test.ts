@@ -127,6 +127,18 @@ test('tool activity promotes a singleton in place and compacts around visible pr
   } finally { f.dom.window.close(); }
 });
 
+test('tool activity lists every distinct tool name in first-seen order', () => {
+  const f = fixture();
+  try {
+    f.snapshot({ messages: ['view', 'rg', 'bash', 'view', 'apply_patch'].map((toolName, index) => ({
+      key: `call-${index}`, role: 'tool', toolCallId: `call-${index}`, toolName, toolStatus: 'result',
+    })) });
+    const summary = f.win.document.querySelector('.tool-activity > summary')!;
+    assert.equal(summary.textContent, '5 tool calls · view, rg, bash, apply_patch');
+    assert.equal(summary.getAttribute('aria-label'), '5 tool calls · view, rg, bash, apply_patch · Completed');
+  } finally { f.dom.window.close(); }
+});
+
 test('a busy tool run first painted after its calls finish stays live through more calls and empty responses', () => {
   const f = fixture();
   try {

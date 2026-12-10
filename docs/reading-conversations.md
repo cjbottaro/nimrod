@@ -31,7 +31,7 @@ The migration is source-implemented; regression tests and native visual acceptan
 
 Click a disclosure arrow or summary to expand a card.
 
-- **Tool activity** groups consecutive tool calls in one disclosure. It opens while the agent is on a run of calls, even if the individual calls finish quickly. It normally collapses when the agent moves on to a response or finishes the turn. The summary uses the same status symbols as individual tool cards and keeps the call count and any failed or stopped counts visible. Your disclosure choice wins, and the group stays open if you’re inspecting it. A single call uses its own tool card with no extra disclosure.
+- **Tool activity** groups consecutive tool calls in one disclosure. It opens while the agent is on a run of calls, even if the individual calls finish quickly. It normally collapses when the agent moves on to a response or finishes the turn. The summary uses the same status symbols as individual tool cards and lists the call count, distinct tool names, and any failed or stopped counts. The summary wraps if needed. Your disclosure choice wins, and the group stays open if you’re inspecting it. A single call uses its own tool card with no extra disclosure.
 - **Tool cards** show one invocation with an input preview, raw inputs and output. Expand for full details; summaries don't use hover tooltips.
 - **Reasoning cards** show thinking text actually supplied by Pi.
 - A temporary **parallel-tools overview** summarizes overlapping executions without replacing individual cards.
