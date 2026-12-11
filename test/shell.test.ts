@@ -48,6 +48,7 @@ interface ShellOptions {
   copilotDeleteGate?: Promise<void>;
   copilotHistory?: JsonRecord[];
   copilotReplayTitle?: string;
+  copilotSavedName?: string;
   codexHistory?: JsonRecord[];
   codexSavedThread?: JsonRecord;
   codexReadError?: string;
@@ -448,6 +449,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
             }
           }
           send({ kind: 'connected', sessionId: target.sessionId, model: { modelId: 'fixture' }, models: [],
+            sessionName: target.resumed ? options.copilotSavedName : undefined,
             events: target.resumed ? [
               ...(options.copilotReplayTitle ? [{ id: 'saved-title', type: 'session.title_changed', data: { title: options.copilotReplayTitle } }] : []),
               { id: 'saved-user', type: 'user.message', data: { content: 'Saved Copilot question' } },
@@ -1697,17 +1699,18 @@ test('SDK sidebar identity, title, recency and draft survive reopening with sele
     assert.equal('env' in layout.tabs[0], false, 'launch environment is not persisted');
     assert.equal((nativeDrafts[scope] as { draft: string }).draft, 'Draft after reload');
   } finally { first.win.close(); }
-  const f = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts, copilotReplayTitle: 'Copilot sidebar title' });
+  const f = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts, copilotSavedName: 'Saved native name' });
   try {
     assert.equal(f.rows().length, 1);
-    assert.match(f.rows()[0].textContent!, /Copilot sidebar title.*Copilot/);
+    assert.match(f.rows()[0].textContent!, /Saved native name.*Copilot/);
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Draft after reload');
     assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'project discovery and the selected conversation start independently');
     const messages = () => f.calls.filter(call => call.command === 'write_copilot').map(call => call.args.message as JsonRecord);
     assert.equal(messages().find(message => message.method === 'connect')?.sessionId, 'sdk-fixture');
     assert.equal(f.calls.some(call => call.command === 'start_pi' || call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'prompt'), false);
     const used = (f.preferences.value.state[key] as { tabs: { lastUsed: number }[] }).tabs[0].lastUsed;
-    assert.equal(messages().some(message => message.method === 'prompt'), false);
+    assert.equal(messages().some(message => ['prompt', 'rename'].includes(String(message.method))), false);
+    assert.equal((f.preferences.value.state[key] as { tabs: { name: string }[] }).tabs[0].name, 'Saved native name');
     assert.match(f.element('messages').textContent!, /Saved Copilot question.*Saved Copilot answer/s);
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Draft after reload');
     assert.equal((f.preferences.value.state[key] as { tabs: { lastUsed: number }[] }).tabs[0].lastUsed, used, 'replay is not local use');

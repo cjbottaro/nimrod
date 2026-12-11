@@ -109,17 +109,33 @@ async function folderTrusted() {
   if (typeof result?.trusted !== 'boolean') throw new Error('Copilot did not confirm this folder’s trust state.');
   return result.trusted;
 }
-async function finishConnection({ defaults, permissionMode }) {
+async function resumedSessionName() {
+  // Title changes are transient SDK events, not durable transcript history.
+  let timer;
+  try {
+    // Don't let optional metadata consume the connection deadline if an older
+    // runtime does not answer. Other startup reads proceed in parallel.
+    const result = await Promise.race([
+      session.rpc.name.get(),
+      new Promise(resolve => { timer = setTimeout(resolve, 2000); timer.unref(); }),
+    ]);
+    return typeof result?.name === 'string' && result.name.trim() ? result.name : undefined;
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+async function finishConnection({ defaults, permissionMode, resumed }) {
   if (closing) throw new Error('Copilot connection closed during setup.');
   if (defaults !== undefined) await configuration.initializePermissions(session, permissionMode);
+  const nameRead = resumed ? resumedSessionName() : undefined;
   const mode = await session.rpc.mode.get();
   const events = await session.getEvents();
   const model = await configuration.snapshot(session, defaults);
   const models = await client.listModels();
+  const sessionName = await nameRead;
   if (closing) throw new Error('Copilot connection closed during setup.');
   observeDiagnostic('model.catalog', models.find(item => item.id === model.modelId));
   // Publish history first in this ordered channel; no work is sent during setup.
-  send({ kind: 'connected', sessionId: session.sessionId, events, model, mode, models });
+  send({ kind: 'connected', sessionId: session.sessionId, sessionName, events, model, mode, models });
   const seen = new Set(events.map(item => item.id));
   for (const item of buffered) if (!seen.has(item.id)) eventAfterReplay(item);
   buffered = []; replaying = false; sessionReady = true;
@@ -232,7 +248,7 @@ async function dispatch(message) {
         observeDiagnostic('session.connect.completed', { ...attempt, returnedSessionId: session.sessionId });
         if (message.sessionId !== undefined && session.sessionId !== message.sessionId) throw new Error('Copilot resumed a different session');
         send({ kind: 'identified', sessionId: session.sessionId });
-        const pending = { defaults, permissionMode };
+        const pending = { defaults, permissionMode, resumed: message.sessionId !== undefined };
         if (!await folderTrusted()) {
           pendingConnection = pending;
           // Return before human interaction: the ordinary RPC deadline must not

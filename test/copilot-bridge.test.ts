@@ -6,8 +6,8 @@ import { CopilotSession } from '../src/copilot/session';
 import { createTranscriptLog } from '../src/transcript-logs';
 import { createDiagnosticLog } from '../src/diagnostic-logs';
 
-function bridge(mode = 'interactive', receive?: (packet: Record<string, any>) => void, modelState = 'resolved', defaults: Record<string, unknown> = { model: 'small', effortLevel: 'low' }, usageState = 'complete', contextState = 'default', trustState = 'trusted') {
-  const child = spawn(process.execPath, ['--import', './test/fixtures/copilot-sdk-register.mjs', 'copilot/bridge.mjs', '/fixture/copilot', '/fixture/project'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, NIMROD_FIXTURE_COPILOT_MODE: mode, NIMROD_FIXTURE_COPILOT_MODEL_STATE: modelState, NIMROD_FIXTURE_COPILOT_DEFAULTS: JSON.stringify(defaults), NIMROD_FIXTURE_COPILOT_USAGE_STATE: usageState, NIMROD_FIXTURE_COPILOT_CONTEXT_STATE: contextState, NIMROD_FIXTURE_COPILOT_TRUST: trustState } });
+function bridge(mode = 'interactive', receive?: (packet: Record<string, any>) => void, modelState = 'resolved', defaults: Record<string, unknown> = { model: 'small', effortLevel: 'low' }, usageState = 'complete', contextState = 'default', trustState = 'trusted', savedName = '') {
+  const child = spawn(process.execPath, ['--import', './test/fixtures/copilot-sdk-register.mjs', 'copilot/bridge.mjs', '/fixture/copilot', '/fixture/project'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, NIMROD_FIXTURE_COPILOT_MODE: mode, NIMROD_FIXTURE_COPILOT_MODEL_STATE: modelState, NIMROD_FIXTURE_COPILOT_DEFAULTS: JSON.stringify(defaults), NIMROD_FIXTURE_COPILOT_USAGE_STATE: usageState, NIMROD_FIXTURE_COPILOT_CONTEXT_STATE: contextState, NIMROD_FIXTURE_COPILOT_TRUST: trustState, NIMROD_FIXTURE_COPILOT_SAVED_NAME: savedName } });
   const packets: Record<string, any>[] = [], pending = new Map<string, { resolve(value: any): void; reject(error: Error): void }>();
   const waiting = new Set<{ predicate(packet: Record<string, any>): boolean; resolve(packet: Record<string, any>): void; reject(error: Error): void }>();
   let stderr = '', sequence = 0;
@@ -167,6 +167,25 @@ test('SDK bridge renames through the native name API and reads back the authorit
     assert.equal(f.packets.some(packet => packet.kind === 'event' && packet.event.type === 'user.message'), false);
   } finally { await f.close(); }
 });
+
+for (const [savedName, expected] of [['Friendly name', 'Friendly name'], ['Copilot session', 'Copilot session'],
+  ['live-change', 'New live title'], ['unsupported', undefined], ['unanswered', undefined], ['', undefined]] as const) {
+  test(`Copilot Resume reads the saved name without a replayed title event (${savedName || 'unnamed'})`, { timeout: 5000 }, async () => {
+    const f = bridge('interactive', packet => session.receive(packet), undefined, undefined, undefined, undefined, undefined, savedName);
+    const session = new CopilotSession(async message => f.send(message), {
+      publish() {}, changed() {}, identified() {}, disconnected() {}, completed() {}, notice() {}, decision: async () => undefined,
+    });
+    try {
+      await session.initialize('fixture-sdk');
+      const snapshot = f.packets.find(packet => packet.kind === 'connected')!;
+      assert.equal(snapshot.events.some((event: Record<string, unknown>) => event.type === 'session.title_changed'), false);
+      assert.equal(session.state.sessionUnavailable, false);
+      assert.equal(session.state.sessionName, expected);
+      assert.equal(f.packets.filter(packet => packet.kind === 'event' && packet.event.type === 'session.title_changed').length, savedName === 'live-change' ? 1 : 0);
+      assert.equal(f.packets.some(packet => packet.kind === 'event' && packet.event.type === 'user.message'), false);
+    } finally { session.disconnect('fixture complete'); await f.close(); }
+  });
+}
 
 for (const text of ['', 'Image caption']) test(`SDK bridge maps inline images to blob attachments (${text || 'image only'})`, { timeout: 5000 }, async () => {
   const f = bridge();

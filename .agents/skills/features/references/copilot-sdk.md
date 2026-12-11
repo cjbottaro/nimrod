@@ -213,7 +213,14 @@ prompt replay, replay alert or selection/result-driven recency update.
 `session.rpc.name.set/get` API through a narrow bridge operation; it is separate
 from the harness-owned `/session rename` command. Reported native names always
 win over inferred message titles, including a deliberate `Copilot session` name.
-Missing runtime support rejects visibly; no local label or prompt fallback.
+Missing runtime support rejects explicit renames visibly; no local label or
+prompt fallback is used for renaming. On Resume and Reload, the bridge reads
+`name.get()` on the exact resumed session and includes a nonempty native name in
+the connection snapshot. SDK 2.0.0 marks `session.title_changed` as ephemeral, so
+replayed history is not sufficient. The snapshot takes precedence over replayed
+titles and first-message inference; later live title events still reconcile it.
+An absent, malformed, rejected or timed-out name read leaves existing title fallback in
+place without rejecting Resume. Reconnect never writes a name.
 
 Creation uses `createSession({name:'Copilot session',...})`, making the identity
 durable without sending a paid prompt.

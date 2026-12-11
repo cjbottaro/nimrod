@@ -517,6 +517,10 @@ export class CopilotSession {
       this.replaying = true;
       try { for (const event of packet.events) this.event(event); this.finish(); }
       finally { this.replaying = false; }
+      // The exact session's current name outranks history. Buffered live events
+      // still reconcile it after this snapshot in the ordered channel.
+      if (typeof packet.sessionName === 'string' && packet.sessionName.trim())
+        this.state = { ...this.state, sessionName: packet.sessionName };
       this.applyConfigurationSnapshot({ model: packet.model, mode: packet.mode });
       this.usage.seed(this.initialUsage);
       this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish();

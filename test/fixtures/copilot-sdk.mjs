@@ -93,7 +93,13 @@ class Session {
   rpc = {
     name: {
       set: async ({ name }) => { this.sessionName = name; this.emit('session.title_changed', { title: name }); },
-      get: async () => ({ name: this.sessionName }),
+      get: async () => {
+        const savedName = this.saved && process.env.NIMROD_FIXTURE_COPILOT_SAVED_NAME;
+        if (savedName === 'unsupported') throw new Error('SDK name read unsupported');
+        if (savedName === 'unanswered') return new Promise(() => {});
+        if (savedName === 'live-change') this.emit('session.title_changed', { title: 'New live title' }, { ephemeral: true });
+        return { name: savedName || this.sessionName };
+      },
     },
     customizations: { reload: async () => {
       assert.equal(this.trustGranted, true, 'reload only follows an explicit confirmed persistent grant');

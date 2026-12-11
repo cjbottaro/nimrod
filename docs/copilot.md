@@ -504,7 +504,9 @@ not previously used Copilot in Nimrod for that directory. Discovery does not cre
 conversation. Only exact project-directory, local sessions are included.
 Refresh requests a fresh list; one unavailable source does not hide the others.
 Selecting closed history immediately restores its SDK draft and then resumes
-that exact ID. Missing/failed loads never create a replacement.
+that exact ID. Nimrod displays the saved name Copilot reports on reconnect, even
+if the transcript doesn't contain a rename event. Missing/failed loads never
+create a replacement.
 
 **Close** stops the owned connection and removes its sidebar entry. Saved Copilot
 history and its draft remain. If Copilot confirms there is no saved session,
