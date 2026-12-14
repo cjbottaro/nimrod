@@ -50,6 +50,20 @@ export function copilotCommands(raw: unknown): CopilotCommand[] {
   }
   return commands;
 }
+// Canonical SDK built-ins with an explicitly supported active-session workflow.
+const supportedBuiltIns = new Set(['model', 'permissions', 'allow-all', 'reset-allowed-tools', 'rename', 'usage']);
+
+export function supportedCopilotCommands(raw: unknown): CopilotCommand[] {
+  const commands = copilotCommands(raw);
+  return commands.filter(command => command.kind === 'skill' || command.kind === 'builtin' && supportedBuiltIns.has(command.name.toLowerCase()))
+    .map(command => ({ ...command, aliases: command.aliases.filter(alias => {
+      const key = alias.toLowerCase();
+      // Filtering must not turn a shadowed or ambiguous native alias into a valid invocation.
+      return !commands.some(other => other !== command
+        && (other.name.toLowerCase() === key || other.aliases.some(value => value.toLowerCase() === key)));
+    }) }));
+}
+
 export function copilotSlashCommands(raw: unknown): SlashCommand[] {
   const commands = copilotCommands(raw), names = new Set(commands.map(command => command.name.toLowerCase()));
   const result: SlashCommand[] = [...commands];

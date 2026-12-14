@@ -544,7 +544,7 @@ test('SDK model events outrank older configuration responses and thinking remain
   assert.equal(f.session.state.statusArea?.controls.find(control => control.id === 'thinking')?.label, 'high');
   f.event('session.model_change', { newModel: 'large' });
   assert.equal(f.session.supports('thinking'), false);
-  assert.match(f.session.validatePrompt('/context')!, /not advertised/);
+  assert.match(f.session.validatePrompt('/context')!, /not supported/);
   f.session.disconnect('fixture complete');
 });
 
@@ -699,8 +699,8 @@ test('a valid command Send also consumes the untouched seed without inventing mo
   const f = await fixture([], undefined, false, true);
   try {
     f.reply('usage', {}); f.reply('context', null); await flush();
-    f.session.receive({ kind: 'commands', commands: [{ name: 'status', kind: 'builtin' }] });
-    const handling = f.session.handle({ type: 'command', id: 'status', text: '/status' });
+    f.session.receive({ kind: 'commands', commands: [{ name: 'usage', kind: 'builtin' }] });
+    const handling = f.session.handle({ type: 'command', id: 'usage-command', text: '/usage' });
     assert.equal(f.session.state.statusArea!.metrics, '— · — / —');
     f.reply('command', { kind: 'text', text: 'Fixture status' }); await handling;
     assert.equal(f.sent.filter(request => request.method === 'command').length, 1);

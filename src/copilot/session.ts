@@ -21,7 +21,7 @@ import { createCopilotConfiguration } from './session-configuration';
 import { SessionConfigurationSet } from '../session-configuration-set';
 import { ConfigurationDeferred, ConfigurationSuperseded, type SessionConfigurationController } from '../session-configuration';
 import { pickConfiguration } from '../configuration-picker';
-import { commandChoices, copilotCommands, copilotSkillChoices, findCopilotCommand, isCopilotConfig, isCopilotModelCommand, isCopilotSessionRename, isCopilotSkillsInfo, parseCopilotCommand, type CommandChoice, type CopilotCommand } from './commands';
+import { commandChoices, supportedCopilotCommands, findCopilotCommand, isCopilotModelCommand, parseCopilotCommand, type CommandChoice, type CopilotCommand } from './commands';
 
 interface Model extends CopilotImageModel {
   id: string;
@@ -52,7 +52,6 @@ export interface CopilotSessionUi {
   decision(kind: 'permission' | 'input' | 'plan', request: Record<string, unknown>, signal: AbortSignal): Promise<CopilotDecision | undefined>;
   trustFolder?(signal: AbortSignal): Promise<boolean | undefined>;
   commandChoice?(title: string, choices: readonly CommandChoice[], signal: AbortSignal): Promise<string | undefined>;
-  commandInput?(title: string, signal: AbortSignal): Promise<string | undefined>;
   transcriptLog?: TranscriptLogSink;
   diagnosticLog?: TranscriptLogSink;
 }
@@ -163,7 +162,7 @@ export class CopilotSession {
       const invocation = parseCopilotCommand(text);
       if (invocation?.name.toLowerCase() === 'mcp') return mcpSlashUnavailable;
       const command = invocation && findCopilotCommand(this.commands, invocation.name);
-      if (!command) return 'This command is not advertised by Copilot. Nothing was invoked; your draft was kept.';
+      if (!command) return 'This slash command is not supported in this Copilot session. Nothing was invoked; your draft was kept.';
       if (command.input?.required && !command.input.choices?.length && !invocation?.input?.trim()) return `/${command.name} requires input: ${command.input.hint}. Your draft was kept.`;
       return;
     }
@@ -286,7 +285,7 @@ export class CopilotSession {
     try {
       let name = invocation.name, input = invocation.input;
       const command = findCopilotCommand(this.commands, name);
-      if (!command) throw new Error('This command is not advertised by Copilot anymore. Nothing was invoked.');
+      if (!command) throw new Error('This slash command is no longer supported in this Copilot session. Nothing was invoked.');
       if (command.input?.required && !command.input.choices?.length && !input?.trim())
         throw new Error(`/${command.name} now requires input: ${command.input.hint}. Nothing was invoked.`);
       // CLI 1.0.98 advertises builtin /model (alias /models) with only a
@@ -317,56 +316,11 @@ export class CopilotSession {
         if (!current || current.name !== command.name || !current.input?.choices?.some(choice => choice.name === selected)) throw new Error('Copilot command choices changed. Open the picker again.');
         input = selected;
       }
-      if (isCopilotConfig(command)) {
-        const match = typeof input === 'string' ? /^([^\s]+)(?:\s+([\s\S]*))?$/.exec(input.trim()) : undefined;
-        const key = match?.[1], rawValue = match?.[2]?.trim();
-        if (key && !rawValue) {
-          const values = command.configValues?.[key];
-          if (values) {
-            if (!values.length) throw new Error(`Configure /config model before setting ${key}.`);
-            if (!this.ui.commandChoice) throw new Error('This Copilot config setting requires a picker that is unavailable.');
-            const selected = await this.ui.commandChoice(`Copilot /config ${key}`, values, operation.signal);
-            if (operation.signal.aborted || this.ended || selected === undefined) return false;
-            const current = findCopilotCommand(this.commands, command.name);
-            if (!current || !isCopilotConfig(current) || !current.configValues?.[key]?.some(choice => choice.id === selected))
-              throw new Error('Copilot config choices changed. Open the command again.');
-            input = `${key} ${selected}`;
-          } else {
-            if (!this.ui.commandInput) throw new Error('This Copilot config setting requires a value input that is unavailable.');
-            const value = await this.ui.commandInput(`Copilot /config ${key}`, operation.signal);
-            if (operation.signal.aborted || this.ended || !value?.trim()) return false;
-            const current = findCopilotCommand(this.commands, command.name);
-            if (!current || !isCopilotConfig(current) || !current.input?.choices?.some(choice => choice.name === key))
-              throw new Error('Copilot config settings changed. Open the command again.');
-            input = `${key} ${value.trim()}`;
-          }
-        }
-      }
-      // CLI 1.0.98 advertises `info` as a finite /skills choice, but omits the
-      // required second skill-name argument. Complete that harness interaction
-      // from the public session skill catalog before invoking the original command.
-      if (isCopilotSkillsInfo(command, input)) {
-        if (!this.ui.commandChoice) throw new Error('This Copilot command requires a skill picker that is unavailable.');
-        const choices = copilotSkillChoices(await this.connection.request('command-skills', {}, 'reject'));
-        if (!choices.length) throw new Error('Copilot did not advertise skills for this command.');
-        const selected = await this.ui.commandChoice('Copilot /skills info', choices, operation.signal);
-        if (operation.signal.aborted || this.ended || selected === undefined) return false;
-        const refreshed = copilotSkillChoices(await this.connection.request('command-skills', {}, 'reject'));
-        if (!refreshed.some(choice => choice.id === selected)) throw new Error('Copilot skill choices changed. Open the picker again.');
-        input = `info ${selected}`;
-      }
-      if (isCopilotSessionRename(command, input)) {
-        if (!this.ui.commandInput) throw new Error('This Copilot command requires a name input that is unavailable.');
-        const value = await this.ui.commandInput('Copilot /session rename', operation.signal);
-        if (operation.signal.aborted || this.ended || !value?.trim()) return false;
-        const current = findCopilotCommand(this.commands, command.name);
-        if (!current || !isCopilotSessionRename(current, 'rename')) throw new Error('Copilot session command changed. Open the command again.');
-        input = `rename ${value.trim()}`;
-      }
       // Each iteration requires a fresh user choice; never retry an invocation.
       while (!operation.signal.aborted && !this.ended) {
         const current = findCopilotCommand(this.commands, name);
-        if (this.state.busy && current?.allowDuringAgentExecution !== true)
+        if (!current) throw new Error('The follow-on slash command is not supported in this Copilot session. Nothing further was invoked.');
+        if (this.state.busy && !current.allowDuringAgentExecution)
           throw new Error('Copilot started working before the command could be invoked. Nothing was invoked again.');
         invoked = true; dispatched(); this.usage.workStarted();
         const result = await this.connection.request('command', { name, ...(input !== undefined ? { input } : {}) });
@@ -376,6 +330,7 @@ export class CopilotSession {
           throw new Error(`Copilot requested unknown mode "${String(result.mode)}". No follow-on prompt was sent.`);
         if (result.kind === 'select-subcommand') {
           if (typeof result.command !== 'string' || !result.command || typeof result.title !== 'string') throw new Error('Copilot returned an invalid command selection.');
+          if (!findCopilotCommand(this.commands, result.command)) throw new Error('The requested subcommand target is not supported in this Copilot session. Nothing further was invoked.');
           const choices = commandChoices(result.options);
           if (!choices.length || !this.ui.commandChoice) throw new Error('This Copilot command requires a selection that is unavailable.');
           const selected = await this.ui.commandChoice(result.title, choices, operation.signal);
@@ -527,7 +482,7 @@ export class CopilotSession {
       this.usage.refresh(); this.usage.refreshContext();
     } else if (packet.kind === 'commands') {
       if (!Array.isArray(packet.commands)) throw new Error('Invalid Copilot command catalog');
-      this.commands = copilotCommands(packet.commands); this.publish([]);
+      this.commands = supportedCopilotCommands(packet.commands); this.publish([]);
     } else if (packet.kind === 'command-error') {
       this.commands = []; this.publish([]); this.ui.notice(String(packet.error));
     } else if (packet.kind === 'configuration-warning') {

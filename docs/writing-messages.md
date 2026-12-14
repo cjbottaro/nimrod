@@ -60,7 +60,9 @@ Stop keeps the process alive. Use [Reload session](sessions.md#reload-session) f
 
 ## Slash commands and compaction
 
-Type `/` for suggestions discovered from Pi. Supported commands use one retained
+Type `/` for Pi’s invocable skills and Nimrod’s supported Pi built-ins
+(`/name` and `/compact`). Pi prompt templates and extension commands are not
+available in the Composer. Supported commands use one retained
 Command card, without an ordinary Send preview, sidebar-recency bump or forced
 transcript navigation. Accepted commands wait for Pi's main agent to become idle;
 Escape in a command picker cancels before invocation. Unknown commands keep the

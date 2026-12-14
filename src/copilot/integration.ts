@@ -106,7 +106,6 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       decision: (kind, request, signal) => valid() ? ui.decision(kind, request, signal) : Promise.resolve(undefined),
       trustFolder: signal => valid() ? ui.trustFolder(signal) : Promise.resolve(undefined),
       commandChoice: (title, choices, signal) => valid() ? ui.commandChoice(title, choices, signal) : Promise.resolve(undefined),
-      commandInput: (title, signal) => valid() ? ui.commandInput(title, signal) : Promise.resolve(undefined),
       disconnected: message => {
         if (!valid()) return;
         owner.ended = true; inspection.cancel(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });

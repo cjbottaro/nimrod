@@ -1,5 +1,5 @@
 import type { TranscriptLogSink } from '../transcript-logs';
-import { commandCatalog, findCommand, parseCommand, SessionCommandQueue, CommandUncertain, type SessionCommands, type CommandInteraction, type SlashCommand } from '../session-commands';
+import { commandCatalog, parseCommand, SessionCommandQueue, CommandUncertain, type SessionCommands, type CommandInteraction, type SlashCommand } from '../session-commands';
 import { slashCommands } from './slash-completion';
 import type { ConfigurationOperation } from '../session-configuration';
 import { PiTranscriptLog } from './transcript-logs';
@@ -132,7 +132,10 @@ export class PiSession {
     const invocation = parseCommand(text);
     if (!invocation || /^(resume|delete|new|fork|clone|tree|reload|quit)$/i.test(invocation.name)) return 'Use the project session controls for session management. Nothing was invoked; your draft was kept.';
     if (invocation.name.toLowerCase() === 'mcp') return mcpSlashUnavailable;
-    if (!findCommand(this.slashCommands.catalog().commands, invocation.name)) return 'This command is not advertised by Pi. Nothing was invoked; your draft was kept.';
+    const supported = this.slashCommands.catalog().commands.some(command => command.source === 'Skill'
+      ? command.name === invocation.name : command.name === invocation.name.toLowerCase());
+    if (!supported)
+      return 'This slash command is not supported in this Pi session. Nothing was invoked; your draft was kept.';
   }
   private async runCommand(id: string, text: string, signal: AbortSignal, dispatched: () => void): Promise<void | boolean> {
     const error = this.validateCommand(text); if (error) throw new Error(error);
@@ -160,12 +163,13 @@ export class PiSession {
         if (!Array.isArray(commands)) throw new Error('Pi did not provide its command catalog.');
         this.commands = commands;
         if (signal.aborted || this.disconnected) return false;
-        if (!findCommand(slashCommands(commands), invocation.name)) throw new Error('This command is no longer advertised by Pi. Nothing was invoked.');
+        if (!slashCommands(commands).some(command => command.source === 'Skill' && command.name === invocation.name))
+          throw new Error('This skill is no longer advertised by Pi. Nothing was invoked.');
         dispatch();
-        const response = await this.rpc.request('prompt', { message: text, streamingBehavior: 'steer' });
+        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' });
         const disposition = record(response.data).disposition;
         if (!['handled', 'started', 'queued'].includes(String(disposition))) throw new CommandUncertain('Pi did not report a recognized command disposition. No invocation was replayed.');
-        this.commandQueue.output(disposition === 'handled' ? 'Pi handled the command. Extension-specific effects remain Pi-owned.' : 'Pi accepted the command as agent work. Its conversation continues separately.');
+        this.commandQueue.output(disposition === 'handled' ? 'Pi handled the skill invocation.' : 'Pi accepted the command as agent work. Its conversation continues separately.');
         let state: JsonRecord = {};
         await this.rpc.request('get_state', {}, undefined, response => { state = record(response.data); this.applyState(state); });
         await this.model.initialize(state); this.stats.refresh();
@@ -429,8 +433,12 @@ export class PiSession {
     if (!id || (!text.trim() && !images.length) || text.length > 1_000_000 || this.commandRunning || this.state.sessionUnavailable || this.state.compacting || this.state.modelControls.changing) {
       receipt('rejected', 'Pi is not ready for this submission. Nothing was sent.'); return;
     }
-    if (/^\/(?:resume|delete|new|fork|clone|tree|reload|quit)(?:\s|$)/.test(text.trim())) {
-      receipt('rejected', 'That operation is not implemented in this PoC.'); return;
+    if (text.trimStart().startsWith('/')) {
+      const error = this.validateCommand(text);
+      if (error) { receipt('rejected', error); return; }
+      if (!/^\/name(?:\s|$)/.test(text.trimStart())) {
+        await this.slashCommands.invoke({ id, text }); return;
+      }
     }
     try {
       const rename = /^\/name(?:\s+([\s\S]*))?$/.exec(text.trim());

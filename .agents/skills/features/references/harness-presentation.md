@@ -39,14 +39,13 @@ permissions and session lifecycle) and Nimrod-owned Settings. Use the harness's
 TUI or configuration files for persistent harness defaults, authentication,
 and installing or configuring MCP servers, skills and extensions.
 
-Skills are the primary slash-invocation workflow. Beyond skills, support a
-curated set of useful, reliably executable commands, not the TUI catalog. A
-missing TUI command or bare-command picker is not an integration defect. Prefer
-command-name discovery and literal arguments; support an explicit argument
-form without reproducing a bare TUI picker when that is the only reliable form.
-Add rich argument completion or a modal only for a concrete high-value workflow
-with a supported contract. Existing supported forms are not removed by this
-policy alone.
+Expose positively identified, invocable skills and only the built-ins the
+concrete integration explicitly supports. Runtime advertisement is discovery,
+not authorization to expose a command. Prompt templates and arbitrary extension
+commands are out of scope. The [session command catalog](session-commands.md)
+drives both completion and typed invocation. A missing TUI command or bare
+picker is not an integration defect. Prefer literal arguments; add rich argument
+completion or a modal only for a high-value workflow with a supported contract.
 
 The [MCP inspector](mcp-inspector.md) and [skills browser](composer.md#skills-browser)
 are GUI workflows in their own right: inspect effective session capabilities

@@ -12,9 +12,8 @@ integrations and generic ACP agents. It owns the implementation workflow,
 decision criteria and cross-harness review checklist. It does not define a
 universal harness wire protocol or duplicate concrete command catalogs. Apply
 [GUI-first harness scope](../features/references/harness-presentation.md#gui-first-harness-scope)
-before any command discovery or adapter expansion. Existing dynamic catalogs
-permit native dispatch where documented; advertisement does not certify TUI
-interaction parity.
+before any command discovery or adapter expansion. Dynamic discovery is not the supported catalog: publish and dispatch only
+positively identified skills and concrete integration opt-ins.
 
 Read repository `AGENTS.md`, `README.md`, the
 [features skill](../features/SKILL.md), and:
@@ -32,8 +31,7 @@ Then load only the concrete harness reference needed. For Copilot, use
 [Copilot commands](../features/references/copilot-commands.md) and the
 [SDK boundary](../features/references/copilot-sdk.md). Pi command behavior stays
 behind Pi's native RPC/view policy and feature-specific references such as the
-[MCP inspector](../features/references/mcp-inspector.md). Generic ACP uses only
-agent-advertised commands.
+[MCP inspector](../features/references/mcp-inspector.md). ACP requires both concrete adapter opt-in and agent advertisement.
 
 ## Harness compatibility matrices
 
@@ -48,7 +46,7 @@ and known built-ins; do not pretend a snapshot is exhaustive forever.
 | Claude Code | [Claude SDK command mapping](../features/references/claude-sdk.md#commands) | Session-scoped SDK reports and positively identified custom commands |
 | Pi | [Pi slash commands](references/pi.md) | Current flagship integration |
 | Copilot | [Copilot slash commands](references/copilot.md) | Current built-in SDK integration |
-| Antigravity | [Antigravity ACP commands](references/antigravity.md) | Live advertised commands only |
+| Antigravity | [Antigravity ACP commands](references/antigravity.md) | No opted-in commands |
 | Codex | [Codex client commands](references/codex.md), [optional full native inventory](references/codex-audit.md) | Bounded app-server-backed client catalog |
 | Generic ACP | [Generic ACP command baseline](references/generic-acp.md) | Retained internal baseline; no current product entry point |
 

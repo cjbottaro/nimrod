@@ -40,34 +40,10 @@ the bridge applies only an exact enabled catalog ID through Copilot
 passes through without guessing. This is not Nimrod's **Select model…** action:
 the adapter stays entirely inside Copilot's command/SDK integration.
 
-CLI 1.0.98 also advertises `/skills info` without the required skill-name
-argument. The concrete adapter reads the public session skill catalog, presents
-a second harness-owned picker, revalidates the selected skill and invokes the
-original command as `info <name>`. It never reads skill files or substitutes a
-Nimrod action.
-
-Likewise, `/session rename` omits its required free-form name. Nimrod presents
-the shared host input modal as a Copilot-owned interaction, revalidates the
-advertised command, and invokes exact `/session rename <name>`. The resulting
-native title event remains authoritative; this does not dispatch a Nimrod
-rename action.
-
-CLI 1.0.98 keeps `/config` entirely in its terminal client: it is absent from
-`commands.list()` and direct command RPC rejects it. Nimrod synthesizes a
-Copilot-owned client command from public `user.settings.get/set` and model
-metadata. Key completion combines dynamic SDK leaf keys with a pinned path-only
-nested-key compatibility supplement; object containers and secure-only keys are
-not editable suggestions. Model, effort, default mode, context tier,
-Auto tier and default permission mode use typed harness pickers; remaining
-values are free-form and conservatively decoded. Writes use public
-`user.settings.set`, surface runtime rejection without retry, and require
-an authoritative `user.settings.get` readback before reporting success.
-SDK 2.0.0 exposes only `get/set` on public `client.rpc.user.settings`;
-`validate` belongs to the internal RPC surface and must not be called here.
-Known typed values also advertise second-stage literal completions through
-`input.valueChoices`; free-form settings retain only `[value]`.
-These are defaults for future sessions and never dispatch
-Nimrod's live session configuration actions.
+The [compatibility matrix](../../slash-commands/references/copilot.md) retains
+historical protocol evidence for commands outside the supported catalog.
+`/config`, `/skills` administration and `/session` are not exposed or dispatched
+by the product command port. Invocable skills are a separate command kind.
 
 Registered composer routing now uses the required [session command
 port](session-commands.md). Queue and modal mechanics are shared; SDK results,
@@ -77,11 +53,10 @@ card separately from native conversation history. New/updated fixtures are unrun
 
 This feature applies to **Copilot SDK sessions**. `/mcp` is omitted from the
 composer catalog; the [MCP inspector](mcp-inspector.md) uses separate structured
-session metadata. Generic ACP keeps
-advertised-only passthrough; the Copilot ACP integration has been removed.
+session metadata. The Copilot ACP integration has been removed.
 
-New commands using implemented metadata/result shapes work without command-name
-handlers. This is not universal CLI/TUI parity. Advertised command intent is
+Supported entries can share implemented metadata and result handlers; new
+built-ins do not opt in automatically. Supported command intent is
 accepted during work and represented by a pinned Command card. The generic
 command queue dispatches the head command during work when its freshly
 advertised `allowDuringAgentExecution` is true; otherwise it waits for terminal
@@ -92,8 +67,8 @@ shortcut](live-permissions.md) starts that same advertised command owner.
 ## Discovery and autocomplete
 
 Native command entries with `kind: 'skill'` also populate the shared
-[skills browser](composer.md#skills-browser). The separate SDK skill list used
-for `/skills info` does not advertise invocations.
+[skills browser](composer.md#skills-browser). A skills inventory is not an
+invocation catalog.
 
 - List commands after connection, after successful invocation, and when a root
   `commands.changed` event arrives. That event's payload lists registered SDK

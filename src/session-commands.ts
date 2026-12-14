@@ -18,6 +18,7 @@ export interface CommandInvocation { readonly id: string; readonly text: string;
  * Operations are connection-local and publish through the ordinary view snapshot.
  */
 export interface SessionCommands {
+  /** Commands this integration can invoke in this session, not the upstream inventory. */
   catalog(): CommandCatalog;
   validate(text: string): string | undefined;
   invoke(invocation: CommandInvocation): Promise<void>;

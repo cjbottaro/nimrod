@@ -25,6 +25,7 @@ export interface AcpSessionAdapter {
   transport: AcpTransport;
   optionsAction?: HarnessActionMetadata;
   concurrentPromptSteering?: boolean;
+  supportedCommandNames: readonly string[];
   elicitationForms?: boolean;
   assistantImage?(href: string, sessionId: string): AssistantImageReference | undefined;
   inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
@@ -93,7 +94,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
     const session = new AcpSession(message => transport.write(token, message), {
-      concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      supportedCommandNames: adapter.supportedCommandNames, concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
       form: forms && ((params, signal) => active() ? forms.request(params, signal) : Promise.resolve({ action: 'cancel' })),
       identified: id => {
         if (!active()) throw new Error('ACP creation was retired');

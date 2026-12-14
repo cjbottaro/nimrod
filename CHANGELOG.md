@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Slash completion now offers invocable skills and only the built-ins Nimrod explicitly supports. Pi prompt templates, arbitrary extension commands and Copilot administration commands are no longer available from the Composer.
+
 ### Added
 
 - Codex web searches show the exact queries and a filterable list of result links with domains and snippets. The tool card keeps raw output available and doesn't fetch thumbnails.

@@ -5,7 +5,7 @@ description: Implement a new Nimrod harness end to end, or close parity gaps in 
 
 # Implement a Nimrod harness
 
-Start from the harness named by the user. `/implement-harness <harness>` is the Pi project command; `/skill:implement-harness <harness>` or a plain-language implementation request can also load this skill. Treat the request as one continuous task, not a series of proposals or MVP milestones.
+Start from the harness named by the user. Invoke the Pi project skill with `/skill:implement-harness <harness>`, or request the work in plain language. Treat the request as one continuous task, not a series of proposals or MVP milestones.
 
 ## Establish the contract and evidence
 
@@ -38,7 +38,7 @@ An honest absent/unsupported value is valid only for a contract that permits it 
 
 - Work through the matrix in the same task. Implement every supported path through the registered adapter, native boundary, ownership/identity layer, shared consumer and relevant UI. Preserve concrete native semantics; reuse the existing shared mechanisms without backend branches in shared consumers. Do not fake success, fabricate native history or queue semantics, or emulate steering with Stop-then-Send. Validate any supported native alternative before declaring a gap.
 - Reuse optimistic Send, stable transcript identities, focus/scroll, draft durability and error ownership. Cover lifecycle races, streamed results, availability and version changes, failure/uncertainty without replay, teardown, and native event correlation. Add fixtures for both allowed and unavailable paths, including same-caption/overlapping delivery when applicable. Exercise the actual shared consumers, not just detached adapter methods or schema conformance.
-- Reaudit every matrix row against the final diff, including the native/resource and live UI routes. Search the new integration for stubs, unconditional empty results, temporary defaults and loading/readiness gates. Account for each occurrence in the matrix or fix it. Run requested offline validation and the mandatory post-merge `mise run check`. The project slash template explicitly requests offline `mise run test` and prescribed scrolling validation; other entry points follow normal authorization. Do not use paid/model requests, mutate user sessions, build/package, launch the app, or push without separate authorization.
+- Reaudit every matrix row against the final diff, including the native/resource and live UI routes. Search the new integration for stubs, unconditional empty results, temporary defaults and loading/readiness gates. Account for each occurrence in the matrix or fix it. Run requested offline validation and the mandatory post-merge `mise run check`. The explicit project skill invocation requests offline `mise run test` and prescribed scrolling validation; other entry points follow normal authorization. Do not use paid/model requests, mutate user sessions, build/package, launch the app, or push without separate authorization.
 - Write user-facing behavior and material limits in the harness's guide; update discovery links and changelog as needed. Store executed results and pending native/platform acceptance in [verification](../features/references/verification.md), not as claims in the feature matrix.
 
 ## Completion gate

@@ -6,7 +6,7 @@ Nimrod uses the installed [Antigravity CLI](https://antigravity.google/docs/cli/
 2. Sign in with `agy` in a terminal (or use `agy acp --login`).
 3. Reopen the Nimrod project window so it discovers the CLI. Use **New session with harness…** in the command palette and select **Antigravity**. Nimrod discovers `agy` on its PATH and in common install locations, including `~/.local/bin`.
 
-Nimrod supports text and advertised image input, Stop, streamed responses and tool cards, permission requests, and the slash commands and session settings Antigravity advertises over ACP. Dismiss a Permission picker to read the transcript; **Review requests** reopens it without answering. Use **Antigravity session options…** for advertised settings beyond the inline controls.
+Nimrod supports text and advertised image input, Stop, streamed responses and tool cards, permission requests, and the session settings Antigravity advertises over ACP. Nimrod does not offer Antigravity slash commands: ACP command discovery here does not distinguish invocable skills, and no built-ins are enabled. Dismiss a Permission picker to read the transcript; **Review requests** reopens it without answering. Use **Antigravity session options…** for advertised settings beyond the inline controls.
 
 - [Image link previews](reading-conversations.md#image-links) also support files in the current Antigravity session’s artifact directory.
 - **MCP servers…** opens the [MCP inspector](mcp.md), even with no configured servers. A nonzero count in the Status area opens the same inspector. It shows the CLI's configuration, not inferred live connections.

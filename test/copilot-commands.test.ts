@@ -14,15 +14,14 @@ const catalog = [{ name: 'permissions', aliases: ['perms'], description: 'Manage
   input: { hint: 'Choose a permission operation', choices: [{ name: 'show', description: 'Show permissions' }, { name: 'reset', description: 'Clear approvals' }] } }];
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const resultOnlyCatalog = catalog.map(({ input: _input, ...command }) => command);
-async function fixture(commandChoice?: CopilotSessionUi['commandChoice'], commands: unknown[] = catalog, models: unknown[] = [],
-  commandInput?: CopilotSessionUi['commandInput']) {
+async function fixture(commandChoice?: CopilotSessionUi['commandChoice'], commands: unknown[] = catalog, models: unknown[] = []) {
   const sent: BridgeRequest[] = [], published: ConversationViewMessage[] = [], notices: string[] = [], completions: boolean[] = [];
   const session: CopilotSession = new CopilotSession(async request => {
     sent.push(request);
     if (['usage', 'context'].includes(request.method)) queueMicrotask(() => session.receive({ kind: 'result', id: request.id, result: request.method === 'usage' ? {} : null }));
   }, {
     publish: message => published.push(message), changed() {}, identified() {}, disconnected() {}, completed(failed) { completions.push(failed); },
-    notice: message => notices.push(message), decision: async () => undefined, commandChoice, commandInput,
+    notice: message => notices.push(message), decision: async () => undefined, commandChoice,
   });
   const reply = (result: unknown, method = 'command') => {
     const request = [...sent].reverse().find(request => request.method === method)!;
@@ -101,117 +100,33 @@ test('text commands invoke the SDK once, render labelled output, and never becom
   } finally { f.session.disconnect('fixture complete'); }
 });
 
-for (const captured of readOnlyCommands) test(`captured read-only /${captured.name} follows the advertised command policy`, async () => {
+const supportedCaptures = new Set(['usage', 'permissions', 'rename', 'allow-all', 'reset-allowed-tools']);
+
+for (const captured of [...readOnlyCommands, ...localStateCommands]) test(`captured /${captured.name} respects the product catalog`, async () => {
   const f = await fixture(undefined, [captured.command]);
   try {
     const text = `/${captured.command.name}${captured.input === undefined ? '' : ` ${captured.input}`}`;
-    if (captured.command.name === 'mcp') {
-      assert.equal(f.session.slashCommands.catalog().commands.some(command => command.name === 'mcp'), false);
-      assert.match(f.session.validatePrompt(text)!, /MCP slash commands are unavailable/);
-      await f.session.handle({ type: 'command', id: captured.name, text });
-      assert.equal(f.sent.some(request => request.method === 'command'), false);
-    } else {
-      const handling = f.session.handle({ type: 'command', id: captured.name, text });
-      assert.equal(f.sent.at(-1)?.method, 'command');
+    const port = f.session.slashCommands;
+    if (supportedCaptures.has(captured.command.name)) {
+      assert.equal(port.validate(text), undefined);
+      const handling = port.invoke({ id: captured.name, text });
       assert.equal(f.sent.at(-1)?.name, captured.command.name);
       assert.equal(f.sent.at(-1)?.input, captured.input);
+      if ('event' in captured && captured.event) f.session.receive({ kind: 'event', event: { id: `event-${captured.name}`, ...captured.event } });
       f.reply(captured.result); await handling;
-      const output = f.session.slashCommands.operations.at(-1)!;
-      assert.equal(output.phase, 'completed');
-      assert.equal(output.text, text);
-      assert.ok(output.commandOutput?.length);
+      const operation = port.operations.at(-1)!;
+      assert.equal(operation.phase, 'completed');
+      assert.ok(operation.commandOutput?.length);
+      if ('event' in captured && captured.event?.type === 'session.title_changed') assert.equal(f.session.state.sessionName, 'Renamed fixture');
+    } else {
+      assert.deepEqual(port.catalog().commands, []);
+      assert.match(port.validate(text)!, /not supported|MCP slash commands are unavailable/);
+      await f.session.handle({ type: 'command', id: captured.name, text });
+      assert.equal(f.sent.some(request => request.method === 'command'), false);
     }
     assert.equal(f.sent.some(request => ['prompt', 'configure'].includes(request.method)), false);
-    assert.equal(f.session.state.messages.length, 0);
     assert.deepEqual(f.completions, []);
   } finally { f.session.disconnect('fixture complete'); }
-});
-
-for (const captured of localStateCommands) test(`captured local-state /${captured.name} uses generic output and authoritative events`, async () => {
-  const f = await fixture(undefined, [captured.command]);
-  try {
-    const text = `/${captured.command.name}${captured.input === undefined ? '' : ` ${captured.input}`}`;
-    const handling = f.session.handle({ type: 'command', id: captured.name, text });
-    if (captured.event) f.session.receive({ kind: 'event', event: { id: `event-${captured.name}`, ...captured.event } });
-    f.reply(captured.result); await handling;
-    assert.ok(f.session.slashCommands.operations.at(-1)?.commandOutput?.length);
-    assert.equal(f.sent.some(request => request.method === 'prompt' || request.method === 'configure'), false);
-    if (captured.event?.type === 'session.title_changed') assert.equal(f.session.state.sessionName, 'Renamed fixture');
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('Copilot /skills info fills the omitted skill argument from the public harness catalog', async () => {
-  let choose!: (value: string | undefined) => void;
-  const commands = [{ name: 'skills', description: 'Manage skills', kind: 'builtin',
-    input: { hint: '', choices: [{ name: 'list', description: 'List skills' }, { name: 'info', description: 'Show skill details' }] } }];
-  const f = await fixture(async (title, choices) => {
-    assert.equal(title, 'Copilot /skills info');
-    assert.deepEqual(choices, [
-      { id: 'fixture-skill', label: 'fixture-skill', detail: 'Fixture details' },
-      { id: 'disabled-skill', label: 'disabled-skill', detail: 'Disabled · Disabled details' },
-    ]);
-    return new Promise(resolve => { choose = resolve; });
-  }, commands);
-  try {
-    const handling = f.session.handle({ type: 'command', id: 'skill-info', text: '/skills info' });
-    assert.equal(f.sent.at(-1)?.method, 'command-skills');
-    f.reply({ skills: [
-      { name: 'fixture-skill', description: 'Fixture details', enabled: true },
-      { name: 'disabled-skill', description: 'Disabled details', enabled: false },
-    ] }, 'command-skills');
-    await flush(); choose('fixture-skill'); await flush();
-    assert.equal(f.sent.at(-1)?.method, 'command-skills', 'revalidate the selected skill before invocation');
-    f.reply({ skills: [{ name: 'fixture-skill', description: 'Fixture details', enabled: true }] }, 'command-skills');
-    await flush();
-    assert.deepEqual(f.sent.at(-1) && { method: f.sent.at(-1)!.method, name: f.sent.at(-1)!.name, input: f.sent.at(-1)!.input },
-      { method: 'command', name: 'skills', input: 'info fixture-skill' });
-    f.reply({ kind: 'text', text: 'Fixture skill details' }); await handling;
-    assert.equal(f.sent.filter(request => request.method === 'command').length, 1);
-    assert.equal(f.sent.some(request => request.method === 'prompt'), false);
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('cancelling Copilot /skills info picker invokes no command', async () => {
-  const commands = [{ name: 'skills', description: 'Manage skills', kind: 'builtin',
-    input: { hint: '', choices: [{ name: 'info', description: 'Show skill details' }] } }];
-  const f = await fixture(async () => undefined, commands);
-  try {
-    const handling = f.session.handle({ type: 'command', id: 'skill-info-cancel', text: '/skills info' });
-    f.reply({ skills: [{ name: 'fixture-skill', description: 'Fixture details', enabled: true }] }, 'command-skills');
-    await handling;
-    assert.equal(f.sent.some(request => request.method === 'command'), false);
-    assert.equal(f.session.state.configurationOperations?.some(operation => operation.text === '/skills info'), false);
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('Copilot /session rename fills the omitted free-form name through a harness-owned input', async () => {
-  const commands = [{ name: 'session', aliases: ['sessions'], description: 'Manage sessions', kind: 'builtin',
-    input: { hint: '', choices: [{ name: 'rename', description: 'Rename this session' }] } }];
-  let requested = '';
-  const f = await fixture(undefined, commands, [], async title => { requested = title; return 'Renamed fixture'; });
-  try {
-    const handling = f.session.handle({ type: 'command', id: 'session-rename', text: '/sessions rename' });
-    await flush();
-    assert.equal(requested, 'Copilot /session rename');
-    assert.deepEqual(f.sent.at(-1) && { method: f.sent.at(-1)!.method, name: f.sent.at(-1)!.name, input: f.sent.at(-1)!.input },
-      { method: 'command', name: 'sessions', input: 'rename Renamed fixture' });
-    f.reply({ kind: 'text', text: 'Session renamed to: Renamed fixture' }); await handling;
-    assert.equal(f.sent.filter(request => request.method === 'command').length, 1);
-    assert.equal(f.sent.some(request => request.method === 'prompt'), false);
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('blank or cancelled Copilot /session rename input invokes no command', async () => {
-  const commands = [{ name: 'session', description: 'Manage sessions', kind: 'builtin',
-    input: { hint: '', choices: [{ name: 'rename', description: 'Rename this session' }] } }];
-  for (const value of [undefined, '   ']) {
-    const f = await fixture(undefined, commands, [], async () => value);
-    try {
-      await f.session.handle({ type: 'command', id: `rename-${String(value)}`, text: '/session rename' });
-      assert.equal(f.sent.some(request => request.method === 'command'), false);
-      assert.equal(f.session.state.configurationOperations?.some(operation => operation.text === '/session rename'), false);
-    } finally { f.session.disconnect('fixture complete'); }
-  }
 });
 
 test('bare commands with advertised arguments open a picker before invoking, even when the SDK would return text', async () => {
@@ -246,45 +161,6 @@ test('Set permissions action invokes the advertised harness command through a Co
     assert.equal(f.session.state.configurationOperations?.at(-1)?.title, 'Copilot command');
     f.reply({ kind: 'text', text: 'Permission policy: Manual Approval' }); await running;
     assert.equal(f.sent.some(request => request.method === 'configure'), false);
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('Copilot /config uses typed curated choices and the original Command card', async () => {
-  const command = {
-    name: 'config', kind: 'client', description: 'Configure defaults', allowDuringAgentExecution: false,
-    input: { hint: '[key]', valueHint: '[value]', choices: [
-      { name: 'model', description: 'Default model' }, { name: 'memory', description: 'Copilot setting' },
-    ] },
-    configValues: { model: [{ id: 'large', label: 'Fixture large', detail: 'large' }] },
-  };
-  const f = await fixture(async (title, choices) => {
-    assert.equal(title, 'Copilot /config model');
-    assert.equal(choices[0].label, 'Fixture large');
-    return 'large';
-  }, [command]);
-  try {
-    const handling = f.session.handle({ type: 'command', id: 'config-model', text: '/config model' }); await flush();
-    assert.deepEqual(f.sent.at(-1) && { method: f.sent.at(-1)!.method, name: f.sent.at(-1)!.name, input: f.sent.at(-1)!.input },
-      { method: 'command', name: 'config', input: 'model large' });
-    f.reply({ kind: 'text', text: 'Configured model for future Copilot sessions.' }); await handling;
-    assert.equal(f.session.state.configurationOperations?.at(-1)?.title, 'Copilot command');
-    assert.equal(f.sent.some(request => request.method === 'configure'), false);
-  } finally { f.session.disconnect('fixture complete'); }
-});
-
-test('Copilot /config requests a free-form value for non-curated keys', async () => {
-  const command = {
-    name: 'config', kind: 'client', description: 'Configure defaults', allowDuringAgentExecution: false,
-    input: { hint: '[key]', valueHint: '[value]', choices: [{ name: 'memory', description: 'Copilot setting' }] },
-    configValues: {},
-  };
-  const f = await fixture(undefined, [command], [], async title => {
-    assert.equal(title, 'Copilot /config memory'); return 'false';
-  });
-  try {
-    const handling = f.session.handle({ type: 'command', id: 'config-memory', text: '/config memory' }); await flush();
-    assert.equal(f.sent.at(-1)?.input, 'memory false');
-    f.reply({ kind: 'text', text: 'Configured memory for future Copilot sessions.' }); await handling;
   } finally { f.session.disconnect('fixture complete'); }
 });
 
@@ -385,23 +261,33 @@ test('an aborted open picker cannot apply a late choice', async () => {
   } finally { f.session.disconnect('fixture complete'); }
 });
 
-test('new catalog commands work mechanically; unknown, malformed and unsupported results never fall back', async () => {
+test('advertisement alone does not grant support; unknown, malformed and unsupported results never fall back', async () => {
   const f = await fixture();
   try {
-    assert.match(f.session.validatePrompt('/future')!, /not advertised/);
-    f.session.receive({ kind: 'commands', commands: [{ name: 'future', description: 'New runtime command', kind: 'builtin' }] });
-    assert.equal(f.session.validatePrompt('/future'), undefined);
-    for (const result of [{ kind: 'future-host-effect' }, { kind: 'select-subcommand', command: 'future', title: 'Bad', options: [{}] }]) {
-      const handling = f.session.handle({ type: 'command', id: 'future', text: '/future' });
+    f.session.receive({ kind: 'commands', commands: [
+      { name: 'future', aliases: ['future-alias'], kind: 'builtin' },
+      { name: 'config', kind: 'client' },
+      { name: 'plan', kind: 'builtin' },
+      { name: 'review', aliases: ['inspect', 'future'], kind: 'skill' },
+    ] });
+    assert.deepEqual(f.session.slashCommands.catalog().commands.map(command => [command.name, command.aliases]), [['review', ['inspect']]]);
+    for (const text of ['/future', '/future-alias', '/config model', '/plan task'])
+      assert.match(f.session.validatePrompt(text)!, /not supported/);
+    await f.session.handle({ type: 'command', id: 'blocked', text: '/future' });
+    assert.equal(f.sent.some(request => request.method === 'command'), false);
+    f.published.length = 0;
+    assert.equal(f.session.validatePrompt('/review'), undefined);
+    for (const result of [{ kind: 'future-host-effect' }, { kind: 'select-subcommand', command: 'review', title: 'Bad', options: [{}] }, { kind: 'select-subcommand', command: 'config', title: 'Blocked', options: ['model'] }]) {
+      const handling = f.session.handle({ type: 'command', id: 'future', text: '/review' });
       f.reply(result); await handling;
       const operation = f.session.state.configurationOperations!.at(-1)!;
       assert.equal(operation.phase, 'failed');
-      assert.match(operation.inlineError!, /Unsupported|invalid/);
+      assert.match(operation.inlineError!, /Unsupported|invalid|not supported/);
       assert.equal(operation.details, undefined);
       assert.equal(f.published.some(message => message.type === 'submissionReceipt' && message.outcome === 'rejected'), false, 'the operation card owns the error');
     }
     assert.equal(f.sent.some(request => ['prompt', 'configure'].includes(request.method)), false);
-    const done = f.session.handle({ type: 'command', id: 'done', text: '/future' });
+    const done = f.session.handle({ type: 'command', id: 'done', text: '/review' });
     f.reply({ kind: 'completed', message: 'Completed without model work' }); await done;
     assert.ok(f.session.slashCommands.operations.at(-1)?.commandOutput?.length);
     f.session.receive({ kind: 'command-error', error: 'Discovery unavailable' });
@@ -501,7 +387,7 @@ test('busy /allow-all and subsequent commands queue FIFO until terminal root idl
     f.session.receive({ kind: 'event', event: { id: 'working', type: 'assistant.turn_start', data: {} } });
     assert.equal(f.session.validatePrompt('/allow-all'), undefined);
     assert.match(f.session.validatePrompt('newer ordinary draft')!, /not idle/);
-    assert.match(f.session.validatePrompt('/unknown')!, /not advertised/);
+    assert.match(f.session.validatePrompt('/unknown')!, /not supported/);
     const first = f.session.handle({ type: 'command', id: 'first', text: '/allow' });
     const second = f.session.handle({ type: 'command', id: 'second', text: '/permissions show  literal\nmore ' });
     assert.equal(f.sent.some(request => request.method === 'command'), false);
@@ -558,7 +444,7 @@ test('queued commands revalidate revoked advertisement without invoking or repla
     await handling;
     assert.equal(f.sent.some(request => ['command', 'prompt'].includes(request.method)), false);
     assert.equal(f.session.state.configurationOperations![0].phase, 'failed');
-    assert.match(f.session.state.configurationOperations![0].inlineError!, /not advertised/);
+    assert.match(f.session.state.configurationOperations![0].inlineError!, /no longer supported/);
   } finally { f.session.disconnect('fixture complete'); }
 });
 

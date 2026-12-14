@@ -73,7 +73,6 @@ export function copilotIntegrationUi(host: HarnessSessionHost) {
       const choice = folderTrust.request(signal); attention(signal); return await choice;
     },
     commandChoice: commands.choice,
-    commandInput: commands.input,
     setActive(active: boolean) { folderTrust.setActive(active); permissions?.setActive(active); questions?.setActive(active); plans?.setActive(active); },
     dispose() { folderTrust.dispose(); permissions?.dispose(); questions?.dispose(); plans?.dispose(); },
   };

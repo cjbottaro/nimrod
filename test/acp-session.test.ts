@@ -14,7 +14,7 @@ const options = (current = 'small') => [{ id: 'model', category: 'model', name: 
 async function fixture(permission?: AcpSessionUi['permission'], steering = false, images = false) {
   const sent: AcpPacket[] = [], published: ConversationViewMessage[] = [], completed: boolean[] = [], permissions: AcpPermissionRequest[] = [];
   const captured: TranscriptLogRecord[] = [];
-  const session = new AcpSession(packet => { sent.push(packet); }, { concurrentPromptSteering: steering, transcriptLog: { enabled: true, append: record => captured.push(structuredClone(record)) }, publish: message => published.push(message), changed() {}, notice() {}, permission: async (request, signal) => { permissions.push(request); return permission?.(request, signal); }, disconnected() {}, completed: failed => completed.push(failed) });
+  const session = new AcpSession(packet => { sent.push(packet); }, { supportedCommandNames: ['context'], concurrentPromptSteering: steering, transcriptLog: { enabled: true, append: record => captured.push(structuredClone(record)) }, publish: message => published.push(message), changed() {}, notice() {}, permission: async (request, signal) => { permissions.push(request); return permission?.(request, signal); }, disconnected() {}, completed: failed => completed.push(failed) });
   const last = (method: string) => { const value = [...sent].reverse().find(value => value.method === method); assert.ok(value); return value; };
   const reply = (method: string, result: unknown) => session.receive({ jsonrpc: '2.0', id: last(method).id, result });
   const update = (update: AcpRecord) => session.receive({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'test-session', update } });
@@ -201,10 +201,15 @@ test('image-only input is negotiated, projected and sent once; an exact image ec
   assert.equal(unsupported.sent.some(p => p.method === 'session/prompt'), false);
 });
 
-test('ACP slash commands must be advertised, and busy validation does not dispatch a second turn', async () => {
+test('ACP slash commands require integration opt-in and advertisement, and busy validation does not dispatch a second turn', async () => {
   const f = await fixture();
-  assert.match(f.session.validatePrompt('/mcp')!, /not advertised/);
-  f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'context', description: 'Context' }] });
+  assert.match(f.session.validatePrompt('/context')!, /not supported/);
+  f.update({ sessionUpdate: 'available_commands_update', availableCommands: [
+    { name: 'context', description: 'Context' }, { name: 'config', description: 'Configure harness' },
+  ] });
+  assert.deepEqual(f.session.slashCommands.catalog().commands.map(command => command.name), ['context']);
+  assert.match(f.session.validatePrompt('/config')!, /not supported/);
+  await assert.rejects(f.session.slashCommands.invoke({ id: 'unsupported', text: '/config' }), /not supported/);
   assert.equal(f.session.validatePrompt('/context'), undefined);
   const first = f.session.handle({ type: 'prompt', id: 'first', text: 'one' });
   await f.session.handle({ type: 'prompt', id: 'second', text: 'two' });

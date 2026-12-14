@@ -5859,6 +5859,7 @@ test('the skills browser searches advertised skills and stages without sending o
     { name: 'skill:review', source: 'skill', description: 'Inspect a change' },
     { name: 'skill:document', source: 'skill', description: 'Write a guide' },
     { name: 'settings', source: 'extension', description: 'Edit persistent settings' },
+    { name: 'old-template', source: 'prompt', description: 'Expand a prompt template' },
   ] });
   try {
     f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
@@ -5873,7 +5874,14 @@ test('the skills browser searches advertised skills and stages without sending o
       set(input, 'Browse skills'); key('Enter'); await f.tick();
       assert.equal(f.element('palette-title').textContent, 'Browse skills');
     };
-    prompt.focus(); set(prompt, 'this diff\nand the tests');
+    prompt.focus(); set(prompt, '/'); prompt.setSelectionRange(1, 1); prompt.dispatchEvent(new f.win.Event('input'));
+    assert.match(f.element('slash-suggestions').textContent!, /skill:review/);
+    assert.doesNotMatch(f.element('slash-suggestions').textContent!, /settings|old-template/);
+    prompt.value = '/old-template'; prompt.dispatchEvent(new f.win.Event('input'));
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
+    assert.equal(prompt.value, '/old-template');
+    assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.type === 'prompt'), false);
+    set(prompt, 'this diff\nand the tests');
     await browse();
     assert.match(f.element('palette-list').textContent!, /\/skill:review/);
     assert.doesNotMatch(f.element('palette-list').textContent!, /Edit persistent settings/);

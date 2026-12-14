@@ -377,8 +377,11 @@ acceptance for these changes remain pending; new offline fixtures are unrun.
 
 ## Slash commands
 
-Type `/` for commands discovered from your connected Copilot runtime, including
-aliases. After an exact command name, Copilot's argument hints appear as muted
+Type `/` for invocable Copilot skills and selected built-ins advertised by the
+connected runtime: `/model`, `/permissions`, `/allow-all`, `/reset-allowed-tools`,
+`/rename` and `/usage`, including supported aliases. Use the Mode control for
+Plan and Autopilot. Manage Copilot defaults and installed skills in Copilot’s CLI
+or configuration files. After an exact command name, Copilot's argument hints appear as muted
 inline text rather than another popup. These are placeholders, not draft text;
 Tab never inserts placeholder prose. Optional skills can be invoked bare.
 
@@ -435,11 +438,9 @@ that native user turn; it does not duplicate the injected skill body. Text and
 Markdown command reports stay inside their original Command card.
 Resumed expanded skill turns use the same presentation.
 
-New commands work automatically when they use supported SDK metadata and
-result/effect types: text/timeline output, completion, subcommand choices,
-model pickers and effects, or an explicit interactive agent-prompt result.
-Unknown commands are rejected with the draft kept. Unsupported results report
-an error—never an ordinary prompt fallback or automatic retry.
+Newly discovered skills can appear without a Nimrod update; new built-ins
+require explicit support. Unsupported commands keep the draft. Unsupported
+results report an error—never an ordinary prompt fallback or automatic retry.
 
 Known slash-command errors appear directly on the command card as concise,
 wrapping text. Transport boilerplate and redundant failure disclosures are
@@ -460,32 +461,6 @@ session for an exact catalog argument, so Nimrod completes that narrow harness
 adapter through Copilot's SDK and reconciles the confirmed model. Supplying an
 explicit model argument bypasses the picker; richer model-command syntax is
 passed through without interpretation.
-
-`/config` changes Copilot defaults for future sessions. Type `/config` and a
-setting prefix to complete a known key; after the key, the inline hint changes
-to `[value]`. Typed settings offer value completion too; other values remain
-free-form. Object containers such as `permissions` are not editable keys; use a
-leaf key such as `permissions.allow`. Running `/config model`,
-`effortLevel`, `defaultMode`, `contextTier`, `autoTier` or
-`defaultPermissionMode` without a value opens a typed Copilot-owned picker.
-Other keys open a free-form value input when submitted without a value.
-Nimrod writes through Copilot's public settings API and confirms the saved value;
-Copilot write rejections are shown on the command. This does not change the
-current session; use Nimrod's session controls or `/model` for live settings.
-`/config defaultPermissionMode allow-all` applies to newly created sessions,
-not Resume. Use `/permissions allow-all` to change the current session.
-Sensitive proxy passwords remain delegated to Copilot's native secure
-configuration UI.
-
-For `/skills info`, Copilot's command metadata omits the required skill name.
-Nimrod therefore shows Copilot's current skill catalog after you choose
-**info**, then invokes the original slash command with that selection.
-`/skills list` and ordinary command output remain on the generic path.
-
-For `/session rename`, Copilot similarly omits the required free-form name.
-Nimrod asks for the name in a Copilot-labelled input modal, then invokes the
-original command. Copilot's title event updates the Session sidebar; no Nimrod
-rename action is substituted.
 
 Command discovery, argument suggestions and modal/output fixtures are authored
 but unrun. This is not a claim of complete Copilot TUI command parity.

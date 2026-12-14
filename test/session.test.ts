@@ -27,7 +27,7 @@ test('Pi slash port creates one rename card, confirms state and never submits a 
   assert.equal(f.session.slashCommands.operations[0].key, key);
   assert.equal(f.session.slashCommands.operations[0].phase, 'completed');
   assert.equal(f.sent.some(request => request.type === 'prompt'), false);
-  assert.match(f.session.slashCommands.validate('/not-advertised')!, /not advertised/);
+  assert.match(f.session.slashCommands.validate('/not-advertised')!, /not supported/);
   assert.match(f.session.slashCommands.validate('/reload')!, /session controls/);
   f.rpc.disconnect('done');
 });

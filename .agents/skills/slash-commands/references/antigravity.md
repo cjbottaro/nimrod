@@ -2,7 +2,7 @@
 
 | Source | Nimrod behavior | Boundary |
 | --- | --- | --- |
-| ACP `available_commands_update` | Suggest the current session’s advertised names, descriptions and optional input hints. Invoke via an ACP prompt while idle. | Command card tracks the native turn, not inferred command effects. Advertisement does not prove a specific CLI command is a skill or certify its terminal UI. |
+| ACP `available_commands_update` | The shared ACP adapter intersects advertisement with a concrete name allowlist. Antigravity opts in to none. | ACP advertisement does not identify invocable skills or certify terminal behavior. |
 | MCP | Use **MCP servers…**. | `/mcp` is excluded from discovery/dispatch; inspection does not send a prompt. |
 | TUI-only commands, including `/rename` on 1.5.23 | Unadvertised commands are not offered. | No synthetic catalog, CLI-state mutation or text fallback. |
 

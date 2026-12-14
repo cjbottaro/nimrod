@@ -26,6 +26,9 @@ Do not satisfy the port with a success-shaped no-op.
 
 - `catalog()` returns a cached `{revision, commands}` metadata snapshot. Revisions
   change when metadata changes; aliases are expanded only for suggestions.
+  The concrete integration filters its upstream inventory to invocable skills
+  and explicitly supported built-ins before publishing or dispatching. An
+  unsupported command keeps the draft; there is no ordinary-prompt fallback.
   Names, descriptions, source, argument hints/literal choices and advertised
   live-use metadata remain integration-owned. Discovery never executes commands.
   `source: 'Skill'` marks a directly invocable skill, not a command that reports
@@ -68,10 +71,10 @@ routes through the required port, not session configuration execution.
 
 | Owner | Mapping / authoritative boundary |
 | --- | --- |
-| Copilot | Native SDK command discovery/invocation and typed effects stay in `src/copilot/`. Existing live-use metadata decides dispatch. Generic output moves into the retained card; explicit agent prompts retain their command transition separately from native conversation turns. Copilot-specific adapters remain concrete. |
-| Pi | Dynamic Pi catalog plus supported `/name` and `/compact` entries. Commands wait for main-agent idle and configuration readiness. Rename uses Pi's naming RPC; compaction uses native compact lifecycle. The [MCP inspector](mcp-inspector.md) is an independent session action. Other advertised commands use Pi's supported prompt RPC command entry point, never an unknown-command chat fallback. Recognized dispositions report handled versus accepted agent work; state/model reads reconcile projections without claiming arbitrary extension effects were proven. |
+| Copilot | Native SDK command discovery/invocation and typed effects stay in `src/copilot/`. The concrete allowlist is applied before catalog publication and invocation; existing live-use metadata decides dispatch. Generic output moves into the retained card; explicit agent prompts retain their command transition separately from native conversation turns. Copilot-specific adapters remain concrete. |
+| Pi | Pi-reported skills plus supported `/name` and `/compact` entries. Commands wait for main-agent idle and configuration readiness. Rename uses Pi's naming RPC; compaction uses native compact lifecycle. The [MCP inspector](mcp-inspector.md) is an independent session action. Skills use Pi's supported prompt RPC command entry point after revalidating discovery. Recognized dispositions report handled versus accepted agent work. |
 | Codex | Integration-owned client catalog, not a fabricated app-server command API. `/model` uses native model discovery and the same concrete configuration adapter as controls, without dispatching their action or creating a second configuration operation. `/rename` uses exact-thread naming; `/compact` waits for native compaction item/turn confirmation. These mutations wait for idle. Native-backed live report commands expose explicitly bounded read-only subsets. Exact result/effective state is required; the [Codex matrix](../../slash-commands/references/codex.md) owns the full supported catalog and omissions. |
-| Retained ACP | Agent-advertised commands only, native `session/prompt` dispatch and terminal-turn result; no synthetic user preview or invented effects. Idle-only acceptance remains ACP-specific. No current product entry point. |
+| ACP | Concrete adapters opt in by name, intersected with live agent advertisement. ACP metadata does not identify skills. Antigravity currently opts in to none. Native `session/prompt` and terminal-turn result remain available for adapter-supported commands; idle-only acceptance stays ACP-specific. |
 
 Codex's detailed mappings and limits live in its
 [compatibility matrix](../../slash-commands/references/codex.md). Pi and Copilot

@@ -20,6 +20,10 @@ Canonical protocol/lifecycle: [Copilot commands](../../features/references/copil
 
 ## Matrix
 
+Product allowlist: `model`, `permissions`, `allow-all`, `reset-allowed-tools`,
+`rename` and `usage` when advertised as built-ins, plus advertised invocable
+skills. The remaining rows are compatibility evidence, not product support.
+
 | Command | Aliases | Likely effect/UI domain | Current compatibility |
 | --- | --- | --- | --- |
 | `/add-dir` | — | Allowed paths, skills/agents catalog | Unaudited; required directory completion is not implemented generically |
@@ -41,7 +45,7 @@ Canonical protocol/lifecycle: [Copilot commands](../../features/references/copil
 | `/memory` | — | Cross-session memory setting/status | **Generic observed**: show/on/off return Markdown; on/off change isolated user settings, with no Nimrod memory projection |
 | `/model` | `/models` | Model, effort, defaults/Plan model | **Source implemented narrow adapter**: bare picker and exact enabled live-model completion compensate for CLI `completed` gaps; richer syntax passes through; latest native acceptance pending |
 | `/permissions` | — | Permission policy | **Generic observed**: show/default/allow-all and **Set permissions…** use one command owner; advertised live-use controls dispatch and native permission events reconcile state |
-| `/plan` | — | Mode, plan lifecycle, agent work | Unaudited; overlaps implemented mode lifecycle but must remain harness-command-owned |
+| `/plan` | — | Mode, plan lifecycle, agent work | Not opted in; use the Mode control. Native slash semantics remain unaudited. |
 | `/plugin` | — | Plugin catalog/configuration | **Partial/generic observed**: `list` returns text with no state events; mutation grammar remains unaudited |
 | `/remote` | — | External remote-control state | **Partial/generic observed**: `show` returns text with no state events; on/off remain unaudited and external/stateful |
 | `/rename` | — | Session title/history/sidebar | **Generic observed**: text plus authoritative `session.title_changed`, consumed by existing title projection |

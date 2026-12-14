@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_INPUT, validateMessageImages, type SessionMessageInput } from '../session-message-input';
 import { validImageContent, type ImageContent } from '../image-attachments';
-import { commandCatalog, findCommand, parseCommand, SessionCommandQueue, CommandUncertain, type SessionCommands } from '../session-commands';
+import { commandCatalog, parseCommand, SessionCommandQueue, CommandUncertain, type SessionCommands } from '../session-commands';
 import type { ConfigurationOperation } from '../session-configuration';
 import type { TranscriptLogSink } from '../transcript-logs';
 import { AcpClient, type AcpPermissionRequest, type AcpFormRequest, type AcpSessionUpdate } from './client';
@@ -18,6 +18,7 @@ export interface AcpSessionUi {
   transcriptLog?: TranscriptLogSink;
   backend?: string;
   concurrentPromptSteering?: boolean;
+  supportedCommandNames?: readonly string[];
   form?: AcpFormRequest;
   publish(message: ConversationViewMessage): void;
   changed(): void;
@@ -148,7 +149,7 @@ export class AcpSession {
   private validateCommand(value: string): string | undefined {
     if (!this.canSubmit) return 'This ACP session is not idle. Your draft was kept.';
     const invocation = parseCommand(value);
-    if (!invocation || !findCommand(this.slashCommands.catalog().commands, invocation.name)) return 'This command was not advertised by the ACP agent. Nothing was invoked; your draft was kept.';
+    if (!invocation || !this.slashCommands.catalog().commands.some(command => command.name === invocation.name)) return 'This slash command is not supported in this ACP session. Nothing was invoked; your draft was kept.';
   }
   private configurationId(option: AcpOption): string {
     return option.category === 'model' ? 'model' : option.category === 'thought_level' ? 'effort' : option.category === 'mode' ? 'mode' : `option:${option.id}`;
@@ -160,10 +161,7 @@ export class AcpSession {
   }
   validatePrompt(value: string): string | undefined {
     if (!this.canSubmit && !(this.canSteer && value.trim() && !value.trimStart().startsWith('/'))) return 'This ACP session is not idle. Your draft was kept.';
-    if (value.trimStart().startsWith('/')) {
-      const command = value.trimStart().slice(1).split(/\s/)[0];
-      if (!this.commands.some(item => item.name === command)) return 'This command was not advertised by the ACP agent. Nothing was sent; your draft was kept.';
-    }
+    if (value.trimStart().startsWith('/')) return this.validateCommand(value);
   }
   receive(packet: unknown): void {
     if (isRecord(packet) && packet.method !== 'session/update') {
@@ -334,7 +332,9 @@ export class AcpSession {
     }
     if (kind === 'available_commands_update') {
       if (!Array.isArray(update.availableCommands)) throw new Error('Invalid ACP command list');
-      this.commands = agentSlashCommands(update.availableCommands);
+      // ACP does not distinguish an invocable skill from another command here.
+      this.commands = agentSlashCommands(update.availableCommands)
+        .filter(command => this.ui.supportedCommandNames?.includes(command.name));
     } else if (kind === 'config_option_update') this.configure({ configOptions: update.configOptions });
     else if (kind === 'current_mode_update') { this.options = this.options.map(option => option.legacy === 'mode' || option.category === 'mode' ? { ...option, current: text(update.currentModeId) } : option); this.controls(); }
     else if (kind === 'session_info_update' && typeof update.title === 'string') this.state = { ...this.state, sessionName: update.title };
