@@ -32,7 +32,7 @@ const normalizationNote = new RegExp(`^(?:${dimensionNote}|\\[Image converted fr
 /** Pi appends processImage hints after the original caption, including for image-only input. */
 export function matchesQueuedImage(text: string, content: unknown): boolean {
   if (!Array.isArray(content) || content[0]?.type !== 'text' || typeof content[0].text !== 'string') return false;
-  const delivered = content[0].text;
+  const delivered: string = content[0].text;
   const prefix = `${text}\n\n`;
   if (delivered.startsWith(prefix) && delivered.slice(prefix.length).split('\n').every(line => normalizationNote.test(line))) return true;
   // Re-encoding can change bytes without producing a hint, but a text-only echo cannot prove that.
