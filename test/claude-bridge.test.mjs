@@ -149,6 +149,40 @@ test('skill body comes only from the correlated native meta row', { timeout: 800
   });
 });
 
+test('a live skill with no native transcript can disclose its CLI-identified local source', { timeout: 8000 }, async (t) => {
+  const f = await fixture(t, false, `
+    import { mkdir, writeFile } from 'node:fs/promises';
+    export function query({ options, prompt }) {
+      const commands = [{name:'help',builtin:true}, {name:'review', aliases:['review-pr']}];
+      return {
+        initializationResult: async () => ({commands}),
+        supportedCommands: async () => commands,
+        async *[Symbol.asyncIterator]() {
+          await mkdir('.claude/skills/review', { recursive:true });
+          await writeFile('.claude/skills/review/SKILL.md', 'Read the diff. Literal argument: $ARGUMENTS.');
+          for await (const input of prompt) {
+            const observed = await options.hooks.UserPromptExpansion[0].hooks[0]({
+              session_id:id, expansion_type:'slash_command', command_name:'review', command_args:'7147',
+              command_source:'projectSettings', prompt:'/review 7147',
+            });
+            if (Object.keys(observed).length) throw Error('The observer must not change the prompt');
+            yield {type:'assistant',session_id:id,user_message_uuid:input.uuid};
+            yield {type:'result',session_id:id,user_message_uuid:input.uuid,queued_turn_count:0,is_error:false};
+          }
+        },
+        close() {},
+      };
+    }
+  `);
+  assert.ok(!(await f.request('open', {mode:'temporary', sessionId})).error);
+  const started = await f.request('skill', {text:'/review-pr  7147'});
+  const packets = [await f.read(), await f.read(), await f.read()];
+  assert.deepEqual(packets.find(packet => packet.kind === 'skill-expansion'), {
+    kind:'skill-expansion', id:started.id,
+    prompt:'**Skill source (unexpanded)**\n\nRead the diff. Literal argument: $ARGUMENTS.',
+  });
+});
+
 test('all three native delivery modes retain image-only and captioned content', { timeout: 8000 }, async (t) => {
   const f = await fixture(
     t,

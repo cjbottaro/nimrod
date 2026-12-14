@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Claude Code can disclose the labeled local skill source when a live invocation has no saved expansion.
+
 - Skill invocations appear immediately in the Transcript across Pi, Copilot, and Claude Code, then gain their disclosure when the harness supplies the body.
 
 - Claude Code skill turns can expand to show the native skill body. Claude Code and Pi now skip the pending Command card for skill invocations, matching Copilot.

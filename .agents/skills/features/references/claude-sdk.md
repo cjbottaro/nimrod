@@ -85,8 +85,13 @@ runtime's exact transcript path. It reads at most the last 4 MiB, read-only,
 from that regular session file. A body must be a top-level skill expansion
 whose parent is the exact dispatched input UUID or a command-header UUID from
 SDK history. Model-invoked Skill tool bodies are excluded. Capture and late
-attachment are presentation-only; never gate streaming, read skill files, or
-rewrite native history. If the hook/path/body is absent (including temporary
-sessions without a transcript), keep the literal invocation without a disclosure.
+attachment are presentation-only and never gate streaming or rewrite native
+history. A live invocation can fall back to **Skill source (unexpanded)**: the
+[UserPromptExpansion hook](https://code.claude.com/docs/en/hooks#userpromptexpansion)
+identifies the canonical command, arguments and project/user scope. The bridge
+only reads that in-scope, bounded `SKILL.md`, never scans for alternative
+skills or executes/substitutes its content. A native expansion supersedes the
+fallback if it becomes available. Unreported provenance, unsupported sources,
+and saved turns without a correlated body keep only the literal invocation.
 
 Code map: `src-tauri/src/claude.rs` validates native requests; `src/claude/client.ts` owns response correlation; `catalog.ts` owns project history/deletion; `session.ts` binds lifecycle and view ports; `controls.ts` and `interactions.ts` own commands, configuration, MCP and decisions. Fixtures: `test/claude-bridge.test.mjs`, `test/claude-transcript.test.ts`. [Verification](verification.md#claude-code-sdk) owns acceptance gaps.

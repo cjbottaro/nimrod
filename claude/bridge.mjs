@@ -1,9 +1,10 @@
 // An idle bridge may inspect the SDK catalog. Only `open` creates a CLI query.
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { open, readFile } from 'node:fs/promises';
+import { open, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, isAbsolute } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { homedir } from 'node:os';
 const [, , cli, cwd] = process.argv;
 const sdkDir = new URL('./node_modules/@anthropic-ai/claude-agent-sdk/', import.meta.url);
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
@@ -239,13 +240,51 @@ async function observeTranscript(event) {
   }
   return {};
 }
-function recoverLiveSkill(skill) {
-  if (!skill?.skill || !transcriptPath || skill.bodyShown) return;
-  void skillBodies(new Set([skill.uuid])).then((bodies) => {
-    const prompt = bodies.get(skill.uuid);
-    if (!closed && !skill.bodyShown && prompt) {
-      skill.bodyShown = true;
-      send({ kind: 'skill-expansion', id: skill.id, prompt });
+async function observeSkillSource(event) {
+  const skill = exclusive?.skill;
+  // This hook supplies provenance and the original command, not the expanded body.
+  if (!closed && skill && event.session_id === identity && !event.agent_id &&
+      event.expansion_type === 'slash_command' && event.command_name === skill.name &&
+      typeof event.command_args === 'string' && event.command_args.trim() === skill.args) {
+    if (event.command_source === 'projectSettings' || event.command_source === 'userSettings')
+      skill.source = event.command_source;
+  }
+  return {};
+}
+async function readSkillSource(skill) {
+  if (!skill.source || !/^[\w][\w.-]*$/.test(skill.name)) return;
+  try {
+    const personal = skill.source === 'userSettings';
+    const base = await realpath(personal ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') : cwd);
+    const path = await realpath(join(base, ...(personal ? [] : ['.claude']), 'skills', skill.name, 'SKILL.md'));
+    const within = relative(base, path);
+    if (!within || within === '..' || within.startsWith('..' + sep) || isAbsolute(within) || basename(path) !== 'SKILL.md') return;
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = await file.stat();
+      const limit = 256 * 1024;
+      if (!stat.isFile() || !stat.size || stat.size > limit) return;
+      const buffer = Buffer.alloc(stat.size + 1);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      if (bytesRead !== stat.size) return;
+      const text = buffer.toString('utf8', 0, bytesRead);
+      if (text.trim() && !text.includes('\0')) return '**Skill source (unexpanded)**\n\n' + text;
+    } finally { await file.close(); }
+  } catch { /* No trustworthy readable source; keep the invocation alone. */ }
+}
+function recoverLiveSkill(intent) {
+  if (!intent?.skill || intent.bodyShown) return;
+  void skillBodies(new Set([intent.uuid])).then(async (bodies) => {
+    if (closed || intent.bodyShown) return;
+    const prompt = bodies.get(intent.uuid);
+    if (prompt) {
+      intent.bodyShown = true;
+      send({ kind: 'skill-expansion', id: intent.id, prompt });
+    } else if (intent.skill.source && !intent.sourceReadStarted) {
+      intent.sourceReadStarted = true;
+      const source = await readSkillSource(intent.skill);
+      if (!closed && !intent.bodyShown && source)
+        send({ kind: 'skill-expansion', id: intent.id, prompt: source });
     }
   });
 }
@@ -461,7 +500,10 @@ async function dispatch(r) {
           },
           canUseTool,
           onElicitation,
-          hooks: { SessionStart: [{ hooks: [observeTranscript] }] },
+          hooks: {
+            SessionStart: [{ hooks: [observeTranscript] }],
+            UserPromptExpansion: [{ hooks: [observeSkillSource] }],
+          },
         },
       });
       const init = await query.initializationResult();
@@ -542,14 +584,15 @@ async function dispatch(r) {
     }
     case 'skill':
     case 'prompt': {
+      let skill;
       if (r.method === 'skill') {
         const epoch = stopEpoch;
         const name = r.text.trim().split(/\s/)[0].slice(1);
         const entry = skills(await query.supportedCommands()).find((s) => s.name === name || s.aliases?.includes(name));
         if (!entry) throw new Error('Claude Code no longer advertises that skill. Nothing was sent.');
         if (epoch !== stopEpoch || closed) throw new Error('Skill was stopped before dispatch. Nothing was sent.');
+        skill = { name: entry.name, args: r.text.trimStart().slice(name.length + 1).trim() };
       }
-      const skill = r.method === 'skill';
       const mode = r.mode ?? 'normal';
       if (!['normal', 'steer', 'followUp'].includes(mode)) throw new Error('Unsupported Claude delivery mode');
       if (followup && (skill || !busyInput || mode === 'normal'))
