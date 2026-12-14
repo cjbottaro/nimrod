@@ -139,7 +139,9 @@ result resemble a configuration-change card.
 The Command card owns one invocation from accepted intent through terminal
 outcome:
 
-- Create it immediately after local validation accepts the command.
+- Create it immediately after local validation accepts the command unless the
+  concrete skill workflow stays quiet while pending (such as Copilot). Quiet
+  workflows still retain queue and cancellation semantics and surface failures.
 - Retain one stable card/key while queued, collecting interaction, waiting for
   harness readiness, invoking and settling.
 - Keep it in the shared bottom-pinned stack while any accepted work remains

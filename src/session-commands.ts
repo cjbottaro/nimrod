@@ -85,7 +85,8 @@ export function unsupportedCommands(reason: string): SessionCommands {
 export class CommandUncertain extends Error {}
 
 interface CommandIntent {
-  id: string; key: string; text: string; signal: AbortController; dispatched: boolean; resolve(): void;
+  id: string; text: string; signal: AbortController; dispatched: boolean; resolve(): void;
+  card: ConfigurationOperation; quiet: boolean; dismissed?: boolean;
 }
 /** FIFO intent mechanics extracted from Copilot; readiness remains integration-owned. */
 export class SessionCommandQueue {
@@ -97,13 +98,13 @@ export class SessionCommandQueue {
     private run: (id: string, text: string, signal: AbortSignal, dispatched: () => void) => Promise<void | boolean>,
     private changed: () => void, private label = 'Harness') {}
   get occupied(): boolean { return !!this.active || this.pending.length > 0; }
-  enqueue(id: string, text: string, settlementAnchor: string | null): Promise<void> {
+  enqueue(id: string, text: string, settlementAnchor: string | null, options: { quiet?: boolean } = {}): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('The command connection ended. Nothing was invoked.'));
     return new Promise(resolve => {
-      const intent: CommandIntent = { id, key: `command-intent:${crypto.randomUUID()}`, text,
-        signal: new AbortController(), dispatched: false, resolve };
+      const card: ConfigurationOperation = { key: `command-intent:${crypto.randomUUID()}`, phase: 'queued', title: `${this.label} command`, text, settlementAnchor, cancellable: true };
+      const intent: CommandIntent = { id, text, signal: new AbortController(), dispatched: false, resolve, card, quiet: options.quiet === true };
       this.pending.push(intent);
-      this.operations = [...this.operations, { key: intent.key, phase: 'queued', title: `${this.label} command`, text, settlementAnchor, cancellable: true }];
+      if (!intent.quiet) this.operations = [...this.operations, card];
       this.changed(); this.update();
     });
   }
@@ -130,14 +131,14 @@ export class SessionCommandQueue {
     this.remove(intent);
   }
   output(text: string, markdown = false): void {
-    const intent = this.active; if (!intent || intent.signal.signal.aborted) return;
-    this.operations = this.operations.map(operation => operation.key === intent.key
-      ? { ...operation, commandOutput: [...(operation.commandOutput ?? []), { text, markdown }] } : operation);
+    const intent = this.active; if (!intent || intent.dismissed || intent.signal.signal.aborted) return;
+    intent.card = { ...intent.card, commandOutput: [...(intent.card.commandOutput ?? []), { text, markdown }] };
+    this.showCard(intent);
     this.changed();
   }
   cancel(reason?: string, key?: string): void {
     if (reason) this.disposed = true;
-    const pending = this.pending.filter(intent => !key || intent.key === key);
+    const pending = this.pending.filter(intent => !key || intent.card.key === key);
     this.pending = this.pending.filter(intent => !pending.includes(intent));
     for (const intent of pending) {
       intent.signal.abort();
@@ -145,7 +146,7 @@ export class SessionCommandQueue {
       else this.remove(intent);
       intent.resolve();
     }
-    if (this.active && (!key || this.active.key === key)) {
+    if (this.active && (!key || this.active.card.key === key)) {
       const intent = this.active; intent.signal.abort();
       if (intent.dispatched) this.progress(intent, 'unknown', `${reason || 'The command interaction was cancelled.'} An invocation was dispatched; its effects were not rolled back or retried.`, !!reason);
       else if (reason) this.progress(intent, 'not-applied', `${reason} This command was not dispatched.`, true);
@@ -153,12 +154,21 @@ export class SessionCommandQueue {
     }
     this.changed();
   }
-  private remove(intent: CommandIntent): void { this.operations = this.operations.filter(operation => operation.key !== intent.key); }
+  private remove(intent: CommandIntent): void {
+    if (!intent.dismissed) this.operations = this.operations.filter(operation => operation.key !== intent.card.key);
+    intent.dismissed = true;
+  }
+  private showCard(intent: CommandIntent): void {
+    const { card } = intent;
+    if (intent.dismissed || intent.quiet && (card.phase === 'queued' || card.phase === 'applying' || card.phase === 'completed' && !card.commandOutput?.length)) return;
+    this.operations = this.operations.some(operation => operation.key === card.key)
+      ? this.operations.map(operation => operation.key === card.key ? card : operation) : [...this.operations, card];
+  }
   private progress(intent: CommandIntent, phase: ConfigurationOperation['phase'], details?: string, connection = false): void {
-    this.operations = this.operations.map(operation => operation.key === intent.key
-      ? { ...operation, phase, cancellable: !intent.dispatched && (phase === 'queued' || phase === 'applying'),
-        details: phase === 'failed' ? undefined : details, inlineError: phase === 'failed' ? details : undefined,
-        ...(connection ? { cause: 'connection' as const } : {}) } : operation);
+    intent.card = { ...intent.card, phase, cancellable: !intent.dispatched && (phase === 'queued' || phase === 'applying'),
+      details: phase === 'failed' ? undefined : details, inlineError: phase === 'failed' ? details : undefined,
+      ...(connection ? { cause: 'connection' as const } : {}) };
+    this.showCard(intent);
     this.changed();
   }
 }

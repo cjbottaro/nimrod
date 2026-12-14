@@ -90,7 +90,7 @@ export class CopilotSession {
   private stopped = false;
   private acceptedCompletion?: { summary?: string; response?: string };
   private sessionId = '';
-  private echo?: { key: string; skill?: { id: string; command: string } };
+  private echo?: { key: string; skill?: { id: string; command: string; position: number } };
   private decisions = new AbortController();
   private pendingDecisions = new Map<string, 'permission' | 'input' | 'plan'>();
   private waitingStatus?: string;
@@ -249,7 +249,9 @@ export class CopilotSession {
     }
     if (text.trimStart().startsWith('/')) {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
-      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null); return;
+      const invocation = parseCopilotCommand(text);
+      const quiet = !!invocation && findCopilotCommand(this.commands, invocation.name)?.kind === 'skill';
+      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet }); return;
     }
     if (message.type === 'command') {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: 'Invalid Copilot slash command. Nothing was invoked.' }); return;
@@ -258,19 +260,24 @@ export class CopilotSession {
   }
   private async sendPrompt(id: string, text: string, display = text, images: ImageContent[] = [], skillCommand?: string): Promise<void> {
     const key = `copilot:user:pending:${id}`;
-    this.echo = { key, ...(skillCommand ? { skill: { id, command: skillCommand } } : {}) };
-    this.ui.publish({ type: 'submissionMessage', id, key });
+    const position = this.state.messages.length;
+    this.echo = { key, ...(skillCommand ? { skill: { id, command: skillCommand, position } } : {}) };
+    if (!skillCommand) this.ui.publish({ type: 'submissionMessage', id, key });
     this.failed = false; this.stopped = false; this.acceptedCompletion = undefined;
     this.state = { ...this.state, busy: true, status: 'Working…' };
-    this.replace(key, { key, role: 'user', ...(skillCommand ? { skillCommand } : {}), content: images.length ? [{ type: 'text', text: display }, ...images] : display });
+    if (skillCommand) this.publish([]);
+    else this.replace(key, { key, role: 'user', content: images.length ? [{ type: 'text', text: display }, ...images] : display });
     this.usage.workStarted();
     try {
       await this.connection.request('prompt', { text, ...(images.length ? { images } : {}) });
-      if (skillCommand) this.commandQueue.handoff(id);
+      if (skillCommand) {
+        this.commandQueue.handoff(id);
+        if (!this.ended && !this.message(key)) this.replace(key, { key, role: 'user', skillCommand, content: display }, position);
+      }
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
     } catch (error) {
       // An SDK error after dispatch is not proof the runtime rejected delivery.
-      this.ui.publish({ type: 'submissionReceipt', id, outcome: 'unknown', error: `Copilot delivery was not confirmed: ${String(error)}. Nothing was replayed.` });
+      if (!skillCommand) this.ui.publish({ type: 'submissionReceipt', id, outcome: 'unknown', error: `Copilot delivery was not confirmed: ${String(error)}. Nothing was replayed.` });
       this.disconnect(`Copilot delivery was not confirmed: ${String(error)}`);
     }
   }
@@ -542,7 +549,7 @@ export class CopilotSession {
       const skill = echo?.key === key ? echo.skill : undefined;
       if (echo?.key === key) this.echo = undefined;
       if (skill) this.commandQueue.handoff(skill.id);
-      this.replace(key, { key, role: 'user', originLabel, ...(skill ? { skillCommand: skill.command } : {}), content: copilotUserContent(content, data.attachments) });
+      this.replace(key, { key, role: 'user', originLabel, ...(skill ? { skillCommand: skill.command } : {}), content: copilotUserContent(content, data.attachments) }, skill?.position);
     } else if (['assistant.message_delta', 'assistant.message', 'assistant.reasoning_delta', 'assistant.reasoning'].includes(type)) {
       const thinking = type.startsWith('assistant.reasoning'), delta = type.endsWith('_delta');
       const identity = thinking ? string('reasoningId') : string('messageId');
@@ -656,10 +663,13 @@ export class CopilotSession {
     if (working && !this.stopped) this.ui.completed(this.failed, this.failed ? undefined : response);
   }
   private message(key: string): DisplayMessage | undefined { const index = this.indices.get(key); return index === undefined ? undefined : this.state.messages[index]; }
-  private replace(key: string, message: DisplayMessage): void {
+  private replace(key: string, message: DisplayMessage, position?: number): void {
     const index = this.indices.get(key), messages = this.state.messages.slice();
-    if (index === undefined) { this.indices.set(key, messages.length); messages.push(message); }
-    else messages[index] = message;
+    if (index === undefined) {
+      const at = Math.min(position ?? messages.length, messages.length);
+      messages.splice(at, 0, message);
+      for (let i = at; i < messages.length; i++) this.indices.set(messages[i].key, i);
+    } else messages[index] = message;
     this.state = { ...this.state, messages };
     if (!this.replaying) this.publish(index === undefined ? undefined : [message]);
   }

@@ -4,7 +4,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
-- Skill disclosures show the command and its arguments together. Copilot no longer leaves a duplicate Command card after a skill hands off to the conversation.
+- Skill disclosures show the command and its arguments together. Copilot no longer flashes a pending Command card for skills; it shows the skill turn on success or an error on failure.
 
 - Slash completion now offers invocable skills and only the built-ins Nimrod explicitly supports. Pi prompt templates, arbitrary extension commands and Copilot administration commands are no longer available from the Composer.
 

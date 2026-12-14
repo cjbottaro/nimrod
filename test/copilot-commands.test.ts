@@ -349,14 +349,16 @@ for (const withArguments of [false, true]) test(`skill handoff removes the comma
     const prompt = withArguments ? plain.replace('\n\nBase directory', '\n\n<skill-context name="review-pr">\nBase directory') + '\n</skill-context>' : plain;
     const invocation = `/review${input ? `  ${input}` : ''}`;
     const handling = f.session.handle({ type: 'command', id: 'skill', text: invocation });
-    assert.equal(f.session.state.configurationOperations!.length, 1, 'accepted intent is visible immediately');
+    assert.deepEqual(f.session.slashCommands.operations, [], 'pending skill has no Command card');
     f.reply({ kind: 'agent-prompt', prompt, displayPrompt: `/review-pr ${input}` }); await flush();
-    const user = f.session.state.messages.find(message => message.role === 'user')!;
-    assert.equal(user.content, prompt, 'expanded content is available in the disclosure before the native echo');
-    assert.equal(user.skillCommand, invocation);
+    assert.deepEqual(f.session.state.messages, [], 'do not show a skill turn until delivery is confirmed');
+    assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1);
     f.session.receive({ kind: 'event', event: { id: 'skill-echo', type: 'user.message', data: { content: prompt } } });
-    assert.deepEqual(f.session.slashCommands.operations, [], 'the correlated user echo retires the command card');
+    const user = f.session.state.messages[0];
+    assert.equal(user.content, prompt);
+    assert.equal(user.skillCommand, invocation);
+    assert.deepEqual(f.session.slashCommands.operations, [], 'the correlated user echo shows only the skill turn');
     f.reply({ messageId: 'accepted' }, 'prompt'); await handling;
     assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.session.state.messages.length, 1);
@@ -376,16 +378,38 @@ test('only uncertain skill delivery retains a card when no native echo arrives',
         : 'A future, unrecognized expansion format';
       f.reply({ kind: 'agent-prompt', prompt, displayPrompt: '/review' }); await flush();
       if (unknown) f.session.disconnect('Delivery was not confirmed');
-      else f.reply({ messageId: 'accepted' }, 'prompt');
+      else {
+        f.session.receive({ kind: 'event', event: { id: 'early-output', type: 'assistant.message', data: { messageId: 'answer', content: 'Done' } } });
+        assert.deepEqual(f.session.state.messages.map(message => message.role), ['assistant']);
+        f.reply({ messageId: 'accepted' }, 'prompt');
+      }
       await handling;
-      if (unknown) assert.equal(f.session.slashCommands.operations.at(-1)?.phase, 'unknown');
+      if (unknown) {
+        assert.equal(f.session.slashCommands.operations.at(-1)?.phase, 'unknown');
+        assert.deepEqual(f.session.state.messages, []);
+      }
       else {
         assert.deepEqual(f.session.slashCommands.operations, []);
+        assert.deepEqual(f.session.state.messages.map(message => message.role), ['user', 'assistant']);
         assert.equal(f.session.state.messages[0].skillCommand, '/review');
       }
       assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1, 'never replay');
     } finally { f.session.disconnect('fixture complete'); }
   }
+});
+
+test('a skill command failure shows one error without a pending card or user turn', async () => {
+  const f = await fixture(undefined, [{ name: 'review', kind: 'skill' }]);
+  try {
+    const handling = f.session.slashCommands.invoke({ id: 'bad-skill', text: '/review 7147' });
+    assert.deepEqual(f.session.slashCommands.operations, []);
+    const request = f.sent.find(request => request.method === 'command')!;
+    f.session.receive({ kind: 'result', id: request.id, error: 'Skill unavailable' });
+    await handling;
+    assert.deepEqual(f.session.state.messages, []);
+    assert.equal(f.session.slashCommands.operations.length, 1);
+    assert.match(f.session.slashCommands.operations[0].inlineError!, /Skill unavailable/);
+  } finally { f.session.disconnect('fixture complete'); }
 });
 
 test('busy /allow-all and subsequent commands queue FIFO until terminal root idle, without prompts or draft effects', async () => {
