@@ -117,7 +117,9 @@ export function createClaudeSession(
   }
   function revealSkill(submission: string) {
     if (submission !== activeSkill || skillText === undefined) return;
-    transcript.put({ key: `user:${submission}`, role: 'user', content: skillExpansion ?? '', skillCommand: skillText });
+    const key = `user:${submission}`;
+    effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
+    transcript.put({ key, role: 'user', content: skillExpansion ?? '', skillCommand: skillText });
     skillText = skillExpansion = undefined;
     control?.handoffSkill(submission);
     skillDone?.();

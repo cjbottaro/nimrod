@@ -68,6 +68,7 @@ export class PiSession {
   private contextRefreshNeeded = false;
   private contextRefreshing = false;
   private startedImageSubmission?: string;
+  private startedSkillSubmission?: string;
   private dialogQueue = Promise.resolve();
   private notificationRun = false;
   private notificationResponse?: string;
@@ -119,10 +120,10 @@ export class PiSession {
         return entries;
       }),
       validate: text => this.validateCommand(text),
-      invoke: ({ id, text }) => {
+      invoke: ({ id, text, onSkillOutcome }) => {
         const error = this.validateCommand(text); if (error) return Promise.reject(new Error(error));
         const quiet = parseCommand(text)?.name.startsWith('skill:') === true;
-        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet });
+        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, onSkillOutcome });
       },
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
@@ -168,7 +169,10 @@ export class PiSession {
           throw new Error('This skill is no longer advertised by Pi. Nothing was invoked.');
         dispatch();
         const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' }, undefined, packet => {
-          if (record(packet.data).disposition === 'started') this.commandQueue.handoff(id);
+          if (record(packet.data).disposition === 'started') {
+            this.startedSkillSubmission = id;
+            this.commandQueue.handoff(id);
+          }
         });
         const disposition = record(response.data).disposition;
         if (!['handled', 'started', 'queued'].includes(String(disposition))) throw new CommandUncertain('Pi did not report a recognized command disposition. No invocation was replayed.');
@@ -356,14 +360,15 @@ export class PiSession {
     // Pi's prompt preflight emits disposition=started before its first live user
     // event, after image normalization. Correlate by that ordered boundary, never
     // by transformed bytes/caption or a history refresh.
-    if (this.startedImageSubmission && (event.type === 'message_start' || event.type === 'message_end') && record(event.message).role === 'user') {
+    const started = this.startedSkillSubmission ?? this.startedImageSubmission;
+    if (started && (event.type === 'message_start' || event.type === 'message_end') && record(event.message).role === 'user') {
       const user = this.state.messages.at(-1);
       if (user?.role === 'user' && user.timestamp === record(event.message).timestamp) {
-        this.ui.publish({ type: 'submissionMessage', id: this.startedImageSubmission, key: user.key });
-        this.startedImageSubmission = undefined;
+        this.ui.publish({ type: 'submissionMessage', id: started, key: user.key, ...(this.startedSkillSubmission ? { exact: true } : {}) });
+        this.startedSkillSubmission = this.startedImageSubmission = undefined;
       }
     }
-    if (event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'process_error') this.startedImageSubmission = undefined;
+    if (event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'process_error') this.startedSkillSubmission = this.startedImageSubmission = undefined;
     this.publish();
     if (event.type === 'agent_settled' && this.notificationRun && !this.state.busy) {
       this.notificationRun = false;

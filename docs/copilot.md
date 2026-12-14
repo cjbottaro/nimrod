@@ -413,7 +413,7 @@ native verification.
 
 You can submit advertised slash commands while Copilot is working. They clear the
 submitted draft immediately without forcing transcript navigation. Non-skill
-commands show a pending **Copilot command** card; skills wait quietly.
+commands show a pending **Copilot command** card; skills show the invocation inline immediately.
 Commands execute one at a time in submission order. The head command dispatches
 during work when its fresh metadata advertises live use; otherwise it waits for
 terminal idle. Intermediate Autopilot pauses do not release idle-only commands.
@@ -430,12 +430,12 @@ rolled back; unconfirmed effects show **Outcome unknown**. Late results never op
 a picker in another conversation or overwrite your draft. Command cards/output
 stay within the current connection and are not restored on Close/Resume.
 
-Copilot skills don’t show a pending Command card. On success, the
+Copilot skills don’t show a separate pending Command card. The
 [skill disclosure](reading-conversations.md) shows the
 command as entered, including its arguments; expand it to read the injected
 instructions and related-file context. Resumed skill turns use the spelling
-available in Copilot’s history. Failures before handoff and reports still
-appear on a Command card.
+available in Copilot’s history. Errors before handoff stay on the invocation;
+report-only results still appear on a Command card.
 
 Newly discovered skills can appear without a Nimrod update; new built-ins
 require explicit support. Unsupported commands keep the draft. Unsupported

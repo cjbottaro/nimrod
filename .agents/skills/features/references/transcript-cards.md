@@ -83,7 +83,15 @@ Codex contributes read-only async question/answer disclosures through `Conversat
 
 ## Skill disclosures
 
-A positively identified skill that starts a conversation turn appears as an inline user turn in the Transcript, before its assistant output. A command card may track readiness and delivery, but must stop being pinned when that specific skill hands off to the conversation; do not wait for the assistant or background tasks to finish. Correlate by native input identity or explicit native prompt handoff, not by the next assistant event, command text alone, or enqueue acknowledgement. Keep failures before handoff on the pending operation; after handoff the normal turn lifecycle owns outcomes. This is scoped to skill invocations, not reports, settings commands or other slash commands. See [slash-command lifecycle](../../slash-commands/SKILL.md#command-cards).
+A locally accepted skill submission immediately inserts a literal invocation in
+the Transcript, at the end of the current conversation, without a pinned Command
+card or a new Send scroll/recency effect. Correlate by native input identity or
+explicit native prompt handoff, not by command text, generic assistant output or
+enqueue acknowledgement. Reuse its user-turn key for the native body when
+available. Before handoff, show failures on that row; silently withdrawn intents
+remove it. If the command returns a report rather than starting a turn, the
+report replaces the preview. After handoff, normal turn lifecycle owns outcomes.
+This is scoped to skills, not other slash commands.
 
 `src/skill-invocation.ts` owns the shared presentation-only `SkillInvocation`
 interface, `skillUserText` adapter and lazy disclosure renderer. Pi and Copilot

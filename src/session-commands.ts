@@ -13,7 +13,13 @@ export interface SlashCommand {
   };
 }
 export interface CommandCatalog { readonly revision: number; readonly commands: readonly SlashCommand[]; }
-export interface CommandInvocation { readonly id: string; readonly text: string; }
+export type SkillPreviewOutcome = 'completed' | 'cancelled' | 'failed' | 'unknown' | 'not-applied';
+export interface CommandInvocation {
+  readonly id: string;
+  readonly text: string;
+  /** Return true if the inline preview owns an error; reports stay command output. */
+  readonly onSkillOutcome?: (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => boolean;
+}
 /** Required session consumer port. Invocation settlement is not transport acknowledgement.
  * Operations are connection-local and publish through the ordinary view snapshot.
  */
@@ -86,7 +92,7 @@ export class CommandUncertain extends Error {}
 
 interface CommandIntent {
   id: string; text: string; signal: AbortController; dispatched: boolean; resolve(): void;
-  card: ConfigurationOperation; quiet: boolean; dismissed?: boolean;
+  card: ConfigurationOperation; quiet: boolean; dismissed?: boolean; onSkillOutcome?: CommandInvocation['onSkillOutcome'];
 }
 /** FIFO intent mechanics extracted from Copilot; readiness remains integration-owned. */
 export class SessionCommandQueue {
@@ -98,11 +104,11 @@ export class SessionCommandQueue {
     private run: (id: string, text: string, signal: AbortSignal, dispatched: () => void) => Promise<void | boolean>,
     private changed: () => void, private label = 'Harness') {}
   get occupied(): boolean { return !!this.active || this.pending.length > 0; }
-  enqueue(id: string, text: string, settlementAnchor: string | null, options: { quiet?: boolean } = {}): Promise<void> {
+  enqueue(id: string, text: string, settlementAnchor: string | null, options: { quiet?: boolean; onSkillOutcome?: CommandInvocation['onSkillOutcome'] } = {}): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('The command connection ended. Nothing was invoked.'));
     return new Promise(resolve => {
       const card: ConfigurationOperation = { key: `command-intent:${crypto.randomUUID()}`, phase: 'queued', title: `${this.label} command`, text, settlementAnchor, cancellable: true };
-      const intent: CommandIntent = { id, text, signal: new AbortController(), dispatched: false, resolve, card, quiet: options.quiet === true };
+      const intent: CommandIntent = { id, text, signal: new AbortController(), dispatched: false, resolve, card, quiet: options.quiet === true, onSkillOutcome: options.quiet ? options.onSkillOutcome : undefined };
       this.pending.push(intent);
       if (!intent.quiet) this.operations = [...this.operations, card];
       this.changed(); this.update();
@@ -116,7 +122,7 @@ export class SessionCommandQueue {
       intent.dispatched = true; this.progress(intent, 'applying');
     }).then(result => {
       if (!intent.signal.signal.aborted) {
-        if (result === false && !intent.dispatched) { this.remove(intent); this.changed(); }
+        if (result === false && !intent.dispatched) { this.withdraw(intent); this.changed(); }
         else if (result === false) this.progress(intent, 'not-applied', 'The command interaction was cancelled. No further invocation was made; earlier command steps were not rolled back.');
         else this.progress(intent, 'completed');
       }
@@ -143,16 +149,20 @@ export class SessionCommandQueue {
     for (const intent of pending) {
       intent.signal.abort();
       if (reason) this.progress(intent, 'not-applied', `${reason} This command was not dispatched.`, true);
-      else this.remove(intent);
+      else this.withdraw(intent);
       intent.resolve();
     }
     if (this.active && (!key || this.active.card.key === key)) {
       const intent = this.active; intent.signal.abort();
       if (intent.dispatched) this.progress(intent, 'unknown', `${reason || 'The command interaction was cancelled.'} An invocation was dispatched; its effects were not rolled back or retried.`, !!reason);
       else if (reason) this.progress(intent, 'not-applied', `${reason} This command was not dispatched.`, true);
-      else this.remove(intent);
+      else this.withdraw(intent);
     }
     this.changed();
+  }
+  private withdraw(intent: CommandIntent): void {
+    if (!intent.dismissed) intent.onSkillOutcome?.('cancelled');
+    this.remove(intent);
   }
   private remove(intent: CommandIntent): void {
     if (!intent.dismissed) this.operations = this.operations.filter(operation => operation.key !== intent.card.key);
@@ -168,7 +178,10 @@ export class SessionCommandQueue {
     intent.card = { ...intent.card, phase, cancellable: !intent.dispatched && (phase === 'queued' || phase === 'applying'),
       details: phase === 'failed' ? undefined : details, inlineError: phase === 'failed' ? details : undefined,
       ...(connection ? { cause: 'connection' as const } : {}) };
-    this.showCard(intent);
+    const terminal = phase !== 'queued' && phase !== 'applying';
+    const shownInline = !intent.dismissed && terminal && intent.onSkillOutcome?.(phase, details, connection);
+    if (shownInline && phase !== 'completed') this.remove(intent);
+    else this.showCard(intent);
     this.changed();
   }
 }

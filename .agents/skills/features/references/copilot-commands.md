@@ -134,12 +134,12 @@ The normal transcript renderer owns escaping, Markdown, stable keys, reading
 intent and hidden-view catch-up. Do not synthesize assistant history or write
 SDK session files to persist local output.
 
-Copilot skill intents queue without a pending Command card. A correlated user
-echo or successful prompt reply reveals the user turn at its original transcript
-position. The recognized expanded prompt supplies the shared
+Copilot skill intents queue with the shared optimistic invocation, not a pending
+Command card. A correlated user echo or successful prompt reply reconciles that
+row at its original transcript position. The recognized expanded prompt supplies the shared
 [skill disclosure](transcript-cards.md#skill-disclosures), and the original
 Composer invocation is retained through echo on the same key. Before confirmation,
-failures and uncertain delivery surface on a Command card without a skill turn.
+failures and uncertain delivery surface on the optimistic invocation.
 A skill result that only returns report output can show a settled Command card. An unrecognized expansion shows the literal
 invocation without a disclosure; resumed expanded history uses the native
 parser without connection-local spelling metadata. Non-skill agent prompts

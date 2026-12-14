@@ -430,6 +430,41 @@ test('registered slash consumer bypasses legacy policy and ordinary Send effects
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
+test('skill Send immediately projects the literal invocation, reconciles by identity and displays failures inline', () => {
+  let invocation: import('../src/session-commands').CommandInvocation | undefined;
+  const commands: import('../src/session-commands').SessionCommands = {
+    catalog: () => ({ revision: 1, commands: [{ name: 'skill:review', source: 'Skill', description: 'Review' }] }),
+    validate: () => undefined, operations: [], cancel() {},
+    async invoke(value) { invocation = value; },
+  };
+  const f = fixture(piInteraction, { commands });
+  try {
+    f.snapshot({ sessionUnavailable: false, messages: [] });
+    const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+    const submit = (text: string) => {
+      prompt.value = text; prompt.dispatchEvent(new f.win.Event('input'));
+      prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      f.flush();
+    };
+    submit('/skill:review  7147');
+    const card = f.win.document.querySelector('article.user')!;
+    assert.equal(card.textContent, '/skill:review  7147');
+    assert.equal(card.querySelector('details'), null);
+    f.receive({ type: 'submissionMessage', id: invocation!.id, key: 'native', exact: true });
+    const row = { key: 'native', role: 'user', content: '<skill name="review" location="/fixture/SKILL.md">\nReview instructions\n</skill>\n\n7147' };
+    f.snapshot({ messages: [row] });
+    assert.equal(f.win.document.querySelector('article.user'), card);
+    assert.equal(card.querySelector('summary')?.textContent, '/skill:review  7147');
+    assert.equal(f.win.document.querySelectorAll('article.user').length, 1);
+    submit('/skill:review 7148');
+    assert.equal(invocation!.onSkillOutcome?.('failed', 'Skill unavailable'), true);
+    f.flush();
+    const failure = f.win.document.querySelectorAll('article.user')[1];
+    assert.match(failure.textContent!, /Skill unavailable/);
+    assert.equal(f.win.document.querySelector('.message.configuration'), null);
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
 for (const embedded of [false, true]) for (const dirty of [false, true]) test(`owning card source survives retained ${embedded ? 'embedded' : 'standalone'} tool updates (${dirty ? 'dirty' : 'full'})`, () => {
   let mounts = 0, disposals = 0;
   const sources: (string | undefined)[] = [];

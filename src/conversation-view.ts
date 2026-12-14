@@ -3,7 +3,7 @@ import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
 import { createMainActivityDom, createSubagentActivityDom, renderMainActivity, renderSubagentActivity } from "./pi/activity-dom";
 import { installSlashCompletion } from "./pi/slash-completion";
-import { commandSuggestions } from './session-commands';
+import { commandSuggestions, findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
@@ -1177,9 +1177,22 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (displayedState.sessionUnavailable || displayedState.inputLocked) return;
       const id = `submission-${Date.now()}-${++nextSubmissionId}`;
       updateComposer(clearDraft(composer));
-      // Accepted commands have no ordinary Send preview, recency or navigation effects.
-      void host.commands.invoke({ id, text: submittedText }).catch(error => {
-        if (!disposed) updateComposer({ ...composer, lastError: String(error) });
+      const invocation = parseCommand(submittedText);
+      const isSkill = invocation && findCommand(host.commands.catalog().commands, invocation.name)?.source === 'Skill';
+      const onSkillOutcome = (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => {
+        if (disposed || !steeringTranscript.skillOutcome(id, outcome, details, connection)) return false;
+        queueRender(pendingState || displayedState);
+        return true;
+      };
+      if (isSkill) {
+        const state = pendingState || displayedState;
+        steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
+        queueRender(state);
+      }
+      // Skills show the invocation, but slash submissions do not trigger Send recency or navigation.
+      void host.commands.invoke({ id, text: submittedText, ...(isSkill ? { onSkillOutcome } : {}) }).catch(error => {
+        if (!disposed && (!isSkill || !onSkillOutcome('failed', String(error))))
+          updateComposer({ ...composer, lastError: String(error) });
       });
       return;
     }
@@ -1419,8 +1432,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {
-      steeringTranscript.reconcile(data.id, data.key, data.exact === true);
-      // The following ordered snapshot supplies the authoritative content/position.
+      // The following ordered snapshot must project the new alias even when only dirty rows arrived.
+      if (steeringTranscript.reconcile(data.id, data.key, data.exact === true)) pendingFull = true;
     }
     if (data.type === "submissionReceipt" && typeof data.id === "string" && (data.outcome === "accepted" || data.outcome === "rejected" || data.outcome === "cancelled" || data.outcome === "unknown")) {
       const cardOwnsOutcome = steeringTranscript.receipt(data.id, data.outcome, safeText(data.error));

@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Skill invocations appear immediately in the Transcript across Pi, Copilot, and Claude Code, then gain their disclosure when the harness supplies the body.
+
 - Claude Code skill turns can expand to show the native skill body. Claude Code and Pi now skip the pending Command card for skill invocations, matching Copilot.
 
 - Skill disclosures show the command and its arguments together. Copilot no longer flashes a pending Command card for skills; it shows the skill turn on success or an error on failure.

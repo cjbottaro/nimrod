@@ -35,7 +35,7 @@ Click a disclosure arrow or summary to expand a card.
 - **Tool cards** show one invocation with an input preview, raw inputs and output. Expand for full details; summaries don't use hover tooltips.
 - **Reasoning cards** show thinking text actually supplied by Pi.
 - A temporary **parallel-tools overview** summarizes overlapping executions without replacing individual cards.
-- **Skill invocations** appear as user turns once the harness starts them, rather than staying pinned while the agent works. When the harness supplies a recognizable skill body, the collapsed summary shows the command and its arguments together. Expand it to read the skill instructions. If no body is available, the turn just shows the invocation.
+- **Skill invocations** appear immediately as user turns, with delivery errors shown on the invocation and no separate pending Command card. When the harness supplies a recognizable skill body, the collapsed summary shows the command and its arguments together. Expand it to read the skill instructions. If no body is available, the turn just shows the invocation.
 
 Cards start closed. Sustained non-empty execution updates may open a running tool after about half a second; a fast final result alone does not. Your manual disclosure choice wins. Inspecting one tool's output does not reset another tool's reading position.
 
