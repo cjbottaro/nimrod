@@ -537,14 +537,15 @@ for (const harness of ['Pi', 'Copilot'] as const) for (const blocks of [false, t
         : `The user explicitly invoked the "/review" skill. Follow its instructions now.\n\nBase directory for this skill: /fixture\n\n${body}\n\nARGUMENTS: Check the **diff**.`;
       const text = harness === 'Copilot' && blocks
         ? expanded.replace('\n\nBase directory', '\n\n<skill-context name="review">\nBase directory') + '\n</skill-context>' : expanded;
-      const message = { key: 'skill-user', role: 'user', content: blocks ? [{ type: 'text', text }] : text };
+      const message = { key: 'skill-user', role: 'user', content: blocks ? [{ type: 'text', text }] : text,
+        ...(harness === 'Copilot' ? { skillCommand: '/review-alias 7147' } : {}) };
       const original = JSON.stringify(message);
       f.snapshot({ messages: [message] });
       const card = f.win.document.querySelector<HTMLDetailsElement>('.skill-card')!;
       assert.equal(card.open, false);
-      assert.equal(card.querySelector('summary')!.textContent, harness === 'Pi' ? '/skill:review' : '/review');
+      assert.equal(card.querySelector('summary')!.textContent, harness === 'Pi' ? '/skill:review Check the **diff**.' : '/review-alias 7147');
       assert.equal(card.querySelector('.skill-body')!.textContent, '');
-      assert.equal(f.win.document.querySelector('.skill-invocation > .markdown')!.textContent!.trim(), 'Check the diff.');
+      assert.equal(f.win.document.querySelector('.skill-invocation > .markdown'), null);
       card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
       assert.match(card.querySelector('.skill-body')!.textContent!, /Review instructions/);
       f.snapshot({ messages: [{ ...message, originLabel: 'Updated skill turn' }] });

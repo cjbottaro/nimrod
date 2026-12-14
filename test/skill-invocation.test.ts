@@ -41,10 +41,10 @@ for (const arrayContent of [false, true]) test(`bundled skill turns collapse the
     const details = article.querySelector<HTMLDetailsElement>(".skill-card")!;
     assert.equal(win.document.querySelectorAll("article").length, 1);
     assert.equal(details.open, false);
-    assert.equal(details.querySelector("summary")!.textContent, "/skill:review");
+    assert.equal(details.querySelector("summary")!.textContent, "/skill:review Check the **diff**.");
     assert.equal(details.querySelector(".skill-body")!.textContent, ""); // Lazy, not merely CSS-hidden.
-    assert.equal(article.querySelector(".skill-invocation > .markdown")!.textContent!.trim(), "Check the diff.");
-    assert.equal(article.querySelectorAll("strong").length, 1);
+    assert.equal(article.querySelector(".skill-invocation > .markdown"), null);
+    assert.equal(article.querySelectorAll("strong").length, 0);
     assert.equal(article.textContent!.includes(body), false);
     details.open = true;
     details.dispatchEvent(new win.Event("toggle"));

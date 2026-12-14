@@ -90,7 +90,7 @@ export class CopilotSession {
   private stopped = false;
   private acceptedCompletion?: { summary?: string; response?: string };
   private sessionId = '';
-  private echo?: { key: string };
+  private echo?: { key: string; skill?: { id: string; command: string } };
   private decisions = new AbortController();
   private pendingDecisions = new Map<string, 'permission' | 'input' | 'plan'>();
   private waitingStatus?: string;
@@ -256,16 +256,17 @@ export class CopilotSession {
     }
     await this.sendPrompt(id, text, text, images);
   }
-  private async sendPrompt(id: string, text: string, display = text, images: ImageContent[] = []): Promise<void> {
+  private async sendPrompt(id: string, text: string, display = text, images: ImageContent[] = [], skillCommand?: string): Promise<void> {
     const key = `copilot:user:pending:${id}`;
-    this.echo = { key };
+    this.echo = { key, ...(skillCommand ? { skill: { id, command: skillCommand } } : {}) };
     this.ui.publish({ type: 'submissionMessage', id, key });
     this.failed = false; this.stopped = false; this.acceptedCompletion = undefined;
     this.state = { ...this.state, busy: true, status: 'Working…' };
-    this.replace(key, { key, role: 'user', content: images.length ? [{ type: 'text', text: display }, ...images] : display });
+    this.replace(key, { key, role: 'user', ...(skillCommand ? { skillCommand } : {}), content: images.length ? [{ type: 'text', text: display }, ...images] : display });
     this.usage.workStarted();
     try {
       await this.connection.request('prompt', { text, ...(images.length ? { images } : {}) });
+      if (skillCommand) this.commandQueue.handoff(id);
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
     } catch (error) {
       // An SDK error after dispatch is not proof the runtime rejected delivery.
@@ -367,12 +368,15 @@ export class CopilotSession {
           if (typeof result.message === 'string' && result.message) this.commandOutput(result.message, name);
         } else if (result.kind === 'agent-prompt') {
           if (typeof result.prompt !== 'string' || !result.prompt.trim() || typeof result.displayPrompt !== 'string') throw new Error('Copilot returned an invalid agent prompt.');
-          if (typeof result.notice === 'string' && result.notice) this.commandOutput(result.notice, name);
+          if (typeof result.notice === 'string' && result.notice) {
+            if (command.kind === 'skill') this.ui.notice(result.notice);
+            else this.commandOutput(result.notice, name);
+          }
           if (this.state.busy) throw new Error('Copilot started working before the command prompt could be submitted. Nothing was replayed.');
           const skill = command.kind === 'skill' ? parseCopilotSkillInvocation(result.prompt) : undefined;
           const skillTurn = skill?.label === `/${command.name}`;
-          await this.sendPrompt(id, result.prompt, skillTurn ? result.prompt : result.displayPrompt);
-          // The command transition keeps its card; native turns own agent work.
+          const skillCommand = command.kind === 'skill' ? text : undefined;
+          await this.sendPrompt(id, result.prompt, skillTurn ? result.prompt : skillCommand ?? result.displayPrompt, [], skillCommand);
           return;
         } else if (result.kind === 'set-model') {
           if (result.commandApplied !== true || !record(result.configuration)) throw new Error('Copilot returned an incomplete applied model command.');
@@ -535,8 +539,10 @@ export class CopilotSession {
     } else if (type === 'user.message') {
       const content = string('content'), echo = this.echo;
       const key = echo && !raw.agentId ? echo.key : `copilot:user:${raw.id}`;
-      this.replace(key, { key, role: 'user', originLabel, content: copilotUserContent(content, data.attachments) });
+      const skill = echo?.key === key ? echo.skill : undefined;
       if (echo?.key === key) this.echo = undefined;
+      if (skill) this.commandQueue.handoff(skill.id);
+      this.replace(key, { key, role: 'user', originLabel, ...(skill ? { skillCommand: skill.command } : {}), content: copilotUserContent(content, data.attachments) });
     } else if (['assistant.message_delta', 'assistant.message', 'assistant.reasoning_delta', 'assistant.reasoning'].includes(type)) {
       const thinking = type.startsWith('assistant.reasoning'), delta = type.endsWith('_delta');
       const identity = thinking ? string('reasoningId') : string('messageId');

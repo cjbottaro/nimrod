@@ -42,7 +42,7 @@ export function customizationUserText(document: Document, text: string, key: str
   let node: HTMLElement;
   if (message) {
     // Reuse only the shared lazy disclosure mechanics, never a harness skill parser.
-    node = renderSkillInvocation(document, { label: 'Nimrod customization instructions', content: message.instructions, userMessage: message.request }, key, expanded, markdown, previous);
+    node = renderSkillInvocation(document, { label: 'Nimrod customization instructions', content: message.instructions, userMessage: message.request }, key, expanded, markdown, previous, { separateMessage: true });
     node.classList.add('customization-request');
   } else {
     node = document.createElement('pre'); node.className = 'customization-unrecognized'; node.textContent = text;

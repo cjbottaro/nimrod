@@ -36,11 +36,12 @@ test('shared skill renderer is lazy, retains unchanged DOM, remembers disclosure
     document.querySelector('main')!.append(node);
     const details = node.querySelector('details')!;
     assert.equal(details.open, false);
-    assert.deepEqual(calls, [args]);
+    assert.equal(details.querySelector('summary')!.textContent, `/review-pr ${args}`);
+    assert.deepEqual(calls, []);
     details.open = true; details.dispatchEvent(new dom.window.Event('toggle'));
-    assert.deepEqual(calls, [args, body]);
+    assert.deepEqual(calls, [body]);
     assert.equal(renderSkillInvocation(document, { ...skill }, 'skill', expanded, markdown, node), node);
-    assert.deepEqual(calls, [args, body], 'routine updates never reparse skill Markdown');
+    assert.deepEqual(calls, [body], 'routine updates never reparse skill Markdown');
     details.open = false; details.dispatchEvent(new dom.window.Event('toggle'));
     assert.equal(expanded.get('skill'), false);
     const only = renderSkillInvocation(document, parseCopilotSkillInvocation(body)!, 'only', expanded, markdown);

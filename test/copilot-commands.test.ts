@@ -340,30 +340,33 @@ test('only an explicit interactive agent-prompt result sends model work', async 
   } finally { f.session.disconnect('fixture complete'); }
 });
 
-for (const withArguments of [false, true]) test(`recognized skill prompt retains the command transition and survives user echo (${withArguments ? 'arguments' : 'no arguments'})`, async () => {
+for (const withArguments of [false, true]) test(`skill handoff removes the command card and preserves the exact invocation through echo (${withArguments ? 'arguments' : 'no arguments'})`, async () => {
   const f = await fixture(undefined, [{ name: 'review-pr', aliases: ['review'], kind: 'skill' }]);
   try {
     const body = 'The user explicitly invoked the "/review-pr" skill. Follow its instructions now.\n\nBase directory for this skill: /fixture/review-pr\n\n# Review\n\nRead the diff.';
     const input = withArguments ? 'https://github.com/fixture/project/pull/42' : '';
     const plain = body + (input ? `\n\nARGUMENTS: ${input}` : '');
     const prompt = withArguments ? plain.replace('\n\nBase directory', '\n\n<skill-context name="review-pr">\nBase directory') + '\n</skill-context>' : plain;
-    const handling = f.session.handle({ type: 'command', id: 'skill', text: `/review${input ? ` ${input}` : ''}` });
+    const invocation = `/review${input ? `  ${input}` : ''}`;
+    const handling = f.session.handle({ type: 'command', id: 'skill', text: invocation });
     assert.equal(f.session.state.configurationOperations!.length, 1, 'accepted intent is visible immediately');
     f.reply({ kind: 'agent-prompt', prompt, displayPrompt: `/review-pr ${input}` }); await flush();
     const user = f.session.state.messages.find(message => message.role === 'user')!;
     assert.equal(user.content, prompt, 'expanded content is available in the disclosure before the native echo');
+    assert.equal(user.skillCommand, invocation);
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1);
     f.session.receive({ kind: 'event', event: { id: 'skill-echo', type: 'user.message', data: { content: prompt } } });
+    assert.deepEqual(f.session.slashCommands.operations, [], 'the correlated user echo retires the command card');
     f.reply({ messageId: 'accepted' }, 'prompt'); await handling;
-    assert.equal(f.session.state.configurationOperations!.length, 1, 'the command transition remains separate from its native user turn');
-    assert.equal(f.session.slashCommands.operations[0].phase, 'completed');
+    assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.session.state.messages.length, 1);
     assert.equal(f.session.state.messages[0].key, user.key);
     assert.equal(f.session.state.messages[0].content, prompt);
+    assert.equal(f.session.state.messages[0].skillCommand, invocation);
   } finally { f.session.disconnect('fixture complete'); }
 });
 
-test('unrecognized skill expansions and uncertain skill delivery retain their command outcome', async () => {
+test('only uncertain skill delivery retains a card when no native echo arrives', async () => {
   for (const unknown of [false, true]) {
     const f = await fixture(undefined, [{ name: 'review', kind: 'skill' }]);
     try {
@@ -375,7 +378,11 @@ test('unrecognized skill expansions and uncertain skill delivery retain their co
       if (unknown) f.session.disconnect('Delivery was not confirmed');
       else f.reply({ messageId: 'accepted' }, 'prompt');
       await handling;
-      assert.equal(f.session.state.configurationOperations!.at(-1)!.phase, unknown ? 'unknown' : 'completed');
+      if (unknown) assert.equal(f.session.slashCommands.operations.at(-1)?.phase, 'unknown');
+      else {
+        assert.deepEqual(f.session.slashCommands.operations, []);
+        assert.equal(f.session.state.messages[0].skillCommand, '/review');
+      }
       assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1, 'never replay');
     } finally { f.session.disconnect('fixture complete'); }
   }

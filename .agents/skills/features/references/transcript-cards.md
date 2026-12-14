@@ -91,9 +91,10 @@ supply their own parsers in `src/{pi,copilot}/skill-invocation.ts` through their
 existing `ConversationInteraction.userText` contributions. This is not a common
 command or harness protocol. ACP does not interpret either format.
 
-The summary retains the harness's command spelling (`/skill:name` for Pi,
-`/name` for Copilot). The skill body starts collapsed and renders Markdown only
-when opened; optional user arguments render below, outside the disclosure.
+The summary shows the invocation, including literal arguments on the same line
+when they fit. Use the submitted spelling when the integration retains it;
+otherwise reconstruct from native history (`/skill:name` for Pi, `/name` for
+Copilot). The skill body starts collapsed and renders Markdown only when opened.
 Copilot's injected preamble, base directory and related-file listing remain
 inside the body. No empty argument section is added. Canonical expanded prompts
 and harness history are unchanged; assistant/example text is not reclassified.

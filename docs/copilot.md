@@ -430,13 +430,12 @@ rolled back; unconfirmed effects show **Outcome unknown**. Late results never op
 a picker in another conversation or overwrite your draft. Command cards/output
 stay within the current connection and are not restored on Close/Resume.
 
-Invoked skills appear as one [skill disclosure](reading-conversations.md): the
-skill command is collapsed by default, with any arguments visible below it.
-Expand it to read the injected skill instructions and related-file context.
-The Command card retains the invocation's transition/outcome separately from
-that native user turn; it does not duplicate the injected skill body. Text and
-Markdown command reports stay inside their original Command card.
-Resumed expanded skill turns use the same presentation.
+After Copilot accepts a skill invocation, the user turn replaces its pending
+Command card. The [skill disclosure](reading-conversations.md) shows the
+command as entered, including its arguments; expand it to read the injected
+instructions and related-file context. Resumed skill turns use the spelling
+available in Copilot’s history. Non-skill text and Markdown reports stay in
+their original Command card.
 
 Newly discovered skills can appear without a Nimrod update; new built-ins
 require explicit support. Unsupported commands keep the draft. Unsupported

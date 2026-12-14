@@ -137,13 +137,14 @@ SDK session files to persist local output.
 For an advertised skill's recognized explicit-invocation `agent-prompt`, the
 expanded prompt supplies the user turn immediately, using the shared
 [skill disclosure](transcript-cards.md#skill-disclosures), rather than briefly
-showing the display label and then replacing it with expanded Markdown. Once
-prompt delivery succeeds, remove the redundant local command card; the retained
-user turn owns the skill name, instructions and arguments. Native user echo
-adopts that same message key, and resumed expanded history uses the same parser.
-A delivery disconnect retains the command's unknown-outcome card. Unknown
-expansion formats and non-skill agent prompts keep the existing display-prompt
-and command-card behavior. No prompt replay, skill-file scanning or persisted
+showing the display label and then replacing it with expanded Markdown. The
+original Composer invocation is presentation metadata, retained through native
+echo on the same user-turn key. An accepted prompt or correlated echo retires
+the pending command card. Before either confirmation, delivery failure still
+uses the unknown-outcome card. An unrecognized expansion shows the literal
+invocation without a disclosure; resumed expanded history uses the native
+parser without connection-local spelling metadata. Non-skill agent prompts
+retain the ordinary command-card lifecycle. No prompt replay, skill-file scanning or persisted
 synthetic history is added.
 
 Known command rejection cards show only the actionable harness error inline,

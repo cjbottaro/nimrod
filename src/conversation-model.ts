@@ -35,6 +35,8 @@ export interface DisplayMessage {
   key: string;
   role: string;
   originLabel?: string;
+  /** Original Composer invocation for a correlated skill user turn. */
+  skillCommand?: string;
   parallelCluster?: import("./pi/tool-progress").ParallelToolCluster;
   /** Parsed, core-owned immutable inputs for standalone tool envelopes. */
   toolArguments?: unknown;
