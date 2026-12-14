@@ -81,6 +81,8 @@ export interface ConversationViewMessage {
   key?: string;
   /** For submissionMessage: the harness established exact textual or image input identity. */
   exact?: boolean;
+  /** For queuedImageMessage: Pi paired an ordered dequeue with a live user message. */
+  queueDequeue?: import('./pi/queued-image-delivery').QueueDequeue;
   build?: string;
   locked?: boolean;
   commands?: unknown;

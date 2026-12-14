@@ -1,6 +1,7 @@
 import type { OperationCard } from '../operation-card';
 import type { ImageContent } from '../image-attachments';
 import type { SubmissionMode, SubmissionOutcome } from './composer-state';
+import type { QueueDequeue } from './queued-image-delivery';
 
 export type SteeringStatus = 'sending' | 'pending' | 'unknown' | 'interrupted' | 'rejected' | 'cancelled';
 export interface SteeringMessage {
@@ -83,6 +84,18 @@ export class SteeringTranscript {
       if (later.skill && later.anchor === entry.anchor) later.anchor = userKey;
     }
     this.seen.add(userKey);
+    return true;
+  }
+
+  /** A live Pi dequeue + user-start pair can establish identity despite image normalization. */
+  reconcileQueuedImage(key: string, { kind, text }: QueueDequeue): boolean {
+    if (this.seen.has(key)) return false;
+    const index = this.pending.findIndex(item => !item.skill && eligible(item) && item.kind === kind && sameText(item.text, text));
+    // Do not skip earlier text-only occurrences with the same caption.
+    if (!this.pending[index]?.images?.length) return false;
+    const [entry] = this.pending.splice(index, 1);
+    this.adopt(entry, key);
+    this.seen.add(key);
     return true;
   }
 

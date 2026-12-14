@@ -14,6 +14,7 @@ import type { SessionConfigurationController } from '../session-configuration';
 import { SessionStatsController } from './session-stats-controller';
 import { MODEL_SCOPE_STATUS, parseModelScope, scopedModels, type ModelReference } from './pi-model-scope';
 import { TranscriptUpdates } from './transcript-updates';
+import { matchesQueuedImage, onlyAppended, singleDequeue, type QueueDequeue } from './queued-image-delivery';
 import { isBuiltinMcpCommand, parseMcpStatus, type McpStatusReport } from './mcp-status';
 import { mcpSlashUnavailable } from '../mcp-inspector';
 import type { AgentMessage, ConversationState, JsonRecord } from './types';
@@ -69,6 +70,7 @@ export class PiSession {
   private contextRefreshing = false;
   private startedImageSubmission?: string;
   private startedSkillSubmission?: string;
+  private dequeued?: QueueDequeue;
   private dialogQueue = Promise.resolve();
   private notificationRun = false;
   private notificationResponse?: string;
@@ -356,7 +358,12 @@ export class PiSession {
       this.compactionFailure = event.errorMessage;
       if (!this.commandCompacting) this.notice(`Compaction: ${event.errorMessage}`, 'error', this.compactionNoticeId);
     }
-    this.state = this.measure('state-reduction', () => reduceRpcEvent(this.state, event));
+    const before = this.state;
+    this.state = this.measure('state-reduction', () => reduceRpcEvent(before, event));
+    const dequeued = this.dequeued;
+    this.dequeued = event.type === 'queue_update' && !this.rpc.hasPendingRequest('clear_queue')
+      ? singleDequeue(before.queue, this.state.queue) ?? (onlyAppended(before.queue, this.state.queue) ? dequeued : undefined)
+      : undefined;
     // Pi's prompt preflight emits disposition=started before its first live user
     // event, after image normalization. Correlate by that ordered boundary, never
     // by transformed bytes/caption or a history refresh.
@@ -366,6 +373,11 @@ export class PiSession {
       if (user?.role === 'user' && user.timestamp === record(event.message).timestamp) {
         this.ui.publish({ type: 'submissionMessage', id: started, key: user.key, ...(this.startedSkillSubmission ? { exact: true } : {}) });
         this.startedSkillSubmission = this.startedImageSubmission = undefined;
+      }
+    } else if (dequeued && event.type === 'message_start' && record(event.message).role === 'user') {
+      const user = this.state.messages.at(-1);
+      if (user?.role === 'user' && user !== before.messages.at(-1) && matchesQueuedImage(dequeued.text, user.content)) {
+        this.ui.publish({ type: 'queuedImageMessage', key: user.key, queueDequeue: dequeued });
       }
     }
     if (event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'process_error') this.startedSkillSubmission = this.startedImageSubmission = undefined;

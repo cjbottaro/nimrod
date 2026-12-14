@@ -191,7 +191,7 @@ for (const readingHistory of [false, true]) test(`late scroll before image load 
   } finally { await fixture.close(); }
 });
 
-test('an explicitly queued image unpins once, without duplicating the image during later output', async ({ page }) => {
+test('a queued image with a Pi normalization hint unpins without duplicating the user turn', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {
     const prompt = page.locator(visible('prompt'));
@@ -206,7 +206,8 @@ test('an explicitly queued image unpins once, without duplicating the image duri
     await expect(turn).toHaveCount(1);
     await expect(turn).toHaveAttribute('data-test-identity', 'queued-image-preview');
     await expect(turn).not.toHaveClass(/sticky-turn/);
-    await expect(turn.locator('.steering-status')).toHaveCount(0);
+    await expect(turn.locator('.steering-status')).toHaveText('Queued');
+    await expect(turn.locator('.delivery-status-shimmer')).toHaveCount(0);
     await expect(messages.locator('.transcript-image img')).toHaveCount(1);
     expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }

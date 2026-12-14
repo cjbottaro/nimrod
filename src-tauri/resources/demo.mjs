@@ -9,11 +9,17 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reply = (request, data) => emit({ type: 'response', id: request.id, command: request.type, success: true, data });
 const queueText = kind => queue.filter(item => item.kind === kind).map(item => item.message);
 const emitQueue = () => emit({ type: 'queue_update', steering: queueText('steer'), followUp: queueText('followUp') });
-async function run(prompt, images = []) {
+async function run(prompt, images = [], dequeued = false) {
   active = true;
   const run = ++generation;
   const user = { role: 'user', content: images.length ? [text(prompt), ...images] : prompt, timestamp: Date.now() };
-  messages.push(user); emit({ type: 'agent_start' }); emit({ type: 'message_end', message: user });
+  messages.push(user); emit({ type: 'agent_start' });
+  if (dequeued) {
+    emitQueue();
+    if (images.length) user.content[0].text += '\n\n[Image: original 2x2, displayed at 1x1. Multiply coordinates by 2.00 to map to original image.]';
+    emit({ type: 'message_start', message: user });
+  }
+  emit({ type: 'message_end', message: user });
   const assistant = { role: 'assistant', timestamp: Date.now() + 1, content: [] };
   emit({ type: 'message_start', message: assistant });
   emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } });
@@ -40,10 +46,11 @@ async function run(prompt, images = []) {
   messages.push(assistant); emit({ type: 'message_end', message: assistant }); emit({ type: 'agent_end', messages: [assistant] });
   if (queue.length) {
     const index = queue.findIndex(item => item.kind === 'steer');
-    const [next] = queue.splice(index < 0 ? 0 : index, 1); emitQueue(); void runNext(next);
+    const [next] = queue.splice(index < 0 ? 0 : index, 1);
+    // Pi emits its dequeue inside user message_start, before it exposes the normalized user message.
+    void run(next.message, next.images, true);
   } else { active = false; emit({ type: 'agent_settled' }); }
 }
-const runNext = prompt => run(prompt.message, prompt.images);
 async function compact(request) {
   pendingCompaction = request;
   compacting = true;

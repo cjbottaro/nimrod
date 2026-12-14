@@ -145,6 +145,28 @@ test('steering overtakes an identical follow-up without unpinning it', () => {
   assert.equal(transcript.project([actual])[1].sticky, true);
 });
 
+test('normalized queued images settle FIFO within their kind using authoritative content', () => {
+  const transcript = new SteeringTranscript();
+  const images = [{ type: 'image' as const, mimeType: 'image/png', data: 'original' }];
+  transcript.begin('steer', 'same', 'pending', images);
+  transcript.begin('first', 'same', 'pending', images, 'followUp');
+  transcript.begin('second', 'same', 'pending', images, 'followUp');
+  transcript.snapshot([], ['same'], ['same', 'same']);
+  transcript.snapshot([], ['same'], ['same']);
+  const actual: SteeringMessage = { key: 'actual', role: 'user', content: [
+    { type: 'text', text: 'same' }, { type: 'image', mimeType: 'image/jpeg', data: 'normalized' },
+  ] };
+  assert.equal(transcript.reconcileQueuedImage('actual', { kind: 'followUp', text: 'same' }), true);
+  assert.equal(transcript.reconcileQueuedImage('actual', { kind: 'followUp', text: 'same' }), false);
+  transcript.snapshot([actual], ['same'], ['same']);
+  const rows = transcript.project([actual]);
+  assert.deepEqual(rows.map(row => row.key), ['steering:first', 'steering:steer', 'steering:second']);
+  assert.deepEqual(rows[0].content, actual.content);
+  assert.equal(rows[0].operation?.state, 'succeeded');
+  assert.equal(rows[1].sticky, true);
+  assert.equal(rows[2].sticky, true);
+});
+
 test('follow-up user event before receipt adopts identity and unpins without duplication', () => {
   const transcript = new SteeringTranscript();
   transcript.begin('queued', 'later', 'sending', undefined, 'followUp');

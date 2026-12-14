@@ -1435,6 +1435,9 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       // The following ordered snapshot must project the new alias even when only dirty rows arrived.
       if (steeringTranscript.reconcile(data.id, data.key, data.exact === true)) pendingFull = true;
     }
+    if (data.type === 'queuedImageMessage' && data.key && data.queueDequeue) {
+      if (steeringTranscript.reconcileQueuedImage(data.key, data.queueDequeue)) pendingFull = true;
+    }
     if (data.type === "submissionReceipt" && typeof data.id === "string" && (data.outcome === "accepted" || data.outcome === "rejected" || data.outcome === "cancelled" || data.outcome === "unknown")) {
       const cardOwnsOutcome = steeringTranscript.receipt(data.id, data.outcome, safeText(data.error));
       queueRender(pendingState || displayedState);
