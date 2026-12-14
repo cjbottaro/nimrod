@@ -34,7 +34,7 @@ The Status area shows authoritative steering and queued counts; message text sta
 
 ### Queued messages
 
-Follow-ups use the same pattern with a stable **QUEUED** title. Both kinds remain visible while you read older history; a long stack scrolls independently, with ordinary user-turn styling and no queue separator. New assistant/tool entries appear above pending cards.
+Follow-ups use the same pattern with a stable **QUEUED** title. When Pi resizes a queued image on delivery, the same card unpins and shows the delivered image. Both kinds remain visible while you read older history; a long stack scrolls independently, with ordinary user-turn styling and no queue separator. New assistant/tool entries appear above pending cards.
 
 Titles use the normal UI font, uppercase with spaced letters, in every state. Only pending titles shimmer; reduced motion keeps them static and readable. Failed cards unpin with a red accent, **Failed** and optional **Error details**. Unconfirmed delivery unpins with grey **Outcome unknown** and optional **Details**. Diagnostics appear on the card, not as a duplicate session banner. Newer drafts remain unchanged.
 
