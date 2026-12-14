@@ -351,7 +351,7 @@ for (const withArguments of [false, true]) test(`skill handoff removes the comma
     const handling = f.session.handle({ type: 'command', id: 'skill', text: invocation });
     assert.deepEqual(f.session.slashCommands.operations, [], 'pending skill has no Command card');
     f.reply({ kind: 'agent-prompt', prompt, displayPrompt: `/review-pr ${input}` }); await flush();
-    assert.deepEqual(f.session.state.messages, [], 'do not show a skill turn until delivery is confirmed');
+    assert.equal(f.session.state.messages.length, 0, 'do not show a skill turn until delivery is confirmed');
     assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1);
     f.session.receive({ kind: 'event', event: { id: 'skill-echo', type: 'user.message', data: { content: prompt } } });
@@ -402,7 +402,7 @@ test('a skill command failure shows one error without a pending card or user tur
   const f = await fixture(undefined, [{ name: 'review', kind: 'skill' }]);
   try {
     const handling = f.session.slashCommands.invoke({ id: 'bad-skill', text: '/review 7147' });
-    assert.deepEqual(f.session.slashCommands.operations, []);
+    assert.equal(f.session.slashCommands.operations.length, 0);
     const request = f.sent.find(request => request.method === 'command')!;
     f.session.receive({ kind: 'result', id: request.id, error: 'Skill unavailable' });
     await handling;
