@@ -16,7 +16,7 @@ export const secondAcpHarness = defineHarness({ id, label, creation, cards: gene
     return { id, label, creation, initialization, displayGuidance: 'unsupported', availability: { available: () => true, async discover() {} },
       saved: taggedSavedSessions(id), history: noHistory(), deletion: noDeletion, actions: noProjectActions,
       create(host, request) {
-        return createAcpSession(host, request, project, { id, label, ready: initialization.ready,
+        return createAcpSession(host, request, project, { id, label, ready: initialization.ready, supportedCommandNames: [],
           transport: nativeAcpTransport((token, onEvent) => invoke('start_second_fixture', { cwd: host.project, token, onEvent })),
           saved: { async confirmLoad(sessionId) { if (sessionId !== 'known') throw new Error('Unknown fixture identity'); },
             async retention(sessionId) { return sessionId === 'known' ? 'saved' : 'unknown'; } },

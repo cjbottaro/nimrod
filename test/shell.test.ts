@@ -5879,7 +5879,7 @@ test('the skills browser searches advertised skills and stages without sending o
     assert.doesNotMatch(f.element('slash-suggestions').textContent!, /settings|old-template/);
     prompt.value = '/old-template'; prompt.dispatchEvent(new f.win.Event('input'));
     prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
-    assert.equal(prompt.value, '/old-template');
+    assert.equal(String(prompt.value), '/old-template');
     assert.equal(f.calls.some(call => (call.args.message as JsonRecord)?.type === 'prompt'), false);
     set(prompt, 'this diff\nand the tests');
     await browse();
