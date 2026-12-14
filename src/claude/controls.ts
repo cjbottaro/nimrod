@@ -152,7 +152,9 @@ export function controls(
     catalog: commandCatalog(() => catalog),
     validate: (text) => (!allowed(text) ? 'Command or arguments not supported. Your draft was kept.' : undefined),
     invoke: ({ id, text }) =>
-      allowed(text) ? queue.enqueue(id, text, lastKey()) : Promise.reject(new Error('Unsupported Claude Code command')),
+      allowed(text)
+        ? queue.enqueue(id, text, lastKey(), { quiet: !reports.some((r) => text.trim() === '/' + r.name) })
+        : Promise.reject(new Error('Unsupported Claude Code command')),
     get operations() {
       return queue.operations;
     },

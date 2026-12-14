@@ -77,4 +77,16 @@ The bridge gives each input a UUID and associates it with the local submission I
 | Advertised custom skills | Normal streaming SDK input; correlated non-replay event hands off to an inline user turn | Require built-in markers, filter collisions and unsafe names, recheck supportedCommands immediately before dispatch; no busy steering |
 | Other built-ins | Omitted | No TUI emulation, account administration, /clear or synthetic compaction |
 
+Claude shares the [skill disclosure](transcript-cards.md#skill-disclosures). The
+SDK's `getSessionMessages()` can expose the command header but omits the native
+meta user row holding its expanded body. The bridge observes the
+[SessionStart hook](https://code.claude.com/docs/en/hooks#sessionstart) to obtain the
+runtime's exact transcript path. It reads at most the last 4 MiB, read-only,
+from that regular session file. A body must be a top-level skill expansion
+whose parent is the exact dispatched input UUID or a command-header UUID from
+SDK history. Model-invoked Skill tool bodies are excluded. Capture and late
+attachment are presentation-only; never gate streaming, read skill files, or
+rewrite native history. If the hook/path/body is absent (including temporary
+sessions without a transcript), keep the literal invocation without a disclosure.
+
 Code map: `src-tauri/src/claude.rs` validates native requests; `src/claude/client.ts` owns response correlation; `catalog.ts` owns project history/deletion; `session.ts` binds lifecycle and view ports; `controls.ts` and `interactions.ts` own commands, configuration, MCP and decisions. Fixtures: `test/claude-bridge.test.mjs`, `test/claude-transcript.test.ts`. [Verification](verification.md#claude-code-sdk) owns acceptance gaps.

@@ -110,6 +110,45 @@ test(
     assert.equal((await f.request('retention', { sessionId })).value, 'unknown');
   },
 );
+test('skill body comes only from the correlated native meta row', { timeout: 8000 }, async (t) => {
+  const f = await fixture(t, false, `
+    import { writeFile } from 'node:fs/promises';
+    import { join } from 'node:path';
+    export function query({ options, prompt }) {
+      const path = join(process.cwd(), id + '.jsonl');
+      const commands = [{name:'help',builtin:true}, {name:'review', aliases:['review-pr']}];
+      return {
+        async initializationResult() {
+          await options.hooks.SessionStart[0].hooks[0]({session_id:id,transcript_path:path});
+          return {commands};
+        },
+        supportedCommands: async () => commands,
+        async *[Symbol.asyncIterator]() {
+          for await (const input of prompt) {
+            const row = {sessionId:id, type:'user', parentUuid:input.uuid, isMeta:true};
+            const body = 'Base directory for this skill: /fixture\\n\\nRead the diff.';
+            await writeFile(path, [
+              {...row, message:{content:'Unrelated meta'}},
+              {...row, message:{content:body}},
+              {...row, sourceToolUseID:'tool', message:{content:body+' Wrong tool'}},
+              {...row, parentUuid:'another-input', message:{content:body+' Wrong input'}},
+            ].map(row => JSON.stringify(row)).join('\\n') + '\\n');
+            yield {type:'assistant',session_id:id,user_message_uuid:input.uuid};
+            yield {type:'result',session_id:id,user_message_uuid:input.uuid,queued_turn_count:0,is_error:false};
+          }
+        },
+        close() {},
+      };
+    }
+  `);
+  assert.ok(!(await f.request('open', {mode:'resume', sessionId})).error);
+  const started = await f.request('skill', {text:'/review-pr 7147'});
+  const packets = [await f.read(), await f.read(), await f.read()];
+  assert.deepEqual(packets.find(packet => packet.kind === 'skill-expansion'), {
+    kind:'skill-expansion', id:started.id, prompt:'Base directory for this skill: /fixture\n\nRead the diff.',
+  });
+});
+
 test('all three native delivery modes retain image-only and captioned content', { timeout: 8000 }, async (t) => {
   const f = await fixture(
     t,

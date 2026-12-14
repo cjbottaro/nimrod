@@ -88,8 +88,12 @@ A positively identified skill that starts a conversation turn appears as an inli
 `src/skill-invocation.ts` owns the shared presentation-only `SkillInvocation`
 interface, `skillUserText` adapter and lazy disclosure renderer. Pi and Copilot
 supply their own parsers in `src/{pi,copilot}/skill-invocation.ts` through their
-existing `ConversationInteraction.userText` contributions. This is not a common
-command or harness protocol. ACP does not interpret either format.
+existing `ConversationInteraction.userText` contributions. [Claude Code](claude-sdk.md#commands)
+supplies the exact submitted command or saved command header and recovers its
+correlated native expansion separately. Pi, Copilot and Claude use the shared
+disclosure and no pending Command card for skills. Codex has a skill catalog
+report, not invocable slash skills; Antigravity's ACP catalog does not identify
+invocable skills. Do not invent disclosures for either.
 
 The summary shows the invocation, including literal arguments on the same line
 when they fit. Use the submitted spelling when the integration retains it;

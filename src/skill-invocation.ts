@@ -9,13 +9,13 @@ export interface SkillInvocation {
 }
 
 /** Bind a harness parser once; unchanged turns skip even parsing the large expansion. */
-export function skillUserText(parse: (text: string) => SkillInvocation | undefined) {
+export function skillUserText(parse: (text: string, command?: string) => SkillInvocation | undefined) {
   const sources = new WeakMap<HTMLElement, { text: string; command?: string }>();
   return (document: Document, text: string, key: string, expanded: Map<string, boolean>,
     markdown: (text: string) => HTMLElement, previous?: HTMLElement, command?: string): HTMLElement => {
     const source = previous && sources.get(previous);
     if (previous && source?.text === text && source.command === command) return previous;
-    const skill = parse(text);
+    const skill = parse(text, command);
     if (!skill && !command) return markdown(text);
     const node = skill ? renderSkillInvocation(document, skill, key, expanded, markdown, previous, { command }) : document.createElement('div');
     if (!skill) {

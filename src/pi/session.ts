@@ -121,7 +121,8 @@ export class PiSession {
       validate: text => this.validateCommand(text),
       invoke: ({ id, text }) => {
         const error = this.validateCommand(text); if (error) return Promise.reject(new Error(error));
-        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null);
+        const quiet = parseCommand(text)?.name.startsWith('skill:') === true;
+        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet });
       },
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
@@ -166,10 +167,13 @@ export class PiSession {
         if (!slashCommands(commands).some(command => command.source === 'Skill' && command.name === invocation.name))
           throw new Error('This skill is no longer advertised by Pi. Nothing was invoked.');
         dispatch();
-        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' });
+        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' }, undefined, packet => {
+          if (record(packet.data).disposition === 'started') this.commandQueue.handoff(id);
+        });
         const disposition = record(response.data).disposition;
         if (!['handled', 'started', 'queued'].includes(String(disposition))) throw new CommandUncertain('Pi did not report a recognized command disposition. No invocation was replayed.');
-        this.commandQueue.output(disposition === 'handled' ? 'Pi handled the skill invocation.' : 'Pi accepted the command as agent work. Its conversation continues separately.');
+        if (disposition === 'handled') this.commandQueue.output('Pi handled the skill invocation without starting a turn.');
+        else if (disposition === 'queued') this.commandQueue.output('Pi queued the skill invocation.');
         let state: JsonRecord = {};
         await this.rpc.request('get_state', {}, undefined, response => { state = record(response.data); this.applyState(state); });
         await this.model.initialize(state); this.stats.refresh();

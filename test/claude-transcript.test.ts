@@ -55,7 +55,10 @@ test('streamed Bash input updates one tool row and cannot overwrite canonical ar
 test('saved native skill header displays its command and arguments as a user turn', () => {
   const view = new ClaudeTranscript();
   view.history({ type: 'user', uuid: 'saved-skill', message: { content: '<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>7076\nand tests</command-args>\n' } });
-  assert.deepEqual(view.rows, [{ key: 'saved-skill', role: 'user', parentToolCallId: undefined, content: '/review-pr 7076\nand tests' }]);
+  assert.deepEqual(view.rows, [{ key: 'saved-skill', role: 'user', parentToolCallId: undefined, content: '', skillCommand: '/review-pr 7076\nand tests' }]);
+  assert.equal(view.skillBody('unrelated', 'Ignore me'), false);
+  assert.equal(view.skillBody('saved-skill', 'Read the diff.'), true);
+  assert.equal(view.rows[0].content, 'Read the diff.');
 });
 
 test('task outcomes and unsolicited follow-ups are transcript events, not user turns', () => {

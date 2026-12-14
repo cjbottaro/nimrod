@@ -70,9 +70,9 @@ function block(b: Block): ContentBlock[] {
   return [];
 }
 // Native saved/replayed command header; the expansion is not part of this message.
-function savedCommand(text: string): string {
-  const command = /^<command-message>([\w:-]+)<\/command-message>\n<command-name>\/\1<\/command-name>\n<command-args>([\s\S]*)<\/command-args>\s*$/.exec(text);
-  return command ? `/${command[1]}${command[2] ? ' ' + command[2] : ''}` : text;
+function savedCommand(text: string): string | undefined {
+  const command = /^<command-message>([\w.:-]+)<\/command-message>\n<command-name>\/\1<\/command-name>\n<command-args>([\s\S]*)<\/command-args>\s*$/.exec(text);
+  return command ? `/${command[1]}${command[2] ? ' ' + command[2] : ''}` : undefined;
 }
 /** A message ID is not a row ID: completed blocks arrive in separate envelopes. */
 export class ClaudeTranscript {
@@ -98,6 +98,12 @@ export class ClaudeTranscript {
   private row(key: string) {
     const index = this.positions.get(key);
     return index === undefined ? undefined : this.rows[index];
+  }
+  skillBody(key: string, content: string) {
+    const row = this.row(key);
+    if (!row?.skillCommand || row.role !== 'user' || row.content === content) return false;
+    this.put({ ...row, content });
+    return true;
   }
   followup(id: string) {
     this.put({
@@ -148,11 +154,14 @@ export class ClaudeTranscript {
         if (text?.trim()) this.task(savedTask(text, event.origin.runId, event.uuid));
         return;
       }
-      if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: savedCommand(raw) });
+      const header = typeof raw === 'string' ? raw : raw?.length === 1 && raw[0]?.type === 'text' ? raw[0].text : undefined;
+      const skillCommand = header && savedCommand(header);
+      if (skillCommand) this.put({ key: event.uuid, parentToolCallId, role: 'user', content: '', skillCommand });
+      else if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: raw });
       else if (Array.isArray(raw)) {
         const content: ContentBlock[] = [];
         for (const b of raw) {
-          if (b.type === 'text') content.push({ type: 'text', text: raw.length === 1 && b.text ? savedCommand(b.text) : b.text });
+          if (b.type === 'text') content.push({ type: 'text', text: b.text });
           if (b.type === 'image' && 'source' in b) {
             const src = b.source as { media_type?: string; data?: string } | null;
             const image = { type: 'image', mimeType: src?.media_type, data: src?.data };
