@@ -11,7 +11,7 @@ export interface ClaudeModel {
 }
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }
-  | { kind: 'skill-expansion'; id?: string; historyKey?: string; prompt: string }
+  | { kind: 'skill-expansion'; id?: string; historyKey?: string; prompt?: string }
   | { kind: 'event'; ids: string[]; event: ClaudeMessage }
   | { kind: 'followup'; id: string }
   | { kind: 'background'; count: number }

@@ -272,20 +272,29 @@ async function readSkillSource(skill) {
     } finally { await file.close(); }
   } catch { /* No trustworthy readable source; keep the invocation alone. */ }
 }
-function recoverLiveSkill(intent) {
+function recoverLiveSkill(intent, final) {
   if (!intent?.skill || intent.bodyShown) return;
-  void skillBodies(new Set([intent.uuid])).then(async (bodies) => {
+  // Never block streaming on the transcript read. Serialize the final attempt
+  // with the initial lookup so an unavailable result cannot beat a source read.
+  intent.bodyLookup = (intent.bodyLookup ?? Promise.resolve()).then(async () => {
     if (closed || intent.bodyShown) return;
-    const prompt = bodies.get(intent.uuid);
+    const prompt = (await skillBodies(new Set([intent.uuid]))).get(intent.uuid);
+    if (closed) return;
     if (prompt) {
       intent.bodyShown = true;
       send({ kind: 'skill-expansion', id: intent.id, prompt });
-    } else if (intent.skill.source && !intent.sourceReadStarted) {
+      return;
+    }
+    if (intent.skill.source && !intent.sourceReadStarted) {
       intent.sourceReadStarted = true;
       const source = await readSkillSource(intent.skill);
-      if (!closed && !intent.bodyShown && source)
+      if (closed) return;
+      if (source) {
+        intent.sourceShown = true;
         send({ kind: 'skill-expansion', id: intent.id, prompt: source });
+      }
     }
+    if (final && !intent.sourceShown) send({ kind: 'skill-expansion', id: intent.id });
   });
 }
 async function pump() {
@@ -333,7 +342,7 @@ async function pump() {
       const keys = correlations(event);
       if (exclusive?.skill && (keys.includes(exclusive.uuid) && !event.isReplay ||
           event.type === 'result' && turn.has(exclusive.uuid))) {
-        if (event.type === 'result' || !exclusive.bodyReadStarted) recoverLiveSkill(exclusive);
+        if (event.type === 'result' || !exclusive.bodyReadStarted) recoverLiveSkill(exclusive, event.type === 'result');
         exclusive.bodyReadStarted = true;
       }
       const assistantOutput = event.type === 'assistant' || event.type === 'stream_event';

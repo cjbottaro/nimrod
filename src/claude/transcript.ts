@@ -99,10 +99,10 @@ export class ClaudeTranscript {
     const index = this.positions.get(key);
     return index === undefined ? undefined : this.rows[index];
   }
-  skillBody(key: string, content: string) {
+  skillBody(key: string, content?: string) {
     const row = this.row(key);
-    if (!row?.skillCommand || row.role !== 'user' || row.content === content) return false;
-    this.put({ ...row, content });
+    if (!row?.skillCommand || row.role !== 'user' || (!row.skillBodyPending && (content === undefined || row.content === content))) return false;
+    this.put({ ...row, content: content ?? row.content, skillBodyPending: false });
     return true;
   }
   followup(id: string) {
@@ -307,7 +307,7 @@ export class ClaudeTranscript {
         ? { ...row, toolStatus: 'finished', uiPhase: 'stopped', resultOutput: 'No terminal tool result was reported.' }
         : row.streaming && (disconnected || !row.parentToolCallId)
           ? { ...row, streaming: false }
-          : row,
+          : disconnected && row.skillBodyPending ? { ...row, skillBodyPending: false } : row,
     );
     if (disconnected) this.detached.clear();
   }

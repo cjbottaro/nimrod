@@ -54,7 +54,7 @@ export function createClaudeSession(
     transcript = new ClaudeTranscript(),
     control: ReturnType<typeof controls> | undefined;
   let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined, skillText: string | undefined;
-  let skillExpansion: string | undefined;
+  let skillExpansion: string | undefined, skillBodyFinished = false;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
   const pending = () => [...submissions.values()].filter((entry) => !entry.uncertain);
@@ -119,7 +119,7 @@ export function createClaudeSession(
     if (submission !== activeSkill || skillText === undefined) return;
     const key = `user:${submission}`;
     effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
-    transcript.put({ key, role: 'user', content: skillExpansion ?? '', skillCommand: skillText });
+    transcript.put({ key, role: 'user', content: skillExpansion ?? '', skillCommand: skillText, skillBodyPending: !skillBodyFinished });
     skillText = skillExpansion = undefined;
     control?.handoffSkill(submission);
     skillDone?.();
@@ -203,9 +203,11 @@ export function createClaudeSession(
           control?.setSkills(e.skills);
           publish();
         } else if (e.kind === 'skill-expansion') {
-          if (typeof e.prompt !== 'string' || !e.prompt.trim()) return;
-          if (e.id && e.id === activeSkill && skillText !== undefined) skillExpansion = e.prompt;
-          else if ((e.historyKey || e.id) && transcript.skillBody(e.historyKey ?? `user:${e.id}`, e.prompt)) publish();
+          const content = typeof e.prompt === 'string' && e.prompt.trim() ? e.prompt : undefined;
+          if (e.id && e.id === activeSkill && skillText !== undefined) {
+            skillExpansion = content ?? skillExpansion;
+            skillBodyFinished = true;
+          } else if ((e.historyKey || e.id) && transcript.skillBody(e.historyKey ?? `user:${e.id}`, content)) publish();
         } else if (e.kind === 'model') {
           control?.setModel(e.model, e.mode, e.effort);
           publish();
@@ -337,6 +339,7 @@ export function createClaudeSession(
             activeSkill = id;
             skillText = text;
             skillExpansion = undefined;
+            skillBodyFinished = false;
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();

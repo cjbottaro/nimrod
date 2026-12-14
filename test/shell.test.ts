@@ -661,7 +661,10 @@ test('registered Claude skills hand off to one inline user turn before the resul
     const messages = f.element('messages');
     const preview = messages.querySelector('[aria-label="User message"]')!;
     assert.match(preview.textContent!, /\/task ticket/);
-    assert.equal(preview.querySelector('details'), null);
+    const card = preview.querySelector<HTMLDetailsElement>('.skill-card')!;
+    assert.equal(card.open, false);
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(card.querySelector('.skill-body')!.textContent!, /Waiting for skill instructions/);
     assert.doesNotMatch(messages.textContent!, /Claude Code command/i);
     deliver!({kind:'event',ids:[skill],event:{type:'user',isReplay:true}});
     await f.tick();
@@ -672,12 +675,12 @@ test('registered Claude skills hand off to one inline user turn before the resul
     const turn = messages.querySelector('[aria-label="User message"]')!;
     assert.equal(turn, preview);
     assert.match(turn.textContent!, /\/task ticket/);
+    assert.equal(turn.querySelector('.skill-card'), card);
+    assert.match(card.querySelector('.skill-body')!.textContent!, /Waiting for skill instructions/);
     deliver!({kind:'skill-expansion',id:skill,prompt:'Base directory for this skill: /fixture\n\nRead the ticket.'}); await f.tick();
-    const card = turn.querySelector<HTMLDetailsElement>('.skill-card')!;
+    assert.equal(turn.querySelector('.skill-card'), card);
     assert.equal(card.querySelector('summary')!.textContent, '/task ticket');
-    assert.equal(card.open, false);
-    assert.doesNotMatch(turn.textContent!, /Read the ticket/);
-    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+    assert.equal(card.open, true);
     assert.match(card.querySelector('.skill-body')!.textContent!, /Read the ticket/);
     assert.match(messages.textContent!, /\/task ticket[\s\S]*First output/);
     assert.doesNotMatch(f.win.document.body.textContent!, /Claude Code command/i);

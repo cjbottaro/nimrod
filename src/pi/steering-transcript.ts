@@ -14,6 +14,7 @@ export interface SteeringMessage {
   queued?: boolean;
   sticky?: boolean;
   skillCommand?: string;
+  skillBodyPending?: boolean;
 }
 interface PendingSteering {
   key: string;
@@ -166,7 +167,7 @@ export class SteeringTranscript {
       const card = operation(entry);
       const row: SteeringMessage = { key: entry.key, role: 'user',
         content: entry.skill ? '' : entry.images?.length ? [{ type: 'text', text: entry.text }, ...entry.images] : entry.text,
-        ...(entry.skill ? { skillCommand: entry.text } : {}),
+        ...(entry.skill ? { skillCommand: entry.text, skillBodyPending: entry.status === 'sending' || entry.status === 'pending' } : {}),
         steeringStatus: entry.status, operation: card,
         ...(entry.kind === 'followUp' ? { queued: true } : entry.steering ? { steering: true } : {}),
         sticky: card?.state === 'pending',

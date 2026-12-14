@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Skill disclosures appear as soon as you send the invocation. Opening one while its instructions are loading shows a spinner without changing the disclosure or its focus when the content arrives.
+
 - Claude Code can disclose the labeled local skill source when a live invocation has no saved expansion.
 
 - Skill invocations appear immediately in the Transcript across Pi, Copilot, and Claude Code, then gain their disclosure when the harness supplies the body.

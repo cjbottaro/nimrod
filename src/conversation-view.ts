@@ -493,15 +493,15 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     return type === "toolCall" ? `tool:${safeText(block.id) || index}` : `${type}:${index}`;
   }
 
-  function renderUserText(text: unknown, key: string, previous?: HTMLElement, skillCommand?: string): HTMLElement {
+  function renderUserText(text: unknown, key: string, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement {
     const renderUserMarkdown = (value: string) => renderMarkdown(value, true);
     return customizationUserText(document, safeText(text), key, expanded, renderUserMarkdown, previous)
-      ?? host.interaction.userText?.(document, safeText(text), key, expanded, renderUserMarkdown, previous, skillCommand) ?? renderMarkdown(text, true);
+      ?? host.interaction.userText?.(document, safeText(text), key, expanded, renderUserMarkdown, previous, skillCommand, skillBodyPending) ?? renderMarkdown(text, true);
   }
 
-  function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement, skillCommand?: string): HTMLElement | undefined {
+  function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement | undefined {
     const type = safeText(block.type);
-    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous, index === 0 ? skillCommand : undefined) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
+    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous, index === 0 ? skillCommand : undefined, skillBodyPending) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
       : type === "thinking" ? renderReasoningCard(document, expanded, `${messageKey}:thinking:${index}`, block.thinking, renderMarkdown, block.thinkingComplete === false, cardDomHost())
         : type === "toolCall" ? renderToolCard(block, `${messageKey}:tool:${safeText(block.id) || index}`)
           : renderMarkdown(`[${type}]`);
@@ -612,11 +612,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       return article;
     }
     if (Array.isArray(message.content)) message.content.forEach((block, index) => {
-      const node = renderBlock(block, safeText(message.key), index, role, undefined, message.skillCommand);
+      const node = renderBlock(block, safeText(message.key), index, role, undefined, message.skillCommand, message.skillBodyPending);
       if (node) article.append(node);
     });
     else {
-      const text = role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, undefined, message.skillCommand) : role === 'assistant' ? renderAssistantMarkdown(message.content) : renderMarkdown(message.content);
+      const text = role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, undefined, message.skillCommand, message.skillBodyPending) : role === 'assistant' ? renderAssistantMarkdown(message.content) : renderMarkdown(message.content);
       text.dataset.blockKey = "text:0";
       article.append(text);
     }
@@ -689,7 +689,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if ((message.role !== 'user' && message.role !== 'assistant') || node.querySelectorAll('[data-block-key]').length !== 1) return false;
       const previous = node.querySelector<HTMLElement>('[data-block-key="text:0"]') ?? undefined;
       if (!previous) return false;
-      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous, message.skillCommand) : renderAssistantMarkdown(message.content, previous);
+      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous, message.skillCommand, message.skillBodyPending) : renderAssistantMarkdown(message.content, previous);
       text.dataset.blockKey = 'text:0';
       reconcileContentBlock(node, previous, text, previous);
       return true;
@@ -707,7 +707,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         ? (updateToolCard(document, previous, block), previous.classList.remove('codemode-recorded-call'), applyToolDetailsLifecycle(previous, block), codemodeGroups.update(block, previous), previous)
         : safeText(block.type) === "thinking" && previous instanceof HTMLDetailsElement && typeof block.thinking === "string" && block.thinking.trim()
           ? (updateReasoningCard(previous, block.thinking, renderMarkdown, block.thinkingComplete === false), previous)
-          : renderBlock(block, safeText(message.key), index, safeText(message.role), previous, message.skillCommand);
+          : renderBlock(block, safeText(message.key), index, safeText(message.role), previous, message.skillCommand, message.skillBodyPending);
       if (previous && previous !== blockNode) {
         if (previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
         disposeAssistantPreviews(previous);

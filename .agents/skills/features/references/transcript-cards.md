@@ -83,9 +83,12 @@ Codex contributes read-only async question/answer disclosures through `Conversat
 
 ## Skill disclosures
 
-A locally accepted skill submission immediately inserts a literal invocation in
-the Transcript, at the end of the current conversation, without a pinned Command
-card or a new Send scroll/recency effect. Correlate by native input identity or
+A locally accepted skill submission immediately inserts its final, collapsed
+disclosure in the Transcript, without a pinned Command card or a new Send
+scroll/recency effect. Opening it while instructions are pending shows a spinner.
+The same summary and disclosure nodes stay mounted through handoff and body
+updates; settled absence shows “Skill instructions unavailable” instead of a
+spinner. Close/open state and summary focus are preserved. Correlate by native input identity or
 explicit native prompt handoff, not by command text, generic assistant output or
 enqueue acknowledgement. Reuse its user-turn key for the native body when
 available. Before handoff, show failures on that row; silently withdrawn intents
@@ -117,7 +120,8 @@ matching optional `<skill-context>` wrapper, and splits the final literal
 `\n\nARGUMENTS: ` suffix supplied by the runtime. Unknown
 formats fall back to ordinary Markdown, not guessed skill contents or file reads.
 The format is a presentation compatibility boundary, not a supported invocation
-API. Use the shared disclosure when an identifiable expansion is available; otherwise show the command and its arguments in the user turn without an empty disclosure or guessed body. [Copilot commands](copilot-commands.md) and [Claude SDK](claude-sdk.md#commands) own their native handoff and history mappings.
+API. Keep the shared disclosure when the expansion is unavailable; show the
+unavailable state instead of guessing its body. [Copilot commands](copilot-commands.md) and [Claude SDK](claude-sdk.md#commands) own their native handoff and history mappings.
 
 Unchanged source text reuses its mounted node before parsing, and unchanged
 presentation fields retain rendered Markdown. Disclosure state survives routine

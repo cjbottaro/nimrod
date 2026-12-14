@@ -141,7 +141,7 @@ row at its original transcript position. The recognized expanded prompt supplies
 Composer invocation is retained through echo on the same key. Before confirmation,
 failures and uncertain delivery surface on the optimistic invocation.
 A skill result that only returns report output can show a settled Command card. An unrecognized expansion shows the literal
-invocation without a disclosure; resumed expanded history uses the native
+invocation with instructions marked unavailable; resumed expanded history uses the native
 parser without connection-local spelling metadata. Non-skill agent prompts
 retain the ordinary command-card lifecycle. No prompt replay, skill-file scanning or persisted
 synthetic history is added.

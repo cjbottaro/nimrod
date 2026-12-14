@@ -92,6 +92,8 @@ identifies the canonical command, arguments and project/user scope. The bridge
 only reads that in-scope, bounded `SKILL.md`, never scans for alternative
 skills or executes/substitutes its content. A native expansion supersedes the
 fallback if it becomes available. Unreported provenance, unsupported sources,
-and saved turns without a correlated body keep only the literal invocation.
+and saved turns without a correlated body display the unavailable state. The
+live bridge settles instruction lookup separately from turn handoff and signals
+when its final lookup has no body.
 
 Code map: `src-tauri/src/claude.rs` validates native requests; `src/claude/client.ts` owns response correlation; `catalog.ts` owns project history/deletion; `session.ts` binds lifecycle and view ports; `controls.ts` and `interactions.ts` own commands, configuration, MCP and decisions. Fixtures: `test/claude-bridge.test.mjs`, `test/claude-transcript.test.ts`. [Verification](verification.md#claude-code-sdk) owns acceptance gaps.

@@ -38,7 +38,7 @@ export interface ConversationInteraction {
   composer(state: ConversationViewState): { hint: ComposerHints; stopLabel: string };
   /** Optional harness-owned user-content presentation (e.g. Pi skill disclosures). */
   userText?(document: Document, text: string, key: string, expanded: Map<string, boolean>,
-    markdown: (text: string) => HTMLElement, previous?: HTMLElement, skillCommand?: string): HTMLElement | undefined;
+    markdown: (text: string) => HTMLElement, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement | undefined;
 }
 export interface ConversationView {
   setActive(active: boolean): void; scrollToBottom(): void; dispose(): void;
@@ -136,6 +136,7 @@ export interface RenderMessage {
   role?: string;
   originLabel?: string;
   skillCommand?: string;
+  skillBodyPending?: boolean;
   parallelCluster?: ParallelToolCluster;
   content?: unknown | RenderBlock[];
   toolCallId?: string;

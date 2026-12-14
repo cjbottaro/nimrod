@@ -183,6 +183,29 @@ test('a live skill with no native transcript can disclose its CLI-identified loc
   });
 });
 
+test('a skill with no body reports that its instruction lookup is finished', { timeout: 8000 }, async (t) => {
+  const f = await fixture(t, false, `
+    export function query({ prompt }) {
+      const commands = [{name:'help',builtin:true}, {name:'review'}];
+      return {
+        initializationResult: async () => ({commands}),
+        supportedCommands: async () => commands,
+        async *[Symbol.asyncIterator]() {
+          for await (const input of prompt) {
+            yield {type:'assistant',session_id:id,user_message_uuid:input.uuid};
+            yield {type:'result',session_id:id,user_message_uuid:input.uuid,queued_turn_count:0,is_error:false};
+          }
+        },
+        close() {},
+      };
+    }
+  `);
+  assert.ok(!(await f.request('open', {mode:'temporary', sessionId})).error);
+  const started = await f.request('skill', {text:'/review 7147'});
+  const packets = [await f.read(), await f.read(), await f.read()];
+  assert.deepEqual(packets.find(packet => packet.kind === 'skill-expansion'), {kind:'skill-expansion', id:started.id});
+});
+
 test('all three native delivery modes retain image-only and captioned content', { timeout: 8000 }, async (t) => {
   const f = await fixture(
     t,
