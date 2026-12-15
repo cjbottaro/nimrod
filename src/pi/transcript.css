@@ -78,8 +78,11 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .tool-card, .custom-message-card, .tool-raw-inputs { border:0; padding:4px 0; background:transparent; position:relative; }
 :is(.tool-card, .custom-message-card, .tool-raw-inputs)[open]::after { content:""; position:absolute; left:3px; top:calc(1.5em + 8px); bottom:4px; width:1px; pointer-events:none; background:var(--vscode-editorIndentGuide-background1, color-mix(in srgb, var(--vscode-descriptionForeground) 35%, transparent)); }
 .tool-card .tool-raw-inputs > pre { margin-left:14px; }
-.custom-message-card .tool-card-title { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
-.custom-message-card > .tool-raw-inputs { margin-left:14px; }
+.custom-message-card .tool-card-title { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; font-weight:normal; }
+.custom-message-card > :is(.card-plugin-body, .tool-raw-inputs) { margin-inline-start:14px; }
+.custom-message-card > .card-plugin-body { overflow-wrap:anywhere; }
+.custom-message-card > .card-plugin-body > .tool-section,
+.custom-message-card > .card-plugin-body > .card-output-disclosure { margin-left:0; }
 .card-plugin-summary { display:contents; }
 .tool-card > summary.tool-image-summary {
   display:grid; grid-template-columns:7px minmax(0, 1fr); row-gap:6px;
