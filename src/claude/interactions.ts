@@ -108,6 +108,10 @@ export function permissions(host: HarnessSessionHost) {
         const answers: Record<string, string> = Object.create(null);
         let allow = !!prompts?.length;
         for (const q of prompts ?? []) {
+          // Native close restores focus in a queued event. Wait before presenting the next question.
+          const closing = host.ui.palette.whenCloseSettles();
+          if (closing) await closing;
+          if (!valid()) return;
           if (typeof q.question !== 'string' || !Array.isArray(q.options)) {
             allow = false;
             break;
@@ -122,16 +126,18 @@ export function permissions(host: HarnessSessionHost) {
                     choices: {
                       type: 'array',
                       title: q.header || 'Choices',
-                      items: { type: 'string', oneOf: q.options.map((o) => ({ const: o.label, title: o.label })) },
+                      items: { type: 'string', oneOf: q.options.map((o) => ({ const: o.label, title: o.label, description: o.description })) },
                     },
                     other: { type: 'string', title: 'Other answer (optional)' },
                   },
                 },
               },
               abort.signal,
+              true,
             );
             const choices = reply.content?.choices;
-            const values = [...(Array.isArray(choices) ? choices : []), reply.content?.other].filter(Boolean);
+            const values = [...(Array.isArray(choices) ? choices : []), reply.content?.other]
+              .filter((value): value is string => typeof value === 'string' && !!value.trim());
             if (reply.action !== 'accept' || !values.length) {
               allow = false;
               break;

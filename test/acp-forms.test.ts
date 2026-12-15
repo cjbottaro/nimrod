@@ -13,8 +13,8 @@ test('ACP form fields require explicit valid answers and preserve typed enum val
       },
     } });
     assert.throws(() => form.answers());
-    form.root.querySelector('select')!.selectedIndex = 2;
-    const input = form.root.querySelector('input')!;
+    form.root.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].checked = true;
+    const input = form.root.querySelector<HTMLInputElement>('input[type=number]')!;
     input.value = '1.5'; assert.throws(() => form.answers());
     input.value = '2'; assert.deepEqual(form.answers(), { level: 'large', count: 2 });
   } finally { dom.window.close(); }

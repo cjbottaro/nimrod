@@ -6,18 +6,18 @@ interface FormReply { action: 'accept' | 'decline' | 'cancel'; content?: FormRec
 
 const invalid = (): never => { throw new Error('Unsupported or invalid question schema'); };
 const string = (x: unknown) => typeof x === 'string' ? x : undefined;
-function options(items: FormRecord): { value: string; label: string }[] {
+function options(items: FormRecord): { value: string; label: string; detail?: string }[] {
   const values = items.enum ?? items.oneOf ?? items.anyOf;
   if (!Array.isArray(values) || !values.length || values.length > 256) return invalid();
   const choices = values.map((v, i) => typeof v === 'string' ? { value: v, label: Array.isArray(items.enumNames) ? string(items.enumNames[i]) ?? v : v }
-    : isRecord(v) && typeof v.const === 'string' ? { value: v.const, label: string(v.title) ?? v.const } : invalid());
+    : isRecord(v) && typeof v.const === 'string' ? { value: v.const, label: string(v.title) ?? v.const, detail: string(v.description) } : invalid());
   if (new Set(choices.map(c => c.value)).size !== choices.length) return invalid();
   return choices;
 }
 
 // The controls stay with the pending request across dismissal/navigation. Only
 // explicit Submit reads them for a wire response; no draft or history storage.
-export function formFields(doc: Document, params: FormRecord) {
+export function formFields(doc: Document, params: FormRecord, requireAnswer = false) {
   const schema = params.requestedSchema;
   if (!isRecord(schema) || schema.type !== 'object' || !isRecord(schema.properties)) return invalid();
   const known = (obj: FormRecord, keys: string[]) => Object.keys(obj).every(k => k === '_meta' || keys.includes(k));
@@ -29,39 +29,47 @@ export function formFields(doc: Document, params: FormRecord) {
   if (!entries.length || entries.length > 48) return invalid();
   const root = doc.createElement('section'); root.className = 'acp-form';
   const heading = doc.createElement('p'); heading.textContent = string(params.message) ?? ''; root.append(heading);
-  const guidance = doc.createElement('p'); guidance.textContent = 'Review your answers before submitting. Do not enter credentials.'; root.append(guidance);
+  heading.hidden = !heading.textContent;
+  const guidance = doc.createElement('p'); guidance.className = 'modal-description'; guidance.textContent = 'Do not enter credentials.'; root.append(guidance);
   const fields: (() => [string, unknown] | undefined)[] = [];
-  for (const [key, spec] of entries) {
+  for (const [index, [key, spec]] of entries.entries()) {
     if (!isRecord(spec) || !key || key.length > 256 ||
       !known(spec, ['type', 'title', 'description', 'default', 'enum', 'enumNames', 'oneOf', 'items',
         'minLength', 'maxLength', 'format', 'minimum', 'maximum', 'minItems', 'maxItems'])) return invalid();
-    const label = doc.createElement('label'), title = doc.createElement('strong');
     const needed = required.includes(key);
-    title.textContent = (string(spec.title) || key) + (needed ? ' (required)' : ''); label.append(title);
-    if (typeof spec.description === 'string') { const hint = doc.createElement('span'); hint.textContent = spec.description; label.append(hint); }
-    let control: HTMLSelectElement | HTMLInputElement, read: () => unknown;
-    if (spec.type === 'boolean' || spec.type === 'array' || spec.enum || spec.oneOf) {
+    const isChoice = spec.type === 'boolean' || spec.type === 'array' || !!(spec.enum || spec.oneOf);
+    const field = doc.createElement(isChoice ? 'fieldset' : 'label');
+    const title = doc.createElement(isChoice ? 'legend' : 'strong');
+    title.textContent = (string(spec.title) || key) + (needed ? ' (required)' : ''); field.append(title);
+    if (typeof spec.description === 'string') { const hint = doc.createElement('span'); hint.textContent = spec.description; field.append(hint); }
+    let control: HTMLInputElement, read: () => unknown;
+    if (isChoice) {
       const multi = spec.type === 'array';
       if (multi && (!isRecord(spec.items) || spec.items.type !== 'string')) return invalid();
-      const choices = spec.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
+      const choices: ReturnType<typeof options> = spec.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
         : multi || spec.type === 'string' ? options(multi ? spec.items as FormRecord : spec) : invalid();
-      const select = doc.createElement('select'); control = select; select.multiple = multi;
-      if (!multi) { const empty = doc.createElement('option'); empty.value = ''; empty.textContent = 'Not answered'; select.append(empty); }
-      choices.forEach(({ value, label }, i) => {
-        const option = doc.createElement('option'); option.value = String(i); option.textContent = label;
-        option.selected = multi ? Array.isArray(spec.default) && spec.default.includes(value) : spec.default !== undefined && String(spec.default) === value;
-        select.append(option);
-      });
+      function choice(label: string, checked: boolean, detail?: string) {
+        const row = doc.createElement('label'); row.className = 'acp-form-choice';
+        const input = doc.createElement('input'); input.type = multi ? 'checkbox' : 'radio';
+        input.name = `elicitation-choice-${index}`; input.checked = checked;
+        const text = doc.createElement('div'); text.textContent = label;
+        if (detail) { const description = doc.createElement('small'); description.textContent = detail; text.append(description); }
+        row.append(input, text); field.append(row);
+        input.addEventListener('change', () => control.setCustomValidity(''));
+        return input;
+      }
+      const controls = choices.map(({ value, label, detail }) => choice(label,
+        multi ? Array.isArray(spec.default) && spec.default.includes(value) : spec.default !== undefined && String(spec.default) === value, detail));
+      control = controls[0];
+      if (!multi && !needed) choice('Not answered', !controls.some(input => input.checked));
       read = () => {
+        const selected = choices.filter((_, i) => controls[i].checked).map(choice => choice.value);
         if (multi) {
-          const selected = [...select.selectedOptions].map(o => choices[Number(o.value)].value);
           if (!needed && !selected.length) return undefined;
           if (selected.length < Number(spec.minItems ?? 0) || selected.length > Number(spec.maxItems ?? Infinity)) throw new Error('Check the number of selected choices.');
           return selected.length || needed ? selected : undefined;
         }
-        if (!select.value) return undefined;
-        const value = choices[Number(select.value)].value;
-        return spec.type === 'boolean' ? value === 'true' : value;
+        return selected.length && spec.type === 'boolean' ? selected[0] === 'true' : selected[0];
       };
     } else {
       const input = doc.createElement('input'); control = input;
@@ -87,12 +95,10 @@ export function formFields(doc: Document, params: FormRecord) {
         };
       } else return invalid();
       if (typeof spec.default === 'string' || typeof spec.default === 'number') input.value = String(spec.default);
+      input.required = needed;
+      field.append(input);
     }
-    control.required = needed;
     control.addEventListener('input', () => control.setCustomValidity(''));
-    control.addEventListener('keydown', e => { const event = e as KeyboardEvent;
-      if (event.key !== 'Escape') { event.stopPropagation(); if (event.key === 'Enter' && control.tagName === 'INPUT') event.preventDefault(); }
-    });
     fields.push(() => {
       control.setCustomValidity('');
       try {
@@ -102,16 +108,27 @@ export function formFields(doc: Document, params: FormRecord) {
       } catch (error) { control.setCustomValidity((error as Error).message); control.reportValidity(); }
       throw new Error('Incomplete answer');
     });
-    label.append(control); root.append(label);
+    root.append(field);
   }
-  return { root, answers: () => Object.fromEntries(fields.flatMap(field => { const entry = field(); return entry ? [entry] : []; })) };
+  const feedback = doc.createElement('p'); feedback.setAttribute('role', 'status'); root.append(feedback);
+  root.addEventListener('input', () => { feedback.textContent = ''; });
+  return { root, answers: () => {
+    const answers = fields.flatMap(field => { const entry = field(); return entry ? [entry] : []; });
+    if (requireAnswer && !answers.some(([, value]) => typeof value === 'string' ? value.trim() : value !== undefined)) {
+      feedback.textContent = 'Choose an option or enter your own answer.';
+      root.querySelector('input')?.focus();
+      throw new Error('Incomplete answer');
+    }
+    return Object.fromEntries(answers);
+  } };
 }
 
 export function elicitationForms(host: HarnessSessionHost, label: string) {
   const { ui, effects } = host;
   const picker = new PermissionPicker<FormReply['action']>({
     canPresent: ui.canPresent, changed: effects.input,
-    start: dismiss => ui.palette.startRetainedSelection(`${label} question`, dismiss),
+    start: dismiss => ui.palette.startRetainedSelection(`${label} question`, dismiss, 'form'),
+    last: 'Last question',
     banner(count, review) {
       if (!count) { effects.resolve('elicitation-questions'); return; }
       effects.notice({ id: 'elicitation-questions', operation: `${label} questions`, presentation: 'pending-action', severity: 'info', dismissible: false,
@@ -119,17 +136,17 @@ export function elicitationForms(host: HarnessSessionHost, label: string) {
         actions: [{ label: 'Answer question', enabled: ui.canPresent, run: review }] });
     },
   });
-  const request = async (params: FormRecord, signal: AbortSignal): Promise<FormReply> => {
+  const request = async (params: FormRecord, signal: AbortSignal, requireAnswer = false): Promise<FormReply> => {
     if (signal.aborted) return { action: 'cancel' };
     let form: ReturnType<typeof formFields>;
-    try { form = formFields(ui.document, params); } catch {
+    try { form = formFields(ui.document, params, requireAnswer); } catch {
       effects.notice({ id: 'elicitation-format', operation: `${label} question`, message: 'This question format is unsupported. No answer was supplied.' });
       return { action: 'decline' };
     }
     let content: Record<string, unknown> | undefined;
     const result = picker.request(form.root, [
-      { id: 'submit', label: 'Submit answers', value: 'accept', validate() { try { content = form.answers(); return true; } catch { return false; } } },
       { id: 'decline', label: 'Decline question', value: 'decline' }, { id: 'cancel', label: 'Cancel question', value: 'cancel' },
+      { id: 'submit', label: 'Submit answers', value: 'accept', validate() { try { content = form.answers(); return true; } catch { return false; } } },
     ], signal);
     if (host.ownership.token) effects.attention('input', host.ownership.token, label, undefined, signal);
     const action = await result;

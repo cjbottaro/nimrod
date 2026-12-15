@@ -5,6 +5,10 @@ import { JSDOM } from 'jsdom';
 import { installCommandPalette, type PalettePage, type PaletteOptions } from '../src/command-palette';
 import { vscodeMruRanking, type CommandRanking } from '../src/command-ranking';
 import { stubDialogs } from './dialog-fixture';
+import { acpForms } from '../src/acp/forms';
+import { permissions as claudeDecisions } from '../src/claude/interactions';
+import type { ClaudeClient } from '../src/claude/client';
+import type { HarnessSessionHost } from '../src/harness-host';
 import { mountProjectBarFixture } from './project-bar-fixture';
 import { sessionIndicator, sessionTime, type SidebarState } from '../src/session-sidebar';
 
@@ -44,6 +48,94 @@ function fixture(load: () => Promise<PalettePage> = async () => ({ items: [] }),
   };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+function questionFixture() {
+  const f = fixture();
+  const banners = new Map<string, () => void>();
+  let inputCount = 0;
+  const host = {
+    id: 'test', ownership: { token: 'test' }, lifetime: { current: () => true, closing: () => false },
+    ui: { document: f.win.document, palette: f.palette, canPresent: () => true, dialogs: { cancel() {}, async input() { return 'custom answer'; } } },
+    effects: {
+      input: (delta: number) => { inputCount += delta; }, attention() {},
+      notice: ({ id, actions }: { id: string; actions?: { run: () => void }[] }) => { if (actions?.length) banners.set(id, actions[0].run); },
+      resolve: (id: string) => banners.delete(id),
+    },
+  } as unknown as HarnessSessionHost;
+  const button = (label: string) => [...f.dialog.querySelectorAll('button')].find(button => button.textContent === label)!;
+  return { ...f, host, banners, button, waiting: () => inputCount };
+}
+
+test('ACP questions show answers immediately, retain edits on Escape, and submit native values', async () => {
+  const f = questionFixture();
+  const forms = acpForms(f.host, 'Antigravity');
+  try {
+    const reply = forms.request({ message: 'The agent has a question.', requestedSchema: {
+      type: 'object', required: ['commit'], properties: {
+        commit: { type: 'string', title: 'What should we commit?', oneOf: [{ const: 'this', title: 'Today’s work' }, { const: 'all', title: 'Everything' }] },
+        other: { type: 'string', title: 'Other' },
+      },
+    } }, new AbortController().signal);
+    const [first, second] = f.dialog.querySelectorAll<HTMLInputElement>('.acp-form input[type=radio]');
+    assert.equal(f.input.parentElement!.hidden, true);
+    assert.equal((f.list() as HTMLElement).hidden, true);
+    assert.equal(f.win.document.activeElement, first);
+    assert.match(f.dialog.textContent!, /Today’s work.*Everything/s);
+    f.button('Submit answers').click(); assert.equal(f.waiting(), 1, 'required field prevents submission');
+    second.click();
+    const other = f.dialog.querySelector<HTMLInputElement>('.acp-form input[type=text]')!;
+    other.value = 'Separate older work';
+    const stale = f.button('Submit answers');
+    other.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(f.dialog.open, false); assert.equal(f.win.document.activeElement, f.opener);
+    stale.click(); assert.equal(f.waiting(), 1);
+    f.banners.get('elicitation-questions')!();
+    assert.equal(second.checked, true); assert.equal(other.value, 'Separate older work');
+    stale.click(); assert.equal(f.waiting(), 1, 'old footer cannot answer reopened request');
+    f.button('Submit answers').click();
+    assert.deepEqual(await reply, { action: 'accept', content: { commit: 'all', other: 'Separate older work' } });
+    assert.equal(f.banners.size, 0); assert.equal(f.waiting(), 0);
+    await tick();
+    f.palette.open(); assert.equal(f.input.parentElement!.hidden, false); assert.equal((f.list() as HTMLElement).hidden, false);
+  } finally { forms.dispose(); f.dispose(); }
+});
+
+test('Claude AskUserQuestion batches preserve the single-choice picker and submit multi-select plus custom text', async () => {
+  const f = questionFixture();
+  const decisions = claudeDecisions(f.host);
+  f.dialog.close = () => {
+    f.dialog.removeAttribute('open');
+    setTimeout(() => f.dialog.dispatchEvent(new f.win.Event('close')), 0);
+  };
+  const replies: unknown[] = [];
+  const client = { token: 'test', request: async (method: string, value: unknown) => { assert.equal(method, 'decision'); replies.push(value); } } as unknown as ClaudeClient;
+  try {
+    const answer = decisions.request(client, { kind: 'permission', decision: 'batch', name: 'AskUserQuestion', input: { questions: [
+      { question: 'Where?', options: [{ label: 'Here', description: 'Current project' }] },
+      { question: 'Which?', header: 'Features', multiSelect: true, options: [{ label: 'One', description: 'First feature' }, { label: 'Two' }] },
+    ] } });
+    assert.match(f.list().textContent!, /Here/);
+    [...f.list().querySelectorAll<HTMLElement>('[role=option]')].find(row => row.textContent?.includes('Enter your own answer'))!.click();
+    await tick(); await tick();
+    assert.match(f.dialog.querySelector('.acp-form')!.textContent!, /First feature/);
+    f.button('Submit answers').click(); assert.equal(f.waiting(), 1); assert.deepEqual(replies, []);
+    f.dialog.querySelector<HTMLInputElement>('.acp-form input[type=checkbox]')!.click();
+    f.dialog.querySelector<HTMLInputElement>('.acp-form input[type=text]')!.value = 'Three';
+    f.button('Submit answers').click();
+    await answer;
+    assert.deepEqual(JSON.parse(JSON.stringify(replies)), [{ decision: 'batch', allow: true, answers: { 'Where?': 'custom answer', 'Which?': 'One, Three' } }]);
+    assert.equal(f.banners.size, 0); assert.equal(f.waiting(), 0);
+    await tick();
+    const mcp = decisions.request(client, { kind: 'elicitation', decision: 'mcp', request: { serverName: 'Fixture', message: 'Value?', requestedSchema: {
+      type: 'object', properties: { value: { type: 'string' } },
+    } } });
+    const old = f.button('Submit answers');
+    decisions.retire('mcp'); old.click(); await mcp;
+    assert.equal(replies.length, 1, 'retired elicitation does not send a stale decision');
+    assert.equal(f.waiting(), 0);
+  } finally { decisions.dispose(); f.dispose(); }
+});
 
 test('harness choice pages share selection mechanics without application Back/Retry or command ranking', async () => {
   const f = fixture();
