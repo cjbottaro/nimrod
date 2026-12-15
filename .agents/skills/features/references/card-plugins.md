@@ -269,20 +269,13 @@ Personal source plugins can select exact custom-message types through the [publi
 
 `CardPluginCatalog.selectCustomMessage` selects independently of tool names, kinds and overrides, with the same current-personal-trust checks and managed DOM controller. `src/custom-message-card.ts` owns the native disclosure, separate raw recovery and failure fallback. The conversation view retains and updates the controller on a stable row, and disposes it on replacement, removal or teardown. No match keeps the normal generic rendering. No extension-specific schema or behavior lives in core; the optional renderer is `plugins/pi-subagents.ts`. `test/conversation-view.test.ts` covers catalog loading, harness/type boundaries, live and saved projection, retained disclosure and raw recovery with a minimized synthetic fixture.
 
-## Custom-message cards
-
-Personal source plugins can select exact custom-message types through the [public API](../../../../docs/card-plugin-api.md#custom-message-cards). Pi's live and `get_messages` paths share `src/pi/reducer.ts` projection: preserve immutable source/type/content/details; exclude explicitly non-display messages and do not project private session entries. Copilot, Claude Code, Codex and Antigravity do not emit this Pi extension message via their adapters; their existing native transcript records and tool matching are unchanged.
-
-`CardPluginCatalog.selectCustomMessage` selects independently of tool names, kinds and overrides, with the same current-personal-trust checks and managed DOM controller. `src/custom-message-card.ts` owns the native disclosure, separate raw recovery and failure fallback. The conversation view retains and updates the controller on a stable row, and disposes it on replacement, removal or teardown. No match keeps the normal generic rendering. No extension-specific schema or behavior lives in core; the optional renderer is `plugins/pi-subagents.ts`. `test/conversation-view.test.ts` covers catalog loading, harness/type boundaries, live and saved projection, retained disclosure and raw recovery with a minimized synthetic fixture.
-
-
 ## Tool payload discovery
 
 Use [transcript debug logs](transcript-logs.md) for native tool-payload discovery and offline card fixtures. Logging is independent of plugin matching and card execution.
 
 ## Material constraints
 
-- Pi tool results are flattened to text; structured/non-text result metadata is not currently preserved. The requested-edit proof uses actual structured input substitutions and must not claim an applied-file diff. Rich custom Pi content remains separate transport/history work.
+- Pi tool results are flattened to text; structured/non-text result metadata is not currently preserved. The requested-edit proof uses actual structured input substitutions and must not claim an applied-file diff. Visible Pi custom messages are a separate transcript surface, not tool-result metadata.
 - Default output/caps/Raw inputs and connected indicators must remain stable through extraction. Existing CSS has direct-child assumptions: wrapper changes require offline browser geometry tests.
 - Arbitrary plugin event/async exceptions require managed callbacks and disposal guards; no synchronous controller can catch arbitrary outside callbacks or halt infinite loops. Document these trust boundaries.
 - Continuous hot reload, plugin install/selection UI, external reasoning/parallel matching, executable sandboxing, app-wide extensions, stylesheet/resource loading and agent-execution actions remain follow-ons. Slot-local styles are allowed by convention, not confined.

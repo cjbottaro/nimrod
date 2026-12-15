@@ -143,6 +143,8 @@ export interface RenderMessage {
   toolCallId?: string;
   toolName?: string;
   toolSource?: CardSource;
+  customMessage?: import('./card-plugin-api').CustomMessageCardData;
+  streaming?: boolean;
   toolTitle?: string;
   toolGroup?: import('./conversation-model').ToolGroup;
   toolKind?: string;
