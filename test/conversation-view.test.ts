@@ -125,11 +125,11 @@ test('optional Pi notification cards match live and saved messages with one reta
     const card = doc.querySelector<HTMLDetailsElement>('.custom-message-card')!;
     assert.equal(card.open, false);
     const summary = card.querySelector('summary')!;
-    assert.equal(summary.querySelector('.tool-card-title')?.textContent, 'Trace serialization');
-    assert.equal(summary.querySelector('.tool-card-preview')?.textContent, 'Subagent · 1m 45s · 73 tool uses');
+    assert.equal(summary.querySelector('.tool-card-title')?.textContent, 'Trace serialization · Subagent · 1m 45s · 73 tool uses');
+    assert.equal(summary.querySelector('.tool-card-preview'), null);
     const indicator = summary.querySelector('.tool-card-summary > .tool-card-succeeded');
     assert.ok(indicator);
-    assert.equal(summary.getAttribute('aria-label'), 'Trace serialization · Completed · Subagent · 1m 45s · 73 tool uses');
+    assert.equal(summary.getAttribute('aria-label'), 'Trace serialization · Subagent · 1m 45s · 73 tool uses · Completed');
     assert.equal(card.classList.contains('tool-card'), false);
     assert.doesNotMatch(card.textContent!, /opaque-id|Result preview/);
     card.open = true;

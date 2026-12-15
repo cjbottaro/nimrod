@@ -57,8 +57,9 @@ const plugin: CustomMessageCardPlugin = {
         const primary = outcome(details);
         const status = others.some(item => outcome(item).label !== primary.label)
           ? { kind: 'neutral' as const, label: 'Mixed outcomes' } : primary;
-        const preview = ['Subagent', stats(details), others.length && `+${others.length} more`].filter(Boolean).join(' · ');
-        context.renderPresentation({ title: text(details.description) || 'Task', preview, status, sections: [] });
+        // Keep all separators in the same inline run, outside the shell's slot gaps.
+        const title = [text(details.description) || 'Task', 'Subagent', stats(details), others.length && `+${others.length} more`].filter(Boolean).join(' · ');
+        context.renderPresentation({ title, status, sections: [] });
         const result = [details, ...others].map(item => ({
           heading: item === details ? '' : [text(item.description), label(item), stats(item)].filter(Boolean).join(' · '),
           body: [text(item.error), text(item.resultPreview)].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join('\n\n'),
