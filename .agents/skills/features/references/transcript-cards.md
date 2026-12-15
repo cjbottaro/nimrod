@@ -39,9 +39,9 @@ Live updates retain previews by link occurrence in the affected block; hidden la
 
 ## Assistant audio links
 
-Ordinary Markdown links to MP3 or WAV in assistant replies get a Play button alongside the original link, across all harnesses. The shared assistant renderer marks and retains controls by link occurrence, just like image links; raw HTML, prose paths and links in tool or user Markdown do not mount players. Antigravity's session-artifact exception is image-specific.
+Ordinary Markdown links to MP3 or WAV in assistant replies get a fixed-size round Play/Pause icon button alongside the original link, across all harnesses. The shared assistant renderer marks and retains controls by link occurrence, just like image links; raw HTML, prose paths and links in tool or user Markdown do not mount players. Antigravity's session-artifact exception is image-specific.
 
-`src/transcript-audio.ts` loads on explicit activation only. It displays pending feedback immediately, uses a bundled webview audio element with a temporary Blob URL, and offers a second Play action when the webview requires fresh user activation after loading. Pause retains position; the next clip, session switch, or removal/reset/disposal releases the source and invalidates pending publication. Playback failures use the owning session's notice channel, without altering transcript content. Player state and bytes are never persisted.
+`src/transcript-audio.ts` loads on explicit activation only. It shows a cancelable loading indicator immediately, uses a bundled webview audio element with a temporary Blob URL, and offers a second Play action when the webview requires fresh user activation after loading. Pause retains position; the next clip, session switch, or removal/reset/disposal releases the source and invalidates pending publication. Playback failures use the owning session's notice channel, without altering transcript content. Player state and bytes are never persisted.
 
 The native audio command shares the project media resolver, byte limit (32 MiB), and bounded public fetch with transcript images. It validates RIFF/WAVE or MP3 signatures independently of remote Content-Type; decoding remains webview-owned. CSP only permits Blob URLs as media sources. The original link is always available, including for files outside the eligible scope.
 

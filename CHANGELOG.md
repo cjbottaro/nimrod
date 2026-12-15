@@ -18,7 +18,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Play or pause linked MP3 and WAV files directly in assistant replies. Nimrod loads the audio only when you click Play.
+- Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
 
 - The Status area shows remaining usage to the right of session usage for Codex, Antigravity, Claude Code, and Copilot. Antigravity refreshes after completed turns; Claude Code updates when it reports measured rate-limit usage. Hover for quota details.
 

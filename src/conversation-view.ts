@@ -102,7 +102,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const pendingMediaLayout = new Map<HTMLElement, () => void>();
   type LinkControl = { node: HTMLElement; dispose(): void };
   const assistantPreviews = new WeakMap<HTMLElement, Map<string, LinkControl>>();
-  const audio = createTranscriptAudio(document, listenMediaControl, mutateMediaLayout, name => {
+  const audio = createTranscriptAudio(document, listenMediaControl, name => {
     host.reportNotice?.({ id: `audio:${++errorNoticeSequence}`, operation: 'Play audio',
       message: `Could not play “${name}”. Check the original link or try opening it outside Nimrod.` });
   });

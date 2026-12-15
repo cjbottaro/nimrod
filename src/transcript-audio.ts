@@ -1,12 +1,18 @@
 import { invoke } from '@tauri-apps/api/core';
 
+const playbackIcons = {
+  Play: 'M6 3.5v13l10-6.5z',
+  Pause: 'M5 4h3.5v12H5z M11.5 4H15v12h-3.5z',
+  'Cancel loading': 'M10 2a8 8 0 1 1-8 8h2a6 6 0 1 0 6-6z',
+} as const;
+
 interface AudioControl {
   node: HTMLButtonElement;
   dispose(): void;
 }
 
 export function createTranscriptAudio(document: Document, listen: (button: HTMLButtonElement, click: (event: Event) => void) => () => void,
-  mutate: (node: HTMLElement, change: () => void) => void, reportError: (name: string) => void,
+  reportError: (name: string) => void,
 ) {
   // At most one clip's bytes and playback state are retained per conversation.
   let current: (() => void) | undefined;
@@ -15,20 +21,24 @@ export function createTranscriptAudio(document: Document, listen: (button: HTMLB
     create(href: string, remote: boolean, name: string): AudioControl {
       const node = document.createElement('button');
       node.type = 'button';
-      node.className = 'audio-link-playback';
+      node.className = 'utility-button audio-link-playback';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 20 20');
+      svg.setAttribute('aria-hidden', 'true');
+      const icon = document.createElementNS(svg.namespaceURI, 'path');
+      svg.append(icon);
+      node.append(svg);
       let audio: HTMLAudioElement | undefined;
       let url: string | undefined;
       let revision = 0;
       let loading = false;
-      const label = (text: string) => {
-        const change = () => {
-          node.textContent = text;
-          node.setAttribute('aria-label', `${text}: ${name}`);
-        };
-        if (node.isConnected) mutate(node, change); else change();
+      const label = (text: keyof typeof playbackIcons | 'Play loaded audio') => {
+        icon.setAttribute('d', playbackIcons[text === 'Play loaded audio' ? 'Play' : text]);
+        node.toggleAttribute('data-loading', text === 'Cancel loading');
+        node.setAttribute('aria-label', `${text}: ${name}`);
+        node.title = text === 'Play' && remote ? 'Play (loads audio from its original host)' : text;
       };
       label('Play');
-      if (remote) node.title = 'Load audio from its original host';
       const stop = () => {
         revision++;
         loading = false;

@@ -399,11 +399,18 @@ test('assistant audio links load on Play, retain controls during streaming, and 
     const button = buttons[0];
     assert.equal(button.previousElementSibling?.getAttribute('href'), href);
     assert.equal(calls.length, 0);
+    const icon = button.querySelector('svg[aria-hidden=true] path')!;
+    const play = icon.getAttribute('d');
+    assert.ok(play);
+    assert.equal(button.textContent, '', 'the button shows an icon, not its accessible label');
     button.click();
-    assert.equal(button.textContent, 'Cancel loading');
+    assert.equal(button.getAttribute('aria-label'), 'Cancel loading: Listen');
+    assert.ok(button.hasAttribute('data-loading'));
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(calls, [{ command: 'read_transcript_audio', href, remote: true }]);
-    assert.equal(button.textContent, 'Pause');
+    assert.equal(button.getAttribute('aria-label'), 'Pause: Listen');
+    assert.notEqual(icon.getAttribute('d'), play);
+    assert.ok(!button.hasAttribute('data-loading'));
     button.click();
     assert.equal(playing, false);
     button.click();
@@ -415,7 +422,8 @@ test('assistant audio links load on Play, retain controls during streaming, and 
     f.view.setActive(false);
     assert.equal(playing, false);
     assert.deepEqual(revoked, ['blob:fixture']);
-    assert.equal(button.textContent, 'Play');
+    assert.equal(button.getAttribute('aria-label'), 'Play: Listen');
+    assert.equal(icon.getAttribute('d'), play);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 

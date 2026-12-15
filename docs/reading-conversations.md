@@ -116,7 +116,7 @@ Remote links to supported image filenames offer **Preview**. Nimrod contacts the
 
 ### Audio links
 
-Assistant replies show **Play** next to MP3 and WAV links. Nimrod leaves the original link in place and loads the file only when you click **Play**. Playback supports files inside the project directory and direct public HTTP(S) links (no redirects), up to 32 MiB. Codec support depends on your platform’s webview. If it asks you to **Play loaded audio**, click again to start playback.
+Assistant replies show a round **Play** button (▶) next to MP3 and WAV links. Nimrod leaves the original link in place and loads the file only when you click **Play**. Playback supports files inside the project directory and direct public HTTP(S) links (no redirects), up to 32 MiB. Codec support depends on your platform’s webview. If it asks you to **Play loaded audio**, click again to start playback.
 
 **Pause** keeps your place in the clip. Starting a different clip or switching sessions stops playback.
 
