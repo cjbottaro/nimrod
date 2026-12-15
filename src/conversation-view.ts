@@ -75,9 +75,12 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const mainActivity = required("main-activity");
   const subagentActivity = required("subagent-activity");
   const sessionMetrics = required("session-metrics");
-  const quotaActivity = activityRow("Account quota", "");
+  const usageRow = element("div", "status-usage-row");
+  usageRow.hidden = true;
+  const quotaActivity = element("div", "status-quota");
   quotaActivity.hidden = true;
-  sessionMetrics.after(quotaActivity);
+  sessionMetrics.before(usageRow);
+  usageRow.append(sessionMetrics, quotaActivity);
   const extensionActivity = required("extension-activity");
   const queueActivity = required("queue-activity");
   const submissionNotice = required("submission-notice");
@@ -856,9 +859,10 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (!before || previousStatus?.quota !== status?.quota) {
       quotaActivity.hidden = !status?.quota;
-      quotaActivity.lastElementChild!.textContent = status?.quota?.text ?? "";
+      quotaActivity.textContent = status?.quota ? `Quota: ${status.quota.text}` : "";
       quotaActivity.title = status?.quota?.title ?? "";
     }
+    usageRow.hidden = sessionMetrics.hidden && quotaActivity.hidden;
     if (!before || previousStatus?.information !== status?.information || previousStatus?.capabilities !== capabilities) {
       extensionActivity.replaceChildren();
       for (const row of capabilities?.information ? status?.information || [] : []) extensionActivity.append(activityRow(row.label, row.text));

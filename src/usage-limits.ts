@@ -12,10 +12,11 @@ export function formatQuota(windows: readonly QuotaWindow[]): StatusAreaSnapshot
     if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || used > 100) return [];
     const name = label.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 64);
     if (!name) return [];
-    const text = `${name} ${Math.floor(100 - used)}% left`;
+    const text = `${name} ${Math.floor(100 - used)}%`;
     const date = reset === undefined ? undefined : new Date(reset);
-    return [{ text, detail: date && Number.isFinite(date.getTime()) ? `${text} (resets ${date.toLocaleString()})` : text }];
+    const detail = date && Number.isFinite(date.getTime()) ? `${text} left (resets ${date.toLocaleString()})` : `${text} left`;
+    return [{ text, detail }];
   });
   if (!values.length) return undefined;
-  return { text: values.map(v => v.text).join(' · '), title: 'Last reported account quota: ' + values.map(v => v.detail).join('; ') };
+  return { text: values.map(v => v.text).join(' · ') + ' left', title: 'Last reported account quota: ' + values.map(v => v.detail).join('; ') };
 }

@@ -146,7 +146,7 @@ export function controls(
           const scope = isRecord(row.scope) ? row.scope : undefined;
           const scoped = scope?.model ?? scope?.surface;
           const name = isRecord(scoped) && typeof scoped.display_name === 'string' ? scoped.display_name : undefined;
-          const label = row.kind === 'session' ? 'Session window' : row.group === 'weekly' ? 'Weekly' : row.kind.replaceAll('_', ' ');
+          const label = row.kind === 'session' ? '5h' : row.group === 'weekly' ? '7d' : row.kind.replaceAll('_', ' ');
           return [{ label: name ? `${label} (${name})` : label, used: row.percent, reset: typeof row.resets_at === 'string' ? Date.parse(row.resets_at) : undefined }];
         }) : []);
         queue.output(

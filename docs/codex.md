@@ -109,7 +109,7 @@ Type `/` for the commands supported by the connected Codex integration:
 - `/rename` asks for a session name; `/rename <name>` renames the connected thread.
 - `/compact` asks Codex to compact the conversation. It may use the model; the card waits for native compaction completion, not just request acknowledgement. There is no optional focus argument. The composer locks while it runs, and Stop targets the identified compaction turn.
 - Use [**MCP servers…**](mcp.md) to inspect Codex’s MCP servers, tools, resources and authentication state. `/mcp` is not a composer command.
-- `/status` reports thread/model details and last reported token usage, not a complete configuration dump. The Status area separately shows account quota windows when the app-server reports them; hover for reset times.
+- `/status` reports thread/model details and last reported token usage, not a complete configuration dump. The Status area shows account quota to the right of session usage when the app-server reports it; hover for reset times.
 - `/pwd` (also `/cwd`) shows the verified thread working directory; it never changes the project.
 - `/ps` lists the thread's background terminals without stopping them or scanning OS processes.
 - `/skills` and `/hooks` show read-only catalogs and reported diagnostics. Skill invocation/toggles and hook editing/trust changes are not implemented.

@@ -9,6 +9,6 @@ test('quota preserves empty and exhausted windows and omits unavailable measurem
     { label: '7d', used: 100, reset: 2_000_000_000_000 },
     { label: 'Unknown', used: '0' },
   ]);
-  assert.equal(quota?.text, '5h 100% left · 7d 0% left');
+  assert.equal(quota?.text, '5h 100% · 7d 0% left');
   assert.match(quota?.title ?? '', /7d 0% left \(resets /);
 });
