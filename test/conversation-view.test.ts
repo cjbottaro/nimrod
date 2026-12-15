@@ -371,6 +371,54 @@ test('image links in a Pi reply preserve list items and defer remote reads until
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
+test('assistant audio links load on Play, retain controls during streaming, and stop on session switch', async () => {
+  const f = fixture();
+  const calls: unknown[] = [];
+  const revoked: string[] = [];
+  let playing = false;
+  const href = 'https://example.test/clip%2EWAV?download=1';
+  try {
+    Object.assign(f.win, { __TAURI_INTERNALS__: { async invoke(command: string, args: object) {
+      calls.push({ command, ...args });
+      return new Uint8Array([0, 1]).buffer;
+    } } });
+    Object.assign(f.win.URL, {
+      createObjectURL(blob: Blob) { assert.equal(blob.type, 'audio/wav'); return 'blob:fixture'; },
+      revokeObjectURL(url: string) { revoked.push(url); },
+    });
+    const proto = f.win.HTMLMediaElement.prototype;
+    Object.defineProperty(proto, 'paused', { get: () => !playing });
+    proto.play = async function () { playing = true; };
+    proto.pause = function () { playing = false; };
+    proto.load = function () {};
+    const assistant = { key: 'assistant', role: 'assistant', content: `[Listen](${href})` };
+    const user = { ...assistant, key: 'user', role: 'user' };
+    f.snapshot({ messages: [user, { ...assistant, content: `${assistant.content}\n\n<a href="raw.mp3">Raw</a>` }] });
+    const buttons = f.win.document.querySelectorAll<HTMLButtonElement>('.audio-link-playback');
+    assert.equal(buttons.length, 1, 'only Markdown links in assistant replies receive playback');
+    const button = buttons[0];
+    assert.equal(button.previousElementSibling?.getAttribute('href'), href);
+    assert.equal(calls.length, 0);
+    button.click();
+    assert.equal(button.textContent, 'Cancel loading');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [{ command: 'read_transcript_audio', href, remote: true }]);
+    assert.equal(button.textContent, 'Pause');
+    button.click();
+    assert.equal(playing, false);
+    button.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1, 'resuming reuses the loaded clip');
+    f.snapshot({ messages: [user, { ...assistant, content: `${assistant.content} New text.` }] });
+    assert.equal(f.win.document.querySelector('.audio-link-playback'), button);
+    assert.equal(playing, true);
+    f.view.setActive(false);
+    assert.equal(playing, false);
+    assert.deepEqual(revoked, ['blob:fixture']);
+    assert.equal(button.textContent, 'Play');
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
 test('Antigravity assistant artifact links retain a preview across streaming text changes', async () => {
   const id = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
   const path = `file:///home/fixture/.gemini/antigravity-cli/brain/${id}/art%20concept.jpg`;

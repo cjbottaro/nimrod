@@ -103,7 +103,8 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .image-link-standalone:has(> button:not([hidden])) { display:block; }
 .markdown a:not(:focus):has(+ .image-link-standalone > button:not([hidden])) { display:none; }
 .image-link-only-list:has(a:not(:focus) + .image-link-standalone > button:not([hidden])) { list-style:none; padding-inline-start:0; }
-.image-link-remote { vertical-align:baseline; padding:0 4px; font-size:0.75em; }
+.image-link-remote, .audio-link-playback { vertical-align:baseline; padding:0 4px; font-size:0.75em; }
+.audio-link-playback { margin-inline-start:0.35em; }
 .tool-image-dialog > img { display:block; width:100%; height:100%; object-fit:contain; }
 .tool-image-dialog > [hidden] { display:none; }
 .tool-image-dialog > form { position:absolute; inset:8px 8px auto auto; margin:0; }

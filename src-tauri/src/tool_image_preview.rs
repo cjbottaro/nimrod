@@ -1,4 +1,4 @@
-//! Bounded raster reads for tool cards and transcript links; no asset protocol access.
+//! Bounded media reads for tool cards and transcript links; no asset protocol access.
 use std::{
     fs::OpenOptions,
     io::{Read, Seek, SeekFrom},
@@ -64,20 +64,45 @@ pub async fn read_transcript_image_preview(
     href: String,
     remote: bool,
 ) -> Result<tauri::ipc::Response, &'static str> {
-    const UNAVAILABLE: &str = "Image preview unavailable";
+    read_transcript_media(
+        window, workspaces, href, remote, raster_tag, "Image preview unavailable",
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn read_transcript_audio(
+    window: tauri::Window,
+    workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
+    href: String,
+    remote: bool,
+) -> Result<tauri::ipc::Response, &'static str> {
+    read_transcript_media(window, workspaces, href, remote, audio_tag, "Audio unavailable").await
+}
+
+type MediaTag = fn(&[u8]) -> Option<u8>;
+
+async fn read_transcript_media(
+    window: tauri::Window,
+    workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
+    href: String,
+    remote: bool,
+    media_tag: MediaTag,
+    unavailable: &'static str,
+) -> Result<tauri::ipc::Response, &'static str> {
     let cwd = workspaces
         .directories
         .lock()
         .unwrap()
         .get(window.label())
         .cloned()
-        .ok_or(UNAVAILABLE)?;
-    let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| UNAVAILABLE)? {
+        .ok_or(unavailable)?;
+    let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| unavailable)? {
         crate::links::Link::File { path, .. } if !remote => {
-            let _permit = READS.acquire().await.map_err(|_| UNAVAILABLE)?;
+            let _permit = READS.acquire().await.map_err(|_| unavailable)?;
             tauri::async_runtime::spawn_blocking(move || {
-                let target = project_image_path(&cwd, &path)?;
-                read_image(&target)
+                let target = project_media_path(&cwd, &path)?;
+                read_media(&target, media_tag)
             })
             .await
             .ok()
@@ -85,18 +110,18 @@ pub async fn read_transcript_image_preview(
         }
         crate::links::Link::Web(url) if remote => {
             static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
-            let _permit = FETCHES.try_acquire().map_err(|_| UNAVAILABLE)?;
-            tokio::time::timeout(Duration::from_secs(12), fetch_public_image(&url))
+            let _permit = FETCHES.try_acquire().map_err(|_| unavailable)?;
+            tokio::time::timeout(Duration::from_secs(12), fetch_public_media(&url, media_tag))
                 .await
                 .ok()
                 .flatten()
         }
         _ => None,
     };
-    bytes.map(tauri::ipc::Response::new).ok_or(UNAVAILABLE)
+    bytes.map(tauri::ipc::Response::new).ok_or(unavailable)
 }
 
-fn project_image_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
+fn project_media_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
     // Avoid even resolving arbitrary absolute paths supplied by transcript text.
     let relative = path.strip_prefix(cwd).ok()?;
     if !relative
@@ -110,7 +135,7 @@ fn project_image_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
     (target != root && target.starts_with(root)).then_some(target)
 }
 
-async fn fetch_public_image(raw: &str) -> Option<Vec<u8>> {
+async fn fetch_public_media(raw: &str, media_tag: MediaTag) -> Option<Vec<u8>> {
     use url::Host;
     let mut url = url::Url::parse(raw).ok()?;
     if !matches!(url.scheme(), "http" | "https")
@@ -151,11 +176,11 @@ async fn fetch_public_image(raw: &str) -> Option<Vec<u8>> {
             return None;
         }
         bytes.extend_from_slice(&chunk);
-        if bytes.len() >= 13 && raster_tag(&bytes[1..]).is_none() {
+        if bytes.len() >= 13 && media_tag(&bytes[1..]).is_none() {
             return None;
         }
     }
-    bytes[0] = raster_tag(&bytes[1..])?;
+    bytes[0] = media_tag(&bytes[1..])?;
     Some(bytes)
 }
 
@@ -219,6 +244,10 @@ fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathB
 }
 
 fn read_image(path: &Path) -> Option<Vec<u8>> {
+    read_media(path, raster_tag)
+}
+
+fn read_media(path: &Path, media_tag: MediaTag) -> Option<Vec<u8>> {
     if !path.is_absolute() {
         return None;
     }
@@ -246,12 +275,12 @@ fn read_image(path: &Path) -> Option<Vec<u8>> {
     }
     let mut header = [0; 12];
     file.read_exact(&mut header).ok()?;
-    let tag = raster_tag(&header)?;
+    let tag = media_tag(&header)?;
     file.seek(SeekFrom::Start(0)).ok()?;
     let mut bytes = vec![tag];
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
     // Recheck the bytes returned in case the file was edited concurrently.
-    if (bytes.len() - 1) as u64 > MAX_BYTES || raster_tag(&bytes[1..]) != Some(tag) {
+    if (bytes.len() - 1) as u64 > MAX_BYTES || media_tag(&bytes[1..]) != Some(tag) {
         return None;
     }
     Some(bytes)
@@ -272,9 +301,36 @@ fn raster_tag(bytes: &[u8]) -> Option<u8> {
     }
 }
 
+// The tag selects an audio-only MIME; the webview still validates the codec.
+fn audio_tag(bytes: &[u8]) -> Option<u8> {
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return Some(0);
+    }
+    let h = bytes.get(..4)?;
+    let id3 = h.starts_with(b"ID3")
+        && matches!(h[3], 2..=4)
+        && bytes.get(6..10).is_some_and(|size| size.iter().all(|b| *b < 128));
+    let frame = h[0] == 0xff
+        && h[1] & 0xe0 == 0xe0
+        && h[1] & 0x18 != 0x08
+        && h[1] & 0x06 == 0x02 && !matches!(h[2] >> 4, 0 | 15)
+        && h[2] & 0x0c != 0x0c;
+    (id3 || frame).then_some(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_supported_audio_signatures_only() {
+        assert_eq!(audio_tag(b"RIFF\x00\x00\x00\x00WAVE"), Some(0));
+        assert_eq!(audio_tag(b"\xff\xfb\x90\x00"), Some(1));
+        assert_eq!(audio_tag(b"ID3\x04\x00\x00\x00\x00\x00\x10"), Some(1));
+        assert_eq!(audio_tag(b"RIFF\x00\x00\x00\x00WEBP"), None);
+        assert_eq!(audio_tag(b"\xff\xf1\x50\x80"), None); // AAC ADTS
+        assert_eq!(audio_tag(b"ID3"), None);
+    }
 
     #[test]
     fn remote_images_accept_only_public_addresses() {

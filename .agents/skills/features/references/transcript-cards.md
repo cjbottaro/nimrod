@@ -37,6 +37,14 @@ Remote image links get a Preview button. Only activation opens the shared viewer
 
 Live updates retain previews by link occurrence in the affected block; hidden layout changes go through the existing transcript scroll owner. Removal/reset/disposal releases previews. Resume can restore a local preview if replay includes the link and the file remains available. Both link and tool previews use the viewport-fit modal variant, with Escape and an accessible close button, no size toggle and no image cropping.
 
+## Assistant audio links
+
+Ordinary Markdown links to MP3 or WAV in assistant replies get a Play button alongside the original link, across all harnesses. The shared assistant renderer marks and retains controls by link occurrence, just like image links; raw HTML, prose paths and links in tool or user Markdown do not mount players. Antigravity's session-artifact exception is image-specific.
+
+`src/transcript-audio.ts` loads on explicit activation only. It displays pending feedback immediately, uses a bundled webview audio element with a temporary Blob URL, and offers a second Play action when the webview requires fresh user activation after loading. Pause retains position; the next clip, session switch, or removal/reset/disposal releases the source and invalidates pending publication. Playback failures use the owning session's notice channel, without altering transcript content. Player state and bytes are never persisted.
+
+The native audio command shares the project media resolver, byte limit (32 MiB), and bounded public fetch with transcript images. It validates RIFF/WAVE or MP3 signatures independently of remote Content-Type; decoding remains webview-owned. CSP only permits Blob URLs as media sources. The original link is always available, including for files outside the eligible scope.
+
 ## Image-view tool cards
 
 Codex classifies completed native `imageView` items; Antigravity classifies completed native `read_file` results with its `Showing binary file of type image/…` marker. The adapters use the structured path field, not a path guessed from prose or commands. Unrecognized, in-progress and failed results retain their ordinary presentation. Both observed harnesses report paths, not image bytes, including Antigravity history replay.

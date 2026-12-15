@@ -114,6 +114,12 @@ Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or
 
 Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
 
+### Audio links
+
+Assistant replies show **Play** next to MP3 and WAV links. Nimrod leaves the original link in place and loads the file only when you click **Play**. Playback supports files inside the project directory and direct public HTTP(S) links (no redirects), up to 32 MiB. Codec support depends on your platform’s webview. If it asks you to **Play loaded audio**, click again to start playback.
+
+**Pause** keeps your place in the clip. Starting a different clip or switching sessions stops playback.
+
 ### Mermaid diagrams
 
 A complete fenced `mermaid` block in an assistant reply renders as a diagram in the transcript. Expand **Diagram source** to inspect the code, or use the block’s **Copy** button. Unsupported or invalid diagrams stay visible as code blocks. Interactive links and external assets aren’t supported.
