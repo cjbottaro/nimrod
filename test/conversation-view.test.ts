@@ -485,6 +485,56 @@ test('registered slash consumer bypasses legacy policy and ordinary Send effects
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
+test('skill Send immediately projects the literal invocation, reconciles by identity and displays failures inline', () => {
+  let invocation: import('../src/session-commands').CommandInvocation | undefined;
+  const commands: import('../src/session-commands').SessionCommands = {
+    catalog: () => ({ revision: 1, commands: [{ name: 'skill:review', source: 'Skill', description: 'Review' }] }),
+    validate: () => undefined, operations: [], cancel() {},
+    async invoke(value) { invocation = value; },
+  };
+  const f = fixture(piInteraction, { commands });
+  try {
+    f.snapshot({ sessionUnavailable: false, messages: [] });
+    const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+    const submit = (text: string) => {
+      prompt.value = text; prompt.dispatchEvent(new f.win.Event('input'));
+      prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      f.flush();
+    };
+    submit('/skill:review  7147');
+    const card = f.win.document.querySelector('article.user')!;
+    const disclosure = card.querySelector<HTMLDetailsElement>('.skill-card')!;
+    const summary = disclosure.querySelector('summary')!;
+    assert.equal(summary.textContent, '/skill:review  7147');
+    assert.equal(disclosure.open, false);
+    disclosure.open = true; disclosure.dispatchEvent(new f.win.Event('toggle'));
+    summary.focus();
+    assert.match(disclosure.querySelector('.skill-body')!.textContent!, /Waiting for skill instructions/);
+    assert.ok(disclosure.querySelector('.tool-card-spinner'));
+    f.receive({ type: 'submissionMessage', id: invocation!.id, key: 'native', exact: true });
+    const row = { key: 'native', role: 'user', content: '<skill name="review" location="/fixture/SKILL.md">\nReview instructions\n</skill>\n\n7147' };
+    f.snapshot({ messages: [row] });
+    assert.equal(f.win.document.querySelector('article.user'), card);
+    assert.equal(card.querySelector('.skill-card'), disclosure);
+    assert.equal(disclosure.querySelector('summary'), summary);
+    assert.equal(disclosure.open, true);
+    assert.equal(f.win.document.activeElement, summary);
+    assert.match(disclosure.querySelector('.skill-body')!.textContent!, /Review instructions/);
+    assert.equal(disclosure.querySelector('.tool-card-spinner'), null);
+    assert.equal(f.win.document.querySelectorAll('article.user').length, 1);
+    submit('/skill:review 7148');
+    assert.equal(invocation!.onSkillOutcome?.('failed', 'Skill unavailable'), true);
+    f.flush();
+    const failure = f.win.document.querySelectorAll('article.user')[1];
+    assert.match(failure.textContent!, /Skill unavailable/);
+    const failedDisclosure = failure.querySelector<HTMLDetailsElement>('.skill-card')!;
+    failedDisclosure.open = true; failedDisclosure.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(failedDisclosure.querySelector('.skill-body')!.textContent!, /Skill instructions unavailable/);
+    assert.equal(failedDisclosure.querySelector('.tool-card-spinner'), null);
+    assert.equal(f.win.document.querySelector('.message.configuration'), null);
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
 for (const embedded of [false, true]) for (const dirty of [false, true]) test(`owning card source survives retained ${embedded ? 'embedded' : 'standalone'} tool updates (${dirty ? 'dirty' : 'full'})`, () => {
   let mounts = 0, disposals = 0;
   const sources: (string | undefined)[] = [];

@@ -18,6 +18,7 @@ import { pickConfiguration } from '../configuration-picker';
 import { claudeSessionName } from './name';
 import { ClaudeTranscript, type ClaudeMessage } from './transcript';
 import { id, label, scope, type ClaudeCatalog } from './catalog';
+import { skillUserText } from '../skill-invocation';
 import { ClaudeClient, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
 import { controls } from './controls';
 import { permissions, inspect } from './interactions';
@@ -53,6 +54,7 @@ export function createClaudeSession(
     transcript = new ClaudeTranscript(),
     control: ReturnType<typeof controls> | undefined;
   let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined, skillText: string | undefined;
+  let skillExpansion: string | undefined, skillBodyFinished = false;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
   const pending = () => [...submissions.values()].filter((entry) => !entry.uncertain);
@@ -116,8 +118,10 @@ export function createClaudeSession(
   }
   function revealSkill(submission: string) {
     if (submission !== activeSkill || skillText === undefined) return;
-    transcript.put({ key: `user:${submission}`, role: 'user', content: skillText });
-    skillText = undefined;
+    const key = `user:${submission}`;
+    effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
+    transcript.put({ key, role: 'user', content: skillExpansion ?? '', skillCommand: skillText, skillBodyPending: !skillBodyFinished });
+    skillText = skillExpansion = undefined;
     control?.handoffSkill(submission);
     skillDone?.();
     skillDone = undefined;
@@ -128,7 +132,7 @@ export function createClaudeSession(
     ready = busyInput = streaming = compacting = false;
     followup = backgroundTasks = undefined;
     tasks.clear();
-    activeSkill = skillText = undefined;
+    activeSkill = skillText = skillExpansion = undefined;
     submissions.clear();
     inspector.cancel();
     decisions.clear();
@@ -199,6 +203,12 @@ export function createClaudeSession(
         else if (e.kind === 'skills') {
           control?.setSkills(e.skills);
           publish();
+        } else if (e.kind === 'skill-expansion') {
+          const content = typeof e.prompt === 'string' && e.prompt.trim() ? e.prompt : undefined;
+          if (e.id && e.id === activeSkill && skillText !== undefined) {
+            skillExpansion = content ?? skillExpansion;
+            skillBodyFinished = true;
+          } else if ((e.historyKey || e.id) && transcript.skillBody(e.historyKey ?? `user:${e.id}`, content)) publish();
         } else if (e.kind === 'quota') {
           control?.updateQuota(e.window, e.used, e.reset);
         } else if (e.kind === 'model') {
@@ -331,6 +341,8 @@ export function createClaudeSession(
             }
             activeSkill = id;
             skillText = text;
+            skillExpansion = undefined;
+            skillBodyFinished = false;
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();
@@ -538,6 +550,7 @@ export function createClaudeSession(
     conversation: conversationPort(host, () => conversation, {
       ...interaction,
       commands: () => [...commands.catalog().commands],
+      userText: skillUserText((content, command) => command && content ? { label: command, content } : undefined),
       keyboardMode: (event) => keyboardSubmissionMode(event, busyInput && busy()),
       composer: (s) =>
         busyInput && s.busy && !activeSkill

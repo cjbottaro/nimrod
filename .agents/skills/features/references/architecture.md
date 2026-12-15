@@ -39,7 +39,11 @@ There is no extra Node backend; Pi itself requires Node. The reducer and request
 
 ## Optimistic interaction policy
 
-User intent drives local UI immediately after local validation; do not make RPC acknowledgement a general prerequisite for interaction feedback. Dispatch work without waiting for prior prompt results. For Send, clear the composer, preview the message (images after local byte preparation), update session recency and follow the current recency-ordered sidebar row to the top. Image preparation must not delay recency or sidebar feedback.
+Every user action must provide immediate visible feedback on its owning surface, regardless of harness. Apply local effects as soon as intent is accepted; if local validation rejects the action, show why immediately and preserve the user's input. Do not wait for an RPC reply, filesystem read, or another asynchronous prerequisite to acknowledge intent.
+
+If the final result is not yet available, show the intended surface immediately with an explicit pending state: for example, open the picker or dialog with a loading indicator, or insert the Transcript card with a loading body. Use the existing surface when it already provides clear feedback; do not add a spinner to synchronous actions. Update the same surface in place on success, failure, cancellation, or uncertainty. Pending feedback is not a claim that the harness applied the action, and it must not override focus or reading position.
+
+Dispatch work without waiting for prior prompt results. For Send, clear the composer, preview the message (images after local byte preparation), update session recency and follow the current recency-ordered sidebar row to the top. Image preparation must not delay recency or sidebar feedback.
 
 RPC results correlate errors to the originating operation and supply specific authoritative results; successful replies do not repeat local interaction effects. Harness events/history reconcile optimistic presentation in place. Late failures or uncertainty annotate the affected message and report its error without restoring the composer, rolling back Send recency, reordering/selecting sessions again, changing a newer draft or automatically replaying work. No persisted submission lifecycle or acceptance-driven UI gate.
 

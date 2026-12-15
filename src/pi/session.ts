@@ -14,6 +14,7 @@ import type { SessionConfigurationController } from '../session-configuration';
 import { SessionStatsController } from './session-stats-controller';
 import { MODEL_SCOPE_STATUS, parseModelScope, scopedModels, type ModelReference } from './pi-model-scope';
 import { TranscriptUpdates } from './transcript-updates';
+import { matchesQueuedImage, onlyAppended, singleDequeue, type QueueDequeue } from './queued-image-delivery';
 import { isBuiltinMcpCommand, parseMcpStatus, type McpStatusReport } from './mcp-status';
 import { mcpSlashUnavailable } from '../mcp-inspector';
 import type { AgentMessage, ConversationState, JsonRecord } from './types';
@@ -68,6 +69,8 @@ export class PiSession {
   private contextRefreshNeeded = false;
   private contextRefreshing = false;
   private startedImageSubmission?: string;
+  private startedSkillSubmission?: string;
+  private dequeued?: QueueDequeue;
   private dialogQueue = Promise.resolve();
   private notificationRun = false;
   private notificationResponse?: string;
@@ -119,9 +122,10 @@ export class PiSession {
         return entries;
       }),
       validate: text => this.validateCommand(text),
-      invoke: ({ id, text }) => {
+      invoke: ({ id, text, onSkillOutcome }) => {
         const error = this.validateCommand(text); if (error) return Promise.reject(new Error(error));
-        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null);
+        const quiet = parseCommand(text)?.name.startsWith('skill:') === true;
+        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, onSkillOutcome });
       },
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
@@ -166,10 +170,16 @@ export class PiSession {
         if (!slashCommands(commands).some(command => command.source === 'Skill' && command.name === invocation.name))
           throw new Error('This skill is no longer advertised by Pi. Nothing was invoked.');
         dispatch();
-        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' });
+        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' }, undefined, packet => {
+          if (record(packet.data).disposition === 'started') {
+            this.startedSkillSubmission = id;
+            this.commandQueue.handoff(id);
+          }
+        });
         const disposition = record(response.data).disposition;
         if (!['handled', 'started', 'queued'].includes(String(disposition))) throw new CommandUncertain('Pi did not report a recognized command disposition. No invocation was replayed.');
-        this.commandQueue.output(disposition === 'handled' ? 'Pi handled the skill invocation.' : 'Pi accepted the command as agent work. Its conversation continues separately.');
+        if (disposition === 'handled') this.commandQueue.output('Pi handled the skill invocation without starting a turn.');
+        else if (disposition === 'queued') this.commandQueue.output('Pi queued the skill invocation.');
         let state: JsonRecord = {};
         await this.rpc.request('get_state', {}, undefined, response => { state = record(response.data); this.applyState(state); });
         await this.model.initialize(state); this.stats.refresh();
@@ -348,18 +358,29 @@ export class PiSession {
       this.compactionFailure = event.errorMessage;
       if (!this.commandCompacting) this.notice(`Compaction: ${event.errorMessage}`, 'error', this.compactionNoticeId);
     }
-    this.state = this.measure('state-reduction', () => reduceRpcEvent(this.state, event));
+    const before = this.state;
+    this.state = this.measure('state-reduction', () => reduceRpcEvent(before, event));
+    const dequeued = this.dequeued;
+    this.dequeued = event.type === 'queue_update' && !this.rpc.hasPendingRequest('clear_queue')
+      ? singleDequeue(before.queue, this.state.queue) ?? (onlyAppended(before.queue, this.state.queue) ? dequeued : undefined)
+      : undefined;
     // Pi's prompt preflight emits disposition=started before its first live user
     // event, after image normalization. Correlate by that ordered boundary, never
     // by transformed bytes/caption or a history refresh.
-    if (this.startedImageSubmission && (event.type === 'message_start' || event.type === 'message_end') && record(event.message).role === 'user') {
+    const started = this.startedSkillSubmission ?? this.startedImageSubmission;
+    if (started && (event.type === 'message_start' || event.type === 'message_end') && record(event.message).role === 'user') {
       const user = this.state.messages.at(-1);
       if (user?.role === 'user' && user.timestamp === record(event.message).timestamp) {
-        this.ui.publish({ type: 'submissionMessage', id: this.startedImageSubmission, key: user.key });
-        this.startedImageSubmission = undefined;
+        this.ui.publish({ type: 'submissionMessage', id: started, key: user.key, ...(this.startedSkillSubmission ? { exact: true } : {}) });
+        this.startedSkillSubmission = this.startedImageSubmission = undefined;
+      }
+    } else if (dequeued && event.type === 'message_start' && record(event.message).role === 'user') {
+      const user = this.state.messages.at(-1);
+      if (user?.role === 'user' && user !== before.messages.at(-1) && matchesQueuedImage(dequeued.text, user.content)) {
+        this.ui.publish({ type: 'queuedImageMessage', key: user.key, queueDequeue: dequeued });
       }
     }
-    if (event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'process_error') this.startedImageSubmission = undefined;
+    if (event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'process_error') this.startedSkillSubmission = this.startedImageSubmission = undefined;
     this.publish();
     if (event.type === 'agent_settled' && this.notificationRun && !this.state.busy) {
       this.notificationRun = false;

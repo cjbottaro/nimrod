@@ -3,7 +3,7 @@ import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
 import { createMainActivityDom, createSubagentActivityDom, renderMainActivity, renderSubagentActivity } from "./pi/activity-dom";
 import { installSlashCompletion } from "./pi/slash-completion";
-import { commandSuggestions } from './session-commands';
+import { commandSuggestions, findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
 
 import { reconcileContentBlock } from "./pi/content-dom";
 import { renderMermaidFences } from './mermaid-diagrams';
@@ -499,15 +499,15 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     return type === "toolCall" ? `tool:${safeText(block.id) || index}` : `${type}:${index}`;
   }
 
-  function renderUserText(text: unknown, key: string, previous?: HTMLElement, skillCommand?: string): HTMLElement {
+  function renderUserText(text: unknown, key: string, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement {
     const renderUserMarkdown = (value: string) => renderMarkdown(value, true);
     return customizationUserText(document, safeText(text), key, expanded, renderUserMarkdown, previous)
-      ?? host.interaction.userText?.(document, safeText(text), key, expanded, renderUserMarkdown, previous, skillCommand) ?? renderMarkdown(text, true);
+      ?? host.interaction.userText?.(document, safeText(text), key, expanded, renderUserMarkdown, previous, skillCommand, skillBodyPending) ?? renderMarkdown(text, true);
   }
 
-  function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement, skillCommand?: string): HTMLElement | undefined {
+  function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement | undefined {
     const type = safeText(block.type);
-    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous, index === 0 ? skillCommand : undefined) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
+    const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous, index === 0 ? skillCommand : undefined, skillBodyPending) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
       : type === "thinking" ? renderReasoningCard(document, expanded, `${messageKey}:thinking:${index}`, block.thinking, renderMarkdown, block.thinkingComplete === false, cardDomHost())
         : type === "toolCall" ? renderToolCard(block, `${messageKey}:tool:${safeText(block.id) || index}`)
           : renderMarkdown(`[${type}]`);
@@ -618,11 +618,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       return article;
     }
     if (Array.isArray(message.content)) message.content.forEach((block, index) => {
-      const node = renderBlock(block, safeText(message.key), index, role, undefined, message.skillCommand);
+      const node = renderBlock(block, safeText(message.key), index, role, undefined, message.skillCommand, message.skillBodyPending);
       if (node) article.append(node);
     });
     else {
-      const text = role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, undefined, message.skillCommand) : role === 'assistant' ? renderAssistantMarkdown(message.content) : renderMarkdown(message.content);
+      const text = role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, undefined, message.skillCommand, message.skillBodyPending) : role === 'assistant' ? renderAssistantMarkdown(message.content) : renderMarkdown(message.content);
       text.dataset.blockKey = "text:0";
       article.append(text);
     }
@@ -695,7 +695,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if ((message.role !== 'user' && message.role !== 'assistant') || node.querySelectorAll('[data-block-key]').length !== 1) return false;
       const previous = node.querySelector<HTMLElement>('[data-block-key="text:0"]') ?? undefined;
       if (!previous) return false;
-      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous, message.skillCommand) : renderAssistantMarkdown(message.content, previous);
+      const text = message.role === 'user' ? renderUserText(message.content, `${message.key}:skill:0`, previous, message.skillCommand, message.skillBodyPending) : renderAssistantMarkdown(message.content, previous);
       text.dataset.blockKey = 'text:0';
       reconcileContentBlock(node, previous, text, previous);
       return true;
@@ -713,7 +713,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         ? (updateToolCard(document, previous, block), previous.classList.remove('codemode-recorded-call'), applyToolDetailsLifecycle(previous, block), codemodeGroups.update(block, previous), previous)
         : safeText(block.type) === "thinking" && previous instanceof HTMLDetailsElement && typeof block.thinking === "string" && block.thinking.trim()
           ? (updateReasoningCard(previous, block.thinking, renderMarkdown, block.thinkingComplete === false), previous)
-          : renderBlock(block, safeText(message.key), index, safeText(message.role), previous, message.skillCommand);
+          : renderBlock(block, safeText(message.key), index, safeText(message.role), previous, message.skillCommand, message.skillBodyPending);
       if (previous && previous !== blockNode) {
         if (previous.classList.contains('reasoning-card')) disposeReasoningCard(previous as HTMLDetailsElement);
         disposeAssistantPreviews(previous);
@@ -1190,9 +1190,22 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (displayedState.sessionUnavailable || displayedState.inputLocked) return;
       const id = `submission-${Date.now()}-${++nextSubmissionId}`;
       updateComposer(clearDraft(composer));
-      // Accepted commands have no ordinary Send preview, recency or navigation effects.
-      void host.commands.invoke({ id, text: submittedText }).catch(error => {
-        if (!disposed) updateComposer({ ...composer, lastError: String(error) });
+      const invocation = parseCommand(submittedText);
+      const isSkill = invocation && findCommand(host.commands.catalog().commands, invocation.name)?.source === 'Skill';
+      const onSkillOutcome = (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => {
+        if (disposed || !steeringTranscript.skillOutcome(id, outcome, details, connection)) return false;
+        queueRender(pendingState || displayedState);
+        return true;
+      };
+      if (isSkill) {
+        const state = pendingState || displayedState;
+        steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
+        queueRender(state);
+      }
+      // Skills show the invocation, but slash submissions do not trigger Send recency or navigation.
+      void host.commands.invoke({ id, text: submittedText, ...(isSkill ? { onSkillOutcome } : {}) }).catch(error => {
+        if (!disposed && (!isSkill || !onSkillOutcome('failed', String(error))))
+          updateComposer({ ...composer, lastError: String(error) });
       });
       return;
     }
@@ -1432,8 +1445,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {
-      steeringTranscript.reconcile(data.id, data.key, data.exact === true);
-      // The following ordered snapshot supplies the authoritative content/position.
+      // The following ordered snapshot must project the new alias even when only dirty rows arrived.
+      if (steeringTranscript.reconcile(data.id, data.key, data.exact === true)) pendingFull = true;
+    }
+    if (data.type === 'queuedImageMessage' && data.key && data.queueDequeue) {
+      if (steeringTranscript.reconcileQueuedImage(data.key, data.queueDequeue)) pendingFull = true;
     }
     if (data.type === "submissionReceipt" && typeof data.id === "string" && (data.outcome === "accepted" || data.outcome === "rejected" || data.outcome === "cancelled" || data.outcome === "unknown")) {
       const cardOwnsOutcome = steeringTranscript.receipt(data.id, data.outcome, safeText(data.error));

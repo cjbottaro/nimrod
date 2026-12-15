@@ -1,6 +1,6 @@
 import { copilotSessionName } from './session-name';
 import { copilotDiagnosticMetadata } from '../../copilot/diagnostics.mjs';
-import { commandCatalog, type SessionCommands } from '../session-commands';
+import { commandCatalog, type CommandInvocation, type SessionCommands } from '../session-commands';
 import { mcpSlashUnavailable } from '../mcp-inspector';
 import { validateMessageImages, type SessionMessageInput } from '../session-message-input';
 import type { ImageContent } from '../image-attachments';
@@ -141,7 +141,7 @@ export class CopilotSession {
     this.slashCommands = {
       catalog: commandCatalog(() => this.ended || this.state.sessionUnavailable ? [] : this.commands),
       validate: text => this.validatePrompt(text) || (!parseCopilotCommand(text) ? 'A harness slash command is required.' : undefined),
-      invoke: ({ id, text }) => this.handle({ type: 'command', id, text }),
+      invoke: ({ id, text, onSkillOutcome }) => this.handle({ type: 'command', id, text }, onSkillOutcome),
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
     };
@@ -232,7 +232,7 @@ export class CopilotSession {
     return this.handle({ type: 'command', id: crypto.randomUUID(), text });
   }
 
-  async handle(message: Record<string, unknown>): Promise<void> {
+  async handle(message: Record<string, unknown>, onSkillOutcome?: CommandInvocation['onSkillOutcome']): Promise<void> {
     this.capture('ui.action', message);
     if (message.type === 'renderError') { this.ui.notice(String(message.error)); return; }
     if (message.type === 'stop') {
@@ -253,7 +253,7 @@ export class CopilotSession {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
       const invocation = parseCopilotCommand(text);
       const quiet = !!invocation && findCopilotCommand(this.commands, invocation.name)?.kind === 'skill';
-      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet }); return;
+      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, onSkillOutcome }); return;
     }
     if (message.type === 'command') {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: 'Invalid Copilot slash command. Nothing was invoked.' }); return;
@@ -274,7 +274,10 @@ export class CopilotSession {
       await this.connection.request('prompt', { text, ...(images.length ? { images } : {}) });
       if (skillCommand) {
         this.commandQueue.handoff(id);
-        if (!this.ended && !this.message(key)) this.replace(key, { key, role: 'user', skillCommand, content: display }, position);
+        if (!this.ended && !this.message(key)) {
+          this.ui.publish({ type: 'submissionMessage', id, key, exact: true });
+          this.replace(key, { key, role: 'user', skillCommand, content: display }, position);
+        }
       }
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
     } catch (error) {
@@ -557,7 +560,10 @@ export class CopilotSession {
       const key = echo && !raw.agentId ? echo.key : `copilot:user:${raw.id}`;
       const skill = echo?.key === key ? echo.skill : undefined;
       if (echo?.key === key) this.echo = undefined;
-      if (skill) this.commandQueue.handoff(skill.id);
+      if (skill) {
+        this.commandQueue.handoff(skill.id);
+        this.ui.publish({ type: 'submissionMessage', id: skill.id, key, exact: true });
+      }
       this.replace(key, { key, role: 'user', originLabel, ...(skill ? { skillCommand: skill.command } : {}), content: copilotUserContent(content, data.attachments) }, skill?.position);
     } else if (['assistant.message_delta', 'assistant.message', 'assistant.reasoning_delta', 'assistant.reasoning'].includes(type)) {
       const thinking = type.startsWith('assistant.reasoning'), delta = type.endsWith('_delta');

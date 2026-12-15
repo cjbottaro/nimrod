@@ -1,6 +1,7 @@
 import type { OperationCard } from '../operation-card';
 import type { ImageContent } from '../image-attachments';
 import type { SubmissionMode, SubmissionOutcome } from './composer-state';
+import type { QueueDequeue } from './queued-image-delivery';
 
 export type SteeringStatus = 'sending' | 'pending' | 'unknown' | 'interrupted' | 'rejected' | 'cancelled';
 export interface SteeringMessage {
@@ -12,6 +13,8 @@ export interface SteeringMessage {
   steering?: boolean;
   queued?: boolean;
   sticky?: boolean;
+  skillCommand?: string;
+  skillBodyPending?: boolean;
 }
 interface PendingSteering {
   key: string;
@@ -25,13 +28,14 @@ interface PendingSteering {
   anchor?: string;
   anchored?: boolean;
   connectionLost?: boolean;
+  skill?: boolean;
 }
 
 /** Presentation only: neither queue membership nor a user event acknowledges a draft. */
 export class SteeringTranscript {
   private pending: PendingSteering[] = [];
   private seen = new Set<string>();
-  private aliases = new Map<string, { key: string; operation?: OperationCard }>();
+  private aliases = new Map<string, { key: string; operation?: OperationCard; skillCommand?: string }>();
   private tail?: string;
   private nextKey = 0;
   get hasConnectionOutcome(): boolean { return this.pending.some(entry => entry.connectionLost); }
@@ -42,12 +46,18 @@ export class SteeringTranscript {
     });
   }
 
+  beginSkill(id: string, text: string, anchor?: string): void {
+    this.pending.push({ key: `steering:${id}`, submissionId: id, text, status: 'sending',
+      kind: 'steering', skill: true, anchored: true, anchor });
+  }
+
   /** Returns whether the existing card owns this result (and its error details). */
   receipt(id: string, outcome: SubmissionOutcome, details?: string): boolean {
     const index = this.pending.findIndex(item => item.submissionId === id);
     if (index < 0) return false;
     if (outcome === 'cancelled') { this.pending.splice(index, 1); return true; }
     const entry = this.pending[index];
+    if (entry.skill && outcome === 'accepted') return true;
     // A late enqueue acknowledgement cannot revive a terminal/uncertain card.
     // Only an actual user event can establish delivery after uncertainty.
     if (outcome === 'accepted' && entry.anchored) return true;
@@ -62,16 +72,40 @@ export class SteeringTranscript {
     entry.anchor = this.tail; entry.anchored = true;
   }
   private adopt(entry: PendingSteering, key: string): void {
-    this.aliases.set(key, { key: entry.key, operation: operation(entry, 'succeeded') });
+    this.aliases.set(key, { key: entry.key, operation: operation(entry, 'succeeded'), ...(entry.skill ? { skillCommand: entry.text } : {}) });
   }
 
   /** Explicit integration-owned live correlation; content may have been normalized. */
-  reconcile(id: string, userKey: string, exact = false): void {
+  reconcile(id: string, userKey: string, exact = false): boolean {
     const index = this.pending.findIndex(item => item.submissionId === id && eligible(item) && (exact || !!item.images?.length));
-    if (index < 0) return;
+    if (index < 0) return false;
     const [entry] = this.pending.splice(index, 1);
     this.adopt(entry, userKey);
+    if (entry.skill) for (const later of this.pending.slice(index)) {
+      if (later.skill && later.anchor === entry.anchor) later.anchor = userKey;
+    }
     this.seen.add(userKey);
+    return true;
+  }
+
+  /** A live Pi dequeue + user-start pair can establish identity despite image normalization. */
+  reconcileQueuedImage(key: string, { kind, text }: QueueDequeue): boolean {
+    if (this.seen.has(key)) return false;
+    const index = this.pending.findIndex(item => !item.skill && eligible(item) && item.kind === kind && sameText(item.text, text));
+    // Do not skip earlier text-only occurrences with the same caption.
+    if (!this.pending[index]?.images?.length) return false;
+    const [entry] = this.pending.splice(index, 1);
+    this.adopt(entry, key);
+    this.seen.add(key);
+    return true;
+  }
+
+  skillOutcome(id: string, outcome: import('../session-commands').SkillPreviewOutcome, details?: string, connection = false): boolean {
+    const entry = this.pending.find(item => item.skill && item.submissionId === id);
+    if (!entry) return false;
+    if (connection) entry.connectionLost = true;
+    return this.receipt(id, outcome === 'completed' || outcome === 'cancelled' ? 'cancelled'
+      : outcome === 'unknown' ? 'unknown' : 'rejected', details);
   }
 
   disconnect(): void {
@@ -89,7 +123,7 @@ export class SteeringTranscript {
   recover(texts: string[], kind: 'steering' | 'followUp' = 'steering'): void {
     // clear_queue returns occurrences, not a set: identical steers remain distinct.
     for (const text of texts) {
-      const index = this.pending.findIndex(item => eligible(item) && item.kind === kind && (kind === 'followUp' || !item.images?.length) && sameText(item.text, text));
+      const index = this.pending.findIndex(item => !item.skill && eligible(item) && item.kind === kind && (kind === 'followUp' || !item.images?.length) && sameText(item.text, text));
       if (index >= 0) this.pending.splice(index, 1);
     }
   }
@@ -103,7 +137,7 @@ export class SteeringTranscript {
       if (message.role !== 'user') continue;
       const text = userText(message.content);
       const images = Array.isArray(message.content) ? message.content.filter(block => block?.type === 'image').map(block => ({ type: 'image', mimeType: block.mimeType, data: block.data })) : [];
-      const candidates = this.pending.filter(item => eligible(item) && sameText(item.text, text) && JSON.stringify(item.images ?? []) === JSON.stringify(images));
+      const candidates = this.pending.filter(item => !item.skill && eligible(item) && sameText(item.text, text) && JSON.stringify(item.images ?? []) === JSON.stringify(images));
       // Pi consumes steering before follow-ups; duplicates within each kind are FIFO.
       const entry = candidates.find(item => item.kind === 'steering') ?? candidates[0];
       if (!entry) continue;
@@ -114,7 +148,7 @@ export class SteeringTranscript {
       if (!texts) continue;
       const matched = new Set<PendingSteering>();
       for (const text of texts) {
-        let entry = this.pending.find(item => !matched.has(item) && eligible(item) && item.kind === kind && sameText(item.text, text));
+        let entry = this.pending.find(item => !matched.has(item) && !item.skill && eligible(item) && item.kind === kind && sameText(item.text, text));
         if (!entry) {
           entry = { key: `steering:queue-${++this.nextKey}`, text, status: 'pending', kind, steering: kind === 'steering' };
           this.pending.push(entry);
@@ -132,7 +166,8 @@ export class SteeringTranscript {
     for (const entry of this.pending) {
       const card = operation(entry);
       const row: SteeringMessage = { key: entry.key, role: 'user',
-        content: entry.images?.length ? [{ type: 'text', text: entry.text }, ...entry.images] : entry.text,
+        content: entry.skill ? '' : entry.images?.length ? [{ type: 'text', text: entry.text }, ...entry.images] : entry.text,
+        ...(entry.skill ? { skillCommand: entry.text, skillBodyPending: entry.status === 'sending' || entry.status === 'pending' } : {}),
         steeringStatus: entry.status, operation: card,
         ...(entry.kind === 'followUp' ? { queued: true } : entry.steering ? { steering: true } : {}),
         sticky: card?.state === 'pending',
@@ -154,10 +189,12 @@ export class SteeringTranscript {
 
 function operation(entry: PendingSteering, state?: OperationCard['state']): OperationCard | undefined {
   const pending = entry.status === 'sending' || entry.status === 'pending';
+  if (entry.skill && (pending || state === 'succeeded')) return undefined;
   if (entry.kind !== 'followUp' && !entry.steering && (pending || state === 'succeeded')) return undefined;
-  return { title: entry.kind === 'followUp' ? 'Queued' : entry.steering ? 'Steering' : 'Message',
+  return { title: entry.skill ? 'Skill' : entry.kind === 'followUp' ? 'Queued' : entry.steering ? 'Steering' : 'Message',
     state: state ?? (pending ? 'pending' : entry.status === 'rejected' ? 'failed' : entry.status === 'cancelled' ? 'not-applied' : 'unknown'),
-    details: state === 'succeeded' ? undefined : entry.details };
+    ...(entry.skill && entry.status === 'rejected' ? { inlineError: entry.details }
+      : { details: state === 'succeeded' ? undefined : entry.details }) };
 }
 function eligible(entry: PendingSteering): boolean {
   return entry.status !== 'rejected' && entry.status !== 'cancelled';

@@ -17,6 +17,31 @@ function fixture() {
   return { session, rpc, sent, published, respond, attention, previews, ui };
 }
 
+for (const scenario of ['normalized', 'rewritten', 'clear', 'interrupted'] as const) test(`Pi queued image delivery: ${scenario}`, async () => {
+  const f = fixture();
+  const emit = (value: JsonRecord) => f.rpc.receive({ kind: 'rpc', value });
+  emit({ type: 'queue_update', steering: [], followUp: ['caption'] });
+  const stop = scenario === 'clear' ? f.session.handle({ type: 'stop' }) : undefined;
+  emit({ type: 'queue_update', steering: [], followUp: [] });
+  assert.equal(f.published.some(message => message.type === 'queuedImageMessage'), false);
+  if (scenario === 'interrupted') emit({ type: 'agent_settled' });
+  if (scenario === 'normalized') emit({ type: 'queue_update', steering: [], followUp: ['new while resizing'] });
+  emit({ type: 'message_start', message: { role: 'user', timestamp: 123, content: [
+    { type: 'text', text: scenario === 'rewritten' ? 'different caption'
+      : 'caption\n\n[Image: original 3460x2380, displayed at 2000x1376. Multiply coordinates by 1.73 to map to original image.]' },
+    { type: 'image', mimeType: 'image/jpeg', data: 'changed-by-Pi' },
+  ] } });
+  const adoption = f.published.findIndex(message => message.type === 'queuedImageMessage');
+  if (scenario === 'normalized') {
+    const key = f.session.state.messages.at(-1)?.key;
+    assert.ok(adoption >= 0);
+    assert.deepEqual(f.published[adoption], { type: 'queuedImageMessage', key, queueDequeue: { kind: 'followUp', text: 'caption' } });
+    assert.equal(f.published[adoption + 1]?.state?.messages?.at(-1)?.key, key);
+  } else assert.equal(adoption, -1);
+  f.rpc.disconnect('done');
+  await stop;
+});
+
 test('Pi slash port creates one rename card, confirms state and never submits a prompt', async () => {
   const f = fixture();
   const pending = f.session.slashCommands.invoke({ id: 'command-name', text: '/name Command name' });

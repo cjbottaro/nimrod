@@ -83,13 +83,28 @@ Codex contributes read-only async question/answer disclosures through `Conversat
 
 ## Skill disclosures
 
-A positively identified skill that starts a conversation turn appears as an inline user turn in the Transcript, before its assistant output. A command card may track readiness and delivery, but must stop being pinned when that specific skill hands off to the conversation; do not wait for the assistant or background tasks to finish. Correlate by native input identity or explicit native prompt handoff, not by the next assistant event, command text alone, or enqueue acknowledgement. Keep failures before handoff on the pending operation; after handoff the normal turn lifecycle owns outcomes. This is scoped to skill invocations, not reports, settings commands or other slash commands. See [slash-command lifecycle](../../slash-commands/SKILL.md#command-cards).
+A locally accepted skill submission immediately inserts its final, collapsed
+disclosure in the Transcript, without a pinned Command card or a new Send
+scroll/recency effect. Opening it while instructions are pending shows a spinner.
+The same summary and disclosure nodes stay mounted through handoff and body
+updates; settled absence shows “Skill instructions unavailable” instead of a
+spinner. Close/open state and summary focus are preserved. Correlate by native input identity or
+explicit native prompt handoff, not by command text, generic assistant output or
+enqueue acknowledgement. Reuse its user-turn key for the native body when
+available. Before handoff, show failures on that row; silently withdrawn intents
+remove it. If the command returns a report rather than starting a turn, the
+report replaces the preview. After handoff, normal turn lifecycle owns outcomes.
+This is scoped to skills, not other slash commands.
 
 `src/skill-invocation.ts` owns the shared presentation-only `SkillInvocation`
 interface, `skillUserText` adapter and lazy disclosure renderer. Pi and Copilot
 supply their own parsers in `src/{pi,copilot}/skill-invocation.ts` through their
-existing `ConversationInteraction.userText` contributions. This is not a common
-command or harness protocol. ACP does not interpret either format.
+existing `ConversationInteraction.userText` contributions. [Claude Code](claude-sdk.md#commands)
+supplies the exact submitted command or saved command header and recovers its
+correlated native expansion separately. Pi, Copilot and Claude use the shared
+disclosure and no pending Command card for skills. Codex has a skill catalog
+report, not invocable slash skills; Antigravity's ACP catalog does not identify
+invocable skills. Do not invent disclosures for either.
 
 The summary shows the invocation, including literal arguments on the same line
 when they fit. Use the submitted spelling when the integration retains it;
@@ -105,7 +120,8 @@ matching optional `<skill-context>` wrapper, and splits the final literal
 `\n\nARGUMENTS: ` suffix supplied by the runtime. Unknown
 formats fall back to ordinary Markdown, not guessed skill contents or file reads.
 The format is a presentation compatibility boundary, not a supported invocation
-API. Use the shared disclosure when an identifiable expansion is available; otherwise show the command and its arguments in the user turn without an empty disclosure or guessed body. [Copilot commands](copilot-commands.md) and [Claude SDK](claude-sdk.md#commands) own their native handoff and history mappings.
+API. Keep the shared disclosure when the expansion is unavailable; show the
+unavailable state instead of guessing its body. [Copilot commands](copilot-commands.md) and [Claude SDK](claude-sdk.md#commands) own their native handoff and history mappings.
 
 Unchanged source text reuses its mounted node before parsing, and unchanged
 presentation fields retain rendered Markdown. Disclosure state survives routine
