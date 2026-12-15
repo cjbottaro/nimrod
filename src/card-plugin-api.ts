@@ -17,6 +17,18 @@ export interface ToolCardData {
   isError?: boolean;
   toolStatus?: 'running' | 'finished' | 'result';
 }
+/** A visible custom transcript message supplied by the owning harness. */
+export interface CustomMessageCardData {
+  source: CardSource;
+  customType: string;
+  /** Original harness content (e.g. a Pi string or content blocks). */
+  content?: unknown;
+  details?: unknown;
+}
+/** Personal source plugin for exact custom message types, independent of tools. */
+export interface CustomMessageCardPlugin extends Omit<CardPlugin<CustomMessageCardData>, 'tools' | 'kinds'> {
+  readonly customTypes: readonly string[];
+}
 export interface CardSection {
   key: string; label: string; text: string; format?: 'text' | 'markdown' | 'diff' | 'console';
   /** Keep the accessible label without displaying a redundant heading. */
@@ -75,7 +87,7 @@ export interface CardPluginInstance<Data = ToolCardData> {
 export interface CardPlugin<Data = ToolCardData> {
   readonly apiVersion: 2;
   readonly id: string;
-  /** Normalized tool names, not ACP categories. Personal sources need tools and/or kinds. */
+  /** Normalized tool names, not ACP categories. Personal tool plugins need tools and/or kinds. */
   readonly tools?: readonly string[];
   /** ACP categories (execute, edit, etc.), independent of the optional native tool name. */
   readonly kinds?: readonly string[];

@@ -956,6 +956,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     resolveNoticeCause: cause => notices.store.resolveCause(cause, tab.id),
     cardSource: { backend: project.id },
     cardRenderer: data => cardPlugins.select(data),
+    customMessageRenderer: data => cardPlugins.selectCustomMessage(data),
     cardActions: {
       copy: async text => { guardCardAction(); await writeText(text); },
       openLink: async href => { guardCardAction(); await invoke('open_card_link', { href }); },

@@ -11,6 +11,9 @@ import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
 import { customizationMessage } from '../src/customization-message';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
+import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
+import { initialConversationState, messagesToDisplay, reduceRpcEvent } from '../src/pi/reducer';
+import subagentsCards from '../plugins/pi-subagents';
 import type { ConversationView, ConversationViewHost, ConversationViewMessage, ConversationViewState } from '../src/conversation-view-host';
 
 const enter = { key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 };
@@ -65,7 +68,7 @@ test('session action contributions expose only the owning integration operations
   assert.deepEqual(acpSessionActions(undefined), []);
 });
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'commands' | 'promptSubmitted'> = {}) {
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted'> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
@@ -87,6 +90,61 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
   const view = (win as unknown as { testView: ConversationView }).testView;
   return { dom, win, sent, snapshot, receive, view, flush };
 }
+
+test('optional Pi notification cards match live and saved messages with one retained disclosure', async () => {
+  const catalog = new CardPluginCatalog();
+  const report = await catalog.reload({ files: [], overrides: {} }, async () => '', error => assert.equal(error, ''), {
+    readModule: async () => '',
+    loadPersonal: async () => ({ entries: ['pi-subagents.ts'], plugins: [{ entry: 'pi-subagents.ts', source: 'fixture', cacheHit: false }], warnings: [] }),
+    importModule: async () => ({ default: subagentsCards }),
+  });
+  assert.equal(report?.personalLoaded, 1);
+  const event = {
+    role: 'custom', timestamp: 5, customType: 'subagent-notification', display: true,
+    content: '<task-notification><task-id>opaque-id</task-id></task-notification>',
+    details: { description: 'Trace serialization', status: 'completed', durationMs: 105000, toolUses: 73, resultPreview: '**Check found**' },
+  };
+  const saved = messagesToDisplay([event]).at(0)!;
+  assert.ok(saved.customMessage);
+  for (const backend of ['claude-code', 'antigravity', 'copilot-sdk', 'codex']) {
+    assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, source: { backend } }), undefined);
+  }
+  assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, customType: 'SUBAGENT-NOTIFICATION' }), undefined);
+  assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, details: null }), undefined);
+  const hidden = { ...event, display: false };
+  assert.deepEqual(messagesToDisplay([hidden]), []);
+  const initial = initialConversationState();
+  assert.equal(reduceRpcEvent(initial, { type: 'message_start', message: hidden }).messages, initial.messages);
+  const first = reduceRpcEvent(initial, { type: 'message_start', message: event });
+  const last = reduceRpcEvent(first, { type: 'message_end', message: event });
+  assert.deepEqual(last.messages[0].customMessage, saved.customMessage);
+  const f = fixture(piInteraction, { customMessageRenderer: data => catalog.selectCustomMessage(data) });
+  try {
+    const doc = f.win.document;
+    f.snapshot(createPiViewProjection()(first));
+    const card = doc.querySelector<HTMLDetailsElement>('.custom-message-card')!;
+    assert.equal(card.open, false);
+    const summary = card.querySelector('summary')!;
+    assert.equal(summary.textContent, 'Trace serialization · Completed · 1m 45s · 73 tool uses');
+    assert.doesNotMatch(card.textContent!, /opaque-id|Result preview/);
+    card.open = true;
+    summary.focus();
+    f.snapshot(createPiViewProjection()(last));
+    assert.equal(doc.querySelector('.custom-message-card'), card);
+    assert.equal(card.open, true);
+    assert.equal(doc.activeElement, summary);
+    assert.equal(card.querySelector('.markdown strong')?.textContent, 'Check found');
+    const raw = card.querySelector<HTMLDetailsElement>('details')!;
+    raw.open = true;
+    raw.dispatchEvent(new f.win.Event('toggle'));
+    assert.equal(JSON.parse(raw.querySelector('pre')!.textContent!).content, event.content);
+    f.snapshot({ messages: [saved] });
+    assert.equal(doc.querySelector('.custom-message-card > summary')?.textContent, summary.textContent);
+    f.snapshot({ messages: [{ ...saved, key: 'other', customMessage: { ...saved.customMessage, customType: 'other-ext' }, content: 'Available without a plugin' }] });
+    assert.equal(doc.querySelector('.custom-message-card'), null);
+    assert.match(doc.querySelector('article.custom')?.textContent ?? '', /Available without a plugin/);
+  } finally { f.view.dispose(); f.dom.window.close(); catalog.dispose(); }
+});
 
 test('tool activity promotes a singleton in place and compacts around visible prose', () => {
   const f = fixture();

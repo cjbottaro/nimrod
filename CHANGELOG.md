@@ -18,6 +18,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Personal card plugins can render Pi custom messages in live and saved conversations. The optional [Pi subagent notification plugin](docs/pi-subagents-plugin.md) shows a compact summary with one disclosure for the Markdown result and raw details.
+
 - The Status area shows remaining usage to the right of session usage for Codex, Antigravity, Claude Code, and Copilot. Antigravity refreshes after completed turns; Claude Code updates when it reports measured rate-limit usage. Hover for quota details.
 
 - Codex web searches show the exact queries and a filterable list of result links with domains and snippets. The tool card keeps raw output available and doesn't fetch thumbnails.

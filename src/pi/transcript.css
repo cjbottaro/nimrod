@@ -78,6 +78,12 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 .tool-card, .tool-raw-inputs { border:0; padding:4px 0; background:transparent; position:relative; }
 :is(.tool-card, .tool-raw-inputs)[open]::after { content:""; position:absolute; left:3px; top:calc(1.5em + 8px); bottom:4px; width:1px; pointer-events:none; background:var(--vscode-editorIndentGuide-background1, color-mix(in srgb, var(--vscode-descriptionForeground) 35%, transparent)); }
 .tool-card .tool-raw-inputs > pre { margin-left:14px; }
+.custom-message-card > summary { display:flex; align-items:baseline; gap:7px; list-style:none; line-height:1.5; }
+.custom-message-card > summary::-webkit-details-marker { display:none; }
+.custom-message-card > summary > .card-disclosure-arrow { flex:0 0 7px; fill:currentColor; }
+.custom-message-card[open] > summary > .card-disclosure-arrow { transform:rotate(90deg); }
+.custom-message-summary { min-width:0; overflow-wrap:anywhere; }
+.custom-message-summary .tool-card-title { white-space:normal; }
 .card-plugin-summary { display:contents; }
 .tool-card > summary.tool-image-summary {
   display:grid; grid-template-columns:7px minmax(0, 1fr); row-gap:6px;

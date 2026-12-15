@@ -23,6 +23,7 @@ import { CodemodeGroups } from "./pi/codemode-groups";
 import { TranscriptActivity, transcriptActivityRowKind, type TranscriptActivityGroup } from './transcript-activity';
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { disposeParallelCard } from './pi/parallel-card';
+import { createCustomMessageCard } from './custom-message-card';
 import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "./pi/reasoning-card";
 import { isEmptyAssistantMessage, transcriptRolePresentation } from "./pi/transcript-presentation";
 import { SteeringTranscript } from "./pi/steering-transcript";
@@ -584,6 +585,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     renderOperation(node, message);
     return node;
   }
+  const customCards = new WeakMap<HTMLElement, { type: string; card: ReturnType<typeof createCustomMessageCard> }>();
   function renderMessageContent(message: DisplayMessage): HTMLElement {
     const role = safeText(message.role);
     const article = element("article", `message ${role}`);
@@ -593,6 +595,17 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     article.dataset.key = safeText(message.key);
     const presentation = transcriptRolePresentation(role, safeText(message.toolName));
     if (presentation.ariaLabel) article.setAttribute("aria-label", message.originLabel ? `${message.originLabel} · ${presentation.ariaLabel}` : presentation.ariaLabel);
+    if (message.role === 'custom' && message.customMessage) {
+      const data = message.customMessage;
+      const renderer = host.customMessageRenderer?.(data);
+      if (renderer) {
+        const card = createCustomMessageCard(document, renderer, cardDomHost());
+        customCards.set(article, { type: data.customType, card });
+        article.append(card.node);
+        card.update(data, message.streaming === true);
+        return article;
+      }
+    }
     if (presentation.visibleLabel) {
       const label = element("div", "label");
       label.textContent = presentation.visibleLabel;
@@ -651,6 +664,8 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
+    customCards.get(node)?.card.dispose();
+    customCards.delete(node);
     for (const block of node.children) {
       if (block instanceof HTMLElement) disposeAssistantPreviews(block);
       if (block instanceof HTMLDetailsElement && block.classList.contains('reasoning-card')) disposeReasoningCard(block);
@@ -671,6 +686,12 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     renderMessageOrigin(node, message);
     node.classList.toggle("error", message.isError === true);
     if (message.role === "user") node.setAttribute("aria-label", message.originLabel ? `${message.originLabel} · User message` : "User message");
+    const custom = customCards.get(node);
+    if (custom) {
+      if (!message.customMessage || message.customMessage.customType !== custom.type) return false;
+      custom.card.update(message.customMessage, message.streaming === true);
+      return true;
+    }
     if (message.configurationOperation) { renderConfigurationOperation(node, message.configurationOperation); return true; }
     if (message.role === "parallel" && message.parallelCluster) {
       const details = node.querySelector<HTMLDetailsElement>(".parallel-tool-card");

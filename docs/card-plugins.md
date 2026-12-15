@@ -45,7 +45,7 @@ The complete [command-summary example](../examples/card-plugins/command-summary/
 
 ### Ready-made external plugin
 
-[Pi Web Access cards](pi-web-access-plugin.md) is a normal personal TS plugin for `pi-web-access` search, fetch, stored content and source checking, with source links and read-only Copy/Open/Pop out controls. It is optional and not registered as a built-in.
+[Pi Web Access cards](pi-web-access-plugin.md) is a normal personal TS plugin for `pi-web-access` search, fetch, stored content and source checking, with source links and read-only Copy/Open/Pop out controls. [Pi subagent notification cards](pi-subagents-plugin.md) renders Pi custom messages rather than tool results. Both are optional.
 
 ## Startup, reload and caching
 

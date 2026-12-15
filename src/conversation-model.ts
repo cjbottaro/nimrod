@@ -49,6 +49,7 @@ export interface DisplayMessage {
   toolCallId?: string;
   toolName?: string;
   toolSource?: import('./card-plugin-api').CardSource;
+  customMessage?: import('./card-plugin-api').CustomMessageCardData;
   toolTitle?: string;
   toolGroup?: ToolGroup;
   toolKind?: string;

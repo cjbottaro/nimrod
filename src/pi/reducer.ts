@@ -354,6 +354,8 @@ function fromAgentMessage(message: AgentMessage, key: string, streaming = false)
     role: message.role,
     content: Array.isArray(message.content) ? message.content.map(block => block.type === 'toolCall' && block.arguments !== undefined ? { ...block, arguments: immutableSnapshot(block.arguments) } : block)
       : message.content ?? (["compactionSummary", "branchSummary"].includes(message.role) && typeof message.summary === "string" ? message.summary : undefined),
+    ...(message.role === 'custom' && typeof message.customType === 'string' && message.customType
+      ? { customMessage: immutableSnapshot({ source: { backend: 'pi' }, customType: message.customType, content: message.content, details: message.details }) } : {}),
     toolCallId: message.toolCallId,
     toolName: message.toolName,
     isError: message.isError,
@@ -391,7 +393,8 @@ function contentText(content: unknown): string {
 }
 
 function isDisplayable(message: AgentMessage): boolean {
-  return ["user", "assistant", "toolResult", "bashExecution", "custom", "compactionSummary", "branchSummary"].includes(message.role);
+  if (message.role === 'custom') return message.display !== false;
+  return ["user", "assistant", "toolResult", "bashExecution", "compactionSummary", "branchSummary"].includes(message.role);
 }
 
 function isAgentMessage(value: unknown): value is AgentMessage {
