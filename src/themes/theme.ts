@@ -64,6 +64,11 @@ function rgb(hex: string): number[] {
   const value = hex.length <= 5 ? [...hex.slice(1)].map(c => c + c).join('') : hex.slice(1);
   return [0, 2, 4].map(i => parseInt(value.slice(i, i + 2), 16));
 }
+function rgbaHex(hex: string): string {
+  const value = hex.slice(1).toLowerCase();
+  const expanded = value.length <= 4 ? [...value].map(c => c + c).join('') : value;
+  return expanded.length === 6 ? expanded + 'ff' : expanded;
+}
 function opaque(hex: string): boolean {
   return hex.length === 4 || hex.length === 7 || (hex.length === 5 ? /f$/i.test(hex) : /ff$/i.test(hex));
 }
@@ -170,10 +175,12 @@ export function themeProperties(theme: ColorTheme): Record<string, string> {
     properties[`--nimrod-syntax-${key}`] = theme.syntax[key] || (key === 'comment' ? muted : fg);
   }
   properties['--nimrod-brand-accent'] = warning;
+  const quoteBorder = c['textBlockQuote.border'];
+  properties['--nimrod-blockquote-border'] = quoteBorder && rgbaHex(quoteBorder) !== rgbaHex(border) ? quoteBorder : muted;
   return properties;
 }
 export const cssColorKey = (key: string): string => `--vscode-${key.replaceAll('.', '-')}`;
-export const MANAGED_PROPERTIES = [...COLOR_KEYS.map(cssColorKey), ...Object.keys(SYNTAX_SCOPES).map(key => `--nimrod-syntax-${key}`), '--nimrod-brand-accent'];
+export const MANAGED_PROPERTIES = [...COLOR_KEYS.map(cssColorKey), ...Object.keys(SYNTAX_SCOPES).map(key => `--nimrod-syntax-${key}`), '--nimrod-brand-accent', '--nimrod-blockquote-border'];
 
 export function applyTheme(root: HTMLElement, theme?: ColorTheme): void {
   for (const key of MANAGED_PROPERTIES) root.style.removeProperty(key);

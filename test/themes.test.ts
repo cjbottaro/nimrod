@@ -46,6 +46,26 @@ test('text selection foreground imports, falls back, and clears with the palette
   } finally { dom.window.close(); }
 });
 
+test('blockquote rules keep distinct theme colors and fall back when missing or equal to the turn accent', () => {
+  const colors = { ...minimal.colors, 'widget.border': '#aBc', descriptionForeground: '#778899' };
+  const blockquote = '--nimrod-blockquote-border';
+  const dom = new JSDOM(''); const root = dom.window.document.documentElement;
+  try {
+    for (const [quote, expected] of [
+      ['#aabbcc80', '#aabbcc80'], ['#AABBCCff', '#778899'], ['#abcf', '#778899'], [undefined, '#778899'],
+    ]) {
+      applyTheme(root, parse({ ...minimal, colors: { ...colors, 'textBlockQuote.border': quote } }).theme);
+      assert.equal(root.style.getPropertyValue(blockquote), expected);
+      assert.equal(root.style.getPropertyValue('--vscode-panel-border'), '#aBc');
+      assert.equal(root.style.getPropertyValue('--vscode-textBlockQuote-border'), quote ?? '#aBc');
+    }
+    applyTheme(root, parse(minimal).theme);
+    assert.equal(root.style.getPropertyValue(blockquote), root.style.getPropertyValue('--vscode-descriptionForeground'));
+    applyTheme(root);
+    assert.equal(root.style.getPropertyValue(blockquote), '');
+  } finally { dom.window.close(); }
+});
+
 test('Dracula uses the official base/accent/syntax palette', () => {
   assert.equal(DRACULA.name, 'Dracula'); assert.equal(DRACULA.mode, 'dark');
   const properties = themeProperties(DRACULA);
