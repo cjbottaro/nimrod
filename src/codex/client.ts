@@ -357,6 +357,11 @@ export class CodexClient {
     });
     return result;
   }
+  async readRateLimits(apply: (value: unknown) => void): Promise<unknown> {
+    this.requireBound();
+    // One optional read per connection. A silent server must not disconnect chat.
+    return this.connection.request('account/rateLimits/read', {}, apply);
+  }
   /** Only hydrate an unknown live ID; never let a history snapshot overwrite observed events. */
   recoverActiveTurn(value: CodexTurn): void {
     if (this.state === 'working' && !this.currentTurn && !this.startingTurn && value.status === 'inProgress')
@@ -392,6 +397,10 @@ export class CodexClient {
       const bytes = new TextEncoder().encode(JSON.stringify(params)).byteLength;
       if (this.early.length + this.earlyRequestCount >= MAX_EARLY_EVENTS || this.earlyBytes + this.earlyRequestBytes + bytes > MAX_EARLY_BYTES) throw new Error('Codex pre-identity event buffer exceeded');
       this.early.push({ method, params }); this.earlyBytes += bytes; return;
+    }
+    if (method === 'account/rateLimits/updated') {
+      if (this.bound) this.hooks.event?.({ method, params });
+      return;
     }
     if (method === 'thread/deleted') this.hooks.deleted?.(nonempty(params.threadId, 'deleted thread ID'));
     // App-server may report child-agent threads. They are not this conversation.

@@ -12,6 +12,10 @@ ACP is a reusable wire transport and conversation adapter for curated harnesses.
 
 Generic ACP profile factories, creation/options actions and legacy saved identities are not registered. Old layout records are ignored; old draft files and agent-owned history are neither migrated nor deleted. The only ACP-backed product session actions come from a registered harness. Add another concrete adapter only when its lifecycle and project/history semantics are known; don't reintroduce a catch-all profile or speculate about common history behavior.
 
+## Reasoning stream boundaries
+
+Only the current live ACP thought group is streaming. A new transcript row (including a newly seen tool), prompt completion, or disconnect settles it in the same snapshot. A patch to an existing tool row does not split a thought or restart its indicator. History replay and idle chunks are not presented as live. `test/acp-session.test.ts` covers tool and prose boundaries, interleaved tool patches, and turn settlement.
+
 ## Regression coverage
 
 Protocol, conversation, permission and native ownership fixtures remain. Antigravity-specific acceptance and fixtures are tracked in the [Antigravity reference](antigravity.md). Retain the shared [optimistic interaction policy](architecture.md#optimistic-interaction-policy) and [presentation regression guardrails](harness-presentation.md#regression-guardrails-and-evidence); never forge Pi events.

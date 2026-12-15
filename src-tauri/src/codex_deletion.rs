@@ -118,10 +118,10 @@ impl Gate {
             {
                 return Err("Command requires this writer's bound Codex thread".into());
             }
-            if matches!(method, Some("skills/list" | "hooks/list"))
+            if matches!(method, Some("skills/list" | "hooks/list" | "account/rateLimits/read"))
                 && (bound.is_none() || bound.is_some_and(|id| self.blocks(id)))
             {
-                return Err("Command catalog requires an available bound Codex thread".into());
+                return Err("Operation requires an available bound Codex thread".into());
             }
             let target_blocked = value["params"]["threadId"]
                 .as_str()

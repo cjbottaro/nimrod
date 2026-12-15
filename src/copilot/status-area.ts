@@ -14,6 +14,7 @@ export interface CopilotStatusAreaState {
   /** Whether the connected session accepts configuration intent (including deferred changes). */
   readonly available: boolean;
   readonly usage?: CopilotUsage;
+  readonly quota?: StatusAreaSnapshot['quota'];
   /** Catalog prompt budget for the reported tier, or a standard-tier preview; never measured usage. */
   readonly advertisedContextLimit?: number;
   readonly contextTier?: string;
@@ -40,8 +41,8 @@ export function createCopilotStatusArea(): (state: CopilotStatusAreaState) => St
       ? { metrics: snapshot?.metrics, metricParts: snapshot?.metricParts, metricsTitle: snapshot?.metricsTitle }
       : presentCopilotUsage(state.usage, state.supportsContext, state.advertisedContextLimit, state.contextTier);
     if (!snapshot || snapshot.controls !== controls || snapshot.metrics !== usage.metrics || snapshot.metricParts !== usage.metricParts
-      || snapshot.metricsTitle !== usage.metricsTitle)
-      snapshot = { capabilities, controlsLabel: 'Copilot configuration', controls: controls || [], ...usage };
+      || snapshot.metricsTitle !== usage.metricsTitle || snapshot.quota !== state.quota)
+      snapshot = { capabilities, controlsLabel: 'Copilot configuration', controls: controls || [], ...usage, quota: state.quota };
     previous = state;
     return snapshot;
   };

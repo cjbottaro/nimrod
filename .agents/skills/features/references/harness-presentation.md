@@ -153,6 +153,8 @@ context-limit string because it contributes no context-window action.
 
 Authored fixtures: `test/status-area.test.ts` covers both concrete mappings, reference stability, capability/availability distinctions and unknown versus zero metrics. `test/conversation-view.test.ts` covers lazy history, keyed controls, surface gating and capability revocation during hidden catch-up. `test/copilot-sdk.test.ts` covers real controller publications, root/child usage, model-specific effort removal, idle/busy and disconnect. Dormant ACP fixtures use the new snapshot location. **None of these changes have been tested, checked, built or accepted natively.**
 
+`quota` is an optional account-wide projection, separate from session `metrics`. The shared view displays it only when reported and aligns it at the end of the session metrics line, preserving the existing metrics-only layout when absent. Codex reads once after connection and applies native account updates in receive order; a newer notification wins over the initial read. Claude Code combines an explicit `/usage` with typed native rate-limit events that report utilization for the 5h or 7d window. Antigravity uses a throttled separate structured CLI read; see the [Antigravity reference](antigravity.md). No automatic prompts, polling, or quota persistence.
+
 The Status-area snapshot extraction introduced no storage/wire/public-plugin change. The subsequent [SessionConfiguration](model-thinking.md#consumer-interface) implementation adds deferred configuration and local transcript progress; its user-visible behavior is documented separately. The shell retains composition/session-bound routing; concrete integrations retain mutation/lifecycle semantics.
 
 ## Fidelity and transport fixes accompanying the boundary

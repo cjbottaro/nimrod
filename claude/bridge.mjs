@@ -338,6 +338,16 @@ async function pump() {
       }
       if (event.type === 'result' && event.startup_failure_reason)
         throw new Error([event.startup_failure_reason, ...(event.errors ?? [])].join(': '));
+      if (event.type === 'rate_limit_event') {
+        const info = event.rate_limit_info;
+        if (['five_hour', 'seven_day'].includes(info?.rateLimitType) &&
+            typeof info.utilization === 'number' && Number.isFinite(info.utilization) &&
+            info.utilization >= 0 && info.utilization <= 1) {
+          send({ kind: 'quota', window: info.rateLimitType === 'five_hour' ? '5h' : '7d',
+            used: info.utilization * 100, reset: typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : undefined });
+        }
+        continue;
+      }
       if (event.type === 'stream_event' && event.event?.type === 'ping') continue;
       const keys = correlations(event);
       if (exclusive?.skill && (keys.includes(exclusive.uuid) && !event.isReplay ||
@@ -538,7 +548,7 @@ async function dispatch(r) {
       return (await saved(identity)).customTitle;
     case 'usage': {
       const v = await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
-      return { cost: v.session.total_cost_usd, subscription: v.subscription_type };
+      return { cost: v.session.total_cost_usd, subscription: v.subscription_type, rateLimits: v.rate_limits };
     }
     case 'context': {
       const v = await query.getContextUsage({ detail: 'summary' });

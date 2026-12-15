@@ -76,6 +76,7 @@ export function createClaudeSession(
       capabilities: { metrics: { label: 'Claude Code context usage' } },
       metrics: [cost === undefined ? '' : `$${cost.toFixed(3)} est.`, control?.metrics].filter(Boolean).join(' · '),
       metricsTitle: 'Claude Code usage estimate, not a billing statement',
+      quota: ready ? control?.quota : undefined,
       controlsLabel: 'Claude Code configuration',
       controls: ready
         ? [
@@ -208,6 +209,8 @@ export function createClaudeSession(
             skillExpansion = content ?? skillExpansion;
             skillBodyFinished = true;
           } else if ((e.historyKey || e.id) && transcript.skillBody(e.historyKey ?? `user:${e.id}`, content)) publish();
+        } else if (e.kind === 'quota') {
+          control?.updateQuota(e.window, e.used, e.reset);
         } else if (e.kind === 'model') {
           control?.setModel(e.model, e.mode, e.effort);
           publish();
@@ -359,6 +362,13 @@ export function createClaudeSession(
               reject(error);
             });
           }),
+        limits => {
+          if (!valid(c) || !host.transcriptLog.enabled) return;
+          host.transcriptLog.append({
+            source: { backend: id, agent: label }, sessionId: ref?.sessionId ?? c.token,
+            connectionId: c.token, event: 'sdk.usage_limits', payload: { rateLimits: limits },
+          });
+        },
       );
       await c.start();
       if (!valid(c) || !canConnect(options)) throw new Error('Claude Code startup retired');

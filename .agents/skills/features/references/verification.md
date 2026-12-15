@@ -12,6 +12,10 @@ Claude has isolated bridge and transcript projection fixtures, plus a registered
 
 This is the current evidence/acceptance map, not a chronological test log. Feature references own current specifications and test maps. [Historical records](history/verification.md) preserve prior runs, native observations and superseded implementation steps; never follow their old acceptance instructions as current UI.
 
+## Account quota
+
+User-reported desktop acceptance: Codex displayed quota. The opt-in Claude Code `/usage` trace exposed structured `rate_limits.limits` for session and weekly windows, including an explicit zero and an absent session reset. The Antigravity CLI 1.5.31 trace advertised `/usage`, returned quota as Markdown in an `agent_message_chunk`, and completed with only `stopReason` in the RPC result. No structured quota fields were observed on that ACP path. The user verified that standalone `agy usage --json` returned `command.data.groups[].buckets` with fractions and optional reset times, with zero turns and zero token usage. The native integration of that read and the revised layout have not been verified in the running app.
+
 ## Antigravity capability coverage
 
 Linux `agy` 1.5.23: read-only `mcp list` on an empty configuration returned the explicit empty message. An isolated temporary CLI configuration with enabled HTTP and disabled stdio entries produced the NAME / TYPE / STATUS / COMMAND/URL table. No real settings changed, no server was started for inspection and no model prompt was sent. The installed handshake reported image support. Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) documents prompt steering and form questions; the [v1 elicitation schema](https://agentclientprotocol.com/protocol/v1/draft/elicitation) defines form-mode negotiation.

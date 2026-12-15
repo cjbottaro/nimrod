@@ -64,6 +64,29 @@ test('ACP history replay finalizes reasoning and tools without sends, permission
   assert.equal(sent.some(packet => packet.method === 'session/new' || packet.method === 'session/prompt'), false);
 });
 
+test('ACP settles reasoning at transcript boundaries without interrupting it for existing tool patches', async () => {
+  const f = await fixture();
+  const turn = f.session.handle({ type: 'prompt', id: 'reasoning', text: 'fixture prompt' });
+  const thought = (text: string, messageId: string) => f.update({ sessionUpdate: 'agent_thought_chunk', messageId, content: { type: 'text', text } });
+  const thoughts = () => f.session.state.messages.flatMap(row => Array.isArray(row.content) ? row.content : [])
+    .filter(block => block.type === 'thinking').map(block => [block.thinking, block.thinkingComplete]);
+  thought('First', 'first');
+  assert.deepEqual(thoughts(), [['First', false]]);
+  f.update({ sessionUpdate: 'tool_call', toolCallId: 'earlier', status: 'in_progress' });
+  assert.deepEqual(thoughts(), [['First', true]]);
+  thought('Second', 'second');
+  f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'earlier', status: 'completed' });
+  thought(' step', 'second');
+  assert.deepEqual(thoughts(), [['First', true], ['Second step', false]]);
+  f.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Progress update' } });
+  assert.equal(f.session.state.busy, true);
+  assert.deepEqual(thoughts(), [['First', true], ['Second step', true]]);
+  thought('Last', 'last');
+  f.reply('session/prompt', { stopReason: 'end_turn' }); await turn;
+  assert.equal(f.session.state.busy, false);
+  assert.deepEqual(thoughts(), [['First', true], ['Second step', true], ['Last', true]]);
+});
+
 test('ACP transcript logs preserve prose, partial native patches and permission exchanges', async () => {
   const f = await fixture(async () => 'allow');
   const turn = f.session.handle({ type: 'prompt', id: 'capture', text: 'fixture prompt' });

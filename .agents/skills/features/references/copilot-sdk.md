@@ -765,6 +765,7 @@ consumer, separate from model configuration. The shared Status area only consume
   and a model change without a tier clears the previous model's tier. Disconnect
   suppresses provisional capacity while retaining existing reported usage. Do not
   add polling, persistence, RPC gates or extra window reads.
+- Account quota is independent of session metrics. The pinned SDK 2.0.0 exposes experimental `client.rpc.account.getQuota({})` for the current authenticated account. The bridge reads after readiness and successful root idle, with one in-flight request, a one-minute cooldown and a trailing refresh. Method-not-found disables it for the connection; other failures keep the last reading. The narrow `quota` packet includes only validated limited-bucket labels, remaining percentages and reset dates; it carries no account identity or credentials. `src/copilot/quota.ts` prioritizes AI credits, premium interactions, chat and completions in that order; the tooltip shows the reported limited buckets. Installed-runtime verification remains pending.
 - The private bridge `usage` read calls `session.rpc.usage.getMetrics()` and returns
   only `totalNanoAiu` and `aiCreditsStatus`. SDK totals include the main agent and
   subagents and restore accumulated usage on Resume; never sum ephemeral
@@ -772,7 +773,7 @@ consumer, separate from model configuration. The shared Status area only consume
   multiplier (`assistant.usage.cost` / `totalPremiumRequestCost`) is not currency.
 - Refresh after connection, any live root/child `assistant.usage` event, root idle/error
   settlement and completed command invocation/context clear. Replay never issues
-  per-event reads. No token-chunk polling, quota queries or new provider/model work.
+  per-event reads. No token-chunk polling or new provider/model work.
   Frontend reads coalesce single-flight, discard results predating a newer usage
   trigger and make one owed follow-up read. The bridge also shares its SDK promise
   so an optional frontend timeout cannot pile up underlying metadata RPCs.

@@ -18,7 +18,14 @@ export class CopilotClient {
     dynamicRetrieval: { mcp: false, skills: true },
     ...JSON.parse(process.env.NIMROD_FIXTURE_COPILOT_DEFAULTS || '{}'),
   };
-  rpc = { user: { settings: { get: async () => {
+  rpc = { account: { getQuota: async params => {
+    assert.deepEqual(params, {}, 'use only the current authenticated account');
+    return { quotaSnapshots: {
+      premium_interactions: { isUnlimitedEntitlement: false, remainingPercentage: 72, resetDate: '2027-01-01T00:00:00Z', usedRequests: 123 },
+      chat: { isUnlimitedEntitlement: true, remainingPercentage: 100 },
+      missing: { isUnlimitedEntitlement: false },
+    } };
+  } }, user: { settings: { get: async () => {
     this.defaultsReads++;
     if (process.env.NIMROD_FIXTURE_COPILOT_MODEL_STATE === 'settings-error') throw new Error('Fixture settings read failed');
     return { settings: Object.fromEntries(Object.entries(this.userSettings).map(([key, value]) => [key, { value, default: null, isDefault: value === null }])) };

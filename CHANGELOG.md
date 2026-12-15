@@ -18,6 +18,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- The Status area shows remaining usage to the right of session usage for Codex, Antigravity, Claude Code, and Copilot. Antigravity refreshes after completed turns; Claude Code updates when it reports measured rate-limit usage. Hover for quota details.
+
 - Codex web searches show the exact queries and a filterable list of result links with domains and snippets. The tool card keeps raw output available and doesn't fetch thumbnails.
 - Assistant replies show clickable previews for supported project or session images across harnesses. Standalone links become larger previews; links within prose get a thumbnail beside the text. Remote image links offer a Preview button without contacting the host until clicked.
 - Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row. Tool-card and Transcript previews share a near-full-window viewer that fits the whole image without a size toggle.
@@ -168,6 +170,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
+
+- Antigravity reasoning cards stop spinning when the agent moves on to a tool or response, rather than waiting for the whole turn to end.
 
 - Restored Copilot sessions use their saved name instead of falling back to the first message when the rename event isn't in the transcript.
 
