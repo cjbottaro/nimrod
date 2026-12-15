@@ -35,6 +35,21 @@ Use the shared retained palette and modal helpers; [command interactions](comman
 
 Prefer **permission request** and **agent question** in discussion: permissions ask for authorization, while agent questions ask for an answer. “Harness-owned” identifies request authority; it does not imply that all harnesses currently implement this workflow. Completed **Question/answer cards** are read-only transcript records, not the pending interaction or its reopen control.
 
+## Form questions
+
+ACP form elicitation and Claude Code MCP forms/AskUserQuestion multi-select use
+the retained palette shell in form mode. The form body shows choices as radio
+buttons or checkboxes and provides separately labelled fields for free text and
+other values. Focus starts in the form, not in the palette search. Footer
+actions do not participate in filtering or selection; only explicit, valid
+**Submit answers** accepts the form. Escape or session navigation retains edits
+until the form is submitted, declined, cancelled or retired. Replies retain the
+schema’s typed values; show labels and descriptions without sending them in
+place of native option values. Claude’s single-choice/custom-answer path still
+uses the shared Question picker; mixed batches wait for native close before
+opening the next question. The offline mounted fixtures are in
+`test/command-palette.test.ts`; field validation is in `test/acp-forms.test.ts`.
+
 ## Implementation and regression review
 
 - `src/question-interaction.ts` owns the retained question presentation/FIFO, dismissal, nested input and stale-reply mechanics consumed by concrete Copilot/Codex question adapters. Their native callback/batch semantics stay separate. Copilot permission/plan and Codex approval owners retain their separate queues and decision schemas.

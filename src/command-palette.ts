@@ -101,7 +101,10 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   list.after(inspection);
   const context = doc.createElement('section'); context.id = 'palette-context'; context.hidden = true;
   context.setAttribute('role', 'region'); context.setAttribute('aria-label', 'Choice context');
-  input.parentElement!.before(context);
+  const inputRow = input.parentElement!;
+  inputRow.before(context);
+  const formActions = doc.createElement('div'); formActions.className = 'modal-actions'; formActions.hidden = true;
+  dialog.append(formActions);
   const remaining = doc.createElement('span'); remaining.id = 'palette-remaining'; remaining.hidden = true;
   hint.before(remaining);
   const controller = new realm.AbortController();
@@ -128,6 +131,8 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   let createNamed: ((name: string, harness: string) => void | Promise<void>) | undefined;
   let composing = false;
   let closing = false;
+  let closeFinished: Promise<void> | undefined;
+  let resolveClose: (() => void) | undefined;
   let disposed = false;
   let sessionKind: 'resume' | 'open' | 'delete' = 'resume';
   let deleting = false;
@@ -150,6 +155,10 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   function endRetained(): void {
     const dismiss = dismissRetained; dismissRetained = undefined;
     context.hidden = true; context.replaceChildren(); remaining.hidden = true; remaining.textContent = '';
+    if (dialog.dataset.retained === 'form') {
+      context.classList.remove('modal-body'); formActions.hidden = true; formActions.replaceChildren();
+      inputRow.hidden = false; list.hidden = false; status.hidden = false;
+    }
     delete dialog.dataset.retained;
     dismiss?.();
   }
@@ -174,6 +183,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     cancelChoice(); createNamed = undefined; retryAction = undefined; generation++;
     historyRequest?.abort(); historyRequest = undefined;
     closing = true;
+    closeFinished = new Promise(resolve => { resolveClose = resolve; });
     closeModal(dialog);
   }
   function validName(): boolean { return !!input.value.trim() && !/[\r\n\0]/.test(input.value) && !!matches[selected]; }
@@ -456,27 +466,46 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
       cancel() { if (current()) closeInteraction(); },
     };
   }
-  function startRetainedSelection(heading: string, onDismiss: () => void): RetainedSelectionRequest | undefined {
+  function startRetainedSelection(heading: string, onDismiss: () => void, presentation: 'choices' | 'form' = 'choices'): RetainedSelectionRequest | undefined {
     // A request must not replace an unrelated interaction already using the palette.
     if (doc.querySelector('dialog[open]')) return;
     const request = beginPage('selection', heading, 'Type to filter choices…', () => {});
     if (request === undefined) return;
     back.hidden = true; retry.hidden = true;
-    dismissRetained = onDismiss; dialog.dataset.retained = 'true';
+    dismissRetained = onDismiss; dialog.dataset.retained = presentation === 'form' ? 'form' : 'true';
     const current = () => !disposed && !closing && dialog.open && generation === request && mode === 'selection';
+    const focus = () => {
+      if (!current() || anotherDialog()) return;
+      const target = presentation === 'form'
+        ? context.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') || formActions.querySelector('button')
+        : input;
+      target?.focus({ preventScroll: true });
+    };
     return {
       isCurrent: current,
       show(page, details) {
         if (!current()) return;
-        items = page.items.map(item => ({ ...item, next: true, run: () => { if (current()) return item.run(); } }));
-        matches = []; selected = 0; input.value = ''; notice = page.notice || ''; loading = false;
         context.replaceChildren(details); context.hidden = false;
-        draw();
-        if (!anotherDialog()) input.focus({ preventScroll: true });
+        if (presentation === 'form') {
+          inputRow.hidden = list.hidden = status.hidden = true;
+          context.classList.add('modal-body'); context.scrollTop = 0;
+          formActions.replaceChildren(...page.items.map((item, index) => {
+            const button = doc.createElement('button'); button.type = 'button'; button.textContent = item.label;
+            if (index !== page.items.length - 1) button.className = 'secondary utility-button';
+            button.onclick = () => { if (current() && !anotherDialog() && formActions.contains(button)) void item.run(); };
+            return button;
+          }));
+          formActions.hidden = false;
+        } else {
+          items = page.items.map(item => ({ ...item, next: true, run: () => { if (current()) return item.run(); } }));
+          matches = []; selected = 0; input.value = ''; notice = page.notice || ''; loading = false;
+          draw();
+        }
+        focus();
       },
       query() { return current() ? input.value : ''; },
       remaining(text) { if (current()) { remaining.textContent = text; remaining.hidden = !text; } },
-      focus() { if (current() && !anotherDialog()) input.focus({ preventScroll: true }); },
+      focus,
       cancel() { if (current()) closeInteraction(); },
     };
   }
@@ -593,6 +622,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     historyRequest?.abort(); historyRequest = undefined;
     bufferedHistory = undefined;
     closing = false;
+    resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
     endRetained(); endPreview();
     cancelChoice(); createNamed = undefined; retryAction = undefined; generation++;
     const action = afterClose; afterClose = undefined;
@@ -635,5 +665,5 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     if (dialog.open) { event.preventDefault(); return; }
     if (open()) event.preventDefault();
   }, { signal });
-  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, dispose: () => { disposed = true; historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview(); cancelChoice(); createNamed = undefined; generation++; controller.abort(); } };
+  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, whenCloseSettles: () => closeFinished, dispose: () => { disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined; historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview(); cancelChoice(); createNamed = undefined; generation++; controller.abort(); } };
 }

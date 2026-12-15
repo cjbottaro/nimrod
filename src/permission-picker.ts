@@ -4,6 +4,7 @@ export interface PermissionPickerUi {
   canPresent(): boolean;
   start(dismiss: () => void): RetainedSelectionRequest | undefined;
   changed(delta: number): void;
+  last?: string;
   banner(count: number, review: () => void): void;
 }
 export interface PermissionChoice<T> { id: string; label: string; detail?: string; value: T; validate?(): boolean; }
@@ -46,7 +47,7 @@ export class PermissionPicker<T> {
   }
   private show(): void {
     const entry = this.pending[0], page = this.page; if (!entry || !page?.isCurrent()) return;
-    page.remaining(this.pending.length > 1 ? `${this.pending.length - 1} more` : 'Last request');
+    page.remaining(this.pending.length > 1 ? `${this.pending.length - 1} more` : this.ui.last ?? 'Last request');
     if (this.shown === entry) return; this.shown = entry;
     page.show({ items: entry.choices.map(choice => ({ ...choice, run: () => {
       if (!this.disposed && !entry.signal.aborted && this.ui.canPresent() && page.isCurrent() && this.pending[0] === entry && (!choice.validate || choice.validate())) entry.finish(choice.value);

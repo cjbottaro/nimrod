@@ -62,7 +62,7 @@ export interface HarnessSessionEffects {
 export interface HarnessInteractionHost {
   document: Document;
   root: HTMLElement;
-  palette: Pick<ReturnType<typeof installCommandPalette>, 'startInspection' | 'startSelection' | 'startRetainedSelection'>;
+  palette: Pick<ReturnType<typeof installCommandPalette>, 'startInspection' | 'startSelection' | 'startRetainedSelection' | 'whenCloseSettles'>;
   dialogs: Pick<Dialogs, 'choose' | 'input' | 'confirm' | 'cancel'>;
   canPresent(): boolean;
   focusComposer(): void;
