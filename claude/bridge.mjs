@@ -225,6 +225,16 @@ async function pump() {
       }
       if (event.type === 'result' && event.startup_failure_reason)
         throw new Error([event.startup_failure_reason, ...(event.errors ?? [])].join(': '));
+      if (event.type === 'rate_limit_event') {
+        const info = event.rate_limit_info;
+        if (['five_hour', 'seven_day'].includes(info?.rateLimitType) &&
+            typeof info.utilization === 'number' && Number.isFinite(info.utilization) &&
+            info.utilization >= 0 && info.utilization <= 1) {
+          send({ kind: 'quota', window: info.rateLimitType === 'five_hour' ? '5h' : '7d',
+            used: info.utilization * 100, reset: typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : undefined });
+        }
+        continue;
+      }
       if (event.type === 'stream_event' && event.event?.type === 'ping') continue;
       const keys = correlations(event);
       const assistantOutput = event.type === 'assistant' || event.type === 'stream_event';

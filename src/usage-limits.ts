@@ -1,6 +1,6 @@
 import type { StatusAreaSnapshot } from './status-area';
 
-interface QuotaWindow {
+export interface QuotaWindow {
   label: string;
   used: unknown;
   reset?: number;

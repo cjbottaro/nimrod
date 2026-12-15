@@ -199,6 +199,8 @@ export function createClaudeSession(
         else if (e.kind === 'skills') {
           control?.setSkills(e.skills);
           publish();
+        } else if (e.kind === 'quota') {
+          control?.updateQuota(e.window, e.used, e.reset);
         } else if (e.kind === 'model') {
           control?.setModel(e.model, e.mode, e.effort);
           publish();

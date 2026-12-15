@@ -27,7 +27,7 @@ function antigravityTransport(cwd: string) {
 function createProject(project: HarnessProjectHost): HarnessProject {
   const availability = startupAvailability(() => invoke<boolean>('antigravity_runtime_available'));
   const owner = acpWindowOwner(project);
-  const readQuota = createAntigravityQuotaReader();
+  const quota = createAntigravityQuotaReader();
   const cleaner = startupAvailability(() => invoke<boolean>('antigravity_clean_available'));
   const initialization = { ...owner, async run() {
     await owner.run();
@@ -64,7 +64,7 @@ function createProject(project: HarnessProjectHost): HarnessProject {
       id: antigravityId, naming: noNaming, deletion: reference => reference ? { kind: 'saved', reference } : undefined, close: savedClose,
       label: antigravityLabel, ready: available, transport: antigravityTransport(host.project), optionsAction, inspectMcp: antigravityMcpPage, concurrentPromptSteering: true, elicitationForms: true,
       supportedCommandNames: ['usage'],
-      accountQuota: { read: readQuota, refreshAfterCommand: '/usage' },
+      accountQuota: { ...quota, refreshAfterCommand: '/usage' },
       assistantImage: antigravityAssistantImage,
       saved: {
         async retention(id) { return await catalog()?.retention(id) ?? 'unknown'; },

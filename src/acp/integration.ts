@@ -30,7 +30,11 @@ export interface AcpSessionAdapter {
   elicitationForms?: boolean;
   assistantImage?(href: string, sessionId: string): AssistantImageReference | undefined;
   inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
-  accountQuota?: { read(): Promise<StatusAreaSnapshot['quota']>; refreshAfterCommand: string };
+  accountQuota?: {
+    subscribe(observer: { value(quota: StatusAreaSnapshot['quota']): void; failed(): void }): () => void;
+    refresh(force: boolean): void;
+    refreshAfterCommand: string;
+  };
   /** Omit for runtime-only conversations. Load validation and native retention are
    * separate: an exact-ID loader need not require catalog membership. */
   saved?: {
@@ -95,24 +99,12 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const valid = () => lifetime.current() && owner.token === token;
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
-    let quotaPending = false;
-    const refreshQuota = async () => {
-      if (!adapter.accountQuota || !active() || owner.ended || quotaPending) return;
-      quotaPending = true;
-      try {
-        const quota = await adapter.accountQuota.read();
-        if (active() && !owner.ended) session.setQuota(quota);
-      } catch {
-        if (active() && !owner.ended && host.transcriptLog.enabled) host.transcriptLog.append({
-          source: { backend: adapter.id, agent: label }, sessionId: session.client.sessionId ?? token,
-          connectionId: token, event: 'quota.read_failed', payload: {},
-        });
-      } finally { quotaPending = false; }
-    };
+    let stopQuota: (() => void) | undefined;
     const session = new AcpSession(message => transport.write(token, message), {
       supportedCommandNames: adapter.supportedCommandNames, concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
       commandCompleted: adapter.accountQuota && (text => {
-        if (text.trim() === adapter.accountQuota?.refreshAfterCommand) void refreshQuota();
+        if (active() && !owner.ended && text.trim() === adapter.accountQuota?.refreshAfterCommand)
+          adapter.accountQuota?.refresh(true);
       }),
       form: forms && ((params, signal) => active() ? forms.request(params, signal) : Promise.resolve({ action: 'cancel' })),
       identified: id => {
@@ -135,6 +127,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       notice: message => { if (valid() && !lifetime.closing()) effects.notice({ id: `acp:${++sequence}`, operation: label, message }); },
       permission: (request, signal) => valid() ? permissions.request(request, signal) : Promise.resolve(undefined),
       disconnected: message => {
+        stopQuota?.();
         if (!valid()) return;
         owner.ended = true; inspection?.cancel(); cancelOption?.(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
         if (!retiring && !lifetime.closing() && !lifetime.deleting()) {
@@ -142,7 +135,10 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
           if (initialized) void stopToken(token).catch(error => { if (valid()) effects.connection(`Could not stop ${label}: ${error}`); });
         }
         effects.changed();
-      }, completed: (failed, response) => { if (valid()) effects.attention(failed ? 'failed' : 'completed', token, label, response); },
+      }, completed: (failed, response) => {
+        if (valid()) effects.attention(failed ? 'failed' : 'completed', token, label, response);
+        if (!failed && active() && !owner.ended) adapter.accountQuota?.refresh(false);
+      },
     });
     backend.session = session;
     effects.publish({ type: 'sessionReset', composerState: host.drafts.read() }); effects.publish({ type: 'snapshot', state: session.state });
@@ -156,7 +152,15 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       });
       if (valid() && !owner.ended) {
         initialized = true; effects.resolve('connection'); host.ui.focusComposer();
-        void refreshQuota();
+        stopQuota = adapter.accountQuota?.subscribe({
+          value(quota) { if (active() && !owner.ended) session.setQuota(quota); },
+          failed() {
+            if (active() && !owner.ended && host.transcriptLog.enabled) host.transcriptLog.append({
+              source: { backend: adapter.id, agent: label }, sessionId: session.client.sessionId ?? token,
+              connectionId: token, event: 'quota.read_failed', payload: {},
+            });
+          },
+        });
       }
     } catch (error) { session.disconnect(error); try { await stopToken(token); } catch (error) { if (valid()) effects.connection(String(error)); } }
     finally { if (owner.token === token) { owner.starting = false; if (valid()) effects.changed(); } }

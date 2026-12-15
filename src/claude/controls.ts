@@ -11,7 +11,7 @@ import {
   type SessionCommands,
   type SlashCommand,
 } from '../session-commands';
-import { formatQuota } from '../usage-limits';
+import { formatQuota, type QuotaWindow } from '../usage-limits';
 import { isRecord } from '../json-rpc-connection';
 import { ClaudeRequestRejected, type ClaudeClient, type ClaudeModel, type Skill } from './client';
 
@@ -45,6 +45,20 @@ export function controls(
   let model: string | undefined, mode: string | undefined, metrics: string | undefined;
   let startupMode: string | undefined;
   let quota: ReturnType<typeof formatQuota>;
+  let reportedQuota: QuotaWindow[] = [], quotaRevision = 0;
+  const liveQuota = new Map<string, { window: QuotaWindow; revision: number }>();
+  const projectQuota = () => {
+    const next = formatQuota([
+      ...reportedQuota.map(window => liveQuota.get(window.label)?.window ?? window),
+      ...(['5h', '7d'] as const).flatMap(label => {
+        const live = liveQuota.get(label);
+        return live && !reportedQuota.some(window => window.label === label) ? [live.window] : [];
+      }),
+    ]);
+    if (quota?.text === next?.text && quota?.title === next?.title) return false;
+    quota = next;
+    return true;
+  };
   let effort: string | undefined,
     models: ClaudeModel[] = [],
     modeControl = false,
@@ -138,17 +152,22 @@ export function controls(
         return;
       }
       if (_text.trim() === '/usage') {
+        const before = quotaRevision;
         const v = await c.request<{ cost: number; subscription: string | null; rateLimits?: unknown }>('usage');
         captureUsage?.(v.rateLimits);
         const limits = isRecord(v.rateLimits) ? v.rateLimits.limits : undefined;
-        quota = formatQuota(Array.isArray(limits) ? limits.slice(0, 20).flatMap(row => {
+        reportedQuota = Array.isArray(limits) ? limits.slice(0, 20).flatMap(row => {
           if (!isRecord(row) || typeof row.kind !== 'string') return [];
           const scope = isRecord(row.scope) ? row.scope : undefined;
           const scoped = scope?.model ?? scope?.surface;
           const name = isRecord(scoped) && typeof scoped.display_name === 'string' ? scoped.display_name : undefined;
           const label = row.kind === 'session' ? '5h' : row.group === 'weekly' ? '7d' : row.kind.replaceAll('_', ' ');
           return [{ label: name ? `${label} (${name})` : label, used: row.percent, reset: typeof row.resets_at === 'string' ? Date.parse(row.resets_at) : undefined }];
-        }) : []);
+        }) : [];
+        for (const window of reportedQuota) {
+          if ((liveQuota.get(window.label)?.revision ?? Infinity) <= before) liveQuota.delete(window.label);
+        }
+        projectQuota();
         queue.output(
           `Session estimate: $${v.cost.toFixed(3)}${v.subscription ? ' · ' + v.subscription : ''}. Not a billing statement.`,
         );
@@ -220,6 +239,10 @@ export function controls(
     },
     get quota() {
       return quota;
+    },
+    updateQuota(label: '5h' | '7d', used: number, reset?: number) {
+      liveQuota.set(label, { window: { label, used, reset }, revision: ++quotaRevision });
+      if (projectQuota()) changed();
     },
     get metrics() {
       return metrics;
