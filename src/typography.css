@@ -33,6 +33,7 @@ pre > code { font-size:inherit; }
   font-family:var(--vscode-font-family);
   font-size:inherit;
 }
+.custom-message-card .tool-card-preview::before { content:"· " / ""; }
 .reasoning-preview, .card-question-answer > .tool-card-title {
   font-family:var(--nimrod-conversation-font);
   font-size:var(--nimrod-conversation-size);
