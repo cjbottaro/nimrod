@@ -161,6 +161,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Antigravity reasoning cards stop spinning when the agent moves on to a tool or response, rather than waiting for the whole turn to end.
+
 - Restored Copilot sessions use their saved name instead of falling back to the first message when the rename event isn't in the transcript.
 
 - Show Claude Code skill invocations inline once their turn starts, instead of pinning the command through the entire run. Claude Bash cards use the shared shell layout, and multiline commands show a one-line preview with full inputs preserved in the disclosure.

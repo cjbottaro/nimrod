@@ -75,7 +75,7 @@ export class AcpSession {
         this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish();
       },
       loaded: configuration => {
-        this.finishMessages(); this.group = undefined;
+        this.finishMessages();
         this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish();
       },
       configured: configuration => { this.configure(configuration); this.publish([]); },
@@ -214,7 +214,7 @@ export class AcpSession {
       || message.mode === 'followUp' || (steer ? !this.canSteer : !this.canSubmit)) {
       this.receipt(id, 'rejected', invalid || 'This message cannot be delivered in the current turn. Nothing was sent.'); return;
     }
-    this.group = undefined;
+    this.finishMessageGroup();
     const key = `acp:user:${++this.sequence}`;
     if (steer) for (const echo of this.echoes.values()) echo.overlapped = true;
     this.echoes.set(key, { key, expected: value, seen: '', images, echoedImages: 0, overlapped: steer });
@@ -243,7 +243,7 @@ export class AcpSession {
       this.state = { ...this.state, busy: false, status: this.ended ? 'Disconnected' : 'Idle' };
       this.controls(); this.publish();
       if (!unknown) this.ui.completed(true);
-    } finally { if (!this.echoes.size) this.group = undefined; }
+    }
   }
   async selectOption(option: AcpOption, choose: Parameters<typeof pickConfiguration>[2], valid?: () => boolean): Promise<void> {
     await pickConfiguration(this.configuration, this.configurationId(option), choose, valid);
@@ -311,14 +311,17 @@ export class AcpSession {
       const messageId = text(update.messageId) || undefined;
       // Text arrives as deltas. Rich content is a sequence of complete blocks,
       // not successive replacements for a block sharing the same content type.
-      if (content.type !== 'text' || !this.group || this.group.kind !== groupKind || this.group.messageId !== messageId) this.group = { key: `acp:message:${++this.sequence}`, kind: groupKind, messageId };
+      if (content.type !== 'text' || !this.group || this.group.kind !== groupKind || this.group.messageId !== messageId) {
+        this.finishMessageGroup();
+        this.group = { key: `acp:message:${++this.sequence}`, kind: groupKind, messageId };
+      }
       const key = this.group.key;
       const previous = this.state.messages.find(message => message.key === key);
       const thought = kind === 'agent_thought_chunk';
       if (content.type === 'text') {
         const old = Array.isArray(previous?.content) ? previous.content[0] : undefined;
         const value = (thought ? old?.thinking : old?.text) || '';
-        const block: ContentBlock = thought ? { type: 'thinking', thinking: value + text(content.text), thinkingComplete: false } : { type: 'text', text: value + text(content.text) };
+        const block: ContentBlock = thought ? { type: 'thinking', thinking: value + text(content.text), thinkingComplete: !this.state.busy } : { type: 'text', text: value + text(content.text) };
         this.replace(key, { key, role: kind === 'user_message_chunk' ? 'user' : 'assistant', content: [block] });
       } else if (content.type === 'image') {
         const block = validImageContent(content) ? { type: 'image', data: content.data, mimeType: content.mimeType } : { type: 'raw', text: '[Image unavailable]' };
@@ -357,9 +360,12 @@ export class AcpSession {
   }
   private updateTool(update: AcpRecord): AcpRecord {
     if (typeof update.toolCallId !== 'string' || !update.toolCallId) throw new Error('Invalid ACP tool identity');
-    this.group = undefined;
+    const previous = this.tools.get(update.toolCallId);
+    // A new transcript row ends the current stream. A patch to an earlier
+    // invocation (including a late result or permission refresh) doesn't.
+    if (!previous) this.finishMessageGroup();
     const key = `acp:tool:${update.toolCallId}`;
-    const native = patchTool(this.tools.get(update.toolCallId), update);
+    const native = patchTool(previous, update);
     this.tools.set(update.toolCallId, native);
     const status = text(native.status);
     const terminal = status === 'completed' || status === 'failed';
@@ -398,12 +404,24 @@ export class AcpSession {
       return [{ id, label, title: `Select ${option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended }];
     }) } };
   }
+  /** Called before a new row or terminal snapshot, so both changes paint together. */
+  private finishMessageGroup(): void {
+    const group = this.group;
+    this.group = undefined;
+    if (group?.kind !== 'agent_thought_chunk:text') return;
+    const messages = this.state.messages;
+    const index = messages.findIndex(message => message.key === group.key);
+    const row = messages[index];
+    const block = Array.isArray(row?.content) ? row.content[0] : undefined;
+    if (block?.type !== 'thinking' || block.thinkingComplete !== false) return;
+    const next = messages.slice();
+    next[index] = { ...row, content: [{ ...block, thinkingComplete: true }] };
+    this.state = { ...this.state, messages: next };
+  }
   private finishMessages(): void {
-    this.state = { ...this.state, messages: this.state.messages.map(message => {
-      if (message.role === 'tool' && message.toolStatus !== 'result') return { ...message, uiPhase: 'stopped' as const };
-      if (Array.isArray(message.content)) return { ...message, content: message.content.map(block => block.type === 'thinking' ? { ...block, thinkingComplete: true } : block) };
-      return message;
-    }) };
+    this.finishMessageGroup();
+    this.state = { ...this.state, messages: this.state.messages.map(message => message.role === 'tool' && message.toolStatus !== 'result'
+      ? { ...message, uiPhase: 'stopped' as const } : message) };
   }
   private responseText(): string | undefined {
     return this.state.messages.filter(message => message.role === 'assistant').slice(-1).flatMap(message => Array.isArray(message.content) ? message.content.map(block => block.text || '') : [text(message.content)]).join('') || undefined;
