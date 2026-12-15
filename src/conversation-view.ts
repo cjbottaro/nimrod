@@ -20,7 +20,7 @@ import { createCardSummary } from './pi/card-shell';
 import { ToolDisclosureController } from "./pi/tool-disclosure";
 import { toolMessageBlock } from "./pi/tool-call";
 import { CodemodeGroups } from "./pi/codemode-groups";
-import { ToolActivity, toolActivityRowKind, type ToolActivityGroup } from './tool-activity';
+import { TranscriptActivity, transcriptActivityRowKind, type TranscriptActivityGroup } from './transcript-activity';
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { disposeParallelCard } from './pi/parallel-card';
 import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "./pi/reasoning-card";
@@ -106,7 +106,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const toolCards = new Map<string, HTMLDetailsElement>();
   const codemodeGroups = new CodemodeGroups(block => renderToolCard(block, `tool:${safeText(block.id)}`, true));
   const transcriptScroll = new TranscriptScroll(window, transcriptViewport);
-  const toolActivity = new ToolActivity(transcriptViewport, expanded, () => {
+  const transcriptActivity = new TranscriptActivity(transcriptViewport, expanded, () => {
     transcriptScroll.cancel();
     transcriptScroll.resize();
   });
@@ -179,7 +179,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     toolDisclosure.dispose();
     for (const entry of rendered.values()) disposeMessageCards(entry.node);
     for (const card of toolCards.values()) disposeToolCard(card);
-    toolCards.clear(); codemodeGroups.clear(); toolActivity.clear();
+    toolCards.clear(); codemodeGroups.clear(); transcriptActivity.clear();
     transcriptScroll.dispose();
     transcriptResizeObserver?.disconnect();
   }
@@ -936,7 +936,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       pendingFull = true;
       // Recover from a broken incremental patch using the authoritative snapshot.
       for (const entry of rendered.values()) disposeMessageCards(entry.node);
-      rendered.clear(); toolActivity.clear();
+      rendered.clear(); transcriptActivity.clear();
       queuedTurns.replaceChildren();
       messages.replaceChildren(queuedTurns);
       const display = configurationTranscript.project(steeringTranscript.project(Array.isArray(snapshot.messages) ? snapshot.messages : []));
@@ -976,11 +976,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       const parent = placements.get(key) ?? (groupedParent && !entry.node.contains(groupedParent) ? groupedParent : undefined);
       return { key, message, node: entry.node, parent, nested: !!parent || !entry.node.matches('article.message') };
     });
-    const activity = toolActivity.plan(rows);
+    const activity = transcriptActivity.plan(rows);
     // Set disclosure state while old placement/focus/geometry are still available.
-    toolActivity.refresh(busy, true, following);
+    transcriptActivity.refresh(busy, true, following);
     const positions = new Map<HTMLElement, number>();
-    const placed = new Set<ToolActivityGroup>();
+    const placed = new Set<TranscriptActivityGroup>();
     function place(node: HTMLElement, parent: HTMLElement): void {
       const at = positions.get(parent) ?? 0; positions.set(parent, at + 1);
       const current = parent.children.item(at);
@@ -1000,7 +1000,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       place(node, parent ?? group?.body ?? (message.sticky ? queuedTurns : messages));
     }
     const retained = new Set([...placed].map(group => group.details));
-    for (const node of messages.querySelectorAll<HTMLDetailsElement>(':scope > .tool-activity')) {
+    for (const node of messages.querySelectorAll<HTMLDetailsElement>(':scope > .transcript-activity')) {
       if (!retained.has(node)) node.remove();
     }
   }
@@ -1017,7 +1017,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (!entry) return true;
       const before = entry.message;
       return !!before && (before.role !== row.role || before.parentToolCallId !== row.parentToolCallId
-        || before.sticky !== row.sticky || toolActivityRowKind(before) !== toolActivityRowKind(row));
+        || before.sticky !== row.sticky || transcriptActivityRowKind(before) !== transcriptActivityRowKind(row));
     })) rows = undefined;
     const full = rows === undefined;
     const display = rows === undefined ? configurationTranscript.project(steeringTranscript.project(Array.isArray(state.messages) ? state.messages : [])) : rows;
@@ -1059,7 +1059,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         if (entry) { disposeMessageCards(entry.node); entry.node.replaceWith(node); }
         entry = { node, signature, message }; rendered.set(key, entry);
       }
-      if (!full) toolActivity.patch(key, message, entry.node);
+      if (!full) transcriptActivity.patch(key, message, entry.node);
     }
     if (full) {
       const nextKeys = new Set(display.map((message, index) => safeText(message.key) || `message-${index}`));
@@ -1075,7 +1075,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
       }
     }
-    if (!full) toolActivity.refresh(state.busy === true, previous.busy !== state.busy, wasAtBottom);
+    if (!full) transcriptActivity.refresh(state.busy === true, previous.busy !== state.busy, wasAtBottom);
     // One deferred batch for affected live outputs, not one callback per registry entry.
     const restore = new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of new Set([...affectedTools, ...outputPositions.keys()])) {
@@ -1385,7 +1385,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       toolDisclosure.dispose();
       for (const card of toolCards.values()) disposeToolCard(card);
-      toolCards.clear(); codemodeGroups.clear(); toolActivity.clear();
+      toolCards.clear(); codemodeGroups.clear(); transcriptActivity.clear();
       expanded.clear();
       for (const entry of rendered.values()) disposeMessageCards(entry.node);
       rendered.clear();

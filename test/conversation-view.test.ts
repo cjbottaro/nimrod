@@ -97,9 +97,9 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     f.snapshot({ busy: true, messages: [read] });
     const first = doc.querySelector('.tool-card');
     assert.ok(first);
-    assert.equal(doc.querySelector('.tool-activity'), null);
+    assert.equal(doc.querySelector('.transcript-activity'), null);
     f.snapshot({ busy: true, messages: [read, bash] });
-    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
     assert.equal(group.open, true);
     assert.equal(group.querySelector('.tool-card'), first);
     const summary = group.querySelector('summary')!;
@@ -115,7 +115,7 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     assert.match(summary.getAttribute('aria-label')!, /Working$/);
     f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
       { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
-    assert.equal(doc.querySelector('.tool-activity'), group);
+    assert.equal(doc.querySelector('.transcript-activity'), group);
     assert.equal(group.open, false);
     assert.match(summary.textContent!, /1 failed/);
     assert.equal(summary.querySelector('.tool-card-failed'), indicator);
@@ -127,13 +127,68 @@ test('tool activity promotes a singleton in place and compacts around visible pr
   } finally { f.dom.window.close(); }
 });
 
+test('mixed activity retains cards in order and collapses before visible response text', () => {
+  const f = fixture();
+  try {
+    const doc = f.win.document;
+    const thought = { key: 'thought', role: 'assistant', content: [{ type: 'thinking', thinking: 'Inspect the project' }] };
+    const read = { key: 'read', role: 'tool', toolCallId: 'read', toolName: 'Read', toolStatus: 'result' as const };
+    const next = { ...thought, key: 'next', content: [{ type: 'thinking', thinking: 'Read the results' }] };
+    f.snapshot({ busy: true, messages: [thought] });
+    const firstCard = doc.querySelector('.reasoning-card');
+    assert.ok(firstCard);
+    assert.equal(doc.querySelector('.transcript-activity'), null);
+    f.snapshot({ busy: true, messages: [thought, read, next] });
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+    assert.equal(group.open, true);
+    assert.equal(group.querySelector('.reasoning-card'), firstCard);
+    assert.deepEqual(Array.from(group.querySelectorAll('.transcript-activity-body > article'), node => node.getAttribute('data-key')),
+      ['thought', 'read', 'next']);
+    const summary = group.querySelector('summary')!;
+    assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps');
+    f.snapshot({ busy: true, messages: [thought, { ...read, isError: true }, next,
+      { key: 'progress', role: 'assistant', content: [{ type: 'text', text: 'Here is what I found.' }] },
+      { ...next, key: 'later' }] });
+    assert.equal(group.open, false);
+    assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps · 1 failed');
+    assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.');
+    assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .reasoning-card'));
+  } finally { f.dom.window.close(); }
+});
+
+test('reasoning becomes eligible on its first visible delta, then streams without reading history', () => {
+  const f = fixture();
+  try {
+    const doc = f.win.document;
+    const thought = (key: string, thinking: string) => ({ key, role: 'assistant', content: [{ type: 'thinking', thinking, thinkingComplete: false }] });
+    const first = thought('first', 'Inspect');
+    f.receive({ type: 'snapshot', state: { busy: true, messages: [first, thought('second', '')] }, transcript: { base: 0, revision: 1 } });
+    f.flush();
+    assert.equal(doc.querySelector('.transcript-activity'), null);
+    const second = thought('second', 'Compare');
+    f.receive({ type: 'snapshot', state: { busy: true, messages: [first, second] }, transcript: { base: 1, revision: 2, rows: [second] } });
+    f.flush();
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+    const card = group.querySelector('[data-key="second"] .reasoning-card');
+    assert.ok(card);
+    assert.equal(group.open, true);
+    assert.equal(group.querySelector('summary')?.textContent, 'Activity · 2 reasoning steps');
+    f.receive({ type: 'snapshot', state: { busy: true, get messages(): never { throw new Error('unexpected history read'); } },
+      transcript: { base: 2, revision: 3, rows: [thought('second', 'Compare details')] } });
+    f.flush();
+    assert.equal(group.querySelector('[data-key="second"] .reasoning-card'), card);
+    assert.match(card.textContent!, /Compare details/);
+    assert.equal(group.open, true);
+  } finally { f.dom.window.close(); }
+});
+
 test('tool activity lists every distinct tool name in first-seen order', () => {
   const f = fixture();
   try {
     f.snapshot({ messages: ['view', 'rg', 'bash', 'view', 'apply_patch'].map((toolName, index) => ({
       key: `call-${index}`, role: 'tool', toolCallId: `call-${index}`, toolName, toolStatus: 'result',
     })) });
-    const summary = f.win.document.querySelector('.tool-activity > summary')!;
+    const summary = f.win.document.querySelector('.transcript-activity > summary')!;
     assert.equal(summary.textContent, '5 tool calls · view, rg, bash, apply_patch');
     assert.equal(summary.getAttribute('aria-label'), '5 tool calls · view, rg, bash, apply_patch · Completed');
   } finally { f.dom.window.close(); }
@@ -147,14 +202,14 @@ test('a busy tool run first painted after its calls finish stays live through mo
     const calls = [call('a'), call('b')];
     const answer = { key: 'answer', role: 'assistant', content: '' };
     f.snapshot({ busy: true, messages: calls });
-    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
     const indicator = group.querySelector(':scope > summary .tool-card-spinner');
     assert.ok(indicator);
     assert.equal(group.open, true);
     assert.equal(group.querySelectorAll('.tool-card-succeeded').length, 2);
     const more = [...calls, call('c')];
     f.snapshot({ busy: true, messages: [...more, answer] });
-    assert.equal(doc.querySelector('.tool-activity'), group);
+    assert.equal(doc.querySelector('.transcript-activity'), group);
     assert.equal(group.querySelector(':scope > summary .tool-card-spinner'), indicator);
     assert.equal(group.querySelectorAll('.tool-card-succeeded').length, 3);
     f.snapshot({ busy: true, messages: [...more, { ...answer, content: 'Done' }] });
@@ -174,7 +229,7 @@ test('starting work alone does not reopen a historical tool run, but new tail ca
     };
     const history = rows.slice(0, 2);
     snapshot(0, false, history);
-    const group = f.win.document.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const group = f.win.document.querySelector<HTMLDetailsElement>('.transcript-activity')!;
     assert.equal(group.open, false);
     snapshot(1, true, history, true);
     assert.equal(group.open, false);
@@ -193,7 +248,7 @@ test('tool activity handles dirty lifecycle updates and hidden catch-up without 
     const rows = ['a', 'b'].map(key => ({ key, role: 'tool', toolCallId: key, toolName: 'Read', toolStatus: 'running' as const }));
     f.receive({ type: 'snapshot', state: { busy: true, messages: rows }, transcript: { base: 0, revision: 1 } });
     f.flush();
-    const group = f.win.document.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const group = f.win.document.querySelector<HTMLDetailsElement>('.transcript-activity')!;
     assert.equal(group.open, true);
     f.view.setActive(false);
     f.receive({ type: 'snapshot', state: { busy: false, get messages(): never { throw new Error('unexpected history read'); } },
@@ -214,7 +269,7 @@ test('settling tool activity does not hide a focused card, and review cards spli
     const rows = [call('a'), call('b'), call('plan', 'exit_plan_mode'), call('c')];
     f.snapshot({ busy: true, messages: rows });
     const doc = f.win.document;
-    const group = doc.querySelector<HTMLDetailsElement>('.tool-activity')!;
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
     assert.equal(group.querySelectorAll('.tool-card').length, 2);
     assert.equal(doc.querySelector('[data-key="plan"]')?.parentElement, group.parentElement);
     const summary = group.querySelector<HTMLElement>('.tool-card > summary')!;
