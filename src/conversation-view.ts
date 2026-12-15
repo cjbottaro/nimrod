@@ -75,6 +75,9 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const mainActivity = required("main-activity");
   const subagentActivity = required("subagent-activity");
   const sessionMetrics = required("session-metrics");
+  const quotaActivity = activityRow("Account quota", "");
+  quotaActivity.hidden = true;
+  sessionMetrics.after(quotaActivity);
   const extensionActivity = required("extension-activity");
   const queueActivity = required("queue-activity");
   const submissionNotice = required("submission-notice");
@@ -851,6 +854,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         }));
       } else if (previousStatus?.metricParts?.length || sessionMetrics.textContent !== (metrics || '')) sessionMetrics.textContent = metrics || '';
     }
+    if (!before || previousStatus?.quota !== status?.quota) {
+      quotaActivity.hidden = !status?.quota;
+      quotaActivity.lastElementChild!.textContent = status?.quota?.text ?? "";
+      quotaActivity.title = status?.quota?.title ?? "";
+    }
     if (!before || previousStatus?.information !== status?.information || previousStatus?.capabilities !== capabilities) {
       extensionActivity.replaceChildren();
       for (const row of capabilities?.information ? status?.information || [] : []) extensionActivity.append(activityRow(row.label, row.text));
@@ -1115,6 +1123,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     return before.busy !== after.busy || before.status !== after.status || before.queue !== after.queue
       || before.statusArea?.capabilities !== after.statusArea?.capabilities || before.statusArea?.subagents !== after.statusArea?.subagents
       || before.statusArea?.information !== after.statusArea?.information || before.statusArea?.metrics !== after.statusArea?.metrics
+      || before.statusArea?.quota !== after.statusArea?.quota
       || before.statusArea?.metricParts !== after.statusArea?.metricParts
       || before.statusArea?.metricsTitle !== after.statusArea?.metricsTitle;
   }

@@ -61,7 +61,7 @@ function createProject(project: HarnessProjectHost): HarnessProject {
     create: (host, request) => createAcpSession(host, request, project, {
       id: antigravityId, naming: noNaming, deletion: reference => reference ? { kind: 'saved', reference } : undefined, close: savedClose,
       label: antigravityLabel, ready: available, transport: antigravityTransport(host.project), optionsAction, inspectMcp: antigravityMcpPage, concurrentPromptSteering: true, elicitationForms: true,
-      supportedCommandNames: [],
+      supportedCommandNames: ['usage'],
       assistantImage: antigravityAssistantImage,
       saved: {
         async retention(id) { return await catalog()?.retention(id) ?? 'unknown'; },

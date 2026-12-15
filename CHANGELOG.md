@@ -10,6 +10,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- The Status area shows reported Codex account quota and Claude Code quota after `/usage`. Antigravity offers `/usage` when the connected CLI advertises it.
+
 - Codex web searches show the exact queries and a filterable list of result links with domains and snippets. The tool card keeps raw output available and doesn't fetch thumbnails.
 - Assistant replies show clickable previews for supported project or session images across harnesses. Standalone links become larger previews; links within prose get a thumbnail beside the text. Remote image links offer a Preview button without contacting the host until clicked.
 - Codex and Antigravity image-view tool cards show an uncropped local thumbnail beneath the summary row. Tool-card and Transcript previews share a near-full-window viewer that fits the whole image without a size toggle.

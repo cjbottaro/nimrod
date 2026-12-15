@@ -150,6 +150,7 @@ export class AcpSession {
     if (!this.canSubmit) return 'This ACP session is not idle. Your draft was kept.';
     const invocation = parseCommand(value);
     if (!invocation || !this.slashCommands.catalog().commands.some(command => command.name === invocation.name)) return 'This slash command is not supported in this ACP session. Nothing was invoked; your draft was kept.';
+    if (this.ui.backend === 'antigravity' && invocation.name === 'usage' && value.trim() !== '/usage') return '/usage does not take arguments. Your draft was kept.';
   }
   private configurationId(option: AcpOption): string {
     return option.category === 'model' ? 'model' : option.category === 'thought_level' ? 'effort' : option.category === 'mode' ? 'mode' : `option:${option.id}`;

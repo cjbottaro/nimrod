@@ -31,6 +31,8 @@ export interface StatusAreaSnapshot {
   readonly subagents?: string;
   readonly information?: readonly StatusAreaInformation[];
   readonly metrics?: string;
+  /** Account quota, not session consumption. Omitted when unreported. */
+  readonly quota?: { readonly text: string; readonly title: string };
   /** Optional structured form used when one integration-owned segment is actionable. */
   readonly metricParts?: readonly StatusAreaMetricPart[];
   /** Integration-owned metric detail/units; shared rendering never interprets billing. */

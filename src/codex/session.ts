@@ -8,6 +8,7 @@ import { terminalReport, skillReport, hookReport, mcpServerKey } from './command
 import { mcpSlashUnavailable } from '../mcp-inspector';
 import { CodexClient, CodexCompactionUncertain, type CodexClientHooks, type CodexWriter } from './client';
 import { item, nonempty, record, type CodexEvent, type CodexItem } from './protocol';
+import { formatQuota } from '../usage-limits';
 import { isRecord, RpcConnectionError, type RpcRecord } from '../json-rpc-connection';
 import type { DisplayMessage } from '../conversation-model';
 import type { ConversationViewMessage, ConversationViewState } from '../conversation-view-host';
@@ -66,6 +67,7 @@ export class CodexSession {
   private native = new Map<string, CodexItem>();
   private live = new Set<string>();
   private aliases = new Map<string, string>();
+  private quotaRevision = 0;
   private readonly connectionId = crypto.randomUUID();
   private readonly asyncQuestions: CodexAsyncQuestions;
   private readonly deferredAsyncItems = new Map<string, CodexItem>();
@@ -92,7 +94,7 @@ export class CodexSession {
       disconnected: error => {
         this.capture('connection.disconnected', { error: error.message });
         this.ended = true; this.asyncQuestions.clear(); this.deferredAsyncItems.clear(); this.commandQueue?.cancel(error.message); this.configuration?.dispose(error.message);
-        this.finishRows(); this.state = { ...this.state, busy: false, sessionUnavailable: true, status: 'Disconnected' };
+        this.finishRows(); this.state = { ...this.state, busy: false, sessionUnavailable: true, status: 'Disconnected', statusArea: { ...this.state.statusArea!, quota: undefined } };
         this.publish(); ui.disconnected(error.message);
       },
     });
@@ -369,6 +371,13 @@ export class CodexSession {
     for (const native of this.deferredAsyncItems.values()) this.asyncQuestions.offer(native);
     this.deferredAsyncItems.clear();
     this.publish();
+    const quotaRevision = this.quotaRevision;
+    void this.client.readRateLimits(value => {
+      if (!this.ended && quotaRevision === this.quotaRevision) {
+        this.applyQuota(value);
+        this.publish([]);
+      }
+    }).catch(error => this.capture('quota.read_failed', { error: String(error) }));
     // Read-only, best effort and independent of Send readiness. An unavailable
     // history page is not proof of an untouched thread or permission to replace it.
     if (savedId === undefined) void this.confirmSavedHistory();
@@ -406,7 +415,24 @@ export class CodexSession {
     ];
     if (JSON.stringify(controls) !== JSON.stringify(this.state.statusArea.controls)) this.state = { ...this.state, statusArea: { ...this.state.statusArea, controls } };
   }
+  private applyQuota(value: unknown): void {
+    const snapshot = isRecord(value) && isRecord(value.rateLimits) ? value.rateLimits : undefined;
+    const quota = formatQuota([snapshot?.primary, snapshot?.secondary].flatMap(window => {
+      if (!isRecord(window)) return [];
+      const minutes = window.windowDurationMins;
+      if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes <= 0) return [];
+      const label = minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
+      return [{ label, used: window.usedPercent, reset: typeof window.resetsAt === 'number' ? window.resetsAt * 1000 : undefined }];
+    }));
+    this.state = { ...this.state, statusArea: { ...this.state.statusArea!, quota } };
+  }
   private event({ method, params }: CodexEvent): void {
+    if (method === 'account/rateLimits/updated') {
+      this.quotaRevision++;
+      this.applyQuota(params);
+      if (!this.hydrating) this.publish([]);
+      return;
+    }
     if (method === 'item/started' || method === 'item/completed') {
       const native = item(params.item); const turnId = nonempty(params.turnId, 'item turn ID');
       if (this.client.compacting && native.type === 'contextCompaction') return;

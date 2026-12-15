@@ -11,11 +11,13 @@ import {
   type SessionCommands,
   type SlashCommand,
 } from '../session-commands';
+import { formatQuota } from '../usage-limits';
+import { isRecord } from '../json-rpc-connection';
 import { ClaudeRequestRejected, type ClaudeClient, type ClaudeModel, type Skill } from './client';
 
 const reports: SlashCommand[] = [
   { name: 'context', description: 'Show Claude Code context-window usage', source: 'GUI' },
-  { name: 'usage', description: 'Show session cost estimate and subscription type', source: 'GUI' },
+  { name: 'usage', description: 'Show session cost estimate and refresh account quota', source: 'GUI' },
 ];
 const modeLabels: Record<string, string> = {
   default: 'Default',
@@ -25,12 +27,14 @@ const modeLabels: Record<string, string> = {
   dontAsk: "Don't ask",
   bypassPermissions: 'Bypass permissions',
 };
+
 export function controls(
   c: ClaudeClient,
   idle: () => boolean,
   lastKey: () => string | null,
   changed: () => void,
   runSkill: (id: string, text: string) => Promise<void>,
+  captureUsage?: (limits: unknown) => void,
 ) {
   let catalog: SlashCommand[] = reports;
   const allowed = (text: string) =>
@@ -40,6 +44,7 @@ export function controls(
     );
   let model: string | undefined, mode: string | undefined, metrics: string | undefined;
   let startupMode: string | undefined;
+  let quota: ReturnType<typeof formatQuota>;
   let effort: string | undefined,
     models: ClaudeModel[] = [],
     modeControl = false,
@@ -133,7 +138,17 @@ export function controls(
         return;
       }
       if (_text.trim() === '/usage') {
-        const v = await c.request<{ cost: number; subscription: string | null }>('usage');
+        const v = await c.request<{ cost: number; subscription: string | null; rateLimits?: unknown }>('usage');
+        captureUsage?.(v.rateLimits);
+        const limits = isRecord(v.rateLimits) ? v.rateLimits.limits : undefined;
+        quota = formatQuota(Array.isArray(limits) ? limits.slice(0, 20).flatMap(row => {
+          if (!isRecord(row) || typeof row.kind !== 'string') return [];
+          const scope = isRecord(row.scope) ? row.scope : undefined;
+          const scoped = scope?.model ?? scope?.surface;
+          const name = isRecord(scoped) && typeof scoped.display_name === 'string' ? scoped.display_name : undefined;
+          const label = row.kind === 'session' ? 'Session window' : row.group === 'weekly' ? 'Weekly' : row.kind.replaceAll('_', ' ');
+          return [{ label: name ? `${label} (${name})` : label, used: row.percent, reset: typeof row.resets_at === 'string' ? Date.parse(row.resets_at) : undefined }];
+        }) : []);
         queue.output(
           `Session estimate: $${v.cost.toFixed(3)}${v.subscription ? ' · ' + v.subscription : ''}. Not a billing statement.`,
         );
@@ -202,6 +217,9 @@ export function controls(
     },
     get mode() {
       return mode;
+    },
+    get quota() {
+      return quota;
     },
     get metrics() {
       return metrics;

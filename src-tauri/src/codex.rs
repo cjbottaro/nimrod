@@ -215,6 +215,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 | "thread/turns/list"
                 | "thread/items/list"
                 | "config/read"
+                | "account/rateLimits/read"
                 | "turn/start"
                 | "turn/steer"
                 | "turn/interrupt"
@@ -320,6 +321,11 @@ fn validate_message(value: &Value) -> Result<(), String> {
                     return Err("Invalid Codex MCP server name".into());
                 }
             }
+        }
+        if method.as_str() == Some("account/rateLimits/read")
+            && value["params"].as_object().is_none_or(|params| !params.is_empty())
+        {
+            return Err("Invalid Codex account quota parameters".into());
         }
         if method.as_str() == Some("config/read")
             && (value["params"]

@@ -416,7 +416,7 @@ async function dispatch(r) {
       return (await saved(identity)).customTitle;
     case 'usage': {
       const v = await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
-      return { cost: v.session.total_cost_usd, subscription: v.subscription_type };
+      return { cost: v.session.total_cost_usd, subscription: v.subscription_type, rateLimits: v.rate_limits };
     }
     case 'context': {
       const v = await query.getContextUsage({ detail: 'summary' });
