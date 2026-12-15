@@ -17,7 +17,7 @@ export function harnessHostFixture(library = new SessionDrafts(undefined, undefi
     effects: { publish: message => publications.push(message), title: () => 'Fixture session', changed: () => { changed++; }, identified() {}, retire() {}, input() {}, attention() {},
       notice: notice => notices.push(notice), resolve() {}, connection: message => notices.push({ id: 'connection', operation: 'Connect', message }), hasConnectionOutcome: () => false, storageFailure: error => { throw error; } },
     ui: { document: dom.window.document, root: dom.window.document.querySelector('main')!,
-      palette: { startSelection: () => undefined, startInspection: () => undefined, startRetainedSelection: () => undefined },
+      palette: { startSelection: () => undefined, startInspection: () => undefined, startRetainedSelection: () => undefined, whenCloseSettles: () => undefined },
       dialogs: { choose: async () => undefined, input: async () => undefined, confirm: async () => false, cancel() {} },
       canPresent: () => current && selected, focusComposer() {}, withDialog: (action, title) => action(title) },
   };
