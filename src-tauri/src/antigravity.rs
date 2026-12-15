@@ -1,6 +1,7 @@
 mod cli;
 pub(crate) mod deletion;
 pub(crate) mod mcp;
+pub(crate) mod usage;
 use crate::{acp, process::Packet};
 use deletion::AntigravityDeletion;
 use std::path::PathBuf;

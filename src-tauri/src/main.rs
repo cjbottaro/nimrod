@@ -650,6 +650,7 @@ fn main() {
             antigravity::antigravity_runtime_available,
             antigravity::start_antigravity,
             antigravity::mcp::antigravity_mcp_servers,
+            antigravity::usage::antigravity_usage,
             antigravity::deletion::antigravity_clean_available,
             antigravity::deletion::preview_antigravity_deletion,
             antigravity::deletion::delete_antigravity_session,

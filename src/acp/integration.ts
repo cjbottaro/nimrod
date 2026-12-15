@@ -12,6 +12,7 @@ import type { AcpTransport } from './native-transport';
 import type { SessionRetention } from '../session-retention';
 import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
 import type { AssistantImageReference } from '../conversation-view-host';
+import type { StatusAreaSnapshot } from '../status-area';
 import type { HarnessActionMetadata, HarnessSession, SessionRequest } from '../harness-contract';
 
 /** App policy inputs, not inferred from ACP wire capabilities or an arbitrary executable profile. */
@@ -29,6 +30,7 @@ export interface AcpSessionAdapter {
   elicitationForms?: boolean;
   assistantImage?(href: string, sessionId: string): AssistantImageReference | undefined;
   inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
+  accountQuota?: { read(): Promise<StatusAreaSnapshot['quota']>; refreshAfterCommand: string };
   /** Omit for runtime-only conversations. Load validation and native retention are
    * separate: an exact-ID loader need not require catalog membership. */
   saved?: {
@@ -93,8 +95,25 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     const valid = () => lifetime.current() && owner.token === token;
     const active = () => valid() && !lifetime.closing() && !lifetime.deleting();
     let initialized = false;
+    let quotaPending = false;
+    const refreshQuota = async () => {
+      if (!adapter.accountQuota || !active() || owner.ended || quotaPending) return;
+      quotaPending = true;
+      try {
+        const quota = await adapter.accountQuota.read();
+        if (active() && !owner.ended) session.setQuota(quota);
+      } catch {
+        if (active() && !owner.ended && host.transcriptLog.enabled) host.transcriptLog.append({
+          source: { backend: adapter.id, agent: label }, sessionId: session.client.sessionId ?? token,
+          connectionId: token, event: 'quota.read_failed', payload: {},
+        });
+      } finally { quotaPending = false; }
+    };
     const session = new AcpSession(message => transport.write(token, message), {
       supportedCommandNames: adapter.supportedCommandNames, concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
+      commandCompleted: adapter.accountQuota && (text => {
+        if (text.trim() === adapter.accountQuota?.refreshAfterCommand) void refreshQuota();
+      }),
       form: forms && ((params, signal) => active() ? forms.request(params, signal) : Promise.resolve({ action: 'cancel' })),
       identified: id => {
         if (!active()) throw new Error('ACP creation was retired');
@@ -135,7 +154,10 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
         if (!active()) throw new Error('ACP startup was retired');
         attemptedCreation = true;
       });
-      if (valid() && !owner.ended) { initialized = true; effects.resolve('connection'); host.ui.focusComposer(); }
+      if (valid() && !owner.ended) {
+        initialized = true; effects.resolve('connection'); host.ui.focusComposer();
+        void refreshQuota();
+      }
     } catch (error) { session.disconnect(error); try { await stopToken(token); } catch (error) { if (valid()) effects.connection(String(error)); } }
     finally { if (owner.token === token) { owner.starting = false; if (valid()) effects.changed(); } }
   }

@@ -14,7 +14,7 @@ This is the current evidence/acceptance map, not a chronological test log. Featu
 
 ## Account quota
 
-User-reported desktop acceptance: Codex displayed quota. The opt-in Claude Code `/usage` trace exposed structured `rate_limits.limits` for session and weekly windows, including an explicit zero and an absent session reset. The Antigravity CLI 1.5.31 trace advertised `/usage`, returned quota as Markdown in an `agent_message_chunk`, and completed with only `stopReason` in the RPC result. No structured quota fields were observed on that path. The revised shared layout has not been visually verified.
+User-reported desktop acceptance: Codex displayed quota. The opt-in Claude Code `/usage` trace exposed structured `rate_limits.limits` for session and weekly windows, including an explicit zero and an absent session reset. The Antigravity CLI 1.5.31 trace advertised `/usage`, returned quota as Markdown in an `agent_message_chunk`, and completed with only `stopReason` in the RPC result. No structured quota fields were observed on that ACP path. The user verified that standalone `agy usage --json` returned `command.data.groups[].buckets` with fractions and optional reset times, with zero turns and zero token usage. The native integration of that read and the revised layout have not been verified in the running app.
 
 ## Antigravity capability coverage
 

@@ -859,7 +859,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
     if (!before || previousStatus?.quota !== status?.quota) {
       quotaActivity.hidden = !status?.quota;
-      quotaActivity.textContent = status?.quota ? `Quota: ${status.quota.text}` : "";
+      quotaActivity.textContent = status?.quota?.text ?? "";
       quotaActivity.title = status?.quota?.title ?? "";
     }
     usageRow.hidden = sessionMetrics.hidden && quotaActivity.hidden;

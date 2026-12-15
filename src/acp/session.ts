@@ -27,6 +27,7 @@ export interface AcpSessionUi {
   disconnected(message: string): void;
   completed(failed: boolean, response?: string): void;
   identified?(sessionId: string): void;
+  commandCompleted?(text: string): void;
 }
 export interface AcpOption { id: string; name: string; description?: string; category?: string; current: string; options: { value: string; name: string }[]; legacy?: 'model' | 'mode'; }
 export interface AcpSessionState extends ConversationViewState { messages: DisplayMessage[]; busy: boolean; status: string; sessionName?: string; statusArea: StatusAreaSnapshot; }
@@ -93,7 +94,7 @@ export class AcpSession {
         this.commandQueue?.cancel(error.message);
         this.configuration?.dispose(error.message);
         this.finishMessages();
-        this.state = { ...this.state, sessionUnavailable: true, busy: false, status: 'Disconnected' };
+        this.state = { ...this.state, sessionUnavailable: true, busy: false, status: 'Disconnected', statusArea: { ...this.state.statusArea, quota: undefined } };
         this.publish(); ui.disconnected(error.message);
       },
     });
@@ -128,6 +129,7 @@ export class AcpSession {
           if (reason === 'refusal') throw new Error('The ACP agent refused this command.');
           if (reason === 'cancelled') throw new CommandUncertain('The ACP command was cancelled after dispatch; its effects were not confirmed.');
           this.commandQueue.output('The ACP command turn finished. Command effects remain agent-owned.');
+          this.ui.commandCompleted?.(text);
         } catch (error) { if (error instanceof AcpConnectionError) throw new CommandUncertain(String(error)); throw error; }
         finally {
           this.commandRunning = false; this.finishMessages();
@@ -245,6 +247,11 @@ export class AcpSession {
       this.controls(); this.publish();
       if (!unknown) this.ui.completed(true);
     }
+  }
+  setQuota(quota: StatusAreaSnapshot['quota']): void {
+    if (this.ended || this.state.sessionUnavailable || this.state.statusArea.quota === quota) return;
+    this.state = { ...this.state, statusArea: { ...this.state.statusArea, quota } };
+    this.publish([]);
   }
   async selectOption(option: AcpOption, choose: Parameters<typeof pickConfiguration>[2], valid?: () => boolean): Promise<void> {
     await pickConfiguration(this.configuration, this.configurationId(option), choose, valid);
