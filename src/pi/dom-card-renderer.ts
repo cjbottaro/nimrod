@@ -21,6 +21,8 @@ export interface CardDomHost {
   afterChange?: () => void;
   canInteract?: () => boolean;
   report?: (error: unknown) => void;
+  /** Outer card shell may consume validated presentation metadata. */
+  onPresentation?: (presentation: CardPresentation) => void;
   /** Core may retain independent raw recovery outside plugin-owned slots. */
   afterUpdate?: () => void;
 }
@@ -203,6 +205,7 @@ export class DomCardController<Data> {
 
   private renderPresentation(value: CardPresentation): void {
     const doc = this.body.ownerDocument;
+    this.host.onPresentation?.(value);
     this.body.dataset.rawInputsPlacement = value.rawInputsPlacement ?? 'before';
     this.body.dataset.rawOutputDisclosure = String(value.rawOutputDisclosure === true);
     if (value.inputDisclosure) { this.body.dataset.inputLabel = value.inputDisclosure.label; this.body.dataset.inputField = value.inputDisclosure.field; }

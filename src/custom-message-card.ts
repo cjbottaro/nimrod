@@ -1,15 +1,14 @@
 import type { CustomMessageCardData, CustomMessageCardPlugin } from './card-plugin-api';
-import { createCardSummary } from './pi/card-shell';
+import { createCardSummary, createCardSummaryRow, updateCardIndicator } from './pi/card-shell';
 import { DomCardController, type CardDomHost } from './pi/dom-card-renderer';
 
 export function createCustomMessageCard(document: Document, renderer: CustomMessageCardPlugin, host: CardDomHost) {
   const node = document.createElement('details');
   node.className = 'custom-message-card';
-  const summary = createCardSummary(document);
-  const slot = document.createElement('span');
-  slot.className = 'custom-message-summary';
-  summary.append(slot);
+  const { summary, row, content } = createCardSummaryRow(document);
+  updateCardIndicator(row, 'neutral');
   const body = document.createElement('div');
+  body.className = 'card-plugin-body';
   const raw = document.createElement('details');
   raw.className = 'tool-raw-inputs';
   const output = document.createElement('pre');
@@ -26,9 +25,22 @@ export function createCustomMessageCard(document: Document, renderer: CustomMess
     output.textContent = JSON.stringify({ customType: current.customType, content: current.content, details: current.details }, null, 2);
   }
   raw.addEventListener('toggle', refreshRaw);
-  const controller = new DomCardController(renderer, slot, body, data => ({
+  const controller = new DomCardController(renderer, content, body, data => ({
     title: data.customType, sections: [],
-  }), host);
+  }), {
+    ...host,
+    onPresentation({ title, preview, status }) {
+      updateCardIndicator(row, status?.kind ?? 'neutral');
+      if (status) {
+        const description = [title, status.label, preview].filter(Boolean).join(' · ');
+        summary.setAttribute('aria-label', description);
+        summary.title = description;
+      } else {
+        summary.removeAttribute('aria-label');
+        summary.removeAttribute('title');
+      }
+    },
+  });
   return {
     node, update(data: Readonly<CustomMessageCardData>, streaming: boolean) {
       current = data;

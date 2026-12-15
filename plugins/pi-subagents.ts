@@ -1,4 +1,4 @@
-import type { CustomMessageCardPlugin } from '../src/card-plugin-api';
+import type { CardPresentation, CustomMessageCardPlugin } from '../src/card-plugin-api';
 
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
   ? value as Record<string, unknown> : undefined;
@@ -15,14 +15,20 @@ const label = (details: Record<string, unknown>) => {
     default: return status;
   }
 };
+function outcome(details: Record<string, unknown>): NonNullable<CardPresentation['status']> {
+  const status = text(details.status);
+  const kind = status === 'completed' || status === 'steered' ? 'succeeded' : status === 'error' ? 'failed'
+    : status === 'stopped' || status === 'aborted' ? 'stopped' : 'neutral';
+  return { kind, label: label(details) || 'Unknown outcome' };
+}
 function duration(ms: number): string {
   const seconds = Math.round(ms / 1000);
   const minutes = Math.floor(seconds / 60);
   return minutes ? `${minutes}m ${seconds % 60}s` : seconds ? `${seconds}s` : '<1s';
 }
-function summary(details: Record<string, unknown>): string {
+function stats(details: Record<string, unknown>): string {
   const ms = count(details.durationMs), tools = count(details.toolUses);
-  return [label(details), ms && duration(ms), tools && `${tools} tool use${tools === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  return [ms && duration(ms), tools && `${tools} tool use${tools === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
 }
 
 const plugin: CustomMessageCardPlugin = {
@@ -34,10 +40,6 @@ const plugin: CustomMessageCardPlugin = {
   supports: data => data.source.backend === 'pi' && data.customType === 'subagent-notification',
   mount(context) {
     const { document } = context;
-    const title = document.createElement('strong');
-    const meta = document.createElement('span');
-    meta.style.fontWeight = 'normal';
-    context.summary.append(title, meta);
     const output = document.createElement('div');
     output.tabIndex = 0;
     output.setAttribute('aria-label', 'Subagent result');
@@ -52,13 +54,13 @@ const plugin: CustomMessageCardPlugin = {
           const item = record(value);
           return item && text(item.description) ? [item] : [];
         }) : [];
-        const description = text(details.description) || 'Subagent';
-        const metadata = [summary(details), others.length && `+${others.length} more`].filter(Boolean).join(' · ');
-        if (title.textContent !== description) title.textContent = description;
-        const suffix = metadata ? ` · ${metadata}` : '';
-        if (meta.textContent !== suffix) meta.textContent = suffix;
+        const primary = outcome(details);
+        const status = others.some(item => outcome(item).label !== primary.label)
+          ? { kind: 'neutral' as const, label: 'Mixed outcomes' } : primary;
+        const preview = [stats(details), others.length && `+${others.length} more`].filter(Boolean).join(' · ');
+        context.renderPresentation({ title: text(details.description) || 'Subagent', preview: preview || undefined, status, sections: [] });
         const result = [details, ...others].map(item => ({
-          heading: item === details ? '' : [text(item.description), summary(item)].filter(Boolean).join(' · '),
+          heading: item === details ? '' : [text(item.description), label(item), stats(item)].filter(Boolean).join(' · '),
           body: [text(item.error), text(item.resultPreview)].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join('\n\n'),
         }));
         const signature = JSON.stringify(result);

@@ -18,6 +18,25 @@ export function createCardSummary(document: Document, label?: string): HTMLEleme
   return summary;
 }
 
+/** Shared summary row for standalone tool and custom-message disclosures. */
+export function createCardSummaryRow(document: Document) {
+  const summary = createCardSummary(document);
+  const row = document.createElement('span'); row.className = 'tool-card-summary';
+  const content = document.createElement('span'); content.className = 'card-plugin-summary';
+  row.append(content); summary.append(row);
+  return { summary, row, content };
+}
+
+export function updateCardIndicator(row: HTMLElement, status: 'running' | 'pending' | 'thinking' | 'stopped' | 'failed' | 'succeeded' | 'neutral'): HTMLElement {
+  const indicator = Array.from(row.children).find(child => child.classList.contains('tool-card-spinner') || child.classList.contains('tool-card-dot'));
+  const className = ['running', 'pending', 'thinking'].includes(status) ? 'tool-card-spinner' : `tool-card-dot tool-card-${status}`;
+  if (indicator?.className === className) return indicator as HTMLElement;
+  const next = row.ownerDocument.createElement('span');
+  next.className = className; next.setAttribute('aria-hidden', 'true');
+  if (indicator) indicator.replaceWith(next); else row.prepend(next);
+  return next;
+}
+
 /** Update disclosure text without replacing its retained decorative arrow. */
 export function setCardSummaryLabel(summary: HTMLElement, label: string): void {
   let text = summary.querySelector<HTMLElement>('.card-disclosure-label');

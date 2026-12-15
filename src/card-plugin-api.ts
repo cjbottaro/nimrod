@@ -42,6 +42,8 @@ export interface CardSection {
 export interface CardPresentation {
   title: string;
   preview?: string;
+  /** Custom-message summary indicator and accessible outcome. Tool status stays harness-owned. */
+  status?: { kind: 'succeeded' | 'failed' | 'stopped' | 'neutral'; label: string };
   /** Display-only line counts; adapters distinguish requested from confirmed changes. */
   diffStats?: { added: number; removed: number };
   /** Read-only question/reply summary; title is the question. No decision controls. */

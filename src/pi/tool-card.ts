@@ -1,7 +1,7 @@
 import { selectHarnessCard } from '../card-renderers';
 import { type CardRenderer } from './card-renderer';
 import { DomCardController, presentationPlugin, type DomCardRenderer, type CardDomHost } from './dom-card-renderer';
-import { associateOutputViewport, createCardSummary, setCardSummaryLabel } from './card-shell';
+import { associateOutputViewport, createCardSummary, createCardSummaryRow, setCardSummaryLabel, updateCardIndicator } from './card-shell';
 import { renderLiteralOutput } from './literal-output';
 import { sectionOutputSource } from './output-source';
 import { rawToolPresentation } from './tool-presentation';
@@ -25,10 +25,7 @@ export function toolCardIsBusy(block: ToolCardBlock): boolean {
 export function renderToolCard(document: Document, block: ToolCardBlock, details: HTMLDetailsElement,
   renderer: ToolCardRenderer = selectHarnessCard(block), report?: (error: unknown) => void, host: CardDomHost = {}): HTMLDetailsElement {
   disposeToolCard(details); details.classList.add('tool-card');
-  const summary = createCardSummary(document);
-  const row = document.createElement('span'); row.className = 'tool-card-summary';
-  const content = document.createElement('span'); content.className = 'card-plugin-summary';
-  row.append(content); summary.append(row);
+  const { summary, content } = createCardSummaryRow(document);
   const body = document.createElement('div'); body.className = 'card-plugin-body';
   details.append(summary, body);
   const plugin = 'apiVersion' in renderer ? renderer : presentationPlugin(renderer);
@@ -43,12 +40,7 @@ export function updateToolCard(document: Document, details: HTMLDetailsElement, 
   const row = summary?.querySelector<HTMLElement>('.tool-card-summary');
   if (!summary || !row) return;
   summary.setAttribute('aria-label', `${name} (${status})`);
-  let indicator = Array.from(row.children).find(child => child.classList.contains('tool-card-spinner') || child.classList.contains('tool-card-dot'));
-  const className = ['running', 'pending', 'thinking'].includes(status) ? 'tool-card-spinner' : `tool-card-dot tool-card-${status}`;
-  if (!indicator || indicator.className !== className) {
-    const next = document.createElement('span'); next.className = className; next.setAttribute('aria-hidden', 'true');
-    if (indicator) indicator.replaceWith(next); else row.prepend(next); indicator = next;
-  }
+  updateCardIndicator(row, status);
   let phase = directChild<HTMLElement>(details, '.tool-phase');
   if (status === 'stopped') {
     if (!phase) { phase = document.createElement('div'); phase.className = 'tool-phase'; summary.after(phase); }
