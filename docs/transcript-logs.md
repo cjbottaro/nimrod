@@ -48,7 +48,7 @@ jq -c 'select(.timestamp >= "2026-10-17T20:35:00.000Z" and .timestamp <= "2026-1
 
 ### Capture an account quota trace
 
-Enable **Transcript debug logs** before creating or reopening the session. For Codex, open a connected session and look for `account/rateLimits/read` and its matching response (same RPC ID and connection). For Claude Code, run `/usage` and look for `sdk.usage_limits`. For Antigravity, open a fresh session and record whether `/usage` autocompletes; if offered, run it once. Look for `available_commands_update`, `request.session/prompt`, subsequent updates and the matching response under `antigravity/<agent>/`. Include the approximate time, harness CLI version, and what the Status area showed. Review the log for unrelated conversation content before sharing it.
+Enable **Transcript debug logs** before creating or reopening the session. For Codex, open a connected session and look for `account/rateLimits/read` and its matching response (same RPC ID and connection). For Copilot, open or reconnect a session and look for `bridge.quota` (reported, unsupported, or failed). For Claude Code, run `/usage` and look for `sdk.usage_limits`. For Antigravity, open a fresh session and record whether `/usage` autocompletes; if offered, run it once. Look for `available_commands_update`, `request.session/prompt`, subsequent updates and the matching response under `antigravity/<agent>/`. Include the approximate time, harness CLI version, and what the Status area showed. Review the log for unrelated conversation content before sharing it.
 
 ## Failures and limitations
 

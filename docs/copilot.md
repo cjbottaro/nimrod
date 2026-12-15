@@ -324,7 +324,8 @@ Automatic execution handoffs requiring those extra steps remain unavailable.
 
 ## Usage metrics
 
-The Status area uses a compact layout similar to Pi:
+The right side of the Status area shows remaining account quota when the installed runtime reports a limited allowance. Hover for other reported buckets and reset dates. Nimrod reads this on connect and refreshes it after completed work, at most once per minute per connection. It is separate from the session credit and context summary:
+
 
 ```text
 ~$0.123 · 25.5% / 125k

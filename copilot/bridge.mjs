@@ -31,6 +31,57 @@ let checkingHealth = false;
 let replaying = false, buffered = [];
 let commandRefresh;
 let usageRead;
+let quotaRead = false, quotaQueued = false, quotaUnsupported = false;
+let quotaTimer, quotaLastStart = -Infinity;
+const quotaIntervalMs = 60_000;
+
+// The pinned SDK exposes this server-scoped experimental API. Use only the
+// runtime's current account, never pass credentials or return raw account data.
+function refreshQuota() {
+  if (!sessionReady || closing || quotaUnsupported) return;
+  quotaQueued = true;
+  if (quotaRead || quotaTimer !== undefined) return;
+  const delay = quotaIntervalMs - (performance.now() - quotaLastStart);
+  if (delay > 0) {
+    quotaTimer = setTimeout(() => { quotaTimer = undefined; refreshQuota(); }, delay);
+    quotaTimer.unref();
+    return;
+  }
+  quotaQueued = false;
+  quotaRead = true;
+  quotaLastStart = performance.now();
+  void (async () => {
+    try {
+      const account = client.rpc.account;
+      if (typeof account?.getQuota !== 'function') {
+        quotaUnsupported = true;
+        send({ kind: 'quota', outcome: 'unsupported' });
+        return;
+      }
+      const result = await account.getQuota({});
+      if (closing) return;
+      const snapshots = result?.quotaSnapshots;
+      if (!snapshots || typeof snapshots !== 'object' || Array.isArray(snapshots)) throw new Error('Invalid quota snapshot');
+      const windows = [];
+      for (const [bucket, value] of Object.entries(snapshots)) {
+        if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(bucket) || !value || value.isUnlimitedEntitlement !== false ||
+            !Number.isFinite(value.remainingPercentage) || value.remainingPercentage < 0 || value.remainingPercentage > 100) continue;
+        windows.push({ bucket, remaining: value.remainingPercentage,
+          reset: typeof value.resetDate === 'string' && value.resetDate.length <= 64 && Number.isFinite(Date.parse(value.resetDate))
+            ? new Date(value.resetDate).toISOString() : undefined });
+        if (windows.length >= 24) break;
+      }
+      send({ kind: 'quota', outcome: 'reported', windows });
+    } catch (error) {
+      if (closing) return;
+      quotaUnsupported = error?.code === -32601;
+      send({ kind: 'quota', outcome: quotaUnsupported ? 'unsupported' : 'failed' });
+    } finally {
+      quotaRead = false;
+      if (quotaQueued) refreshQuota();
+    }
+  })();
+}
 let commandExecuting = false;
 let working = false, acceptedCompletion = false, halted = false;
 const observedWork = new Set();
@@ -45,6 +96,7 @@ function observeWork(value) {
   const terminal = value.type === 'session.error' || value.type === 'session.idle'
     && (value.data?.mode !== 'autopilot' || value.data?.aborted === true || acceptedCompletion);
   if (terminal) {
+    if (value.type === 'session.idle' && working && !halted && value.data?.aborted !== true) refreshQuota();
     if (value.type === 'session.error' || value.data?.aborted === true) halted = true;
     working = false; acceptedCompletion = false;
   }
@@ -139,6 +191,7 @@ async function finishConnection({ defaults, permissionMode, resumed }) {
   const seen = new Set(events.map(item => item.id));
   for (const item of buffered) if (!seen.has(item.id)) eventAfterReplay(item);
   buffered = []; replaying = false; sessionReady = true;
+  refreshQuota();
   try { await refreshCommands(); }
   catch (error) { send({ kind: 'command-error', error: `Command discovery failed: ${failure(error)}` }); }
 }
@@ -405,6 +458,7 @@ async function shutdown() {
   if (closing) return;
   closing = true; acceptedCompletion = false;
   clearInterval(heartbeat);
+  clearTimeout(quotaTimer);
   cancelDecisions();
   try {
     if (session) await session.disconnect();

@@ -12,6 +12,7 @@ import type { ConversationViewMessage, ConversationViewState } from '../conversa
 import type { TranscriptLogSink } from '../transcript-logs';
 import { copilotToolResult } from './tool-result';
 import { createCopilotStatusArea } from './status-area';
+import { presentCopilotQuota } from './quota';
 import { advertisedCopilotContextLimit, CopilotUsageController } from './usage';
 import { CopilotCommandQueue } from './command-queue';
 import { parseCopilotSkillInvocation } from './skill-invocation';
@@ -83,6 +84,7 @@ export class CopilotSession {
   private configurationVersion = 0;
   private projectStatus = createCopilotStatusArea();
   private usage: CopilotUsageController;
+  private quota: ReturnType<typeof presentCopilotQuota>;
   private initialUsage?: CopilotUsageSeed;
   private ended = false;
   private replaying = false;
@@ -467,6 +469,13 @@ export class CopilotSession {
   private packet(packet: Record<string, unknown>): void {
     if (packet.kind === 'diagnostic') {
       if (typeof packet.event === 'string' && record(packet.data)) this.diagnostic(packet.event, packet.data);
+    } else if (packet.kind === 'quota') {
+      if (packet.outcome !== 'reported' || !Array.isArray(packet.windows) || this.state.sessionUnavailable) return;
+      const quota = presentCopilotQuota(packet.windows);
+      if (quota?.text !== this.quota?.text || quota?.title !== this.quota?.title) {
+        this.quota = quota;
+        this.publish([]);
+      }
     } else if (packet.kind === 'identified') {
       if (typeof packet.sessionId !== 'string' || !packet.sessionId || this.sessionId && this.sessionId !== packet.sessionId) throw new Error('Invalid or changed Copilot session identity');
       this.ui.identified(packet.sessionId); this.sessionId = packet.sessionId;
@@ -726,7 +735,7 @@ export class CopilotSession {
     const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, supportsModel: this.supports('model'),
       supportsThinking: this.supports('thinking'), supportsMode: this.supports('mode'), supportsContext: this.supports('context'),
       available: !this.ended && !this.state.sessionUnavailable, usage: this.usage.snapshot, contextTier: this.contextTier,
-      advertisedContextLimit: advertisedLimit });
+      advertisedContextLimit: advertisedLimit, quota: this.ended || this.state.sessionUnavailable ? undefined : this.quota });
     if (this.state.statusArea !== statusArea) this.state = { ...this.state, statusArea };
   }
   private publish(rows?: DisplayMessage[]): void {

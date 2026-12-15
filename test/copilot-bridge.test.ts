@@ -93,6 +93,20 @@ test('already trusted Copilot folders connect without a trust decision or reload
   } finally { await f.close(); }
 });
 
+test('Copilot bridge publishes only selected account quota metadata after connecting', { timeout: 5000 }, async () => {
+  const f = bridge();
+  try {
+    await f.request('initialize');
+    assert.equal(f.packets.some(packet => packet.kind === 'quota'), false);
+    await f.request('connect');
+    const quota = await f.waitFor(packet => packet.kind === 'quota');
+    assert.deepEqual(quota, { kind: 'quota', outcome: 'reported', windows: [
+      { bucket: 'premium_interactions', remaining: 72, reset: '2027-01-01T00:00:00.000Z' },
+    ] });
+    assert.ok(f.packets.findIndex(packet => packet.kind === 'connected') < f.packets.indexOf(quota));
+  } finally { await f.close(); }
+});
+
 test('Copilot diagnostic metadata captures exact Resume configuration separately and stays off by default', { timeout: 5000 }, async () => {
   const off = bridge();
   try {
