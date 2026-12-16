@@ -175,6 +175,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- **Link pull request…** closes the command palette before opening its input dialog, so saving or canceling no longer returns to the palette.
+
 - Antigravity questions and Claude Code multi-select and MCP form questions now show choices directly, with dedicated answer fields and footer actions instead of a command filter. Escape preserves edits for **Answer question**. Claude Code mixed single- and multi-select batches advance without racing dialog close.
 
 - Antigravity reasoning cards stop spinning when the agent moves on to a tool or response, rather than waiting for the whole turn to end.

@@ -224,6 +224,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         return { projectDirectory: workspace, uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
       }
       if (command === 'application_action' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
+      if (command === 'pull_request_statuses') return [{ status: { state: 'open', label: 'Open' } }];
       if (command === 'popup_session_menu') {
         await options.menuGate;
         if (options.menuError) throw new Error(options.menuError);
@@ -1238,6 +1239,28 @@ test('registered project metadata without a live handler stays unavailable inste
     assert.equal(event.defaultPrevented, true, 'configured shortcuts remain consumed while unavailable');
     assert.equal(f.preferences.value.state['fixture-project-runs'], undefined); assert.equal(f.rows().length, 0);
   } finally { f.win.close(); }
+});
+
+test('Link pull request closes the palette before opening its dialog and stays closed after saving', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project' });
+  try {
+    f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
+    const enter = (target: HTMLElement) => target.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    f.openPalette();
+    const search = f.element<HTMLInputElement>('palette-input');
+    search.value = 'Link pull request'; search.dispatchEvent(new f.win.Event('input'));
+    enter(search);
+    await f.tick(); await f.tick();
+    assert.equal(f.element<HTMLDialogElement>('command-palette').open, false);
+    assert.equal(f.element<HTMLDialogElement>('host-dialog').open, true);
+    const input = f.element<HTMLTextAreaElement>('host-dialog-input');
+    input.value = 'https://github.com/acme/example/pull/42';
+    input.dispatchEvent(new f.win.Event('input')); enter(input);
+    await f.tick(); await f.tick();
+    assert.equal(f.element<HTMLDialogElement>('host-dialog').open, false);
+    assert.equal(f.element<HTMLDialogElement>('command-palette').open, false);
+    assert.match(f.rows()[0].querySelector<HTMLElement>('.session-pr-indicator')!.title, /acme\/example#42/);
+  } finally { f.dom.window.close(); }
 });
 
 test('a registration unknown to the shell creates, sends, renames, reloads, displays fallback questions, closes, resumes and deletes through unchanged consumers', async () => {
