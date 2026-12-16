@@ -792,8 +792,8 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
     ...(active && canEditPullRequest(active) ? [
-      { id: 'link-pull-request', label: 'Link pull request…', run: () => runPullRequestAction(active, 'link-pull-request') },
-      ...(active.pullRequest ? [{ id: 'refresh-pull-request', label: 'Refresh PR status', run: () => runPullRequestAction(active, 'refresh-pull-request') }] : []),
+      { id: 'link-pull-request', label: 'Link pull request…', detail: 'Set or remove the GitHub pull request for this session', next: true, run: () => runPullRequestAction(active, 'link-pull-request') },
+      ...(active.pullRequest ? [{ id: 'refresh-pull-request', label: 'Refresh PR status', detail: pullRequestLabel(active.pullRequest), run: () => runPullRequestAction(active, 'refresh-pull-request') }] : []),
     ] : []),
     ...(active && supportsRename(active) ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
     ...(active ? [
