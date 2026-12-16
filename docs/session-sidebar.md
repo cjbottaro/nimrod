@@ -61,7 +61,7 @@ Accessible labels distinguish compaction and lifecycle states. Reduced-motion pr
 
 Choose **Link pull request…** in a session-row context menu, or in the command palette for the selected session. Paste a GitHub.com pull request URL, or enter a number if you've set a [default repository](settings.md#interaction). The dialog previews the resolved repository and number before saving. To unlink, reopen the dialog and save an empty field. Links on saved sessions survive Close and Resume; links on temporary sessions last only while open.
 
-The icon on the right shows PR status independently of the session indicator. Hover for details: review requested from you, head changed since your last submitted review, changes requested, unresolved review threads, or whether the PR is open, draft, merged, or closed. A head change does not mean someone requested a re-review. Nimrod cannot see reviews that weren't submitted to GitHub.
+The icon on the right matches GitHub: green for open, gray for draft, purple for merged, and red for closed without merging. An amber dot marks a review request, a head change since your last submitted review, or feedback on your own PR. Hover for the specific reason. This icon is separate from the session indicator. A head change does not mean someone requested a re-review. Nimrod cannot see reviews that weren't submitted to GitHub.
 
 Nimrod uses the GitHub CLI (`gh`) signed in to GitHub.com with access to the repository. Open linked sessions refresh every three minutes, including disconnected rows, and after a connected session goes idle. Use **Refresh PR status** to check immediately. A failure keeps the last known status and reports the failed refresh in the icon tooltip. No GitHub writes are performed.
 

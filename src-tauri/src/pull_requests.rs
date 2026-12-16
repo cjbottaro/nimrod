@@ -42,6 +42,7 @@ const FIELDS: &str = "state isDraft headRefOid viewerDidAuthor reviewDecision
 
 #[derive(Serialize)]
 struct Status {
+    lifecycle: &'static str,
     state: &'static str,
     label: &'static str,
 }
@@ -105,7 +106,12 @@ fn classify(pr: &Value, login: &str) -> Option<Status> {
         "OPEN" => ("open", "Open"),
         _ => return None,
     };
-    Some(Status { state, label })
+    let lifecycle = match state {
+        "merged" | "closed" => state,
+        _ if pr["isDraft"] == true => "draft",
+        _ => "open",
+    };
+    Some(Status { lifecycle, state, label })
 }
 
 #[tauri::command]

@@ -224,7 +224,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         return { projectDirectory: workspace, uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
       }
       if (command === 'application_action' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
-      if (command === 'pull_request_statuses') return [{ status: { state: 'open', label: 'Open' } }];
+      if (command === 'pull_request_statuses') return [{ status: { lifecycle: 'open', state: 'open', label: 'Open' } }];
       if (command === 'popup_session_menu') {
         await options.menuGate;
         if (options.menuError) throw new Error(options.menuError);

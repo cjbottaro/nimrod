@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { pullRequestOcticons } from './pull-request-octicons';
 
 export const DEFAULT_REPO_SETTING = 'github.defaultRepository';
 const repoPattern = 'https://github\\.com/([a-z0-9-]{1,39})/([a-z0-9_.-]{1,100})';
@@ -26,7 +27,7 @@ export function pullRequestLabel(url: string): string {
 }
 
 type State = 'open' | 'draft' | 'merged' | 'closed' | 'review' | 'changed' | 'feedback';
-export interface PullRequestStatus { state: State; label: string }
+export interface PullRequestStatus { lifecycle: keyof typeof pullRequestOcticons; state: State; label: string }
 interface Snapshot { status?: PullRequestStatus; checked?: number; pending?: boolean; error?: string }
 interface Result { status?: PullRequestStatus; error?: string }
 
@@ -87,7 +88,18 @@ export function installPullRequests(window: Window, linked: () => readonly strin
   };
 }
 
-const icons: Record<string, string> = { open: '⑂', draft: '◌', merged: '✓', closed: '⊘', review: '!', changed: '↻', feedback: '!', unknown: '?', pending: '…' };
+function paintOcticon(host: HTMLElement, shape: keyof typeof pullRequestOcticons): void {
+  if (host.dataset.icon === shape && host.firstChild) return;
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = host.ownerDocument.createElementNS(namespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = host.ownerDocument.createElementNS(namespace, 'path');
+  path.setAttribute('d', pullRequestOcticons[shape]);
+  svg.append(path);
+  host.replaceChildren(svg);
+  host.dataset.icon = shape;
+}
 export function paintPullRequest(icon: HTMLElement, url?: string, snapshot?: Snapshot): void {
   icon.hidden = !url;
   if (!url) { icon.title = ''; icon.textContent = ''; icon.removeAttribute('aria-label'); return; }
@@ -96,10 +108,14 @@ export function paintPullRequest(icon: HTMLElement, url?: string, snapshot?: Sna
   if (snapshot?.pending) details.push('Refreshing…');
   else if (snapshot?.error) details.push(`Couldn’t refresh: ${snapshot.error}`);
   if (snapshot?.checked) details.push(`Last checked ${new Date(snapshot.checked).toLocaleTimeString()}`);
-  icon.dataset.state = state;
-  icon.dataset.refreshing = String(!!snapshot?.pending);
+  const lifecycle = snapshot?.status?.lifecycle;
+  if (icon.dataset.lifecycle !== (lifecycle ?? 'unknown')) icon.dataset.lifecycle = lifecycle ?? 'unknown';
+  const attention = ['review', 'changed', 'feedback'].includes(state);
+  if (icon.dataset.attention !== String(attention)) icon.dataset.attention = String(attention);
+  const refreshing = String(!!snapshot?.pending);
+  if (icon.dataset.refreshing !== refreshing) icon.dataset.refreshing = refreshing;
+  paintOcticon(icon, lifecycle ?? 'open');
   const description = details.filter(Boolean).join(' · ');
   if (icon.getAttribute('aria-label') !== description) icon.setAttribute('aria-label', description);
-  if (icon.textContent !== icons[state]) icon.textContent = icons[state];
   if (icon.title !== description) icon.title = description;
 }
