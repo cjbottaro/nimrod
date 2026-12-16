@@ -131,6 +131,14 @@ is measured in the shown pane.
 - Pop-outs synchronize with `presented` (null while blank), not `active`, so no
   reference window remains visible for an invisible conversation.
 
+## Pull request indicator
+
+PR links are Nimrod-owned, independent of harness identity beyond the shared saved session key. `src/main.ts` stores a canonical URL under `nimrod.pull-request.v1` scoped to project and saved key; a row without an identity holds its link in memory until identified or closed. Confirmed history deletion clears the link. The `github.defaultRepository` JSONC setting is optional at both preference scopes; a project override replaces the global URL. It resolves numeric shorthand at link time only. Full URLs win; no remote/branch inference or skill introspection.
+
+The target-bound row menu and command palette dispatch the same link/refresh operations. The shared input modal previews the canonical target and allows a blank submission only to remove an existing link. Refresh results patch only the trailing PR indicator: no activation, navigation, unread, recency or transcript updates. Pending requests preserve the last icon; failure keeps the last check time and status. Projects deduplicate identical linked URLs in batches of at most 20, enqueue on link, three-minute timer or connected working/compacting-to-idle transition, and queue one follow-up when an explicit or idle refresh lands during a fetch. No session connection is needed for routine polling.
+
+`src-tauri/src/pull_requests.rs` validates GitHub.com URLs at IPC, runs a bounded, timeout-managed read-only GraphQL query through `gh`, and returns per-PR summaries, not tool output or credentials. Direct review requests and unresolved review threads are positive signals within bounded 50-item connections; no inference for team requests, no local review baseline. GitHub Enterprise is not in scope. Pi, Copilot, Codex, Claude Code and Antigravity all share this shell path and the existing harness activity projections. See [verification](verification.md#pull-request-status) for evidence.
+
 ## Working view and counts
 
 All counts all open `tabs`; Unread counts `needsAttention`; Working counts `isWorking`. Counts remain visible at zero, can overlap, and exclude retained resolved rows from the filtered counts. Header count text changes only when its value changes; muted parenthesized counts wrap as a unit at narrow sidebar widths.

@@ -12,6 +12,8 @@ export interface SessionMenuTarget {
   pin: SessionMenuAction;
   rename: SessionMenuAction;
   notes?: SessionMenuAction;
+  linkPr?: SessionMenuAction;
+  refreshPr?: SessionMenuAction;
   close: SessionMenuAction;
   delete: SessionMenuAction;
   valid(): boolean;
@@ -24,11 +26,11 @@ export interface SessionMenuTarget {
 export function installSessionContextMenu() {
   let disposed = false;
   let target: { request: string; value: SessionMenuTarget } | undefined;
-  const listening = listen<{ request: string; action: 'pin' | 'close' | 'delete' | 'rename' | 'notes' }>('nimrod-session-menu', event => {
+  const listening = listen<{ request: string; action: 'pin' | 'close' | 'delete' | 'rename' | 'notes' | 'linkPr' | 'refreshPr' }>('nimrod-session-menu', event => {
     const current = target;
     if (disposed || !current || event.payload.request !== current.request) return;
     const key = event.payload.action;
-    if (!['pin', 'close', 'delete', 'rename', 'notes'].includes(key)) return;
+    if (!['pin', 'close', 'delete', 'rename', 'notes', 'linkPr', 'refreshPr'].includes(key)) return;
     target = undefined; // A popup can accept at most one action.
     const action = current.value[key];
     if (!current.value.valid() || !action?.enabled || action.visible === false) return;
@@ -52,6 +54,7 @@ export function installSessionContextMenu() {
           renameVisible: next.rename.visible !== false, renameEnabled: next.rename.enabled, closeEnabled: next.close.enabled,
           deleteVisible: next.delete.visible !== false, deleteLabel: next.delete.label, deleteEnabled: next.delete.enabled,
           ...(next.notes ? { notesEnabled: next.notes.enabled } : {}),
+          linkPrEnabled: next.linkPr?.enabled, refreshPrEnabled: next.refreshPr?.enabled,
           x: position.x, y: position.y,
         } });
       } catch (error) {

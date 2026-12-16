@@ -6,6 +6,10 @@ On macOS, the full pre-merge `mise run test` gate passed before the Claude compa
 
 The previously failing suite exposed one user-visible regression: Copilot disconnect could mark an undispatched configuration intent Failed. Its regression verifies Not applied and no native dispatch or replay. Most failures were fixture drift: declarative Project bar setup, exact event/request and identity shapes, authoritative replay data, cross-realm IPC assertions, and stale UI expectations. The Claude bridge fixture now uses a canonical temporary path. A follow-up run with unrestricted Node workers hit bridge fixture timeouts under load; the test gate now bounds concurrent Node test files. Rust checks also surfaced format/lint drift and two stale or timing-sensitive fixtures. This is offline fixture evidence, not installed-runtime or native UI acceptance.
 
+## Pull request status
+
+Authored fixtures cover URL resolution and bounds, timer deduplication, follow-up refresh, stale status on failure, and native status classification. Live GitHub CLI authentication, private-repository payloads and native indicator/menu presentation remain unverified. No harness or GitHub writes are needed to exercise the feature.
+
 ## Claude Code SDK
 
 Claude has isolated bridge and transcript projection fixtures, plus a registered shell/composer fixture for legacy delivery rejection, Stop with a staged command, independent output and write-loss feedback. The pre-merge gate also passed the original background-task follow-up and correlation fixtures; these were adapted to the new bridge protocol in the merge. The new parity fixtures were authored, not run in the remediation task. Bridge fixtures now model the packaged resource layout with a fake SDK beside the bridge, not the installed CLI. Packaged resource resolution and native app builds have not been verified. Native macOS/Linux discovery, API-backed turns, text/image steer and queue, permission/form focus, subagent replay, untouched restart and reviewed deletion on disposable sessions remain acceptance work. No live queries or user-session mutations.

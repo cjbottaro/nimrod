@@ -57,6 +57,14 @@ After Close or successful deletion of the selected session, selection prefers th
 
 Accessible labels distinguish compaction and lifecycle states. Reduced-motion preferences disable spinners/pulsing dots.
 
+## Pull request status
+
+Choose **Link pull request…** in a session-row context menu, or in the command palette for the selected session. Paste a GitHub.com pull request URL, or enter a number if you've set a [default repository](settings.md#interaction). The dialog previews the resolved repository and number before saving. To unlink, reopen the dialog and save an empty field. Links on saved sessions survive Close and Resume; links on temporary sessions last only while open.
+
+The icon on the right shows PR status independently of the session indicator. Hover for details: review requested from you, head changed since your last submitted review, changes requested, unresolved review threads, or whether the PR is open, draft, merged, or closed. A head change does not mean someone requested a re-review. Nimrod cannot see reviews that weren't submitted to GitHub.
+
+Nimrod uses the GitHub CLI (`gh`) signed in to GitHub.com with access to the repository. Open linked sessions refresh every three minutes, including disconnected rows, and after a connected session goes idle. Use **Refresh PR status** to check immediately. A failure keeps the last known status and reports the failed refresh in the icon tooltip. No GitHub writes are performed.
+
 ## Resize
 
 Drag the right edge. Preferred width is remembered per project, independently of Settings' sidebar width. Narrower windows temporarily cap it; the preferred width returns when space is available.

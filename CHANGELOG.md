@@ -18,6 +18,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Link GitHub pull requests to sessions and see review status in the Session sidebar. Status refreshes periodically, when the agent goes idle, and on demand. Set a default GitHub repository globally or per project to link by PR number.
+
 - Personal card plugins can render Pi custom messages in live and saved conversations. The optional [Pi subagent notification plugin](docs/pi-subagents-plugin.md) uses the tool card’s summary layout and status dot, with a regular-weight task title, a muted Subagent label and metadata separated by evenly spaced dots, and one disclosure for the inset Markdown result and raw details.
 
 - The Status area shows remaining usage to the right of session usage for Codex, Antigravity, Claude Code, and Copilot. Antigravity refreshes after completed turns; Claude Code updates when it reports measured rate-limit usage. Hover for quota details.

@@ -17,6 +17,7 @@ pub const KEYS: &[&str] = &[
     "runtime.claudePath",
     "interaction.autocompleteAccept",
     "sessions.defaultHarness",
+    "github.defaultRepository",
 ];
 
 #[derive(Clone, Default, PartialEq)]

@@ -2,8 +2,8 @@
 //! the captured target and dispatches the existing session actions.
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{
-    Emitter, Manager,
     menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem},
+    Emitter, Manager,
 };
 
 #[derive(Default)]
@@ -18,6 +18,8 @@ pub struct SessionMenuOptions {
     rename_enabled: bool,
     rename_visible: bool,
     notes_enabled: Option<bool>,
+    link_pr_enabled: Option<bool>,
+    refresh_pr_enabled: Option<bool>,
     delete_visible: bool,
     delete_label: String,
     delete_enabled: bool,
@@ -95,6 +97,20 @@ pub fn popup_session_menu(
             )?;
             menu.append(&notes)?;
         }
+        for (action, label, enabled) in [
+            ("linkPr", "Link pull request…", options.link_pr_enabled),
+            ("refreshPr", "Refresh PR status", options.refresh_pr_enabled),
+        ] {
+            if let Some(enabled) = enabled {
+                menu.append(&MenuItem::with_id(
+                    &window,
+                    item_id(window.label(), &request, action),
+                    label,
+                    enabled,
+                    None::<&str>,
+                )?)?;
+            }
+        }
         menu.append(&close)?;
         if options.delete_visible {
             menu.append(&PredefinedMenuItem::separator(&window)?)?;
@@ -116,7 +132,17 @@ pub fn popup_session_menu(
 
 fn decode(id: &str) -> Option<[String; 3]> {
     let parts: [String; 3] = serde_json::from_str(id.strip_prefix(PREFIX)?).ok()?;
-    if !["pin", "close", "delete", "rename", "notes"].contains(&parts[2].as_str()) {
+    if ![
+        "pin",
+        "close",
+        "delete",
+        "rename",
+        "notes",
+        "linkPr",
+        "refreshPr",
+    ]
+    .contains(&parts[2].as_str())
+    {
         return None;
     }
     Some(parts)

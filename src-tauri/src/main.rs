@@ -34,6 +34,7 @@ mod session_catalog;
 mod session_deletion;
 mod session_files;
 mod session_menu;
+mod pull_requests;
 #[cfg(test)]
 mod session_smoke;
 mod sessions;
@@ -642,6 +643,7 @@ fn main() {
             workspace_windows::open_project_directory,
             native_menu::take_project_picker_request,
             session_menu::popup_session_menu,
+            pull_requests::pull_request_statuses,
             window_workspace,
             list_workspace_sessions,
             inspect_workspace_session,

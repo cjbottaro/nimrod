@@ -20,6 +20,7 @@ These are the complete set of six project-overridable Nimrod preferences, stored
 | --- | --- | --- | --- |
 | Appearance | Color theme | `appearance.theme` | Immediately to this project window; built-in or globally imported theme |
 | Interaction | Default harness | `sessions.defaultHarness` | New sessions only; initially `pi` |
+| Interaction | Default GitHub repository | `github.defaultRepository` | Resolves new PR links entered by number |
 | Interaction | Accept autocomplete with | `interaction.autocompleteAccept` | Immediately; `tab` or `tabOrEnter` |
 | Runtime | Pi executable / CLI JavaScript file | `runtime.piPath` | On the next session launch |
 | Runtime | Node executable | `runtime.nodePath` | On the next session launch |
@@ -88,6 +89,8 @@ The preview contains prose, code and a composer sample. Selections apply immedia
 Installed-font discovery and visual behavior still need native acceptance on macOS; Linux remains unverified.
 
 ## Interaction
+
+**Default GitHub repository** accepts a URL such as `https://github.com/owner/repo`. Set it in Global Settings or override it in Project settings; **Remove override** returns to the global default. When [linking a pull request](session-sidebar.md#pull-request-status), a full PR URL takes precedence. Changing the setting doesn't change existing links.
 
 **Default harness** shows the effective harness beside **Change…**, globally or as a project override. Initially Pi; choose Pi, Copilot or Codex from the registered harness list. It applies only to new conversations, never existing sessions, Resume or Reload. A one-off **New session with harness…** choice does not modify it. An unavailable or unsupported default opens an explicit picker instead of silently substituting another harness. See [session creation](sessions.md#create-a-session).
 

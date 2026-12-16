@@ -30,6 +30,7 @@ import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
+import { installPullRequests, paintPullRequest, pullRequestLabel, resolvePullRequest } from './pull-requests';
 import { sessionStatus, sessionListLabel, createSessionRowContent, updateSessionRowContent, updateSessionRowTime, installSessionTimeRefresh } from './session-sidebar';
 import { installDeletionReview } from './deletion-review';
 import { listen } from '@tauri-apps/api/event';
@@ -167,6 +168,9 @@ const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isCon
 const sessionContextMenu = installSessionContextMenu();
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
+const pullRequests = installPullRequests(window, () => tabs.flatMap(tab => tab.pullRequest && !tab.closing ? [tab.pullRequest] : []), () => {
+  for (const tab of tabs) paintTabPullRequest(tab);
+});
 const presentation = new SessionPresenter<Tab>({
   sessions: () => tabs, conversation,
   identityChanged: identity => uiTemplates.update({ 'session.present': identity.present, 'session.title': identity.title,
@@ -206,6 +210,7 @@ interface Tab {
   root: HTMLElement; view: ConversationView; drafts: SessionDrafts; receive?: (message: ConversationViewMessage) => void;
   starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
   awaitingSelection: boolean;
+  pullRequest?: string; prWasWorking?: boolean; prIndicator: HTMLElement;
   inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
   notices: ReturnType<typeof installApplicationNotices>;
   cancelPreference?: () => void;
@@ -377,7 +382,7 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose();
-  sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
+  pullRequests.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   keybindingDispatch.dispose(); unlistenProjectSettings();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
@@ -464,6 +469,8 @@ async function showSessionContextMenu(tab: Tab, position: { x: number; y: number
     rename: { label: 'Rename session…', visible: supportsRename(tab), enabled: canClose(tab) && !blocked(tab), run: () => runSessionRowAction(tab, 'rename') },
     close: { label: 'Close session', enabled: canClose(tab), run: () => runSessionRowAction(tab, 'close') },
     notes: { label: 'Session notes…', enabled: canBrowseNotes(tab), run: () => showSessionNotes(tab) },
+    linkPr: { label: 'Link pull request…', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'link-pull-request') },
+    refreshPr: tab.pullRequest ? { label: 'Refresh PR status', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'refresh-pull-request') } : undefined,
     delete: { label: tabDeletion(tab)?.label || 'Delete session…', visible: tab.project.availability.available(), enabled: deletable(tab), run: () => runSessionRowAction(tab, 'delete') },
     error: error => notices.report({ id: `session-menu:${++noticeSequence}`, owner: tab.id, operation: 'Session menu', message: String(error) }),
   }, { x: position.x * window.devicePixelRatio, y: position.y * window.devicePixelRatio });
@@ -549,6 +556,36 @@ function reloadControl(): void {
   remove.title = `${operation?.label || 'Delete session…'}${unavailable ? ` — ${unavailable}` : ''}`;
   button.title = active?.integration.reload.reason() ?? 'Reload session — no open session';
   customizationDialog.refresh();
+}
+function pullRequestKey(session: string): string {
+  return `nimrod.pull-request.v1:${JSON.stringify([workspace, session])}`;
+}
+function paintTabPullRequest(tab: Tab): void {
+  paintPullRequest(tab.prIndicator, tab.pullRequest, tab.pullRequest ? pullRequests.get(tab.pullRequest) : undefined);
+}
+function canEditPullRequest(tab: Tab): boolean {
+  return ready && !unloading && !settings.isOpen && tabs.includes(tab) && !tab.closing && !tab.deleting;
+}
+async function runPullRequestAction(tab: Tab, action: 'link-pull-request' | 'refresh-pull-request'): Promise<void> {
+  if (!canEditPullRequest(tab)) return;
+  if (action === 'refresh-pull-request') {
+    if (tab.pullRequest) pullRequests.refresh(tab.pullRequest);
+    return;
+  }
+  const old = tab.pullRequest;
+  const repository = preferences.defaultRepository();
+  const value = await dialogs.inspectedInput('Link pull request · ' + tab.title, old ?? '', tab.id, 'Save link', input => {
+    if (!input.trim()) return old ? { valid: true, text: 'Saving an empty field removes the current link.' }
+      : { valid: false, text: repository ? 'Paste a pull request URL or enter a number for ' + repository.slice(19) + '.' : 'Paste a full GitHub.com pull request URL.' };
+    try { return { valid: true, text: 'Link to ' + pullRequestLabel(resolvePullRequest(input, repository)) }; }
+    catch (error) { return { valid: false, text: error instanceof Error ? error.message : String(error) }; }
+  });
+  if (value === undefined || !canEditPullRequest(tab) || tab.pullRequest !== old) return;
+  tab.pullRequest = value.trim() ? resolvePullRequest(value, repository) : undefined;
+  if (tab.lifecycle.key) save(pullRequestKey(tab.lifecycle.key), tab.pullRequest ?? null);
+  pullRequests.prune();
+  paintTabPullRequest(tab);
+  if (tab.pullRequest) pullRequests.refresh(tab.pullRequest);
 }
 function layoutKey(): string { return `nimrod.tabs.v1:${workspace}`; }
 function recencyKey(): string { return `nimrod.recency.v1:${workspace}`; }
@@ -754,6 +791,10 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(active && tabDeletion(active)?.available() ? [{
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
+    ...(active && canEditPullRequest(active) ? [
+      { id: 'link-pull-request', label: 'Link pull request…', run: () => runPullRequestAction(active, 'link-pull-request') },
+      ...(active.pullRequest ? [{ id: 'refresh-pull-request', label: 'Refresh PR status', run: () => runPullRequestAction(active, 'refresh-pull-request') }] : []),
+    ] : []),
     ...(active && supportsRename(active) ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
     ...(active ? [
       { id: 'pin', label: active.pinned ? 'Unpin session' : 'Pin session', detail: 'Keep this session above unpinned sessions in the sidebar', run: () => runSessionRowAction(active, 'pin') },
@@ -849,7 +890,12 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
         if (tab.starting) tab.awaitingSelection = false;
         updateTab(tab); if (change?.persist) persistTabs();
       },
-      identified: () => { if (current()) { harnesses.assertIdentity(tab.project, tab.integration); persistTabs(); syncPopouts(); } },
+      identified: () => {
+        if (!current()) return;
+        harnesses.assertIdentity(tab.project, tab.integration);
+        if (tab.lifecycle.key && tab.pullRequest) save(pullRequestKey(tab.lifecycle.key), tab.pullRequest);
+        persistTabs(); syncPopouts();
+      },
       retire: () => { tab.cancelPreference?.(); if (tab.token) dialogs.cancel(tab.token); },
       input: delta => { tab.inputCount += delta; if (current()) updateTab(tab); },
       attention: (kind, token, label, response, signal) => {
@@ -894,6 +940,12 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   const row = button('', () => activate(tab, 'row')); row.className = 'session-row'; row.id = `session-${id}`; row.setAttribute('aria-controls', root.id);
   root.setAttribute('aria-labelledby', row.id);
   const { rowLabel, rowIndicator, rowTime, rowHarness } = createSessionRowContent(row, `session-time-${id}`);
+  const prIndicator = document.createElement('span');
+  prIndicator.id = `session-pr-${id}`;
+  prIndicator.setAttribute('role', 'img');
+  prIndicator.className = 'session-pr-indicator'; prIndicator.hidden = true;
+  row.append(prIndicator);
+  row.setAttribute('aria-describedby', `${row.getAttribute('aria-describedby')} ${prIndicator.id}`);
   const pinButton = button('', () => { void runSessionRowAction(tab, 'pin'); }); pinButton.className = 'session-pin';
   pinButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-4 1-3 5v4l-8-8h4l5-3zM9 15l-6 6"/></svg>';
   const closeButton = button('×', () => { void runSessionRowAction(tab, 'close'); }); closeButton.className = 'session-close';
@@ -919,7 +971,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     get token() { return owner.token; }, set token(value) { owner.token = value; },
     get starting() { return owner.starting; }, set starting(value) { owner.starting = value; },
     get ended() { return owner.ended; }, set ended(value) { owner.ended = value; },
-    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, closeButton, pinButton, mcpButton, row, rowLabel, rowIndicator, rowTime, rowHarness, rowNode,
+    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, closeButton, pinButton, mcpButton, row, rowLabel, rowIndicator, rowTime, rowHarness, rowNode, prIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
     view: { userTextLifetime: {}, validateUserText: () => 'Session view is not ready', submitUserText() { throw new Error('Session view is not ready'); },
@@ -1029,6 +1081,12 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
   tab.view.setActive(false);
+  if (tab.lifecycle.key) {
+    const link = stored(pullRequestKey(tab.lifecycle.key));
+    if (typeof link === 'string') {
+      try { tab.pullRequest = resolvePullRequest(link); } catch { /* Ignore malformed local bookkeeping. */ }
+    }
+  }
   navigation.add(tab); updateTab(tab); return tab;
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
@@ -1077,6 +1135,15 @@ function updateTabPresentation(tab: Tab): void {
   const entry = sessionRow(tab), name = sessionListLabel(entry);
   tab.root.setAttribute('aria-busy', String(tab.integration.conversation.state?.busy === true));
   updateSessionRowContent(tab, entry, false);
+  const projection = tab.integration.presentation.snapshot();
+  const working = projection.working || projection.compacting;
+  const becameIdle = tab.prWasWorking && !working && isConnected(tab) && !tab.ended && !tab.inputCount;
+  tab.prWasWorking = working;
+  if (tab.pullRequest && !tab.closing) {
+    if (becameIdle) pullRequests.refresh(tab.pullRequest);
+    else pullRequests.ensure(tab.pullRequest);
+  }
+  paintTabPullRequest(tab);
   tab.row.disabled = !ready;
   const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
   const mcpCount = mcp?.count;
@@ -1360,6 +1427,10 @@ function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void 
   if (workspace && keys.length) void invoke('purge_session_notes', { keys }).catch(error => {
     if (!unloading) notices.report({ id: `delete-notes:${++noticeSequence}`, operation: 'Remove deleted session notes', message: String(error) });
   });
+  for (const key of keys) {
+    const stateKey = pullRequestKey(key);
+    if (stored(stateKey)) save(stateKey, null);
+  }
   const deleted = new Set(keys), before = navigationSnapshot(), selected = active;
   if (recency.delete(keys) && workspace) save(recencyKey(), recency.dump());
   const removed = tabs.filter(tab => tab.lifecycle.key !== undefined && deleted.has(tab.lifecycle.key));
@@ -1382,13 +1453,14 @@ function disposeTab(tab: Tab): void {
   if (!tabs.includes(tab)) return;
   tab.closing = true;
   tab.root.dispatchEvent(new Event('nimrod-dispose-images'));
-  navigation.remove(tab);
+  navigation.remove(tab); pullRequests.prune();
   if (active === tab) active = undefined;
   presentation.remove(tab);
   tab.integration.interactions.dispose();
   tab.notices.dispose(); notices.store.resolveOwner(tab.id);
   if (tab.token) dialogs.cancel(tab.token);
   tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
+  dialogs.cancel(tab.id);
   tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
   tab.root.remove(); tab.rowNode.remove();
@@ -1403,7 +1475,8 @@ function detachTab(tab: Tab): void {
   tab.notices.dispose(); notices.store.resolveOwner(tab.id);
   if (tab.token) dialogs.cancel(tab.token);
   tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
-  navigation.remove(tab); tab.view.dispose();
+  dialogs.cancel(tab.id);
+  navigation.remove(tab); pullRequests.prune(); tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
   tab.root.remove(); tab.rowNode.remove();
   if (active === tab) {
@@ -1541,6 +1614,10 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (presentation.current) {
       for (const action of sessionActions(presentation.current)) contributed.add(action.id);
       contributed.add('close');
+      if (canEditPullRequest(presentation.current)) {
+        contributed.add('link-pull-request');
+        if (presentation.current.pullRequest) contributed.add('refresh-pull-request');
+      }
       if (canPin(presentation.current)) contributed.add('pin');
       if (canBrowseNotes(presentation.current)) contributed.add('session-notes');
       if (!customizationAvailability(presentation.current)) contributed.add('customize-nimrod');
@@ -1562,7 +1639,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (id.startsWith('harness-') && actionDefinition(id).context === 'project') return false;
     if (id === 'recover-draft') return canRecoverDraft();
     if (id === 'capture-performance') return preferences.performanceEnabled() && !settingsSurface.capturingPerformance;
-    if (actionDefinition(id).context === 'session' && !['pin', 'close', 'delete', 'reload', 'rename', 'session-notes'].includes(id)) return !!presentation.current && sessionActions(presentation.current).some(action => action.id === id);
+    if (actionDefinition(id).context === 'session' && !['pin', 'close', 'delete', 'reload', 'rename', 'session-notes', 'link-pull-request', 'refresh-pull-request'].includes(id)) return !!presentation.current && sessionActions(presentation.current).some(action => action.id === id);
     return true;
   },
   run: (id: ActionId) => {
@@ -1579,6 +1656,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
       case 'temporary': return newSession('temporary');
       case 'delete': return presentation.current ? runSessionRowAction(presentation.current, 'delete') : undefined;
       case 'rename': return presentation.current ? runSessionRowAction(presentation.current, 'rename') : undefined;
+      case 'link-pull-request': case 'refresh-pull-request': return presentation.current ? runPullRequestAction(presentation.current, id) : undefined;
       case 'session-notes': return presentation.current ? showSessionNotes(presentation.current) : undefined;
       case 'pin': return presentation.current ? runSessionRowAction(presentation.current, 'pin') : undefined;
       case 'delete-sessions': return palette.deleteSessions();

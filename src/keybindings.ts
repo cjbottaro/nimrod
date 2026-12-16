@@ -41,6 +41,8 @@ const BUILTIN_ACTIONS = [
   { id: 'resume', label: 'Resume session…', scope: 'project', context: 'project', defaults: ['primary+k'] },
   { id: 'switch-session', label: 'Switch session…', scope: 'project', context: 'project', defaults: ['primary+t'] },
   { id: 'new-named', label: 'New named session…', scope: 'project', context: 'project', defaults: ['primary+alt+n'] },
+  { id: 'link-pull-request', label: 'Link pull request…', scope: 'project', context: 'session', defaults: [] },
+  { id: 'refresh-pull-request', label: 'Refresh PR status', scope: 'project', context: 'session', defaults: [] },
   { id: 'rename', label: 'Rename session…', scope: 'project', context: 'session', defaults: ['primary+shift+r'] },
   { id: 'session-notes', label: 'Session notes…', scope: 'project', context: 'session', defaults: [] },
   { id: 'reload', label: 'Reload session', scope: 'project', context: 'session', defaults: ['primary+r'] },

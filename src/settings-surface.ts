@@ -5,6 +5,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { installApplicationNotices } from './application-notices';
 import { installPreferences, type ProjectSettingKey } from './preferences';
+import { DEFAULT_REPO_SETTING, repositoryUrl } from './pull-requests';
 import { installSettings, installRuntimeSettings, type RuntimeField } from './settings';
 import { installSettingsNavigation } from './settings-navigation';
 import { installSidebarResize } from './sidebar-resize';
@@ -413,6 +414,35 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
   };
   sendAutoFollowPicker.addEventListener('change', changeSendAutoFollow);
   reloadSendAutoFollow();
+  const defaultRepository = required<HTMLInputElement>('default-repository');
+  let repositoryBaseline = '', repositoryRevision = 0, repositoryPending = false;
+  const reloadRepository = () => {
+    const value = preferences.defaultRepository() ?? '';
+    if (defaultRepository.value === repositoryBaseline) defaultRepository.value = value;
+    repositoryBaseline = value;
+  };
+  reloadRepository();
+  const changeRepository = () => {
+    const input = defaultRepository.value;
+    if (input === repositoryBaseline && !repositoryPending) return;
+    const revision = ++repositoryRevision;
+    try {
+      const value = input.trim() ? repositoryUrl(input) : '';
+      repositoryPending = true;
+      void preferences.saveDefaultRepository(value).then(() => {
+        if (unloading || revision !== repositoryRevision) return;
+        if (defaultRepository.value === input) defaultRepository.value = repositoryBaseline;
+        notices.resolve('default-repository');
+      }).catch(error => {
+        if (!unloading && revision === repositoryRevision) feedback('default-repository', 'Save default GitHub repository')(String(error));
+      }).finally(() => { if (revision === repositoryRevision) repositoryPending = false; });
+    } catch (error) { repositoryPending = false; feedback('default-repository', 'Save default GitHub repository')(String(error)); }
+  };
+  const submitRepository = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); defaultRepository.blur(); }
+  };
+  defaultRepository.addEventListener('change', changeRepository);
+  defaultRepository.addEventListener('keydown', submitRepository);
   const defaultHarnessPicker = required<HTMLButtonElement>('default-harness');
   const reloadDefaultHarness = () => { defaultHarnessPicker.value = preferences.defaultHarness(); choiceControls?.paint(); };
   const changeDefaultHarness = () => {
@@ -496,6 +526,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
       ['appearance.theme', 'theme-picker'],
       ['interaction.autocompleteAccept', 'autocomplete-accept'],
       ['sessions.defaultHarness', 'default-harness'],
+      [DEFAULT_REPO_SETTING, 'default-repository'],
     ];
     for (const [key, id] of controls) {
       const row = document.createElement('div'); row.className = 'settings-source';
@@ -580,7 +611,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
   const unsubscribe = preferences.subscribe(() => {
     const width = preferences.readState(settingsSidebarWidthKey);
     if (!Object.is(width, settingsSidebarWidth)) { settingsSidebarWidth = width; settingsSidebarResize.reload(); }
-    runtime.reload(); themes.reload(); typography.reload(); appearance.reload(); void zoom.reload(); reloadNotifications(); reloadPerformance(); reloadTranscriptLog(); reloadDiagnosticLog(); reloadSendAutoFollow(); reloadAutocomplete(); reloadDefaultHarness(); reloadModalAnimation(); keybindingEditor?.reload(); reloadSources();
+    runtime.reload(); themes.reload(); typography.reload(); appearance.reload(); void zoom.reload(); reloadNotifications(); reloadPerformance(); reloadTranscriptLog(); reloadDiagnosticLog(); reloadSendAutoFollow(); reloadAutocomplete(); reloadDefaultHarness(); reloadRepository(); reloadModalAnimation(); keybindingEditor?.reload(); reloadSources();
   });
   reloadSources();
   return {
@@ -602,6 +633,8 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
       typography.dispose(); choiceControls?.dispose();
       sendAutoFollowPicker.removeEventListener('change', changeSendAutoFollow);
       autocompletePicker.removeEventListener('change', changeAutocomplete);
+      defaultRepository.removeEventListener('change', changeRepository);
+      defaultRepository.removeEventListener('keydown', submitRepository);
       required('modal-animation-preview').removeEventListener('click', previewAnimation);
       animationStyle.removeEventListener('change', changeAnimationStyle);
       animationDuration.removeEventListener('input', inputAnimationDuration);
