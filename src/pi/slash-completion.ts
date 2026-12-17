@@ -1,3 +1,4 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, mapArray, onCleanup } from 'solid-js';
 import { DEFAULT_AUTOCOMPLETE_ACCEPT, type AutocompleteAccept } from '../autocomplete-settings';
 import { matchSlashCommands } from "./slash-matching";
 import { installInlineCompletion } from './inline-completion';
@@ -24,6 +25,93 @@ export function slashQuery(text: string, start: number, end: number): string | u
   return text.slice(1).toLowerCase();
 }
 
+/** Retain command options by advertised name, not rank or catalog object identity. */
+function mountCommandMenu(input: HTMLTextAreaElement, list: HTMLElement) {
+  const document = input.ownerDocument;
+  return createRoot(dispose => {
+    const [commands, setCommands] = createSignal<readonly SlashCommand[]>([], {
+      equals: (a, b) => a === b || a.length === b.length && a.every((command, i) => command.name === b[i].name
+        && command.description === b[i].description && command.source === b[i].source),
+    });
+    const [visible, setVisible] = createSignal(false);
+    const [selected, setSelected] = createSignal(0);
+    const names = createMemo<string[]>(() => commands().map(command => command.name), [], {
+      equals: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]),
+    });
+    let nextId = 0;
+    if (list.firstChild) list.replaceChildren();
+    const rows = createMemo(mapArray(names, (name, index) => {
+      const option = document.createElement('div');
+      option.id = `${list.id}-${nextId++}`;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      const label = document.createElement('strong');
+      label.textContent = `/${name}`;
+      const description = document.createElement('span');
+      option.append(label, description);
+      createRenderEffect(() => {
+        const rank = index();
+        const command = commands()[rank];
+        if (command?.name !== name) return;
+        const position = String(rank);
+        const text = `${command.source} · ${command.description}`;
+        const title = command.source === 'Extension'
+          ? `${command.description} — provided by a Pi extension; RPC UI compatibility depends on that extension.`
+          : command.description;
+        if (option.dataset.index !== position) option.dataset.index = position;
+        if (description.textContent !== text) description.textContent = text;
+        if (option.getAttribute('title') !== title) option.title = title;
+      });
+      onCleanup(() => option.remove());
+      return option;
+    }));
+
+    function expand(value: boolean): void {
+      const hidden = !value;
+      if (list.hidden !== hidden) list.hidden = hidden;
+      const expanded = String(value);
+      if (input.getAttribute('aria-expanded') !== expanded) input.setAttribute('aria-expanded', expanded);
+    }
+    let highlighted: HTMLElement | undefined;
+    createRenderEffect((previous: readonly HTMLElement[] | undefined) => {
+      const options = rows();
+      if (options !== previous) {
+        let cursor = list.firstElementChild;
+        for (const option of options) {
+          if (option !== cursor) list.insertBefore(option, cursor);
+          cursor = option.nextElementSibling;
+        }
+      }
+      const next = visible() ? options[selected()] : undefined;
+      if (next !== highlighted) {
+        highlighted?.setAttribute('aria-selected', 'false');
+        next?.setAttribute('aria-selected', 'true');
+        if (next) input.setAttribute('aria-activedescendant', next.id);
+        highlighted = next;
+      }
+      if (!next && input.hasAttribute('aria-activedescendant')) input.removeAttribute('aria-activedescendant');
+      expand(!!next);
+      // Measure only after the retained nodes are ordered, selected and visible.
+      if (next) {
+        const top = next.offsetTop;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (top + next.offsetHeight > list.scrollTop + list.clientHeight) {
+          list.scrollTop = top + next.offsetHeight - list.clientHeight;
+        }
+      }
+      return options;
+    });
+    onCleanup(() => { expand(false); input.removeAttribute('aria-activedescendant'); });
+    return {
+      show(matches: SlashCommand[], index: number) {
+        batch(() => { setCommands(matches); setSelected(index); setVisible(true); });
+      },
+      hide: () => setVisible(false),
+      dispose,
+    };
+  }, null);
+}
+
 /** Suggestions only insert text; execution remains the normal submission path. */
 export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLElement, onInsert: (text: string) => void, resolve: (raw: unknown) => SlashCommand[] = slashCommands, acceptWith: () => AutocompleteAccept = () => DEFAULT_AUTOCOMPLETE_ACCEPT): { setCommands(raw: unknown): void; refresh(): void; setActive(value: boolean): void; dispose(): void } {
   let commands = resolve(undefined);
@@ -40,6 +128,7 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
   let composing = false;
   let active = true;
   let open = false;
+  let disposed = false;
   const document = input.ownerDocument;
   const listeners = new (document.defaultView!.AbortController)();
   const options = { signal: listeners.signal };
@@ -47,16 +136,12 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
   input.setAttribute("aria-autocomplete", "both");
   input.setAttribute("aria-controls", list.id);
 
-  function hideList(): void {
-    list.hidden = true;
-    input.setAttribute("aria-expanded", "false");
-    input.removeAttribute("aria-activedescendant");
-  }
-  function close(): void { open = false; hideList(); inline.hide(); }
+  const menu = mountCommandMenu(input, list);
+  function close(): void { open = false; menu.hide(); inline.hide(); }
   function draw(): void {
     open = true;
     if (argumentCommand) {
-      hideList();
+      menu.hide();
       const candidate = matches[selected];
       const hint = (valueStage ? argumentCommand.input?.valueHint : argumentCommand.input?.hint)?.trim()
         || (matches.length ? matches.map(choice => choice.name).join('|') : '');
@@ -71,33 +156,10 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
       return;
     }
     inline.hide();
-    list.replaceChildren();
-    matches.forEach((command, index) => {
-      const option = document.createElement("div");
-      option.id = `${list.id}-${index}`;
-      option.setAttribute("role", "option");
-      option.setAttribute("aria-selected", String(index === selected));
-      option.dataset.index = String(index);
-      const name = document.createElement("strong");
-      name.textContent = `/${command.name}`;
-      const description = document.createElement("span");
-      description.textContent = `${command.source} · ${command.description}`;
-      option.title = command.source === "Extension" ? `${command.description} — provided by a Pi extension; RPC UI compatibility depends on that extension.` : command.description;
-      option.append(name, description);
-      list.append(option);
-    });
-    list.hidden = false;
-    input.setAttribute("aria-expanded", "true");
-    input.setAttribute("aria-activedescendant", `${list.id}-${selected}`);
-    const option = list.querySelector<HTMLElement>(`[data-index="${selected}"]`) ?? undefined;
-    if (option) {
-      if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
-      else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
-        list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
-      }
-    }
+    menu.show(matches, selected);
   }
   function refresh(): void {
+    if (disposed) return;
     if (!active || input.readOnly || input.disabled || composing || document.activeElement !== input
       || input.selectionStart !== input.selectionEnd || input.selectionEnd !== input.value.length || dismissed === input.value) { close(); return; }
     let query = slashQuery(input.value, input.selectionStart, input.selectionEnd);
@@ -184,16 +246,21 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
   list.addEventListener("mousedown", event => {
     const target = event.target as HTMLElement | null;
     const option = target?.closest<HTMLElement>("[data-index]");
-    if (!option || list.hidden || !active) return;
+    if (!option || !list.contains(option) || list.hidden || !active || !open || argumentCommand) return;
     event.preventDefault();
     accept(Number(option.dataset.index));
   }, options);
   close();
   return {
     refresh,
-    setActive(value) { active = value; if (value) refresh(); else close(); },
-    dispose() { active = false; close(); listeners.abort(); inline.dispose(); },
+    setActive(value) { if (disposed) return; active = value; if (value) refresh(); else close(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true; active = false; open = false;
+      listeners.abort(); menu.dispose(); inline.dispose();
+    },
     setCommands(raw) {
+      if (disposed) return;
       const next = resolve(raw);
       if (JSON.stringify(next) === JSON.stringify(commands)) return;
       commands = next;

@@ -31,6 +31,8 @@ export function presentationPlugin<Data>(renderer: CardRenderer<Data>): DomCardR
   return definePresentationPlugin(renderer);
 }
 
+type OutputMutation = { observer: MutationObserver; dirty: boolean };
+
 export class DomCardController<Data> {
   private instance?: DomCardInstance<Data>;
   private resources = new AbortController();
@@ -41,6 +43,7 @@ export class DomCardController<Data> {
   private data?: Readonly<Data>;
   private state: CardUpdateState = { streaming: false };
   private readonly content = new WeakMap<HTMLElement, { text: string; format: string; source?: OutputSource; webLinks?: boolean; baseUrl?: string }>();
+  private outputMutations?: Map<HTMLElement, OutputMutation>;
   private presentation?: ReturnType<typeof mountCardPresentation>;
   private outputData?: { executionOutput?: string; resultOutput?: string };
 
@@ -90,7 +93,7 @@ export class DomCardController<Data> {
         this.host.beforeChange?.();
         const positions = this.captureOutputs();
         try { const result: unknown = change(); this.assertSynchronous(result, 'mutate'); } catch (error) { this.fail(error); }
-        finally { this.restoreOutputs(positions); this.host.afterChange?.(); }
+        finally { this.pruneOutputObservers(); this.restoreOutputs(positions); this.host.afterChange?.(); }
       },
       on: (target, type, handler) => {
         if (!this.alive()) return () => {};
@@ -136,6 +139,7 @@ export class DomCardController<Data> {
       if (!this.body.contains(output)) this.outputs.delete(key);
       else this.applyOutputPolicy(output);
     }
+    this.pruneOutputObservers();
     this.restoreOutputs(positions);
     this.host.afterUpdate?.();
   }
@@ -182,6 +186,10 @@ export class DomCardController<Data> {
     this.resources.abort();
     for (const remove of [...this.cleanups]) remove();
     this.outputs.clear();
+    if (this.outputMutations) {
+      for (const { observer } of this.outputMutations.values()) observer.disconnect();
+      this.outputMutations = undefined;
+    }
     this.presentation?.dispose(); this.presentation = undefined;
     const instance = this.instance; this.instance = undefined;
     try { const result: unknown = instance?.dispose(); this.assertSynchronous(result, 'dispose'); } catch (error) { this.report(error); }
@@ -207,22 +215,56 @@ export class DomCardController<Data> {
   private renderPresentation(value: CardPresentation): void {
     this.host.onPresentation?.(value);
     if (this.disposed) return;
-    this.presentation ??= mountCardPresentation(this.summary, this.body, !this.failed && !isPresentationPlugin(this.renderer),
-      (part, output) => this.renderOutput(part, output), key => { this.outputs.delete(key); });
+    const shared = !this.failed && !isPresentationPlugin(this.renderer);
+    this.presentation ??= mountCardPresentation(this.summary, this.body, shared,
+      (part, output) => this.renderOutput(part, output, shared), key => { this.outputs.delete(key); });
     this.presentation.update(value);
   }
 
+  private stopObservingOutput(output: HTMLElement): void {
+    this.outputMutations?.get(output)?.observer.disconnect();
+    this.outputMutations?.delete(output);
+  }
+
+  private pruneOutputObservers(): void {
+    if (!this.outputMutations) return;
+    for (const output of this.outputMutations.keys()) {
+      if (!this.body.contains(output)) this.stopObservingOutput(output);
+    }
+  }
+
+  private markOutputPainted(output: HTMLElement): void {
+    let mutation = this.outputMutations?.get(output);
+    if (!mutation) {
+      const Observer = output.ownerDocument.defaultView?.MutationObserver;
+      if (!Observer) return;
+      const observed: OutputMutation = { observer: new Observer(() => { observed.dirty = true; }), dirty: false };
+      observed.observer.observe(output, { childList: true, characterData: true, subtree: true });
+      (this.outputMutations ??= new Map()).set(output, observed);
+      mutation = observed;
+    }
+    // Host edits are part of the new baseline; only subsequent edits invalidate it.
+    mutation.observer.takeRecords();
+    mutation.dirty = false;
+  }
+
   /** Timing-sensitive text, console and Markdown renderers remain imperative leaves. */
-  private renderOutput(part: CardSection, output: HTMLElement): void {
+  private renderOutput(part: CardSection, output: HTMLElement, shared: boolean): void {
     const format = part.format || 'text';
     const previous = this.content.get(output);
     if (previous?.text !== part.text || previous.format !== format || previous.webLinks !== part.webLinks || previous.baseUrl !== part.baseUrl) {
       const doc = output.ownerDocument;
       const source = this.outputData && sectionOutputSource(this.outputData, part.key, part.text);
       this.content.set(output, { text: part.text, format, source, webLinks: part.webLinks, baseUrl: part.baseUrl });
-      if (format !== 'console') clearConsoleOutput(output);
-      if (format !== 'text' || previous?.format !== 'text') clearLiteralOutput(output);
-      if (format === 'console') renderConsoleOutput(output, part.text, previous?.source && source ? sameOutputAppend(previous.source, source) : undefined);
+      // Mixed DOM plugins can change the helper's nodes (even in-place). Drain
+      // synchronous records too: the next snapshot can arrive in the same batch.
+      // Do not read/copy cumulative DOM text or overwrite unchanged plugin output.
+      const mutation = this.outputMutations?.get(output);
+      const reuse = previous?.format === format
+        && (!shared || !!mutation && !mutation.observer.takeRecords().length && !mutation.dirty);
+      if (format !== 'console' || !reuse) clearConsoleOutput(output);
+      if (format !== 'text' || !reuse) clearLiteralOutput(output);
+      if (format === 'console') renderConsoleOutput(output, part.text, reuse && previous?.source && source ? sameOutputAppend(previous.source, source) : undefined);
       else if (format === 'diff') {
         output.replaceChildren();
         for (const line of part.text.split('\n')) {
@@ -234,6 +276,8 @@ export class DomCardController<Data> {
         if (part.webLinks) constrainWebLinks(rendered, part.baseUrl);
         output.replaceChildren(rendered);
       } else renderLiteralOutput(output, part.text, source);
+      if (shared && (format === 'text' || format === 'console')) this.markOutputPainted(output);
+      else this.stopObservingOutput(output);
     }
     this.applyOutputPolicy(output); this.outputs.set(part.key, output);
   }
