@@ -35,20 +35,37 @@ export async function chooseSetting(page: Page, id: string, value: string) {
 // Only the compiled bytes are shared. Every fixture gets its own page, state,
 // transports and project. Avoid recompiling TSX and serializing the entire app
 // into a Playwright evaluation on each test and nested Settings window.
-let shellBytes: Promise<string> | undefined;
+let shellBytes: Promise<Map<string, Uint8Array>> | undefined;
+const assets = 'https://nimrod.test/fixture/';
 function bundleShell() {
-  return build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
+  // Keep dynamically imported features (especially Mermaid) off the startup
+  // path just as the production ESM build does. Serve only the local output.
+  return build({ entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
+    platform: 'browser', write: false, outdir: 'fixture', minifyWhitespace: true,
     loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],
-  }).then(result => result.outputFiles![0].text);
+  }).then(result => new Map(result.outputFiles.map(file => [assets + path.basename(file.path), file.contents] as const)));
+}
+
+async function loadShell(target: Page, url: string, files: Map<string, Uint8Array>) {
+  let bytes = 0;
+  await target.route(assets + '**', route => {
+    const body = files.get(route.request().url());
+    if (body) bytes += body.byteLength;
+    return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort();
+  });
+  await target.goto(url);
+  await target.addScriptTag({ url: assets + 'main.js', type: 'module' });
+  return bytes;
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
 export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
-  const source = await (shellBytes ??= bundleShell());
-  const script = 'https://nimrod.test/fixture.js';
+  const started = performance.now();
+  const files = await (shellBytes ??= bundleShell());
+  const bundled = performance.now();
   const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(p, 'utf8')).join('\n');
   let html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
   if (fixtureOptions?.enforceCsp) {
@@ -277,20 +294,25 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     await target.addInitScript(installHost, true);
     const url = 'https://nimrod.test/?settings=' + category;
     await target.route('**/*', route => route.request().url() === url ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
-    await target.route(script, route => route.fulfill({ contentType: 'text/javascript', body: source }));
-    await target.goto(url); await target.addScriptTag({ url: script });
+    await loadShell(target, url, files);
     await expect(target.locator('#settings-page')).toBeVisible();
     await target.evaluate(() => { document.documentElement.style.zoom = '1.25'; document.body.style.height = 'calc(100dvh / 1.25)'; });
     return target;
   }
   await page.route('**/*', route => route.request().url() === 'https://nimrod.test/'
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.request().url().startsWith('blob:') ? route.continue() : route.abort());
-  await page.route(script, route => route.fulfill({ contentType: 'text/javascript', body: source }));
   try {
-    await page.goto('https://nimrod.test/');
-    await page.addScriptTag({ url: script });
+    const loading = performance.now();
+    const loadedBytes = await loadShell(page, 'https://nimrod.test/', files);
+    const loaded = performance.now();
     await page.locator(typingOptions?.persistent ? '#start-pi' : '#start-temporary').click();
     await expect(page.locator(visible('send'))).toBeEnabled();
+    if (process.env.NIMROD_FIXTURE_TIMINGS) console.log('fixture ms:', {
+      entryBytes: files.get(assets + 'main.js')!.byteLength,
+      loadedBytes, bundle: Math.round(bundled - started),
+      setup: Math.round(loading - bundled), script: Math.round(loaded - loading),
+      ready: Math.round(performance.now() - loaded),
+    });
     await page.evaluate(() => {
       document.documentElement.style.zoom = '1.25';
       document.body.style.height = 'calc(100dvh / 1.25)';
