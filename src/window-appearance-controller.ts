@@ -1,3 +1,5 @@
+import { createRenderEffect, createRoot } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import { buttonSurface, primaryButtonSurfaces, buttonDensity, buttonUnderlayCredit, tintedButtonDensity } from './button-surfaces';
 import { updateRangeFill } from './range-input';
 import { textSelectionSurface } from './text-selection';
@@ -17,9 +19,42 @@ export interface AppearanceHost extends NativeAppearanceHost {
   capabilities(): Promise<AppearanceCapabilities>;
 }
 
+/** Slider presentation is independent of the ordered native material/tint effects. */
+function mountAppearanceControls(controls: AppearanceControls) {
+  return createRoot(dispose => {
+    const [state, update] = createStore<{ opacity: number; blur: number; capabilities?: AppearanceCapabilities; reduced: boolean }>({
+      opacity: 100, blur: 0, reduced: false,
+    });
+    createRenderEffect(() => {
+      controls.opacity.value = String(state.opacity);
+      controls.value.value = state.opacity === 100 ? '100% · Opaque' : `${state.opacity}%`;
+      updateRangeFill(controls.opacity);
+    });
+    createRenderEffect(() => {
+      controls.blur.value = String(state.blur);
+      controls.blurValue.value = state.blur === 0 ? '0 · Off' : String(state.blur);
+      updateRangeFill(controls.blur);
+    });
+    createRenderEffect(() => {
+      const capabilities = state.capabilities;
+      controls.opacity.disabled = !capabilities?.transparency;
+      controls.blurGroup.hidden = !capabilities?.frost;
+      controls.blur.disabled = !capabilities?.frost;
+      controls.hint.textContent = !capabilities ? 'Reading window appearance support…'
+        : !capabilities.transparency ? 'Translucency is not available on this platform.'
+        : state.reduced ? 'Reduce Transparency is enabled by the system. Windows remain opaque; your preferences are retained.'
+        : capabilities.platform === 'linux' ? 'Configure background blur in your desktop compositor. Support depends on your desktop setup.'
+        : capabilities.frost ? 'Opacity controls the theme tint; blur independently softens the desktop behind the window. At 0 blur it stays sharp. At 100% opacity the background is opaque.'
+        : 'Opacity controls the theme tint. Adjustable background blur is unavailable on this macOS version; plain transparency is still available.';
+    });
+    return { update, dispose };
+  });
+}
+
 /** Window-local paint/controls policy; native ordering is owned by the effect pipeline. */
 export function installWindowAppearance(window: Window, root: HTMLElement, host: AppearanceHost, controls?: AppearanceControls) {
   let disposed = false;
+  const display = controls && mountAppearanceControls(controls);
   let capabilities: AppearanceCapabilities | undefined;
   let capabilityGeneration = 0;
   let capabilityWork = Promise.resolve();
@@ -108,22 +143,7 @@ export function installWindowAppearance(window: Window, root: HTMLElement, host:
         for (const [role, alpha] of Object.entries(contextual)) root.style.setProperty(`--nimrod-${context}-${role}-opacity`, `${Number((alpha * 100).toFixed(4))}%`);
       }
       for (const [key, alpha] of Object.entries(properties)) root.style.setProperty(key, `${Number((alpha * 100).toFixed(4))}%`);
-      if (controls) {
-        controls.opacity.value = String(value.opacity);
-        controls.value.value = value.opacity === 100 ? '100% · Opaque' : `${value.opacity}%`;
-        controls.blur.value = String(value.blur);
-        updateRangeFill(controls.opacity); updateRangeFill(controls.blur);
-        controls.blurValue.value = value.blur === 0 ? '0 · Off' : String(value.blur);
-        controls.opacity.disabled = !capabilities?.transparency;
-        controls.blurGroup.hidden = !capabilities?.frost;
-        controls.blur.disabled = !capabilities?.frost;
-        controls.hint.textContent = !capabilities ? 'Reading window appearance support…'
-          : !capabilities.transparency ? 'Translucency is not available on this platform.'
-          : reduceTransparency() ? 'Reduce Transparency is enabled by the system. Windows remain opaque; your preferences are retained.'
-          : capabilities.platform === 'linux' ? 'Configure background blur in your desktop compositor. Support depends on your desktop setup.'
-          : capabilities.frost ? 'Opacity controls the theme tint; blur independently softens the desktop behind the window. At 0 blur it stays sharp. At 100% opacity the background is opaque.'
-          : 'Opacity controls the theme tint. Adjustable background blur is unavailable on this macOS version; plain transparency is still available.';
-      }
+      display?.update({ opacity: value.opacity, blur: value.blur, reduced: reduceTransparency(), capabilities });
     }
     const nativeChrome = capabilities?.platform === 'macos' || capabilities?.platform === 'linux';
     const tint = nativeChrome && host.tintTitlebar ? titlebarTint(background, enabled ? value.opacity : 100) : undefined;
@@ -197,7 +217,7 @@ export function installWindowAppearance(window: Window, root: HTMLElement, host:
         reducedTransparency: reduceTransparency(), frostSupported: !!capabilities?.frost };
     },
     dispose() {
-      disposed = true; ++capabilityGeneration; unsubscribeTheme(); effects.dispose();
+      disposed = true; ++capabilityGeneration; unsubscribeTheme(); effects.dispose(); display?.dispose();
       dark?.removeEventListener('change', systemSchemeChanged); reduced?.removeEventListener('change', paint);
       controls?.opacity.removeEventListener('input', previewOpacity);
       controls?.opacity.removeEventListener('change', saveOpacity);
