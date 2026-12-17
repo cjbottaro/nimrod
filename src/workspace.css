@@ -83,7 +83,9 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 @media (prefers-reduced-motion:reduce) { .session-indicator::before { animation:none !important; } }
 .session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:2px; }
 .session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:16px; block-size:16px; font-size:11px; line-height:1; font-weight:700; text-decoration:none; }
-.session-extension-indicators a:hover { background:var(--vscode-toolbar-hoverBackground); outline:1px solid currentColor; border-radius:3px; }
+.session-extension-indicators a { cursor:pointer; border-radius:4px; }
+.session-extension-indicators a:hover { background:color-mix(in srgb, currentColor 18%, transparent); }
+.session-extension-indicators a:active { background:color-mix(in srgb, currentColor 28%, transparent); }
 .session-extension-indicators a:focus-visible { outline:2px solid var(--vscode-focusBorder); }
 .open-session { position:relative; --row-control-width:26px; }
 .open-session > .session-extension-indicators { position:absolute; inset-inline-end:calc(2 * var(--row-control-width) + 9px); bottom:10px; }
