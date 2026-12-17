@@ -1,0 +1,43 @@
+# Solid port — working log
+
+**Integration branch:** `rewrite/solid`, worktree `.worktrees/solid`, forked at `504cd60`.
+Stay on this branch. Do not merge to main, push, clean up, build, publish or launch. User coordinates the build. Preserve unrelated work. Update this log at each substantive checkpoint, including evidence and blockers. On resumption read this, AGENTS.md and relevant project skills, inspect git status and prior local commits first.
+
+## Sequence and acceptance
+
+1. **Phase 1: Nimrod UI.** Convert the host frontend to Solid. Keep existing user and extension contracts working, including the current Multiverse extension. Record and validate the assembled worktree. No Phase 2 dependency needed to run this checkpoint.
+2. **User handoff.** Give user exact branch/revision, build instructions, known limitations and manual smoke targets. User builds and starts using Phase 1. Wait for their go-ahead before starting Phase 2. Keep the Phase 1 checkpoint available to build and compare.
+3. **Phase 2: extension platform.** Implement while user exercises Phase 1. Do not publish over their running build or silently change consumer installations. Separate milestones and evidence. No merging without later explicit instruction.
+
+The user authorized `mise run check`, `mise run test` and `npm run test:browser` here. Worktree-local dependencies/targets only; use offline fixtures. No live agents, API calls against user projects, deleting user sessions or live compactions. A passing suite is not macOS/Linux acceptance. No test failures to be hidden by weakening existing assertions.
+
+## Decisions
+
+- Solid 1.x + TypeScript + Solid-compiled TSX for application UI. No React/Lit, Web Component wrapper layer, or second custom binding language. Keep data/protocol/control logic framework-independent and references narrow. Do not invent a universal harness. No Rust rewrite.
+- Use owned roots and synchronous reactive bindings for mounted controls and existing public templates. One runtime. Separate effects for independent UI facts; no whole-window rerender on transport traffic. Preserve identity using stable session/item keys, not fresh snapshot object identity. Retain imperative leaves where they own browser/native behavior (IME, layout/scroll/focus measurement, virtualized content, external DOM renderers, template parsing). Do not proxy mutable harness state. Preserve ordering, pending interactions and errors.
+- Keep local HTML/CSS workspace templates and trusted project extensions distinct. Framework-free JS/TS for non-UI capabilities. Future custom UI uses Solid and the same components as built-ins. Stream and status updates must work without extension rerenders.
+- Extension policy stays out of core. A successful Phase 1 does not grant any new capability to an extension.
+
+## Phase 1 ledger
+
+- [x] Dedicated branch/worktree; recorded constraints and architecture.
+- [ ] Dependency lock, Vite JSX, test transform, client conditions, boundary enforcement.
+- [ ] Project window composition, welcome, Project bar bindings, session rows and presentation, stable sidebar navigation and teardown.
+- [ ] Conversation: retained streaming transcript and composer, activity, queue, status, mounted cards and operations.
+- [ ] Command palette, dialogs, pending decisions, Settings (project/global), application/session notices, reference windows.
+- [ ] Existing extension collection/settings/indicator presentation. No plugin API migration in this phase.
+- [ ] Integrate/review changes and disposal paths. Audit Pi, Copilot, Codex, Claude and Antigravity through shared presentation and bespoke capabilities.
+- [ ] Update skills, contributor docs, changelog if behavior changes, evidence and outstanding manual acceptance.
+- [ ] Run authorized compile/offline/browser gates. Resolve failures; distinguish environment issues from regressions. Record commands/results here.
+- [ ] Handoff. Smoke: project startup/reload, existing extension, tabs/filters & linked sessions, rename, streaming & background catch-up, disclosure/selection/scroll, draft/IME, keyboard palette, decisions, Settings, pop-outs, Close and shutdown.
+
+## Phase 2 backlog (not started)
+
+- Specify versioned `@nimrod/sdk` vs `@nimrod/ui` contracts, extension surfaces, actions and reactive data ownership. Keep plain JS extensions trivial. TSX renderers are optional, not a second competing UI model. Expose no raw session controllers or direct IPC as public API.
+- Nimrod-managed TS/TSX/CSS and relative modules, SDK type discovery, shared Solid runtime and compiler ABI, fingerprint the actual dependency set and revalidate cached output. No per-plugin build setup. Evaluate current compiler/packaging and desktop platform constraints before implementation.
+- Keyed, disposable extension surfaces; action context, error containment, theme scoping, selection and lifecycle. Built-in components use the same public interfaces as extensions. Maintain permission/approval scope. Preserve the separate transcript card contract until intentionally addressed.
+- Dogfood via a neutral example and Multiverse PR workflow: change row composition without editing core; status/name/age update without a fresh query. Verify a 2,000-item refresh/reorder with focus, scroll, disclosure and disposal instrumentation. Document migration, behavior, gaps and evidence.
+
+## Progress
+
+- Started from a clean main; installed dependencies locally. Parallel Phase 1 workstreams: conversation, status/composer, card host, palette/dialogs, settings, notices/pop-outs, decision presentation and extension views. Integrator owns shell, tooling, shared rows, docs, verification and all commits. No automatic merge.
