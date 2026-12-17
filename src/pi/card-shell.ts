@@ -142,6 +142,9 @@ export function captureStreamingOutput(root: ParentNode): ToolOutputScrollState 
 export function restoreStreamingOutput(root: ParentNode, previous?: ToolOutputScrollState): void {
   const output = liveViewport(root);
   if (!output) return;
+  // No pre-paint viewport existed on the first frame. A nonzero position
+  // already established since mount takes priority over initial auto-follow.
+  if (!previous && output.scrollTop > 0) return;
   output.scrollTop = previous && !previous.atBottom ? previous.top : output.scrollHeight;
 }
 

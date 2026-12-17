@@ -627,6 +627,26 @@ test('selection Back cancels pending choices but retains the interaction and com
   } finally { f.dispose(); }
 });
 
+test('accepted Switch restores focus and runs exactly once before a rapid Resume', async () => {
+  const f = fixture(async () => ({ items: [{ id: 'saved', label: 'Saved', run() {} }] }));
+  try {
+    f.dialog.close = () => { f.dialog.removeAttribute('open'); };
+    await f.palette.openSessions();
+    f.key('Enter'); f.key('Enter');
+    assert.equal(f.dialog.open, false);
+    assert.equal(f.win.document.activeElement, f.opener);
+    assert.deepEqual(f.calls, ['open-demo']);
+
+    const resumed = f.palette.sessions();
+    f.dialog.dispatchEvent(new f.win.Event('close'));
+    await resumed;
+    assert.equal(f.dialog.open, true);
+    assert.equal(f.win.document.activeElement, f.input);
+    assert.match(f.list().textContent!, /Saved/);
+    assert.deepEqual(f.calls, ['open-demo']);
+  } finally { f.dispose(); }
+});
+
 test('dismissal invalidates choices before the native close event is delivered', async () => {
   const f = fixture();
   try {
@@ -637,11 +657,16 @@ test('dismissal invalidates choices before the native close event is delivered',
     assert.equal(await choice, undefined);
     assert.equal(await request.choose(['stale']), undefined);
     request.error('stale'); assert.doesNotMatch(f.status()!, /stale/);
-    assert.equal(f.palette.open(), false, 'wait for native close before a new interaction');
-    assert.equal(f.palette.startSelection('New picker', () => {}), undefined);
-    f.dialog.dispatchEvent(new f.win.Event('close'));
     assert.equal(f.win.document.activeElement, f.opener);
-    assert.equal(f.palette.open(), true);
+    const next = f.palette.startSelection('New picker', () => {})!;
+    const selected = next.choose(['fresh']);
+    assert.equal(f.palette.open(), false, 'a visible palette cannot open twice');
+    f.dialog.dispatchEvent(new f.win.Event('close'));
+    assert.equal(f.win.document.activeElement, f.input);
+    assert.equal(f.dialog.open, true);
+    assert.equal(f.list().textContent, 'fresh');
+    f.key('Enter');
+    assert.equal(await selected, 'fresh');
   } finally { f.dispose(); }
 });
 

@@ -138,7 +138,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   let opener: HTMLElement | undefined;
   let parentDialog: HTMLDialogElement | undefined;
   const anotherDialog = () => [...doc.querySelectorAll('dialog[open]')].some(node => node !== dialog && node !== parentDialog);
-  let afterClose: (() => void | Promise<void>) | undefined;
+  let interactionOpen = false;
   let resolveChoice: ((value: string | undefined) => void) | undefined;
   let retryAction: (() => void) | undefined;
   let createNamed: ((name: string, harness: string) => void | Promise<void>) | undefined;
@@ -187,23 +187,43 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     dismiss?.();
     return request;
   }
-  // Invalidate synchronously: native dialog close events are queued, and pending
-  // metadata/choices must stop being actionable before focus restoration completes.
-  // Omitting an action is cancellation, never navigation or command execution.
-  function closeInteraction(action?: () => void | Promise<void>): void {
-    if (!dialog.open) return;
-    afterClose = action;
+  function invalidateInteraction(accepted: boolean): void {
     bufferedHistory = undefined;
-    endRetained();
-    endPreview(!!action);
+    endRetained(); endPreview(accepted);
     cancelChoice(); createNamed = undefined; retryAction = undefined; invalidatePage();
     historyRequest?.abort(); historyRequest = undefined;
+  }
+  function finishInteraction(keepMarkup = false): void {
+    interactionOpen = false;
+    retirePageView(keepMarkup);
+    const restore = opener;
+    opener = undefined;
+    if (!anotherDialog() && restore?.isConnected && !restore.closest('[hidden], [inert]')) restore.focus({ preventScroll: true });
+    parentDialog = undefined;
+    closing = false;
+    resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
+  }
+  // Native close restores modality synchronously but dispatches `close` later.
+  // Retire this interaction now so a new shortcut can open immediately. The
+  // queued notification must not retire a newer interaction on the same dialog.
+  function closeInteraction(action?: () => void | Promise<void>): void {
+    if (!dialog.open || closing) return;
     closing = true;
     closeFinished = new Promise(resolve => { resolveClose = resolve; });
+    const keepMarkup = !!action && markerTracksSelection();
+    invalidateInteraction(!!action);
     closeModal(dialog);
-    // Capture the exit snapshot before retiring the live page. A synchronous
-    // close event (e.g. in fixtures) has already retired it.
-    if (closing) retirePageView(!!action && markerTracksSelection());
+    finishInteraction(keepMarkup);
+    if (!action || disposed) return;
+    const closedGeneration = generation;
+    const report = (error: unknown) => {
+      if (disposed) return;
+      if (options.error) options.error(String(error), 'Command action');
+      else if (generation === closedGeneration && open()) { notice = String(error); draw(); }
+    };
+    // Dispatch this explicit action once, after focus restoration, before a
+    // later interaction can change its context. Never replay a failed action.
+    try { void Promise.resolve(action()).catch(report); } catch (error) { report(error); }
   }
   interface ViewPage { mode: PaletteMode; generation: number; items: PaletteItem[]; query: string; preview: boolean; tracksSelection: boolean; }
   // The controller owns requests/generations and native modality. Solid owns
@@ -590,8 +610,8 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     if (disposed || closing || !options.canOpen() || [...doc.querySelectorAll('dialog[open]')].some(node => node !== parent)) return false;
     parentDialog = parent;
     opener = doc.activeElement instanceof realm.HTMLElement ? doc.activeElement : undefined;
-    commandQuery = ''; afterClose = undefined;
-    showModal(dialog); commands(); return true;
+    commandQuery = '';
+    showModal(dialog); interactionOpen = true; commands(); return true;
   }
   function choose(index = selected()): void {
     const item = matches()[index];
@@ -660,21 +680,12 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   }, { signal });
   dialog.addEventListener('cancel', event => { event.preventDefault(); if (!anotherDialog()) closeInteraction(); }, { signal });
   dialog.addEventListener('close', () => {
-    historyRequest?.abort(); historyRequest = undefined;
-    bufferedHistory = undefined;
-    closing = false;
-    resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
-    endRetained(); endPreview();
-    cancelChoice(); createNamed = undefined; retryAction = undefined; invalidatePage();
-    const action = afterClose; afterClose = undefined;
-    retirePageView(!!action && markerTracksSelection());
-    if (!anotherDialog() && opener?.isConnected && !opener.closest('[hidden], [inert]')) opener.focus({ preventScroll: true });
-    parentDialog = undefined;
-    if (action) void Promise.resolve().then(action).catch(error => {
-      // An action error is not a reason to replay it (especially a launch).
-      if (options.error) options.error(String(error), 'Command action');
-      else if (open()) { notice = String(error); draw(); }
-    });
+    // Fallback for an out-of-band native close. Ignore queued notifications
+    // from controlled closes, including after the dialog has been reopened.
+    if (dialog.open || closing || !interactionOpen) return;
+    closing = true;
+    invalidateInteraction(false);
+    finishInteraction();
   }, { signal });
   list.addEventListener('mousedown', event => event.preventDefault(), { signal });
   list.addEventListener('click', event => {

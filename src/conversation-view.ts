@@ -594,7 +594,13 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   }
   messages.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-cancel-operation]') : null;
-    if (button && active && !disposed && !deletionLocked) post('cancelOperation', { id: button.dataset.cancelOperation });
+    if (button && active && !disposed && !deletionLocked) {
+      // WebKit doesn't necessarily focus a clicked button. Capture the
+      // target before dispatch so removal restores the composer only if the
+      // user hasn't subsequently moved focus elsewhere.
+      button.focus({ preventScroll: true });
+      post('cancelOperation', { id: button.dataset.cancelOperation });
+    }
   }, { signal: listeners.signal });
   function restoreOperationFocus(): void {
     if (active && !disposed) prompt.focus({ preventScroll: true });

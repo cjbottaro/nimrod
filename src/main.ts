@@ -1215,7 +1215,10 @@ function requestCustomization(tab: Tab): void {
 }
 function sessionCommands(tab: Tab) {
   return sessionActions(tab).filter(action => ACTIONS.some(registered => registered.id === action.id))
-    .map(action => ({ ...action, next: action.id !== 'cancel-configuration', run: () => runSessionAction(tab, action.id) }));
+    // A permission command owns its own argument picker. Release the palette
+    // before dispatch, just as for a shortcut or a bare slash command.
+    .map(action => ({ ...action, next: action.id !== 'cancel-configuration' && action.id !== 'permissions',
+      run: () => runSessionAction(tab, action.id) }));
 }
 function cancelConfiguration(tab: Tab, key?: string): void {
   if (!tabs.includes(tab) || tab.ended || tab.closing || tab.reloading || tab.deleting || blocked(tab)) return;
