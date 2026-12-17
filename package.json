@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "typecheck": "node scripts/check-harness-boundaries.mjs && tsc --noEmit",
-    "test": "npm run typecheck && tsx --test --test-concurrency=6 test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs test/claude-bridge.test.mjs",
+    "test": "npm run typecheck && node --import tsx --import ./test/solid-client.mjs --test --test-concurrency=6 test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs test/claude-bridge.test.mjs",
     "test:browser": "playwright test",
     "verify:bundle": "tsx scripts/verify-macos-bundle.ts",
     "check:docs": "node --test test/check-docs.test.mjs && node scripts/check-docs.mjs",
@@ -26,17 +26,23 @@
     "highlight.js": "^11.12.0",
     "jsonc-parser": "^3.3.1",
     "marked": "^15.0.12",
-    "mermaid": "12.4.1"
+    "mermaid": "12.4.1",
+    "solid-js": "^1.9.21"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.20",
+    "@babel/preset-typescript": "^7.29.17",
     "@playwright/test": "^1.63.0",
     "@tauri-apps/cli": "^2",
+    "@types/babel__core": "^7.20.5",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^25",
+    "babel-preset-solid": "^1.9.19",
     "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
     "tsx": "^4",
     "typescript": "^5.9",
-    "vite": "^7"
+    "vite": "^7",
+    "vite-plugin-solid": "^2.11.17"
   }
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { demoFixture, visible } from './demo-fixture';
@@ -14,7 +15,7 @@ const thumbFilled = (page: Page, edge: 'start' | 'end') => trimThumb(page, edge)
 // Real WebKit layout, mocked native boundary. No Pi, user files or external requests.
 async function popoutFixture(page: Page, text: string, language: string, response = false, trim?: { start: number; end: number }) {
   const bundle = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
-    loader: { '.css': 'empty' }, plugins: [{ name: 'raw', setup(builder) {
+    loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.html\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],

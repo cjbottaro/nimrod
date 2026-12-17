@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { readFileSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -34,7 +35,7 @@ export async function chooseSetting(page: Page, id: string, value: string) {
 /** Real app bundle and independent offline demo children. Never starts Pi. */
 export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const result = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
-    loader: { '.css': 'empty' }, plugins: [{ name: 'raw', setup(builder) {
+    loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],

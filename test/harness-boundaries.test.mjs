@@ -16,6 +16,11 @@ test('new integration directories automatically become private to shared consume
   try { const failures = checkHarnessBoundaries(f.root); assert.equal(failures.length, 2); assert.ok(failures.every(failure => failure.includes('integration authority'))); }
   finally { f.dispose(); }
 });
+test('Solid components use the same registered harness boundary', () => {
+  const f = fixture({ 'src/future/integration.ts': 'export {};', 'src/panel.tsx': "import Agent from './future/agent'; export const View = () => <Agent/>;" });
+  try { assert.equal(checkHarnessBoundaries(f.root).length, 1); }
+  finally { f.dispose(); }
+});
 test('shell-native bypasses and backend discrimination are rejected without a known harness list', () => {
   const f = fixture({ 'src/main.ts': "invoke('start_new_agent');\nconst phase = tab.backend.kind;" });
   try { const failures = checkHarnessBoundaries(f.root); assert.equal(failures.length, 2); }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Script } from 'node:vm';
 import { build } from 'esbuild';
+import { solidTransform } from './solid-transform';
 import { JSDOM } from 'jsdom';
 import type { Packet } from '../src/pi/transport';
 import type { JsonRecord } from '../src/pi/types';
@@ -131,7 +132,7 @@ function shellBundle(options: BundleOptions) {
   if (bundle) return bundle;
   bundle = build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' },
-    plugins: [{ name: 'raw-fixture', setup(build) {
+    plugins: [solidTransform, { name: 'raw-fixture', setup(build) {
       if (options.fixtureHarness || options.secondAcp) {
         build.onResolve({ filter: /^\.\/bundled-harnesses$/ }, () => ({ path: 'offline-harness-composition', namespace: 'fixture-harness' }));
         build.onLoad({ filter: /.*/, namespace: 'fixture-harness' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: [
