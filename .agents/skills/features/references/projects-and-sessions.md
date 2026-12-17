@@ -40,7 +40,7 @@ One canonical directory per window with independently owned sessions. New is per
 
 | File | Responsibility |
 | --- | --- |
-| `index.html` | Project bar: sidebar toggle, identity, mode, icon-only Reload session, Settings |
+| `index.html`, `src/workspace-shell.tsx`, `src/ui-templates.ts` | Retained slots, Solid welcome/empty and sidebar controls, declarative Project bar and live bindings |
 | `src/main.ts` | Mounted sessions, lifecycle transitions, first-save identity, per-token native IPC, palette commands, drafts |
 | `src/session-lifecycle.ts` | Shared persistence/connection contract, saved-reference decoding and token-scoped stop deduplication |
 | `src/pi/session-lifecycle.ts`, `src/copilot/session-lifecycle.ts`, `src/acp/integration.ts` | Concrete implementations of saved identity/scope, state/eligibility and connect/stop/disconnect operations |

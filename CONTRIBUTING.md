@@ -46,6 +46,12 @@ this migration. Native macOS/Linux SDK acceptance remains pending; Windows
 SDK execution is unavailable until owned process-tree teardown exists.
 See [SDK implementation](.agents/skills/features/references/copilot-sdk.md).
 
+## Solid frontend
+
+Run `npm ci` in each checkout. Vite uses `vite-plugin-solid` for TSX and deduplicates Solid imports. TypeScript preserves JSX for that compiler; do not apply React's JSX transform. The offline esbuild shell fixtures use the matching client transform in `test/solid-transform.ts`. Native event ordering is intentional: event delegation and development hot replacement of live session owners are disabled.
+
+Use `mise run test` for the offline gate. Direct Node tests use the Solid client resolution hook from `test/solid-client.mjs` via the npm test script; ordinary Node resolution selects Solid's server runtime. To isolate a TypeScript test file, use e.g. `node --import tsx --import ./test/solid-client.mjs --test test/session-sidebar.test.ts`. WebKit tests exercise the compiled application with offline native fixtures. Neither path needs an installed agent or a live account.
+
 ## Worktree workflow
 
 Work on a dedicated branch/worktree under `.worktrees/`, never directly on `main`. After completing significant work, commit it on the task branch and merge into `main` without a separate approval step. Never fix directly on `main`; report blockers if a safe fix is unavailable. Preserve unrelated changes and report merge blockers rather than forcing or discarding work. Do not push without permission. Retain the task branch and worktree after merging; remove them only when explicitly requested. “Cleanup” after merging means removing the task's worktree with `git worktree remove` and deleting its local branch with `git branch -d`. First confirm the branch is merged into `main` and the worktree has no uncommitted changes; never force removal or branch deletion, or discard unmerged or uncommitted work. Agent-specific validation requirements are owned by `AGENTS.md`.

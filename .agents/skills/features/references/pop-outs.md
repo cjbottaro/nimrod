@@ -47,8 +47,8 @@ Every capture is an immutable session note. Captures deduplicate per session/con
 | `src/main.ts` | Session ownership/selection, native bridge, first-save promotion and errors |
 | `src/session-popouts.ts` | Serialized/coalesced sync/open queue and stale-open guards |
 | `src/command-palette.ts`, `src/session-context-menu.ts` | Session-scoped searchable browser with open/delete actions; native row-menu entry |
-| `src/popout.ts` | Dedicated window boot, rendering, clipboard, links, appearance, close shortcut |
-| `src/popout-presentation.ts` | Markdown aliases and content-derived display titles |
+| `src/popout.ts` | Dedicated window boot, clipboard, links, appearance, close shortcut, teardown |
+| `src/popout-presentation.ts` | Solid snapshot/preview lifetime, Markdown aliases, content-derived display titles and trim ownership |
 | `src/popout.css` | Content-first layout; floating Markdown source Copy control |
 | `src-tauri/src/popouts.rs` | Window-scoped registry, session verification, visibility, restore/promotion/close |
 | `src-tauri/src/popout_store.rs` | Hashing, file/index schemas, bounds, atomic snapshot persistence |

@@ -21,13 +21,13 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 ## Phase 1 ledger
 
 - [x] Dedicated branch/worktree; recorded constraints and architecture.
-- [ ] Dependency lock, Vite JSX, test transform, client conditions, boundary enforcement.
-- [ ] Project window composition, welcome, Project bar bindings, session rows and presentation, stable sidebar navigation and teardown.
-- [ ] Conversation: retained streaming transcript and composer, activity, queue, status, mounted cards and operations.
-- [ ] Command palette, dialogs, pending decisions, Settings (project/global), application/session notices, reference windows.
-- [ ] Existing extension collection/settings/indicator presentation. No plugin API migration in this phase.
-- [ ] Integrate/review changes and disposal paths. Audit Pi, Copilot, Codex, Claude and Antigravity through shared presentation and bespoke capabilities.
-- [ ] Update skills, contributor docs, changelog if behavior changes, evidence and outstanding manual acceptance.
+- [x] Dependency lock, Vite JSX, test transform, client conditions, boundary enforcement.
+- [x] Project window composition, welcome, Project bar bindings, session rows and presentation, stable sidebar navigation and teardown.
+- [x] Conversation: retained streaming transcript and composer, activity, queue, status, mounted cards and operations.
+- [x] Command palette, dialogs, pending decisions, Settings (project/global), application/session notices, reference windows.
+- [x] Existing extension collection/settings/indicator presentation. No plugin API migration in this phase.
+- [x] Integrate/review changes and disposal paths. Audit Pi, Copilot, Codex, Claude and Antigravity through shared presentation and bespoke capabilities.
+- [x] Update skills, contributor docs, changelog if behavior changes, evidence and outstanding manual acceptance.
 - [ ] Run authorized compile/offline/browser gates. Resolve failures; distinguish environment issues from regressions. Record commands/results here.
 - [ ] Handoff. Smoke: project startup/reload, existing extension, tabs/filters & linked sessions, rename, streaming & background catch-up, disclosure/selection/scroll, draft/IME, keyboard palette, decisions, Settings, pop-outs, Close and shutdown.
 
@@ -41,3 +41,7 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 ## Progress
 
 - Started from a clean main; installed dependencies locally. Parallel Phase 1 workstreams: conversation, status/composer, card host, palette/dialogs, settings, notices/pop-outs, decision presentation and extension views. Integrator owns shell, tooling, shared rows, docs, verification and all commits. No automatic merge.
+- Checkpoints: tooling `2137575`; workspace, sidebar and collections `722e82a`; palette/decisions `0b415bd`; Settings, notices and reference windows `966cd34`; transcript and composer `719b127`. Integration fixes through `5af393d` cover scoped guards, stable slash options, mixed-plugin output, parallel shell repair and inspection lifetimes.
+- First compile passed after resolving integration typing. First offline run: 1,902 passed, 54 failed, 3 skipped; Rust test chain did not yet run. Targeted baseline comparison at `504cd60` reproduced Codex quota fixture failure, two Markdown block-separator mismatches, cross-realm preview timing and stale theme dependency assertion. ACP initial focus and parallel-card shell repair were regressions, not baseline issues. First WebKit smoke exposed missing fixture handlers for diagnostics, Claude availability and harness teardown. Updated fixtures and implementations; revalidation in progress.
+- Shared row field bindings in `a192005` are used by native session rows, collection children and palette choices. A follow-up review found modal eligibility, repeated sidebar scans, detached MCP inspection lifetime, slash full redraw and Codex results remounts. Addressed in integration commits. Harness audit: shared shell, transcript, status, composer, selection, settings, notice and modal surfaces serve Pi, Copilot, Claude, Codex and Antigravity; preserved adapter-specific creation/retention, permission and notification semantics. No new unsupported capabilities.
+- Offline run 3: 1,967 passed, one MCP disabled-state failure, three skipped. Kept native disabled on inactive targets; pending keyboard focus uses aria-disabled plus dispatch guards. Validation continues. No public SDK release or behavior migration yet.

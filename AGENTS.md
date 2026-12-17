@@ -8,6 +8,7 @@ Platform direction: macOS first, Linux next, and possibly Windows later. Nimrod 
 
 Read README.md and [.agents/skills/features/references/architecture.md](.agents/skills/features/references/architecture.md) before changes. Preserve exact streaming, tool disclosure, focus and scroll behavior unless deliberately changing the relevant feature contract. Every user action must provide immediate visible feedback, across all harnesses. Apply the [optimistic interaction policy](.agents/skills/features/references/architecture.md#optimistic-interaction-policy); do not wait for RPC results to acknowledge intent. Harnesses remain authoritative for conversations, tools, models and configuration.
 
+- For frontend implementation, read [Solid ownership and rendering](.agents/skills/features/references/solid-frontend.md). Keep protocol and persistence independent of Solid.
 - For UI discussions or changes, load [nimrod-ui-vocabulary](.agents/skills/nimrod-ui-vocabulary/SKILL.md) and use its shared terminology. Keep agreed vocabulary there rather than duplicating it here.
 - For user-facing features, fixes, and behavior changes, audit every shipped harness before calling the work complete. Apply the same UX to every harness that supports the workflow; share presentation where practical, keep native semantics in each adapter, and document evidence-backed capability gaps rather than inventing parity.
 - For feature implementation/debugging/review, load the shared [features](.agents/skills/features/SKILL.md) skill, then only the relevant per-feature references from its index.

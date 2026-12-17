@@ -11,14 +11,14 @@ All/Unread/Working filter open membership without unloading or selecting new arr
 
 ## Code map
 
-- `index.html`: All / Unread / Working tablist, shared tabpanel, live session counts and empty-state status with stable text/ellipsis nodes.
+- `src/workspace-shell.tsx`: Solid All / Unread / Working tablist, shared tabpanel, live counts, keyed session elements and stable empty-state nodes. `index.html` supplies the retained slot container.
 - `src/workspace.css`: compact view tabs, theme-token colors; existing session rows and conversation geometry remain intact.
 - `src/session-navigation.ts`: shared membership/order, views/counts, named selection and cleanup policies; see [session navigation](session-navigation.md).
 - `src/session-attention.ts`: pure inbox ordering and selected-row retention, consumed by navigation.
 - `src/session-recency.ts`: timestamp validation/monotonic use ordering, identity-bound closed-session cache, stable All sort, zoom-aware viewport anchoring and explicit row reveal.
-- `src/session-sidebar.ts`: pure relative/date formatting and indicator precedence; visible-only minute/foreground time-label refresh with disposal.
+- `src/open-session.tsx` owns an open row's Solid root and host controls. `src/session-sidebar.ts` binds shared title, harness, time and activity fields in open, linked and picker rows; minute/foreground time refresh does not touch ordering or selection.
 - `src-tauri/src/sessions.rs`, `session_catalog.rs`: bounded read-only `lastUserMessageAt` metadata shared by catalog/exact-file inspection. `session_deletion.rs` prunes confirmed successes from closed-project recency caches.
-- `src/main.ts`: attention reasons, `isWorking` membership shared by counts/filter/empty status, view persistence, minimal row moves/visibility, focus and keyboard navigation.
+- `src/main.ts`: attention reasons, `isWorking` membership shared by counts/filter/empty status, view persistence, change-driven membership invalidation, focus and keyboard navigation. Bulk transitions publish rows before one structural list update; content-only changes do not re-sort.
 - `src/pi/session.ts`: existing Pi attention callback for live settled completion, final run/process failures; input dialog lifetime is tracked by the shell's `withTabDialog`.
 
 Per-row Pin/Close controls are siblings of the conversation-selection button in all three views. Hover/focus-within reveals both without changing row geometry; a pressed pin remains visible, and non-hover devices show both controls. Delete is available through the native row menu, Project bar and palette, not an inline trash button; see [session deletion](session-deletion.md#sidebar-action-and-review-ui).

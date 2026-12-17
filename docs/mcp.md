@@ -3,6 +3,7 @@
 Choose **MCP servers…** in the command palette of a connected Pi, Codex, Copilot or Antigravity session. When there are reported servers, click the inline **N MCP servers** count in the Status area to open the same inspector. No count is shown for zero or unknown. You can assign a shortcut in [Keybindings](keybindings.md); there is no default. `/mcp` is not a Nimrod composer command.
 
 - Search the reported servers and select a row to see its details. Selecting a server only shows its details and available actions. Choose an action explicitly to run it.
+- During a server action, focus stays on the button if it remains available afterward. If the action disappears, focus returns to the filter.
 - Close and reopen the inspector for a fresh snapshot. **Back** returns to commands; **Escape** closes the inspector and restores prior focus.
 - Inspection preserves your draft and works while the agent is working. It does not send a model request, add a turn, change session recency, or navigate the transcript.
 

@@ -13,6 +13,8 @@ Use this skill for **workspace behavior**. For a transcript renderer use the [ca
 2. For host changes read the [features skill](../features/SKILL.md) and [architecture and lifecycle reference](../features/references/project-extensions.md). The reference owns the source map and invariants. For UI also load [UI vocabulary](../nimrod-ui-vocabulary/SKILL.md).
 3. For a consumer, inspect its actual project root and existing manifest/module. Keep project-specific queries, classification, deduplication, destinations, artwork and policy there. Do not add service-specific fields, actions or preference exceptions to Nimrod.
 
+The host uses [Solid internally](../features/references/solid-frontend.md). This does **not** make Solid, TSX compilation or framework imports part of the current project extension API. Author against the documented entry files, not host renderer internals.
+
 ## Choose the smallest contribution
 
 | Need | Public surface and constraints |

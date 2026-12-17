@@ -11,6 +11,8 @@ Nimrod should be a customizable workspace shell, not just a themeable transcript
 
 The five user-facing regions are the **Project bar**, **Session sidebar**, **Transcript**, **Status area** and **Composer**. Do not equate template flexibility with arbitrary application extension execution.
 
+The [Solid frontend](../features/references/solid-frontend.md) binds public presentation values and mounts application-owned content inside existing layout slots. Do not interpret template files as JSX or give them access to runtime components or arbitrary expressions.
+
 ## Non-negotiable boundary
 
 - The bundled default is an ordinary template using exactly the public template loader, validator, data bindings, actions and component slots. No privileged default-only markup/rendering path. Shared behavior components are allowed and must be equally available to users.
