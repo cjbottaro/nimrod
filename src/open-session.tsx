@@ -1,7 +1,7 @@
-import { createMemo, createRenderEffect, createRoot, onCleanup, untrack } from 'solid-js';
+import { createMemo, createRenderEffect, createRoot, onCleanup } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import type { SessionListEntry } from './session-list';
-import { createSessionRowContent, sessionListLabel, updateSessionRowContent, updateSessionRowTime } from './session-sidebar';
+import { mountSessionRow, sessionListLabel, updateSessionRowTime } from './session-sidebar';
 import { disposeExtensionIndicators } from './extension-indicators';
 
 interface RowState {
@@ -54,18 +54,9 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
       </button>
       <button type="button" class="session-close" onClick={actions.close} aria-label={`Close ${name()}`} disabled={state.preventClose}>×</button>
     </div> as HTMLDivElement;
-    const content = createSessionRowContent(row, `session-time-${id}`);
+    const content = mountSessionRow(row, `session-time-${id}`, () => state, { pinned: () => state.pinned });
     root.setAttribute('aria-labelledby', row.id);
     row.setAttribute('aria-describedby', `${content.rowTime.id} ${content.rowHarness.id} ${extensionIndicator.id}`);
-    createRenderEffect(() => {
-      const entry = { key: id, title: state.title, harnessLabel: state.harnessLabel,
-        open: true, timestamp: state.timestamp, status: state.status };
-      const pinned = state.pinned;
-      untrack(() => {
-        updateSessionRowContent(content, entry, false);
-        if (pinned) row.setAttribute('aria-label', row.getAttribute('aria-label') + ' — Pinned');
-      });
-    });
     createRenderEffect(() => root.setAttribute('aria-busy', String(state.busy)));
     const mcp = <button type="button" class="ghost-button mcp-inspector-action" hidden={!state.mcpLabel}
       disabled={state.preventMcp} title={mcpTitle} onClick={actions.inspect}>{state.mcpLabel}</button> as HTMLButtonElement;

@@ -6,7 +6,7 @@ import { disposeExtensionIndicators, paintExtensionIndicators } from './extensio
 import { collectionSubtabs } from './extension-subtabs';
 import { collectionTree, type LinkedSession } from './extension-tree';
 import { captureSidebarScroll, revealSidebarRow } from './session-recency';
-import { createSessionRowContent, updateSessionRowContent, updateSessionRowTime } from './session-sidebar';
+import { mountSessionRow, updateSessionRowTime } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
 
 interface SidebarHost {
@@ -210,11 +210,12 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
 
   function mountChild(id: string, data: Accessor<LinkedRow>, setData: Setter<LinkedRow>) {
     const button = doc.createElement('button'); button.type = 'button';
-    const content = createSessionRowContent(button, 'linked-time-' + ++serial, 'compact');
+    const content = mountSessionRow(button, 'linked-time-' + ++serial, () => data().entry, {
+      compact: true,
+      label: () => data().entry.title === data().item.sessionName ? data().item.sessionLabel : undefined,
+    });
     createRenderEffect(() => {
-      const { entry, item } = data();
-      const label = entry.title === item.sessionName ? item.sessionLabel : undefined;
-      updateSessionRowContent(content, entry, false, label);
+      const { entry } = data();
       const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel;
       if (button.title !== title) button.title = title;
     });

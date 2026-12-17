@@ -783,8 +783,11 @@ function mountInspectionDetails(section: HTMLElement, item: () => PaletteItem | 
       }
       mounted.action = action;
       const { button } = mounted;
-      button.disabled = !!action.disabledReason && !action.busy;
-      if (action.busy) {
+      // A native disabled transition blurs the focused control. Keep only
+      // that pending button focusable, with an execution guard and aria state.
+      const retainFocus = action.busy && button === focused;
+      button.disabled = !!(action.busy || action.disabledReason) && !retainFocus;
+      if (retainFocus) {
         button.setAttribute('aria-disabled', 'true');
         button.style.opacity = '.55'; button.style.cursor = 'default';
       } else {

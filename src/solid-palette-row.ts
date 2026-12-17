@@ -2,7 +2,7 @@ import { createMemo, createRenderEffect, createRoot, createSignal, type Accessor
 import type { PaletteItem } from './command-palette';
 import { createPaletteItemMarker } from './palette-item-marker';
 import { createPickerEnterHint } from './picker-hints';
-import { createSessionRowContent, updateSessionRowContent } from './session-sidebar';
+import { mountSessionRow } from './session-sidebar';
 
 export type PaletteMode = 'commands' | 'sessions' | 'projects' | 'selection' | 'inspection' | 'browse' | 'name';
 export interface RowState { item: PaletteItem; index: number; startsGroup: boolean; tracksSelection: boolean; }
@@ -27,7 +27,8 @@ export function mountPaletteRow(doc: Document, initial: RowState, mode: PaletteM
     createRenderEffect(() => row.classList.toggle('palette-group-start', startsGroup()));
     createRenderEffect(() => row.setAttribute('aria-selected', String(selected())));
     if (initial.item.sessionRow) {
-      const content = createSessionRowContent(row, `${row.id}-time`);
+      const entry = () => item().sessionRow!;
+      const content = mountSessionRow(row, `${row.id}-time`, entry, { membership: () => entry().open });
       content.rowLabel.classList.add('palette-item-label');
       content.rowLabel.parentElement!.append(createPickerEnterHint(doc));
       createRenderEffect(() => {
@@ -37,7 +38,6 @@ export function mountPaletteRow(doc: Document, initial: RowState, mode: PaletteM
           content.rowHarness.id = `${timeId}-harness`;
           row.setAttribute('aria-describedby', `${timeId} ${content.rowHarness.id}`);
         }
-        updateSessionRowContent(content, item().sessionRow!);
       });
     } else {
       mountTextRow(doc, row, mode, preview, item, tracksSelection, selected);

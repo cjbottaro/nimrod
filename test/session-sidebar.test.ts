@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { sessionTime, sessionIndicator, installSessionTimeRefresh, createSessionRowContent, updateSessionRowContent, updateSessionRowTime } from '../src/session-sidebar';
+import { createRoot, createSignal } from 'solid-js';
+import { sessionTime, sessionIndicator, installSessionTimeRefresh, mountSessionRow, updateSessionRowTime } from '../src/session-sidebar';
 import { SessionRecency } from '../src/session-recency';
 import type { SessionListEntry } from '../src/session-list';
 
@@ -55,27 +56,32 @@ test('shared row updates preserve content nodes and expose open membership witho
   const dom = new JSDOM('');
   try {
     const row = dom.window.document.createElement('div');
-    const content = createSessionRowContent(row, 'row-time');
     const presentation: SessionListEntry = { key: 'a', title: 'Long title', harnessLabel: 'Pi', timestamp: 100, status: 'working', open: true };
-    updateSessionRowContent(content, presentation);
+    const [entry, update] = createSignal(presentation);
+    const { content, dispose } = createRoot(dispose => ({
+      content: mountSessionRow(row, 'row-time', entry, { membership: () => entry().open }), dispose,
+    }));
     assert.equal(content.rowLabel.textContent, 'Long title');
     assert.equal(row.querySelector('.session-row-badge'), null);
     assert.equal(row.getAttribute('aria-label'), 'Long title — Working — Open');
     assert.equal(row.getAttribute('aria-describedby'), `${content.rowTime.id} ${content.rowHarness.id}`);
     assert.equal(content.rowHarness.textContent, 'Pi');
     assert.equal(content.rowTime.parentElement!.textContent, `${sessionTime(100)} · Pi`);
-    updateSessionRowContent(content, { ...presentation, title: 'Renamed' });
+    update({ ...presentation, title: 'Renamed' });
     assert.equal(row.querySelector('.session-indicator'), content.rowIndicator);
     assert.equal(row.querySelector('time'), content.rowTime);
-    updateSessionRowContent(content, { ...presentation, title: 'Renamed', open: false });
+    update({ ...presentation, title: 'Renamed', open: false });
     assert.equal(row.querySelector('.session-row-badge'), null);
     assert.equal(row.getAttribute('aria-label'), 'Renamed — Working');
-    updateSessionRowContent(content, { ...presentation, title: 'Copilot conversation', harnessLabel: 'Copilot' });
+    update({ ...presentation, title: 'Copilot conversation', harnessLabel: 'Copilot' });
     assert.equal(content.rowLabel.textContent, 'Copilot conversation');
     assert.equal(content.rowTime.parentElement!.textContent, `${sessionTime(100)} · Copilot`);
     assert.equal(row.querySelector('.session-row-harness'), content.rowHarness);
     updateSessionRowTime(content.rowTime, 100, 120_100);
     assert.equal(content.rowTime.parentElement!.textContent, `${sessionTime(100, 120_100)} · Copilot`);
+    dispose();
+    update(presentation);
+    assert.equal(content.rowLabel.textContent, 'Copilot conversation');
   } finally { dom.window.close(); }
 });
 

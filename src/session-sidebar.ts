@@ -1,3 +1,4 @@
+import { createMemo, createRenderEffect, type Accessor } from 'solid-js';
 import { lastUsed } from './session-recency';
 import type { SessionListEntry, SessionStatus } from './session-list';
 
@@ -71,7 +72,7 @@ export interface SessionRowContent {
   rowHarness: HTMLElement;
 }
 /** Shared lifecycle and identity presentation for sidebar rows and session pickers. */
-export function createSessionRowContent(row: HTMLElement, timeId: string, layout: 'standard' | 'compact' = 'standard'): SessionRowContent {
+function createSessionRowContent(row: HTMLElement, timeId: string, layout: 'standard' | 'compact' = 'standard'): SessionRowContent {
   const doc = row.ownerDocument;
   row.classList.add('session-row');
   const text = doc.createElement('span'); text.className = 'session-row-text';
@@ -100,16 +101,39 @@ export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, 
   else if (!datetime) time.removeAttribute('datetime');
 }
 
-export function updateSessionRowContent(content: SessionRowContent, entry: SessionListEntry, showMembership = true, displayTitle = entry.title): void {
-  const { row, rowLabel, rowIndicator, rowTime, rowHarness } = content;
-  const name = displayTitle === entry.title ? sessionListLabel(entry) : displayTitle + ' · ' + sessionListLabel(entry);
-  const status = sessionStatusPresentation(entry.status);
-  if (rowLabel.textContent !== displayTitle) rowLabel.textContent = displayTitle;
-  if (rowHarness.textContent !== entry.harnessLabel) rowHarness.textContent = entry.harnessLabel;
-  updateSessionRowTime(rowTime, entry.timestamp);
-  if (rowIndicator.dataset.state !== status.state) rowIndicator.dataset.state = status.state;
-  if (rowIndicator.textContent !== status.mark) rowIndicator.textContent = status.mark;
-  row.setAttribute('aria-label', `${name} — ${status.label}${showMembership && entry.open ? ' — Open' : ''}`);
+type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'status' | 'timestamp'>;
+interface RowOptions {
+  compact?: boolean;
+  label?: Accessor<string | undefined>;
+  pinned?: Accessor<boolean>;
+  membership?: Accessor<boolean>;
+}
+
+/** Shared Solid row content. The caller's keyed owner owns these effects and
+ * the surrounding button/listbox semantics; focus and keyboard policy stay there.
+ * A new immutable snapshot is not a reason to format the date or rebuild labels. */
+export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor<RowSnapshot>, options: RowOptions = {}) {
+  const content = createSessionRowContent(row, timeId, options.compact ? 'compact' : 'standard');
+  const title = createMemo(() => read().title);
+  const display = createMemo(() => options.label?.() ?? title());
+  const harness = createMemo(() => read().harnessLabel);
+  const status = createMemo(() => statusPresentation[read().status]);
+  const timestamp = createMemo(() => read().timestamp);
+  const accessible = createMemo(() => {
+    const actual = sessionListLabel({ title: title(), harnessLabel: harness() });
+    const name = display() === title() ? actual : display() + ' · ' + actual;
+    return `${name} — ${status().label}${options.membership?.() ? ' — Open' : ''}${options.pinned?.() ? ' — Pinned' : ''}`;
+  });
+  createRenderEffect(() => { content.rowLabel.textContent = display(); });
+  createRenderEffect(() => { content.rowHarness.textContent = harness(); });
+  createRenderEffect(() => updateSessionRowTime(content.rowTime, timestamp()));
+  createRenderEffect(() => {
+    const phase = read().status;
+    if (content.rowIndicator.dataset.state !== phase) content.rowIndicator.dataset.state = phase;
+  });
+  createRenderEffect(() => { content.rowIndicator.textContent = status().mark; });
+  createRenderEffect(() => row.setAttribute('aria-label', accessible()));
+  return content;
 }
 
 export function sessionListLabel(entry: Pick<SessionListEntry, 'title' | 'harnessLabel'>): string {
