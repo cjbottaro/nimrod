@@ -4,6 +4,8 @@
 
 Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.md): `test/conversation-solid.test.ts`, `test/solid-*.test.ts`, `test/settings-solid.test.ts`, `test/extension-presentation.test.ts`, `test/slash-presentation.test.ts`, `test/codex-web-search-retention.test.ts` and the existing shell and WebKit suites. Compilation, offline tests, WebKit and installed-window acceptance are separate gates. Native focus, IME, multi-window shutdown and platform-specific integration require manual verification.
 
+Solid stabilization worktree (macOS): `mise run test` passed the documentation and TypeScript gates, 1,969 JS/TS tests (3 skipped), Rust formatting, Clippy and 256 Rust tests (2 ignored). The final runs of WebKit shards 1–8 passed all 209 cases with tracing off. Re-ran the first and last shards after correcting first-paint scroll timing. These are offline fixtures, not a packaged build or native acceptance.
+
 ## Offline test gate
 
 On macOS, the full pre-merge `mise run test` gate passed before the Claude compatibility overhaul was integrated: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.

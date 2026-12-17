@@ -13,7 +13,7 @@ command.
 
 The action is a harness-command shortcut:
 
-- Activating it enters the owning integration's normal command queue.
+- Dismiss the command palette before entering the owning integration's normal command queue: the argument picker requires a free modal surface.
 - It invokes the harness command API, never an ordinary prompt containing slash
   text.
 - It presents the same harness-owned choices as bare command submission.

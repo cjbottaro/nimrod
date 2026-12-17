@@ -35,6 +35,8 @@ Some commands open a picker or name field:
 
 **Escape closes the entire command interaction in one press**, including from a picker opened by a direct shortcut or Status-area button. It restores prior focus without changing your draft or stopping agents. Explicit **Back** returns to commands and retains the command query. Naming has Enter/Create and Escape, not a Back step.
 
+You can invoke a new picker shortcut as soon as the previous one closes, without waiting for its exit animation.
+
 Nested dialogs are different: a key recorder, Pi dialog or deletion review owns its own Escape. Deletion review leaves its picker visible underneath; Cancel returns unchanged, and Escape from the picker then closes it.
 
 ### Question pickers

@@ -1,7 +1,7 @@
 # Solid port — working log
 
-**Integration branch:** `rewrite/solid`, worktree `.worktrees/solid`, forked at `504cd60`.
-Stay on this branch. Do not merge to main, push, clean up, build, publish or launch. User coordinates the build. Preserve unrelated work. Update this log at each substantive checkpoint, including evidence and blockers. On resumption read this, AGENTS.md and relevant project skills, inspect git status and prior local commits first.
+**Integration branch:** `rewrite/solid` forked at `504cd60`, now checked out in the primary checkout for the user's build at `dc9113f`.
+**Stabilization branch:** `fix/solid-webkit` in `.worktrees/solid`, branched from `dc9113f`. Keep the build checkout stable until the user is ready to fast-forward it. Do not merge to main, push, clean up, build, publish or launch. User coordinates the build. Preserve unrelated work. Update this log at each substantive checkpoint, including evidence and blockers. On resumption read this, AGENTS.md and relevant project skills, inspect git status and prior local commits first.
 
 ## Sequence and acceptance
 
@@ -28,8 +28,8 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 - [x] Existing extension collection/settings/indicator presentation. No plugin API migration in this phase.
 - [x] Integrate/review changes and disposal paths. Audit Pi, Copilot, Codex, Claude and Antigravity through shared presentation and bespoke capabilities.
 - [x] Update skills, contributor docs, changelog if behavior changes, evidence and outstanding manual acceptance.
-- [ ] Run authorized compile/offline/browser gates. Resolve failures; distinguish environment issues from regressions. Record commands/results here.
-- [ ] Handoff. Smoke: project startup/reload, existing extension, tabs/filters & linked sessions, rename, streaming & background catch-up, disclosure/selection/scroll, draft/IME, keyboard palette, decisions, Settings, pop-outs, Close and shutdown.
+- [x] Run authorized compile/offline/browser gates. Resolve failures; distinguish environment issues from regressions. Record commands/results here.
+- [ ] User build and native acceptance. Smoke: project startup/reload, existing extension, tabs/filters & linked sessions, rename, streaming & background catch-up, disclosure/selection/scroll, draft/IME, keyboard palette, decisions, Settings, pop-outs, Close and shutdown.
 
 ## Phase 2 backlog (not started)
 
@@ -47,4 +47,6 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 - Offline run 3: 1,967 passed, one MCP disabled-state failure, three skipped. Kept native disabled on inactive targets; pending keyboard focus uses aria-disabled plus dispatch guards. No public SDK release or behavior migration yet.
 - Offline run 4: 1,968 Node passes, then pinned rustfmt flagged four unchanged Rust files. Isolated formatting in `a5a1c5c`. Run 5 cleared formatting/Clippy but timed out reading a 1 MiB line byte-by-byte in the ACP shell fixture. The fixture now echoes bytes with cat after saturating stdout; production deadlines and both exact packet assertions remain intact.
 - Run 6: `mise run check` and `mise run test` both passed, 3 documentation checks, JS/TS 1,968 passed + 3 skipped, Rust 256 passed + 2 ignored. Repaired picker and pop-out keyboard focus in WebKit. The first full WebKit pass timed out at 182/208 (98 passed, 84 failed). Found stale mocks, old delivery and Settings assertions, measurement during animations, missing bridge channel and a shadowed run function in the offline queue. Changed browser fixture to share only in-memory compiled bytes, never application state, and serve them from the local fixture origin. The second WebKit run (`9f17f11`, `npm run test:browser -- --trace=off`) finished in 49.9 minutes with 178 passes and 31 failures out of 209; log `/tmp/nimrod-solid-webkit2.log`. No browser worker remains assigned. Do not use a single long blocking worker for triage. Use bounded spec groups with separate output directories. Preserve assertions and check real regressions before changing fixtures.
-- Next: bulk of remaining WebKit failures are in palette close/reopen and focus ordering, mixed-harness history fixtures, hidden Activity disclosure/hover controls, and geometry. Investigate current selectors vs real defects, especially keyboard actions lost before queued close events, precise configuration cancel focus and theme preview alignment. Revalidate outstanding failures before Phase 1 signoff. Tests are fixture-only; user owns the native app build.
+- WebKit stabilization: fixed rapid palette re-entry/late native close, permission action handoff, cancellation focus, first-paint tool inspection and preview indentation. Fixtures now wait for actual Activity, disclosure and history states, locate the correct harness/viewport and respect keyboard and hover behavior. Existing user sessions were not used.
+- The final runs of eight serial WebKit shards passed 33 + 20 + 28 + 24 + 27 + 26 + 29 + 22 = 209. Shards 1 and 8 were rerun after timing failures; 1 additionally covers the final first-paint change. Test traces were off. Logs: `/tmp/nimrod-wk-{1..8}-8.log`. The 28,040,256-byte eager demo script now loads about 8.5 MB across ESM chunks at startup. The theme catalog is parsed lazily per palette. Timing results are fixture observations; not a production benchmark.
+- Final `mise run test` on the stabilization worktree passed: docs, typecheck and boundaries, 1,969 Node passes / 3 skipped, formatting, strict Clippy, 256 Rust passes / 2 ignored. All 209 WebKit specs covered by passing shards. User rebuild/manual approval still pending. Phase 2 remains on hold. Keep `main` and the user's checkout unchanged until instructed.
