@@ -5,6 +5,7 @@ import { ACTIONS, readKeyOverrides } from '../src/keybindings';
 import { installProjectExtensions, paintExtensionIndicators } from '../src/project-extensions';
 import type { ExtensionBackend, ExtensionHost, Discovery } from '../src/extension-activation';
 import type { ExtensionManifest, ExtensionModule, ExtensionSession, RowResult } from '../src/extension-api';
+import { collectionTree, type LinkedSession } from '../src/extension-tree';
 import { extensionState } from '../src/extension-state';
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -231,6 +232,20 @@ test('sidebar discovery works without sessions, coalesces refresh, retains stale
   assert.deepEqual(f.manager.collections(), []);
 });
 
+test('collection trees rank unique parents by All order and then creation time', () => {
+  const items = ['undated', 'older', 'pinned', 'newer', 'active', 'closed'].map((id, i) =>
+    ({ id, title: id, detail: '', sessionName: id, group: 'Items', createdAt: i || undefined }));
+  const link = (id: string, item: string, lastUsed: number, pinned = false): LinkedSession => ({
+    id, item, lastUsed, pinned,
+    entry: { key: id, title: id, harnessLabel: 'Fixture', status: 'ready', open: item !== 'closed' },
+  });
+  const nodes = collectionTree(items, [link('a', 'active', 10), link('b', 'closed', 20),
+    link('c', 'active', 30), link('d', 'pinned', 1, true), link('e', 'missing', 100)]);
+  assert.deepEqual(nodes.map(node => node.item.id), ['pinned', 'active', 'closed', 'newer', 'older', 'undated']);
+  assert.deepEqual(nodes[1].children.map(child => child.id), ['c', 'a']);
+  assert.equal(nodes[0].children.length, 1);
+});
+
 test('session data isolates extension IDs, follows late identity and purges without a runtime', () => {
   const values = new Map<string, unknown>();
   const state = extensionState({ project: () => '/project', keys: () => values.keys(), read: key => values.get(key),
@@ -244,7 +259,14 @@ test('session data isolates extension IDs, follows late identity and purges with
   assert.equal(state.read(tab, 'beta'), 'other');
   assert.equal(state.saved('beta', 'other')[0].reference?.sessionId, '123');
   assert.equal(state.saved('alpha', 'other').length, 0);
-  state.removeSessions(['saved']); assert.equal(values.size, 0);
+  state.rememberClosed({ ...tab, title: 'Renamed', lastUsed: 123 });
+  const another = { lifecycle: { key: 'second', identity: { kind: 'fixture', sessionId: '456' } } };
+  state.set(another, 'beta', 'other');
+  assert.deepEqual(state.saved('beta').map(row => row.reference?.sessionId), ['123', '456']);
+  assert.equal(state.saved('beta')[0].reference?.name, 'Renamed');
+  state.removeSessions(['saved']); assert.equal(values.size, 1);
+  assert.equal(state.saved('beta')[0].reference?.sessionId, '456');
+  state.removeSessions(['second']); assert.equal(values.size, 0);
   assert.deepEqual(state.saved('beta', 'other'), []);
 });
 
@@ -255,7 +277,8 @@ test('row slots bound visible indicators, keep accessible labels and avoid uncha
     const row = { indicators: ['A', 'B', 'C', 'D', 'E'].map(text => label('one', text).indicators[0]) };
     paintExtensionIndicators(node, row);
     assert.equal(node.children.length, 4);
-    assert.equal(node.textContent, '✓✓✓+2');
+    assert.equal(node.querySelectorAll('svg[viewBox="0 0 16 16"]').length, 3);
+    assert.equal(node.textContent, '+2');
     assert.equal(node.getAttribute('aria-label'), 'A · B · C · D · E');
     const first = node.firstChild;
     paintExtensionIndicators(node, row);

@@ -32,15 +32,32 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .extension-collection-refresh { flex:none; align-self:flex-end; max-width:100%; margin:2px 3px 4px; padding:4px 8px; font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .extension-collection-refresh[aria-disabled=true] { opacity:.7; cursor:progress; }
 .extension-collection-scroll { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
-.extension-collection :is(h3,p) { margin:10px 6px 5px; color:var(--vscode-descriptionForeground); font-size:12px; overflow-wrap:anywhere; }
-.extension-item { position:relative; margin-block:3px; }
-.extension-item > button { width:100%; display:grid; min-width:0; gap:4px; text-align:left; background:transparent; padding:9px 6px; color:var(--vscode-foreground); }
-.extension-item > button:hover { background:var(--vscode-toolbar-hoverBackground); }
-.extension-item > button[aria-current=true] { background:var(--nimrod-selection-background, var(--vscode-list-activeSelectionBackground)); color:var(--vscode-list-activeSelectionForeground); }
-.extension-item > button > * { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.extension-item small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; padding-inline-end:60px; }
-.extension-item > button[aria-busy=true] small::before { content:"Opening… "; }
-.extension-item > .session-extension-indicators { position:absolute; inset-inline-end:6px; bottom:9px; }
+.extension-collection p { margin:10px 6px 5px; color:var(--vscode-descriptionForeground); font-size:12px; overflow-wrap:anywhere; }
+.extension-filters { flex:none; display:flex; gap:3px; align-items:center; margin:2px 0 6px; }
+.extension-filters [role=tablist] { display:flex; position:relative; flex:1; min-width:0; gap:3px; overflow-x:auto; scrollbar-width:none; }
+.extension-filters button, .extension-filters label { padding:5px 7px; font-size:11px; color:var(--vscode-descriptionForeground); background:transparent; border-radius:5px; }
+.extension-filters button { flex:none; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.extension-filters button:hover, .extension-filters label:hover { background:var(--vscode-toolbar-hoverBackground); }
+.extension-filters [aria-selected=true] { background:var(--vscode-button-secondaryBackground); color:var(--vscode-button-secondaryForeground); }
+.extension-filters label { position:relative; flex:none; font-size:15px; line-height:14px; }
+.extension-filters select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.extension-filters button:focus-visible, .extension-filters label:focus-within { outline:2px solid var(--vscode-focusBorder); outline-offset:-2px; }
+.extension-item { margin-block:3px; }
+.extension-item-heading { position:relative; }
+.extension-parent { width:100%; display:grid; min-width:0; gap:4px; text-align:left; background:transparent; padding:9px 6px 9px 18px; color:var(--vscode-foreground); }
+.extension-parent:hover, .extension-children .session-row:hover { background:var(--vscode-toolbar-hoverBackground); }
+.extension-parent[aria-expanded]::before { position:absolute; left:3px; top:9px; content:"▸"; color:var(--vscode-descriptionForeground); }
+.extension-parent[aria-expanded=true]::before { content:"▾"; }
+.extension-parent > * { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.extension-parent > span { padding-inline-end:23px; }
+.extension-parent small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; padding-inline-end:60px; }
+.extension-item-heading > .session-extension-indicators { position:absolute; inset-inline-end:6px; bottom:9px; }
+.extension-add { position:absolute; top:5px; right:2px; width:24px; height:24px; padding:0; font-size:17px; }
+.extension-add[aria-busy=true] { opacity:.5; }
+.extension-children { margin:0 0 6px 10px; padding-inline-start:6px; border-inline-start:1px solid var(--vscode-panel-border); }
+.extension-children .session-row { padding:6px; font-size:12px; gap:5px; }
+.extension-children .session-row[aria-current=true] { background:var(--nimrod-selection-background, var(--vscode-list-activeSelectionBackground)); }
+.extension-children .session-row[aria-busy=true] small::before { content:"Opening… "; }
 #sidebar-empty { margin:12px 6px; font-size:12px; line-height:1.5; color:var(--vscode-descriptionForeground); }
 #sidebar-empty-dots:not([hidden]) { display:inline-block; animation:sidebar-working-pulse 1.6s ease-in-out infinite; }
 @keyframes sidebar-working-pulse { 0%,100% { opacity:.4; } 50% { opacity:1; } }
@@ -64,14 +81,15 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; animation:sidebar-indicator-spin .9s linear infinite; }
 @keyframes sidebar-indicator-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .session-indicator::before { animation:none !important; } }
-.session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:4px; }
-.session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:14px; block-size:16px; font-size:13px; font-weight:700; text-decoration:none; }
+.session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:2px; }
+.session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:16px; block-size:16px; font-size:11px; line-height:1; font-weight:700; text-decoration:none; }
 .session-extension-indicators a:hover { background:var(--vscode-toolbar-hoverBackground); outline:1px solid currentColor; border-radius:3px; }
 .session-extension-indicators a:focus-visible { outline:2px solid var(--vscode-focusBorder); }
 .open-session { position:relative; --row-control-width:26px; }
 .open-session > .session-extension-indicators { position:absolute; inset-inline-end:calc(2 * var(--row-control-width) + 9px); bottom:10px; }
 .open-session:has(.session-extension-indicators:not([hidden])) small { min-width:0; line-height:16px; padding-inline-end:var(--indicator-space); }
-.session-extension-indicators svg { inline-size:100%; block-size:100%; fill:currentColor; }
+/* Center the artwork optically on the 11px metadata, not its link's baseline. */
+.session-extension-indicators svg { display:block; inline-size:12px; block-size:12px; transform:translateY(-.5px); fill:currentColor; }
 .session-extension-indicators [data-tone=muted] { color:var(--vscode-descriptionForeground); }
 .session-extension-indicators [data-tone=green] { color:var(--vscode-testing-iconPassed); }
 .session-extension-indicators [data-tone=red] { color:var(--vscode-testing-iconFailed); }

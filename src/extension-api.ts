@@ -30,12 +30,15 @@ export interface Indicator {
   tone: 'muted' | 'green' | 'red' | 'purple' | 'amber';
   label: string; path?: string; href?: string;
 }
-/** An explicit click links a saved session using the item's stable ID as metadata. */
+/** Each linked session stores the item's stable ID as string metadata. */
 export interface SidebarItem {
   id: string;
   title: string;
   detail: string;
+  /** Items with the same group share a collection subtab. */
   group: string;
+  /** Unix milliseconds. Unlinked items sort newest first; undated items retain list order. */
+  createdAt?: number;
   sessionName: string;
   attention?: boolean;
   indicators?: Indicator[];

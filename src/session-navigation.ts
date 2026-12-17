@@ -5,6 +5,10 @@ export const SESSION_VIEWS = ['all', 'unread', 'working'] as const;
 export type SessionView = typeof SESSION_VIEWS[number];
 export type SelectionIntent = 'explicit' | 'row' | 'startup' | 'restore' | 'cleanup' | 'notification';
 export interface NavigationSession { id: string; lastUsed: number; pinned?: boolean; }
+/** Canonical All ordering, also used by linked-session collections. */
+export function allSessionOrder<T extends NavigationSession>(sessions: readonly T[]): T[] {
+  return pinnedFirst(recentSessions(sessions));
+}
 /** Stable partition preserves recency/inbox arrival within each pin group. */
 function pinnedFirst<T extends NavigationSession>(sessions: readonly T[]): T[] {
   return [...sessions.filter(session => session.pinned), ...sessions.filter(session => !session.pinned)];
@@ -48,7 +52,7 @@ export class SessionNavigation<T extends NavigationSession> {
     const index = this.sessions.indexOf(session);
     if (index >= 0) this.sessions.splice(index, 1);
   }
-  all(): readonly T[] { return pinnedFirst(recentSessions(this.sessions)); }
+  all(): readonly T[] { return allSessionOrder(this.sessions); }
   nextRecency(now = Date.now()): number { return nextLastUsed(this.sessions, now); }
 
   snapshot(view: SessionView, presented?: T, selected?: T): NavigationSnapshot<T> {

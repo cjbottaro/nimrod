@@ -18,7 +18,14 @@ function webLink(href?: string): string | undefined {
   } catch { /* A bad destination must not break the rest of the row. */ }
 }
 
-const glyphs = { check: '✓', x: '×', sync: '↻', status: '·' } as const;
+// Use the same centered coordinate system as contributed paths. Font glyphs
+// have different baselines and ink bounds for the cross and circular arrow.
+const glyphs = {
+  check: 'M2 8.5 6 12.5 14 3.5',
+  x: 'M2.8 2.8 13.2 13.2 M13.2 2.8 2.8 13.2',
+  sync: 'M13.7 8.7A5.75 5.75 0 1 1 12.6 4.6 M12.8 1.5V5H9.3',
+  status: 'M8 8h.01',
+} as const;
 export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: Indicator[]; error?: string }, open?: (href: string) => void): void {
   const items: Indicator[] = row?.indicators.length ? row.indicators : row?.error ? [{ icon: 'status' as const, tone: 'muted' as const, label: 'Status unavailable' }] : [];
   const stamp = JSON.stringify([items, row?.error]);
@@ -42,12 +49,16 @@ export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: 
         event.preventDefault(); event.stopPropagation(); open!(href);
       });
     }
-    if (!item.path) badge.textContent = glyphs[item.icon];
-    else {
-      const ns = 'http://www.w3.org/2000/svg', svg = node.ownerDocument.createElementNS(ns, 'svg'), path = node.ownerDocument.createElementNS(ns, 'path');
-      svg.setAttribute('viewBox', '0 0 16 16'); path.setAttribute('d', item.path);
-      svg.append(path); badge.append(svg);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = node.ownerDocument.createElementNS(ns, 'svg'), path = node.ownerDocument.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', item.path || glyphs[item.icon]);
+    if (!item.path) {
+      path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', item.icon === 'status' ? '4' : '2.3');
+      path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
     }
+    svg.append(path); badge.append(svg);
     return badge;
   }));
   if (items.length > visible.length) {

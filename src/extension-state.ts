@@ -30,16 +30,18 @@ export function extensionState(host: {
     host.save(stateKey(host.project(), key), values);
   }
   return {
-    // Only on explicit user intent, never during discovery or rendering.
-    saved(id: string, item: string) {
-      const matches: { key: string; reference: ReturnType<typeof readSavedSidebarSession> }[] = [];
+    // The visible collection reads one local snapshot, not a history query per item.
+    saved(id: string, item?: string) {
+      const matches: { key: string; item: string; reference: ReturnType<typeof readSavedSidebarSession> }[] = [];
       for (const key of host.keys()) {
         if (!key.startsWith(prefix)) continue;
         let scope: unknown;
         try { scope = JSON.parse(key.slice(prefix.length)); } catch { continue; }
         if (!Array.isArray(scope) || scope[0] !== host.project() || typeof scope[1] !== 'string') continue;
         const data = host.read(key) as RecordSet | undefined;
-        if (data?.[id] === item) matches.push({ key: scope[1], reference: readSavedSidebarSession(data['@session']) });
+        const linked = data?.[id];
+        if (data && typeof linked === 'string' && (item === undefined || linked === item))
+          matches.push({ key: scope[1], item: linked, reference: readSavedSidebarSession(data['@session']) });
       }
       return matches;
     },
@@ -58,6 +60,11 @@ export function extensionState(host: {
       if (!values || !tab.lifecycle.key) return;
       persist(tab, { ...records(tab), ...values });
       pending.delete(tab);
+    },
+    rememberClosed(tab: Target) {
+      if (!tab.lifecycle.key || !tab.lifecycle.identity) return;
+      const values = records(tab);
+      if (Object.keys(values).some(id => id !== '@session')) persist(tab, { ...values });
     },
     removeSessions(sessions: readonly string[]) {
       if (sessions.length) host.remove(sessions.map(session => stateKey(host.project(), session)));

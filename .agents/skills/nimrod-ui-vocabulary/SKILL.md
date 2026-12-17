@@ -37,7 +37,7 @@ Resume and other saved-history actions live in the command palette, not a sideba
 | **Connected / disconnected** | Live connection to a Nimrod-owned agent, not whether it is working. |
 | **Working / idle** | Agent activity, not sidebar membership. Do not label all open sessions “Live sessions.” |
 | **Sidebar views** | All, Unread and Working filters over open sessions, not saved-history lists or conversation tabs. |
-| **Extension collection** | A project extension’s grouped sidebar view with its own attention count. Items are not necessarily sessions. |
+| **Extension collection** | A project extension’s sidebar view. **Group subtabs** filter items, each of which can expand to show **linked sessions**. Attention counts refer to items. |
 | **Switch session** | Picker for open sessions, including disconnected and temporary entries. |
 | **Resume session** | Picker for saved top-level project history, including closed sessions. |
 | **New session / New named session** | Persistent conversation using the effective default harness, optionally named before launch. |

@@ -32,6 +32,7 @@ import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
 import type { Discovery } from './extension-activation';
 import type { SidebarItem } from './extension-api';
+import type { LinkedSession } from './extension-tree';
 import { installExtensionSidebar } from './extension-sidebar';
 import { extensionSettingsKey, extensionState } from './extension-state';
 import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from './project-extensions';
@@ -205,7 +206,7 @@ const projectExtensions = installProjectExtensions(window, {
   metadata: (found, id, value) => {
     const tab = extensionTabs.get(id);
     if (tab) metadata.set(tab, found.manifest.id, value);
-    extensionSidebar.mark();
+    extensionSidebar.linksChanged();
   },
   input: (title, value, owner) => dialogs.input(title, value, owner, 'Save', true),
   cancel: owner => dialogs.cancel(owner),
@@ -244,7 +245,8 @@ function openIndicatorLink(href: string) {
 }
 const extensionSidebar = installExtensionSidebar(required('sidebar-views'), required('sidebar-session-panel'), {
   nativeTab: () => required(`sidebar-${sidebarView}`),
-  currentItem: id => presentation.current && metadata.read(presentation.current, id),
+  links: extensionLinks,
+  currentSession: () => presentation.current?.id,
   navigation: () => { notificationNavigation++; },
   link: openIndicatorLink, open: openExtensionItem,
   error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
@@ -442,7 +444,10 @@ const unlistenDraftClose = await getCurrentWindow().onCloseRequested(() => {
   void nativeDrafts?.flush().catch(draftPersistenceError);
 });
 window.addEventListener('pagehide', () => { void nativeDrafts?.flush().catch(draftPersistenceError); });
-const disposeTimeRefresh = installSessionTimeRefresh(window, () => { for (const tab of tabs) refreshTime(tab); });
+const disposeTimeRefresh = installSessionTimeRefresh(window, () => {
+  for (const tab of tabs) refreshTime(tab);
+  extensionSidebar.refreshTimes();
+});
 window.addEventListener('unload', () => {
   unloading = true;
   harnesses.dispose();
@@ -499,6 +504,7 @@ function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snaps
 function sidebarTabs(): readonly Tab[] { return navigationSnapshot().visible; }
 function touchTab(tab: Tab): void {
   tab.lastUsed = navigation.nextRecency();
+  extensionSidebar.linksChanged();
   refreshTime(tab);
   renderSidebar(tab.rowNode);
   // Recency moves only within its pin group; Unread retains inbox arrival.
@@ -519,6 +525,7 @@ async function runSessionRowAction(tab: Tab, action: 'pin' | 'close' | 'delete' 
   if (action === 'pin') {
     if (!canPin(tab) || tab.pinned === pinned) return;
     tab.pinned = pinned;
+    extensionSidebar.linksChanged();
     // Presentation-only: no activation, connection, transcript reset or recency change.
     updateTab(tab);
     if (pinned) revealSidebarRow(required('sidebar-session-panel'), tab.rowNode, 'prefer-top');
@@ -629,7 +636,7 @@ function reloadControl(): void {
 function paintTabExtensionIndicators(tab: Tab): void {
   paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id), openIndicatorLink);
   const count = tab.extensionIndicator.childElementCount;
-  tab.rowNode.style.setProperty('--indicator-space', (18 * count + 2) + 'px');
+  tab.rowNode.style.setProperty('--indicator-space', (18 * count + 4) + 'px');
 }
 function manageExtension(enable: boolean) {
   const choices = projectExtensions.available(enable);
@@ -949,6 +956,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
         if (!current()) return;
         harnesses.assertIdentity(tab.project, tab.integration);
         metadata.identified(tab);
+        extensionSidebar.linksChanged();
         persistTabs(); syncPopouts();
       },
       retire: () => { tab.cancelPreference?.(); if (tab.token) dialogs.cancel(tab.token); },
@@ -1140,7 +1148,9 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
   tab.view.setActive(false);
   if (link) metadata.set(tab, link.extension, link.item);
-  navigation.add(tab); extensionTabs.set(tab.id, tab); updateTab(tab); projectExtensions.event('opened', tab.id); return tab;
+  navigation.add(tab); extensionTabs.set(tab.id, tab); updateTab(tab);
+  extensionSidebar.linksChanged(link && { extension: link.extension, item: link.item, session: tab.id });
+  projectExtensions.event('opened', tab.id); return tab;
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   if (!ready) return;
@@ -1188,6 +1198,7 @@ function updateTabPresentation(tab: Tab): void {
   const entry = sessionRow(tab), name = sessionListLabel(entry);
   tab.root.setAttribute('aria-busy', String(tab.integration.conversation.state?.busy === true));
   updateSessionRowContent(tab, entry, false);
+  extensionSidebar.update(tab.id, entry);
   tab.row.disabled = !ready;
   const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
   const mcpCount = mcp?.count;
@@ -1372,43 +1383,65 @@ async function newSession(mode: 'saved' | 'temporary' = 'saved', copyDraft?: str
   return requestCreation(mode, false, copyDraft);
 }
 interface ItemLink { extension: string; item: string; current(): boolean }
-async function openExtensionItem(extension: string, item: SidebarItem, stillSelected: () => boolean) {
+/** Open rows win over saved metadata. Do not start any harness or history discovery to draw a collection. */
+function extensionLinks(extension: string): LinkedSession[] {
+  const links: LinkedSession[] = [], open = new Set<string>();
+  for (const tab of tabs) {
+    if (tab.lifecycle.key) open.add(tab.lifecycle.key);
+    const item = metadata.read(tab, extension);
+    if (typeof item !== 'string') continue;
+    links.push({ id: tab.id, item, entry: sessionRow(tab), lastUsed: tab.lastUsed, pinned: tab.pinned });
+  }
+  for (const saved of metadata.saved(extension)) {
+    if (open.has(saved.key)) continue;
+    const reference = saved.reference ?? recency.reference(saved.key);
+    const project = reference && harnesses.projects.find(candidate => candidate.saved.accepts(reference));
+    const timestamp = (reference && recency.get(reference)) || saved.reference?.lastUsed || 0;
+    const entry: SessionListEntry = {
+      key: saved.key, title: saved.reference?.name || 'Saved session', harnessLabel: project?.label ?? 'Unavailable',
+      timestamp, reference, open: false, status: 'closed',
+    };
+    links.push({ id: saved.key, item: saved.item, entry, lastUsed: timestamp });
+  }
+  return links;
+}
+async function openExtensionItem(extension: string, item: SidebarItem, target: LinkedSession | undefined, stillSelected: () => boolean) {
   if (!workspace || !ready || unloading || settings.isOpen) return;
   if (deletions.pending) throw new Error('Wait for session deletion to finish.');
   notices.resolve('extension-item');
   const intent = ++notificationNavigation;
   const current = () => intent === notificationNavigation && stillSelected() && !deletions.pending && !unloading && !settings.isOpen;
-  const linked = () => tabs.find(tab => metadata.read(tab, extension) === item.id);
-  const open = linked();
-  if (open) {
-    if (open.closing || open.deleting || locked(open)) throw new Error('Linked session is busy. Try again after the operation finishes.');
-    activate(open); return;
-  }
-  const saved = metadata.saved(extension, item.id).sort((a, b) => (b.reference?.lastUsed ?? 0) - (a.reference?.lastUsed ?? 0))[0];
-  if (saved) {
-    const reference = saved.reference ?? recency.reference(saved.key);
+  if (target) {
+    if (target.entry.open) {
+      const tab = extensionTabs.get(target.id);
+      if (!tab || metadata.read(tab, extension) !== item.id) throw new Error('This session is no longer linked.');
+      if (tab.closing || tab.deleting || locked(tab)) throw new Error('Linked session is busy. Try again after the operation finishes.');
+      activate(tab); return;
+    }
+    const { reference, title, key } = target.entry;
     if (!reference) throw new Error('Could not identify the linked session. Resume it from history to check its association.');
     const project = harnesses.forReference(reference);
-    if (!project.availability.available() || project.saved.key(reference) !== saved.key || project.saved.removed(saved.key))
+    if (!project.availability.available() || project.saved.key(reference) !== key || project.saved.removed(key))
       throw new Error('Linked session unavailable. No replacement was created.');
-    return openSavedReference(reference, saved.reference?.name ?? item.sessionName,
-      recency.get(reference) || saved.reference?.lastUsed || 0,
-      () => current() && metadata.saved(extension, item.id).some(entry => entry.key === saved.key));
+    const associated = () => metadata.saved(extension, item.id).some(saved => {
+      const exact = saved.reference ?? recency.reference(saved.key);
+      return saved.key === key && exact && savedSessionKey(exact) === savedSessionKey(reference);
+    });
+    return openSavedReference(reference, title, target.lastUsed, () => current() && associated());
   }
+
+  const choices = creationChoices(harnesses.projects, 'saved');
+  if (!choices.length) throw new Error('No harness is ready to create a saved session.');
   const preferred = preferences.defaultHarness();
-  let { project, notice } = creationDefault(harnesses.projects, preferred, 'saved');
-  if (!project) {
-    const choices = creationChoices(harnesses.projects, 'saved');
-    if (!choices.length) throw new Error('No harness is ready to create a saved session.');
-    const request = palette.startSelection('New linked session', () => {}, undefined, true);
-    if (!request) return;
-    const choice = await request.chooseItems(choices.map(option => ({ id: option.id, label: option.label })), preferred, notice, 'selection');
-    request.finish();
-    project = choices.find(option => option.id === choice);
-    if (!project || !current()) return;
-  }
+  const request = palette.startSelection('New linked session', () => {}, undefined, true);
+  if (!request) return;
+  const { notice } = creationDefault(harnesses.projects, preferred, 'saved');
+  const choice = await request.chooseItems(choices.map(({ id, label }) => ({ id, label })), preferred, notice || item.title, 'selection');
+  request.finish();
+  const project = choices.find(option => option.id === choice);
+  if (!project || !current()) return;
   await newHarnessSession(project, 'saved', undefined, project.creation.named ? item.sessionName : undefined,
-    { extension, item: item.id, current: () => current() && !linked() && !metadata.saved(extension, item.id).length });
+    { extension, item: item.id, current });
 }
 async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'temporary' = project.creation.defaultMode, copyDraft?: string, initialName?: string, link?: ItemLink): Promise<void> {
   if (!ready || settings.isOpen) return;
@@ -1511,6 +1544,7 @@ function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void 
     if (!unloading) notices.report({ id: `delete-notes:${++noticeSequence}`, operation: 'Remove deleted session notes', message: String(error) });
   });
   if (workspace) metadata.removeSessions(keys);
+  extensionSidebar.linksChanged();
   const deleted = new Set(keys), before = navigationSnapshot(), selected = active;
   if (recency.delete(keys) && workspace) save(recencyKey(), recency.dump());
   const removed = tabs.filter(tab => tab.lifecycle.key !== undefined && deleted.has(tab.lifecycle.key));
@@ -1558,7 +1592,8 @@ function detachTab(tab: Tab): void {
   tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
   dialogs.cancel(tab.id);
   projectExtensions.event('closed', tab.id); extensionTabs.delete(tab.id);
-  navigation.remove(tab); tab.view.dispose();
+  metadata.rememberClosed(tab);
+  navigation.remove(tab); extensionSidebar.linksChanged(); tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
   tab.root.remove(); tab.rowNode.remove();
   if (active === tab) {

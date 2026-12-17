@@ -1,4 +1,5 @@
 import type { SidebarItem } from './extension-api';
+import { lastUsed } from './session-recency';
 import { resultRows } from './extension-indicators';
 
 export interface ExtensionCollection {
@@ -18,7 +19,7 @@ function validate(items: readonly SidebarItem[]): SidebarItem[] {
         || [item.title, item.group, item.sessionName].some(value => typeof value !== 'string' || !value.trim() || value.length > 256)
         || typeof item.detail !== 'string' || item.detail.length > 512) throw new Error('Invalid or duplicate sidebar item');
     ids.add(item.id);
-    return { id: item.id, title: item.title, detail: item.detail, group: item.group, sessionName: item.sessionName,
+    return { id: item.id, title: item.title, detail: item.detail, group: item.group, createdAt: lastUsed(item.createdAt) || undefined, sessionName: item.sessionName,
       attention: item.attention === true, indicators: resultRows([item])[0]?.indicators ?? [] };
   });
 }
