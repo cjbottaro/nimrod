@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 use tauri::Manager;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +36,7 @@ pub(crate) struct Discovery {
     manifest: Manifest,
     fingerprint: String,
     trusted: bool,
+    source: Option<String>,
 }
 struct Bundle {
     manifest: Manifest,
@@ -102,7 +103,7 @@ fn bundle(root: &Path) -> Result<Option<Bundle>, String> {
         return Err("Invalid project extension manifest fields".into());
     }
     let source =
-        bounded_file(root, ".nimrod/extension.py", 32768)?.ok_or("Missing .nimrod/extension.py")?;
+        bounded_file(root, ".nimrod/extension.js", 32768)?.ok_or("Missing .nimrod/extension.js")?;
     let mut digest = Sha256::new();
     digest.update(text.as_bytes());
     digest.update([0]);
@@ -141,10 +142,14 @@ pub(crate) fn discover_project_extension(
     window: tauri::Window,
 ) -> Result<Option<Discovery>, String> {
     let root = project(&window)?;
-    Ok(bundle(&root)?.map(|bundle| Discovery {
-        trusted: trusted(&window, &root, &bundle.fingerprint),
-        manifest: bundle.manifest,
-        fingerprint: bundle.fingerprint,
+    Ok(bundle(&root)?.map(|bundle| {
+        let trusted = trusted(&window, &root, &bundle.fingerprint);
+        Discovery {
+            source: trusted.then_some(bundle.source),
+            trusted,
+            manifest: bundle.manifest,
+            fingerprint: bundle.fingerprint,
+        }
     }))
 }
 #[tauri::command]
@@ -165,83 +170,116 @@ pub(crate) fn trust_project_extension(
     }
     Ok(())
 }
+// A fixed read-only GitHub operation; extensions cannot supply a GraphQL document,
+// arbitrary argv, credentials, host, or working directory.
+const REVIEW_FIELDS: &str = "state isDraft headRefOid author { login }
+  reviews(last: 100) { pageInfo { hasPreviousPage }
+    nodes { id state submittedAt commit { oid } body author { login __typename } }
+  }";
+
+fn pull_parts(url: &str) -> Option<(&str, &str, i32)> {
+    let (repository, number) = url
+        .strip_prefix("https://github.com/")?
+        .split_once("/pull/")?;
+    let (owner, repo) = repository.split_once('/')?;
+    if !(1..=39).contains(&owner.len())
+        || !(1..=100).contains(&repo.len())
+        || matches!(repo, "." | "..")
+        || !owner
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        || !repo
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+    {
+        return None;
+    }
+    Some((owner, repo, number.parse::<i32>().ok().filter(|n| *n > 0)?))
+}
+
 #[tauri::command]
-pub(crate) async fn run_project_extension(
+pub(crate) async fn project_extension_github_reviews(
     window: tauri::Window,
     fingerprint: String,
-    request: Value,
+    urls: Vec<String>,
 ) -> Result<Value, String> {
     let root = project(&window)?;
-    let bundle = bundle(&root)?
-        .filter(|bundle| bundle.fingerprint == fingerprint)
-        .ok_or("Extension changed; reload and approve it again")?;
-    if !trusted(&window, &root, &fingerprint) {
-        return Err("Project extension is not approved".into());
+    if !trusted(&window, &root, &fingerprint)
+        || !bundle(&root)?.is_some_and(|bundle| bundle.fingerprint == fingerprint)
+    {
+        return Err("Project extension changed or is not approved; reload customizations".into());
     }
-    let input = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-    if input.len() > 128 * 1024 {
-        return Err("Project extension request is too large".into());
+    if urls.is_empty() || urls.len() > 12 {
+        return Err("Invalid GitHub review batch size".into());
     }
+    let mut query = String::from("query { viewer { login }");
+    for (i, url) in urls.iter().enumerate() {
+        let (owner, repo, number) = pull_parts(url).ok_or("Invalid GitHub.com pull request URL")?;
+        query.push_str(&format!(" p{i}: repository(owner:\"{owner}\",name:\"{repo}\"){{pullRequest(number:{number}){{{REVIEW_FIELDS}}}}}"));
+    }
+    query.push('}');
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    tokio::time::timeout(Duration::from_secs(35), async move {
+    tokio::time::timeout(Duration::from_secs(30), async move {
         let _slot = SLOTS
             .acquire()
             .await
-            .map_err(|_| "Project extension unavailable")?;
+            .map_err(|_| "GitHub lookup unavailable")?;
         if !trusted(&window, &root, &fingerprint) {
             return Err("Project extension approval was removed".into());
         }
-        let python = which::which("python3")
+        let gh = which::which("gh")
             .or_else(|_| {
-                [
-                    "/opt/homebrew/bin/python3",
-                    "/usr/local/bin/python3",
-                    "/usr/bin/python3",
-                ]
-                .into_iter()
-                .find_map(|path| which::which(path).ok())
-                .ok_or(which::Error::CannotFindBinaryPath)
+                ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
+                    .into_iter()
+                    .find_map(|path| which::which(path).ok())
+                    .ok_or(which::Error::CannotFindBinaryPath)
             })
-            .map_err(|_| "Install Python 3 to run project extensions")?;
-        // Execute the exact approved bytes, not a script path reopened by the interpreter.
-        let mut child = tokio::process::Command::new(python)
-            .args(["-I", "-c", &bundle.source])
-            .current_dir(&root)
-            .stdin(Stdio::piped())
+            .map_err(|_| "Install GitHub CLI (gh) and sign in to GitHub.com")?;
+        let mut child = tokio::process::Command::new(gh)
+            .args([
+                "api",
+                "graphql",
+                "--hostname",
+                "github.com",
+                "-f",
+                &format!("query={query}"),
+            ])
+            .env("GH_PROMPT_DISABLED", "1")
+            .env_remove("GH_DEBUG")
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|_| "Could not start project extension")?;
-        let mut stdin = child.stdin.take().ok_or("Extension input unavailable")?;
-        let mut stdout = child
+            .map_err(|_| "Could not run GitHub CLI")?;
+        const LIMIT: u64 = 8 * 1024 * 1024;
+        let mut output = Vec::new();
+        child
             .stdout
             .take()
-            .ok_or("Extension output unavailable")?
-            .take(128 * 1024 + 1);
-        let mut output = Vec::new();
-        tokio::try_join!(
-            async {
-                stdin.write_all(&input).await?;
-                stdin.shutdown().await
-            },
-            stdout.read_to_end(&mut output)
-        )
-        .map_err(|_| "Could not exchange data with project extension")?;
-        if output.len() > 128 * 1024 {
-            return Err("Project extension output is too large".into());
+            .ok_or("GitHub output unavailable")?
+            .take(LIMIT + 1)
+            .read_to_end(&mut output)
+            .await
+            .map_err(|_| "Could not read GitHub status")?;
+        if output.len() as u64 > LIMIT {
+            return Err("GitHub review response is too large".into());
         }
-        if !child
+        child
             .wait()
             .await
-            .map_err(|_| "Project extension did not finish")?
-            .success()
-        {
-            return Err("Project extension exited unsuccessfully".into());
-        }
-        serde_json::from_slice(&output)
-            .map_err(|_| "Project extension returned invalid JSON".into())
+            .map_err(|_| "GitHub CLI did not finish")?;
+        let response: Value = serde_json::from_slice(&output)
+            .map_err(|_| "GitHub lookup failed; check gh auth status and repository access")?;
+        let data = &response["data"];
+        let viewer = data["viewer"]["login"]
+            .as_str()
+            .ok_or("GitHub lookup failed; check gh auth status and repository access")?;
+        let pulls: Vec<_> = (0..urls.len())
+            .map(|i| &data[format!("p{i}")]["pullRequest"])
+            .collect();
+        Ok(serde_json::json!({"viewer": viewer, "pulls": pulls}))
     })
     .await
-    .map_err(|_| "Project extension timed out".to_string())?
+    .map_err(|_| "GitHub lookup timed out".to_string())?
 }

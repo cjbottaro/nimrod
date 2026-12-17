@@ -181,7 +181,7 @@ const projectExtensions = installProjectExtensions(window, {
     if (tab.lifecycle.key) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
   },
   input: (title, value, id) => dialogs.input(title, value, id, 'Save', true),
-  confirm: name => dialogs.confirm('Enable project extension?', `${name} runs local Python code with your user permissions. Review .nimrod/extension.json and .nimrod/extension.py before enabling.`, undefined, 'Enable extension'),
+  confirm: name => dialogs.confirm('Enable project extension?', `${name} runs trusted JavaScript inside the Nimrod project window. Review .nimrod/extension.json and .nimrod/extension.js before enabling.`, undefined, 'Enable extension'),
   paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
   changed: () => {
     for (const tab of tabs) paintTabExtensionIndicators(tab);
@@ -631,7 +631,6 @@ async function openWorkspace(path: string): Promise<boolean> {
 async function enterWorkspace(path: string): Promise<void> {
   workspace = path; cwd.value = path;
   await preferences.refresh();
-  void projectExtensions.load();
   refreshShortcutHints();
   recency = new SessionRecency(stored(recencyKey()));
   if (recency.delete(Object.keys(recency.dump()).filter(key => harnesses.projects.some(project => project.saved.removed(key))))) save(recencyKey(), recency.dump());
@@ -668,7 +667,7 @@ async function enterWorkspace(path: string): Promise<void> {
   }
   const selected = tabs.find(t => t.lifecycle.key === layout?.active) || navigation.all()[0];
   if (selected) activate(selected, 'startup');
-  projectExtensions.refresh();
+  void projectExtensions.load();
   controls();
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }
