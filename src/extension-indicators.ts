@@ -1,3 +1,5 @@
+import { batch, createRenderEffect, createRoot, onCleanup, type Accessor } from 'solid-js';
+import { keyedRows, orderRows } from './extension-rows';
 import type { Indicator, RowResult } from './extension-api';
 const tones = ['muted', 'green', 'red', 'purple', 'amber'] as const;
 const marks = ['check', 'x', 'sync', 'status'] as const;
@@ -26,46 +28,110 @@ const glyphs = {
   sync: 'M13.7 8.7A5.75 5.75 0 1 1 12.6 4.6 M12.8 1.5V5H9.3',
   status: 'M8 8h.01',
 } as const;
-export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: Indicator[]; error?: string }, open?: (href: string) => void): void {
-  const items: Indicator[] = row?.indicators.length ? row.indicators : row?.error ? [{ icon: 'status' as const, tone: 'muted' as const, label: 'Status unavailable' }] : [];
-  const stamp = JSON.stringify([items, row?.error]);
-  if (node.dataset.contribution === stamp) return;
-  node.dataset.contribution = stamp;
-  node.hidden = !items.length;
-  node.title = [...items.map(item => item.label), row?.error].filter(Boolean).join(' · ');
-  node.setAttribute('aria-label', node.title);
-  // Reserve bounded space even when several extensions decorate the same row.
-  const visible = items.slice(0, 3);
-  const focused = Array.from(node.children).findIndex(child => child === node.ownerDocument.activeElement);
-  node.replaceChildren(...visible.map(item => {
-    const href = open && webLink(item.href);
-    const badge = node.ownerDocument.createElement(href ? 'a' : 'span');
-    badge.dataset.tone = item.tone;
-    badge.title = [item.label, row?.error].filter(Boolean).join(' · ');
-    if (href) {
-      badge.setAttribute('href', href);
-      badge.setAttribute('aria-label', badge.title);
-      badge.addEventListener('click', event => {
-        event.preventDefault(); event.stopPropagation(); open!(href);
+interface Badge {
+  item: Indicator;
+  title: string;
+  href?: string;
+}
+
+function mountIndicators(node: HTMLElement) {
+  return createRoot(dispose => {
+    const doc = node.ownerDocument;
+    const more = doc.createElement('span');
+    let open: ((href: string) => void) | undefined;
+    function mount(key: string, badge: Accessor<Badge>) {
+      const link = key.startsWith('a');
+      const element = doc.createElement(link ? 'a' : 'span');
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = doc.createElementNS(ns, 'svg'), path = doc.createElementNS(ns, 'path');
+      svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+      svg.append(path); element.append(svg);
+      if (link) element.onclick = event => {
+        event.preventDefault(); event.stopPropagation();
+        open?.(badge().href!);
+      };
+      createRenderEffect(() => {
+        const { item, title, href } = badge();
+        element.dataset.tone = item.tone;
+        element.title = title;
+        if (href) {
+          element.setAttribute('href', href);
+          element.setAttribute('aria-label', title);
+        }
+        path.setAttribute('d', item.path || glyphs[item.icon]);
+        if (item.path) {
+          for (const attr of ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']) path.removeAttribute(attr);
+        } else {
+          path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
+          path.setAttribute('stroke-width', item.icon === 'status' ? '4' : '2.3');
+          path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+        }
       });
+      onCleanup(() => { element.onclick = null; element.remove(); });
+      return element;
     }
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = node.ownerDocument.createElementNS(ns, 'svg'), path = node.ownerDocument.createElementNS(ns, 'path');
-    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
-    path.setAttribute('d', item.path || glyphs[item.icon]);
-    if (!item.path) {
-      path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
-      path.setAttribute('stroke-width', item.icon === 'status' ? '4' : '2.3');
-      path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
-    }
-    svg.append(path); badge.append(svg);
-    return badge;
-  }));
-  if (items.length > visible.length) {
-    const more = node.ownerDocument.createElement('span');
-    more.textContent = '+' + (items.length - visible.length);
-    more.title = node.title;
-    node.append(more);
+
+    // Contributions have no IDs. Retain the slot and SVG across label, path and
+    // destination changes; only a change of link semantics replaces the element.
+    const reconcile = keyedRows(mount);
+    onCleanup(() => { more.remove(); mounted.delete(node); });
+    return {
+      dispose,
+      update(items: Indicator[], error: string | undefined, opener?: (href: string) => void) {
+        open = opener;
+        const stamp = JSON.stringify([items, error, !!open]);
+        if (node.dataset.contribution === stamp) return;
+        node.dataset.contribution = stamp;
+        node.hidden = false;
+        node.title = [...items.map(item => item.label), error].filter(Boolean).join(' · ');
+        node.setAttribute('aria-label', node.title);
+        const next = new Map<string, Badge>();
+        items.slice(0, 3).forEach((item, index) => {
+          const href = open && webLink(item.href);
+          next.set((href ? 'a' : 'span') + index, { item, href, title: [item.label, error].filter(Boolean).join(' · ') });
+        });
+        // The shell reads childElementCount for reserved width immediately,
+        // even when this call is itself inside a Solid render or batch.
+        const focused = Array.from(node.children).findIndex(child => child === doc.activeElement);
+        batch(() => {
+          orderRows(node, reconcile(next).values());
+          if (items.length === next.size) more.remove();
+          else {
+            more.title = node.title;
+            more.textContent = '+' + (items.length - next.size);
+            if (!more.parentNode) node.append(more);
+          }
+        });
+        if (focused >= 0 && !node.contains(doc.activeElement)) {
+          (node.children[focused] as HTMLElement | undefined)?.focus({ preventScroll: true });
+        }
+      },
+    };
+  }, null);
+}
+
+const mounted = new WeakMap<HTMLElement, ReturnType<typeof mountIndicators>>();
+
+export function disposeExtensionIndicators(node: HTMLElement) {
+  mounted.get(node)?.dispose();
+  delete node.dataset.contribution;
+}
+
+export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: Indicator[]; error?: string }, open?: (href: string) => void): void {
+  const items: Indicator[] = row?.indicators.length ? row.indicators : row?.error ? [{ icon: 'status', tone: 'muted', label: 'Status unavailable' }] : [];
+  if (!items.length) {
+    if (node.dataset.contribution === '[]') return;
+    disposeExtensionIndicators(node);
+    node.dataset.contribution = '[]';
+    node.hidden = true;
+    node.title = '';
+    node.setAttribute('aria-label', '');
+    return;
   }
-  if (focused >= 0) (node.children[focused] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  let view = mounted.get(node);
+  if (!view) {
+    view = mountIndicators(node);
+    mounted.set(node, view);
+  }
+  view.update(items, row?.error, open);
 }

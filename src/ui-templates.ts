@@ -1,3 +1,5 @@
+import { createRenderEffect, createRoot, createSignal } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import defaultLayout from './ui-templates/layout.html?raw';
 import defaultLayoutCss from './ui-templates/layout.css?raw';
 import defaultProjectBar from './ui-templates/project-bar.html?raw';
@@ -151,22 +153,28 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
   host.replaceChildren(layout.fragment);
   if (storageError) document.body.append(storageError);
   const style = document.createElement('style'); style.dataset.nimrodUiTemplates = ''; style.textContent = `${layout.css}\n${bar.css}`; document.head.append(style);
-  const values = { ...initialValues };
-  const update = (patch: Partial<ProjectBarValues>) => {
-    Object.assign(values, patch);
-    for (const { element, key, kind } of bar.bindings) {
-      const value = values[key];
-      if (kind === 'visible') { if (element.hidden === !!value) element.hidden = !value; }
-      else if (kind === 'title') { if (element.title !== value) element.title = String(value); }
-      else if (element.textContent !== value) element.textContent = String(value);
-    }
-  };
-  update({});
+  // One subscription per public binding for both bundled and local templates.
+  // Reload replaces these child effects, not the model or preserved actions.
+  const bindings = createRoot(dispose => {
+    const [values, update] = createStore<ProjectBarValues>({ ...initialValues });
+    const [targets, bind] = createSignal(bar.bindings);
+    createRenderEffect(() => {
+      for (const { element, key, kind } of targets()) {
+        createRenderEffect(() => {
+          const value = values[key];
+          if (kind === 'visible') element.hidden = !value;
+          else if (kind === 'title') element.title = String(value);
+          else element.textContent = String(value);
+        });
+      }
+    });
+    return { update, bind, dispose };
+  });
   let composing = false, disposed = false;
   const compositionStart = () => { composing = true; }, compositionEnd = () => { composing = false; };
   document.addEventListener('compositionstart', compositionStart, true);
   document.addEventListener('compositionend', compositionEnd, true);
-  return { actions: bar.actions, update, sidebarSide: () => layout.group.dataset.nimrodSidebarSide === 'right' ? 'right' as const : 'left' as const,
+  return { actions: bar.actions, update(patch: Partial<ProjectBarValues>) { if (!disposed) bindings.update(patch); }, sidebarSide: () => layout.group.dataset.nimrodSidebarSide === 'right' ? 'right' as const : 'left' as const,
     reload(next: UiTemplateFiles): void {
       if (disposed) return;
       if (composing) throw new Error('Finish composing text, then reload UI templates again.');
@@ -201,7 +209,6 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
         else current.remove();
       }
       projectBar.replaceChildren(nextBar.fragment);
-      bar.bindings = nextBar.bindings;
       // Attach new wrappers before relocating owned nodes. Keep the actual resize
       // container: the existing observer, width and handlers refer to that node.
       host.append(nextLayout.fragment);
@@ -219,7 +226,7 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
       // Only new outer wrappers remain; owned content was moved, never rebuilt.
       for (const child of [...host.childNodes]) if (!child.contains(layout.group) && !child.contains(projectBar) && child !== layout.group && child !== projectBar) child.remove();
       style.textContent = css;
-      update({});
+      bindings.bind(nextBar.bindings);
       if (focused && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
       else if (focused && !focused.isConnected) {
         const fallback = host.querySelector<HTMLElement>('.session-view:not([hidden]) [data-pi-id="prompt"]') ?? Object.values(bar.actions).find(button => button.isConnected && !button.hidden && !button.disabled);
@@ -228,5 +235,5 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
       if (input?.isConnected && selection?.start !== null && selection?.start !== undefined) input.setSelectionRange(selection.start, selection.end, selection.direction ?? undefined);
       for (const { node, top, left } of scroll) { node.scrollTop = top; node.scrollLeft = left; }
     },
-    dispose() { disposed = true; style.remove(); document.removeEventListener('compositionstart', compositionStart, true); document.removeEventListener('compositionend', compositionEnd, true); } };
+    dispose() { disposed = true; bindings.dispose(); style.remove(); document.removeEventListener('compositionstart', compositionStart, true); document.removeEventListener('compositionend', compositionEnd, true); } };
 }

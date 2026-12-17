@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import type { ExtensionCollection } from '../src/extension-collection';
+import type { ExtensionHost } from '../src/extension-activation';
+import { disposeExtensionIndicators, paintExtensionIndicators } from '../src/extension-indicators';
+import { disposeExtensionSettings, renderExtensionSettings, type SettingsEntry } from '../src/extension-settings';
+import { installExtensionSidebar } from '../src/extension-sidebar';
+import type { LinkedSession } from '../src/extension-tree';
+
+test('collection updates retain group controls, disclosure, focus and linked rows without discovery on loading', async t => {
+  const dom = new JSDOM('<nav><button role="tab">All</button></nav><main></main>');
+  const doc = dom.window.document, native = doc.querySelector('button')!, sessions = doc.querySelector('main')!;
+  const item = { id: 'a', title: 'First', group: 'Open', detail: '', sessionName: 'First' };
+  const other = { ...item, id: 'b', group: 'Pending', title: 'Other' };
+  const link: LinkedSession = {
+    id: 'linked', item: 'a', lastUsed: 100,
+    entry: { key: 'linked', title: 'First', status: 'ready', open: true, harnessLabel: 'Pi' },
+  };
+  let reads = 0, runs = 0, current: string | undefined = link.id;
+  let isCurrent!: () => boolean;
+  let resolve!: () => void;
+  const pending = new Promise<void>(done => { resolve = done; });
+  const sidebar = installExtensionSidebar(doc.querySelector('nav')!, sessions, {
+    nativeTab: () => native, links: () => { reads++; return [link]; }, currentSession: () => current,
+    open: (_extension, _item, _link, valid) => { isCurrent = valid; return pending; },
+    link() {}, navigation() {}, error: assert.fail,
+  });
+  t.after(() => { sidebar.dispose(); dom.window.close(); });
+  const data: ExtensionCollection = {
+    id: 'tasks', label: 'Tasks', loading: false, items: [item, other],
+    refreshAction: { label: 'Sync', enabled: true, run: async () => { runs++; } },
+  };
+  sidebar.sync([data]);
+  const tab = doc.getElementById('sidebar-extension-tasks')!;
+  tab.click();
+  const parent = doc.querySelector<HTMLButtonElement>('.extension-parent')!;
+  const child = doc.querySelector<HTMLButtonElement>('.session-row')!;
+  const refresh = doc.querySelector<HTMLButtonElement>('.extension-collection-refresh')!;
+  const open = doc.querySelectorAll<HTMLButtonElement>('.extension-filters button')[1];
+  const jump = doc.querySelector('select')!, option = jump.options[1];
+  assert.equal(child.getAttribute('aria-current'), 'true');
+  child.focus();
+  sidebar.sync([{ ...data, loading: true }]);
+  assert.equal(refresh.textContent, 'Refreshing…');
+  refresh.click();
+  assert.equal(runs, 0);
+  assert.equal(reads, 1);
+  assert.equal(doc.activeElement, child);
+  current = undefined; sidebar.mark();
+  assert.equal(child.hasAttribute('aria-current'), false);
+  parent.click();
+  sidebar.sync([{ ...data, items: [other, { ...item, title: 'Changed' }] }]);
+  assert.equal(doc.querySelector('.extension-parent'), parent);
+  assert.match(parent.textContent!, /Changed/);
+  assert.equal(parent.getAttribute('aria-expanded'), 'false');
+  assert.equal(jump.options[2], option);
+  assert.equal(doc.querySelectorAll('.extension-filters button')[2], open);
+  refresh.click();
+  assert.equal(runs, 1);
+  open.click();
+  assert.equal(jump.value, 'Open');
+  assert.equal(open.getAttribute('aria-selected'), 'true');
+  assert.equal(doc.querySelector('.session-row'), child);
+  parent.click();
+  child.click();
+  assert.equal(child.getAttribute('aria-busy'), 'true');
+  assert.equal(isCurrent(), true);
+  open.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  assert.equal(jump.value, '');
+  assert.equal(isCurrent(), false);
+  assert.equal(child.hasAttribute('aria-busy'), false);
+  resolve();
+  await pending;
+  child.focus();
+  link.item = other.id;
+  sidebar.linksChanged();
+  await Promise.resolve();
+  assert.equal(doc.querySelector('.session-row'), child);
+  assert.equal(doc.activeElement, child);
+  assert.match(child.closest('.extension-item')!.textContent!, /Other/);
+  sidebar.sync([]);
+  assert.equal(doc.activeElement, native);
+  assert.equal(sessions.hidden, false);
+  sidebar.dispose();
+  assert.equal(doc.querySelector('.extension-collection'), null);
+});
+
+test('indicator slots retain focus and SVG artwork, and route clicks to the current destination', t => {
+  const dom = new JSDOM('<main></main>');
+  t.after(() => dom.window.close());
+  const doc = dom.window.document, node = doc.querySelector('main')!;
+  const opened: string[] = [];
+  const item = { icon: 'check', tone: 'green', label: 'Done', href: 'https://example.org/old' } as const;
+  paintExtensionIndicators(node, { indicators: [item] }, assert.fail);
+  const link = node.querySelector('a')!, path = link.querySelector('path')!;
+  link.focus();
+  paintExtensionIndicators(node, { indicators: [{ ...item, href: 'https://example.org/new', path: 'M1 2L3 4' }] }, href => opened.push(href));
+  assert.equal(doc.activeElement, link);
+  assert.equal(link.querySelector('path'), path);
+  assert.equal(path.hasAttribute('stroke'), false);
+  link.click();
+  assert.deepEqual(opened, ['https://example.org/new']);
+  disposeExtensionIndicators(node);
+  assert.equal(node.childElementCount, 0);
+});
+
+test('approval updates preserve a composing settings field and target the latest entry', async t => {
+  const dom = new JSDOM('<main></main>');
+  t.after(() => dom.window.close());
+  const doc = dom.window.document, container = doc.querySelector('main')!;
+  const host: ExtensionHost = {
+    project: () => '/project', sessions: () => [], session: () => undefined,
+    readSettings: () => ({ prefix: 'Original' }), saveSettings: async () => {},
+    input: async () => undefined, confirm: async () => false, metadata() {}, cancel() {}, paint() {}, changed() {}, feedback() {},
+  };
+  const entry: SettingsEntry = { found: {
+    slot: 'fixture', fingerprint: 'first', trusted: false,
+    manifest: { version: 1, name: 'Fixture', id: 'fixture', settings: [{ id: 'prefix', label: 'Prefix', description: 'Label prefix' }] },
+  } };
+  const saves: SettingsEntry[] = [];
+  const render = (value: SettingsEntry) => renderExtensionSettings(container, host, [value], false, false, () => assert.fail(),
+    async target => { saves.push(target); });
+  render(entry);
+  const input = container.querySelector('input')!;
+  input.focus();
+  input.value = 'Draft';
+  input.setSelectionRange(1, 3);
+  const next: SettingsEntry = { ...entry, busy: 'Approving' };
+  render(next);
+  assert.equal(doc.activeElement, input);
+  assert.equal(input.value, 'Draft');
+  assert.equal(input.selectionStart, 1);
+  assert.equal(container.querySelector('button')!.disabled, true);
+  input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+  assert.equal(doc.activeElement, input);
+  input.dispatchEvent(new dom.window.Event('change'));
+  await Promise.resolve();
+  assert.equal(saves[0], next);
+  disposeExtensionSettings(container);
+  assert.equal(container.childElementCount, 0);
+});

@@ -112,7 +112,7 @@ export function updateSessionRowContent(content: SessionRowContent, entry: Sessi
   row.setAttribute('aria-label', `${name} — ${status.label}${showMembership && entry.open ? ' — Open' : ''}`);
 }
 
-export function sessionListLabel(entry: SessionListEntry): string {
+export function sessionListLabel(entry: Pick<SessionListEntry, 'title' | 'harnessLabel'>): string {
   return entry.harnessLabel === 'Pi' ? entry.title : `${entry.title} · ${entry.harnessLabel}`;
 }
 /** Text refresh only: callers must not sort, persist, navigate or request history. */

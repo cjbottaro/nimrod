@@ -23,7 +23,9 @@ import { installApplicationNotices } from './application-notices';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { notificationPreview, sessionNotifications, type NotificationDispatch, type NotificationClick } from './notifications';
-import { SessionNavigation, SESSION_VIEWS, type SessionView, type SelectionIntent, type NavigationSnapshot } from './session-navigation';
+import { mountWorkspaceShell } from './workspace-shell';
+import { mountOpenSession } from './open-session';
+import { SessionNavigation, type SessionView, type SelectionIntent, type NavigationSnapshot } from './session-navigation';
 import { SessionConnection } from './session-connection';
 import { SessionPresenter } from './session-presenter';
 import { sessionName } from './session-naming';
@@ -33,10 +35,11 @@ import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, Sessio
 import type { Discovery } from './extension-activation';
 import type { SidebarItem } from './extension-api';
 import type { LinkedSession } from './extension-tree';
+import { disposeExtensionSettings } from './extension-settings';
 import { installExtensionSidebar } from './extension-sidebar';
 import { extensionSettingsKey, extensionState } from './extension-state';
 import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from './project-extensions';
-import { sessionStatus, sessionListLabel, createSessionRowContent, updateSessionRowContent, updateSessionRowTime, installSessionTimeRefresh } from './session-sidebar';
+import { sessionStatus, sessionListLabel, installSessionTimeRefresh } from './session-sidebar';
 import { installDeletionReview } from './deletion-review';
 import { listen } from '@tauri-apps/api/event';
 import { CardPluginCatalog, type PersonalBundles } from './pi/card-plugins/catalog';
@@ -125,7 +128,17 @@ const pluginLoading = installCardPluginLoading(cardPlugins, {
 function reloadCardPlugins(force = false) { return pluginLoading.reload(force); }
 // Compiler/module loading must not gate project/session boot or input restoration.
 void reloadCardPlugins();
-const welcome = required('welcome'), conversation = required('conversation');
+const shell = mountWorkspaceShell({
+  create: () => { void newSession(); },
+  temporary: () => { void newSession('temporary'); },
+  browse: () => { void pickWorkspace(); },
+  open: path => { void openWorkspace(path); },
+  resume: () => { if (ready && !settings.isOpen) void palette.sessions(); },
+  last: () => { void resumeLast().catch(failure => { error.textContent = String(failure); }); },
+  recover: () => { void recoverDraft(); },
+  filter: selectSidebarView,
+}, projectActions);
+const conversation = required('conversation');
 const error = projectErrors, cwd = required<HTMLInputElement>('cwd');
 const dialogs = new Dialogs();
 const customizationDialog = installCustomizeNimrodDialog(window);
@@ -236,7 +249,6 @@ const presentation = new SessionPresenter<Tab>({
   switched: () => { extensionSidebar.mark(); syncPopouts(); }, controlsChanged: reloadControl,
 });
 let recency = new SessionRecency(undefined);
-const sidebarViews = SESSION_VIEWS;
 let sidebarView: SessionView = 'all';
 function openIndicatorLink(href: string) {
   void invoke('open_card_link', { href }).catch(error => notices.report({
@@ -284,8 +296,8 @@ interface Tab {
   inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
   notices: ReturnType<typeof installApplicationNotices>;
   cancelPreference?: () => void;
-  closeButton: HTMLButtonElement; pinButton: HTMLButtonElement; mcpButton: HTMLButtonElement;
-  row: HTMLButtonElement; rowLabel: HTMLElement; rowIndicator: HTMLElement; rowTime: HTMLTimeElement; rowHarness: HTMLElement; rowNode: HTMLElement;
+  sidebar: ReturnType<typeof mountOpenSession>;
+  row: HTMLButtonElement; rowNode: HTMLElement;
 }
 function stored(key: string): unknown {
   return localState.has(key) ? localState.get(key) : preferences.readState(key);
@@ -454,9 +466,10 @@ window.addEventListener('unload', () => {
   notices.dispose();
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
-  pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose();
-  projectExtensions.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
-  for (const tab of tabs) { tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
+  pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose(); dialogs.dispose();
+  projectExtensions.dispose(); extensionSidebar.dispose(); disposeExtensionSettings(required('project-extension-settings')); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
+  for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
+  shell.dispose();
   keybindingDispatch.dispose(); unlistenProjectSettings();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
 }, { once: true });
@@ -471,23 +484,16 @@ function supportsRename(tab: Tab): boolean {
   return tab.project.availability.available() && tab.integration.naming.supported();
 }
 function controls(): void {
-  welcome.hidden = !ready || !!workspace;
-  required('workspace-empty').hidden = !workspace || !!active || sidebarView !== 'all';
-  for (const id of ['workspace-new', 'workspace-resume', 'start-pi', 'start-temporary', 'resume-last', 'recover-draft', 'browse', 'cwd', 'enter-workspace', 'sidebar-new']) {
-    (required(id) as HTMLButtonElement | HTMLInputElement).disabled = !ready;
-  }
-  const primaryProject = harnesses.get(harnesses.primaryId);
-  for (const id of ['workspace-new', 'start-pi', 'sidebar-new']) required(id).hidden = !creationChoices(harnesses.projects, 'saved').length;
-  required('start-temporary').hidden = !creationChoices(harnesses.projects, 'temporary').length;
-  required<HTMLButtonElement>('start-temporary').disabled = !ready;
-  const defaultLabel = harnesses.projects.find(project => project.id === preferences.defaultHarness())?.label ?? preferences.defaultHarness();
-  for (const id of ['workspace-new', 'start-pi', 'sidebar-new']) required(id).title = `New session · ${defaultLabel}`;
-  cwd.readOnly = !!workspace;
-  required('resume-last').hidden = !primaryProject.availability.available() || !lastSession();
-  required('recover-draft').hidden = !canRecoverDraft();
-  required('session-sidebar').hidden = !workspace || !sidebarVisible;
+  const primary = harnesses.get(harnesses.primaryId);
+  const preferred = preferences.defaultHarness();
+  shell.setState({
+    ready, project: !!workspace, empty: !!workspace && !active && sidebarView === 'all',
+    sidebar: !!workspace && sidebarVisible, saved: !!creationChoices(harnesses.projects, 'saved').length,
+    temporary: !!creationChoices(harnesses.projects, 'temporary').length,
+    newTitle: 'New session · ' + (harnesses.projects.find(project => project.id === preferred)?.label ?? preferred),
+    resume: primary.availability.available() && !!lastSession(), recover: canRecoverDraft(),
+  });
   sidebarResize.refresh();
-  projectActions.sidebar.setAttribute('aria-expanded', String(!!workspace && sidebarVisible));
   renderSidebar(); reloadControl();
 }
 function needsAttention(tab: Tab): boolean { return !!tab.inputCount || tab.unread || tab.failed; }
@@ -566,31 +572,10 @@ function reconcileSidebar(moved?: HTMLElement): void {
     tab.rowNode.hidden = !membership.has(tab);
     tab.rowNode.classList.toggle('pin-boundary', tab === firstUnpinned && !!visible[0]?.pinned);
   }
-  // Move only out-of-order nodes: routine snapshots never rebuild sidebar rows
-  // or touch the mounted transcript. Hidden rows follow the visible inbox.
-  const ordered = [...visible, ...tabs.filter(tab => !membership.has(tab))];
-  let anchor = list.firstElementChild;
-  for (const tab of ordered) {
-    if (tab.rowNode === anchor) anchor = anchor.nextElementSibling;
-    else list.insertBefore(tab.rowNode, anchor);
-  }
-  const counts = navigation.counts();
-  for (const view of sidebarViews) {
-    const control = required<HTMLButtonElement>(`sidebar-${view}`);
-    const selected = !extensionSidebar.active && sidebarView === view;
-    control.setAttribute('aria-selected', String(selected)); control.tabIndex = selected ? 0 : -1;
-    const count = required(`sidebar-${view}-count`), text = String(counts[view]);
-    if (count.textContent !== text) count.textContent = text;
-  }
-  required('sidebar-session-panel').setAttribute('aria-labelledby', `sidebar-${sidebarView}`);
-  const working = sidebarView === 'unread' && !visible.length ? counts.working : 0;
-  const emptyText = required('sidebar-empty-text'), dots = required('sidebar-empty-dots');
-  const label = working ? `${working} ${working === 1 ? 'session' : 'sessions'} working` : sidebarView === 'unread' ? 'No unread sessions.' : sidebarView === 'working' ? 'No sessions working.' : 'No open sessions.';
-  // Keep the animated node and unchanged status text intact during streaming.
-  if (emptyText.textContent !== label) emptyText.textContent = label;
-  if (dots.textContent !== (working ? '…' : '')) dots.textContent = working ? '…' : '';
-  dots.hidden = !working;
-  required('sidebar-empty').hidden = !!visible.length;
+  // Solid reconciles stable row elements, not cloned harness snapshots. The
+  // synchronous update stays inside the same focus/scroll anchor transaction.
+  shell.setRows([...visible, ...tabs.filter(tab => !membership.has(tab))].map(tab => tab.rowNode));
+  shell.setSummary({ view: sidebarView, counts: navigation.counts(), empty: !visible.length, collection: extensionSidebar.active });
   restoreScroll();
   if (!filteredFocus && focused instanceof HTMLElement && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
   if (filteredFocus && !document.querySelector('dialog[open]')) required(`sidebar-${sidebarView}`).focus({ preventScroll: true });
@@ -618,19 +603,18 @@ function deletable(tab: Tab | undefined): boolean {
 }
 function reloadControl(): void {
   const active = presentation.current;
-  const button = projectActions.reload;
-  button.hidden = !!active && !active.project.availability.available();
-  button.disabled = !ready || !active || !reloadable(active) || active.deleting || locked(active) || blocked(active) || active.starting || active.closing || active.reloading;
-  const remove = projectActions.delete;
-  remove.hidden = !!active && !active.project.availability.available();
-  remove.disabled = !deletable(active);
   const operation = tabDeletion(active);
-  remove.setAttribute('aria-label', operation?.label.replace('…', '') || 'Delete session');
   const unavailable = !active ? 'no open session' : deletions.pending ? 'deletion pending'
     : !operation?.available() ? operation?.unavailableReason || 'requires saved history and harness deletion support'
     : active.starting || active.closing || active.reloading ? 'session lifecycle operation pending' : undefined;
-  remove.title = `${operation?.label || 'Delete session…'}${unavailable ? ` — ${unavailable}` : ''}`;
-  button.title = active?.integration.reload.reason() ?? 'Reload session — no open session';
+  shell.setCommands({
+    hidden: !!active && !active.project.availability.available(),
+    reloadDisabled: !ready || !active || !reloadable(active) || active.deleting || locked(active) || blocked(active) || active.starting || active.closing || active.reloading,
+    deleteDisabled: !deletable(active),
+    deleteLabel: operation?.label.replace('…', '') || 'Delete session',
+    deleteTitle: `${operation?.label || 'Delete session…'}${unavailable ? ` — ${unavailable}` : ''}`,
+    reloadTitle: active?.integration.reload.reason() ?? 'Reload session — no open session',
+  });
   customizationDialog.refresh();
 }
 function paintTabExtensionIndicators(tab: Tab): void {
@@ -663,11 +647,7 @@ function prepareTabBookkeeping(): void {
   }), active: active?.lifecycle.key });
 }
 function recentWorkspaces(): string[] { const raw = stored(recentKey); return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string') : []; }
-function renderRecents(): void {
-  required('recent-workspaces').replaceChildren(...recentWorkspaces().map(path => {
-    const node = button(path, () => { void openWorkspace(path); }); node.className = 'secondary'; node.title = path; return node;
-  }));
-}
+function renderRecents(): void { shell.setRecent(recentWorkspaces()); }
 async function openWorkspace(path: string): Promise<boolean> {
   if (!ready || settings.isOpen) return false;
   if (opening) return opening;
@@ -914,9 +894,7 @@ async function takeProjectPickerRequest(): Promise<void> {
   if (await invoke<boolean>('take_project_picker_request')) await palette.projects();
 }
 const unlistenProjectPicker = await listen('nimrod-open-project', () => { void takeProjectPickerRequest(); }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
-function button(text: string, click: () => void): HTMLButtonElement {
-  const node = document.createElement('button'); node.type = 'button'; node.textContent = text; node.addEventListener('click', click); return node;
-}
+
 function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost {
   const project = workspace ?? '';
   const current = () => !unloading && workspace === project && tabs.includes(tab);
@@ -994,56 +972,30 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   // Retain stable semantic hooks for CSS and root-scoped lookup, with unique DOM/ARIA IDs.
   for (const node of root.querySelectorAll<HTMLElement>('[id]')) { node.dataset.piId = node.id; node.id = `${id}-${node.id}`; }
   const notice = document.createElement('div'); notice.className = 'tab-notice'; notice.hidden = true; root.append(notice);
-  const mcpButton = button('', () => {
-    if (presentation.current === tab) void runSessionAction(tab, 'mcp');
-  });
-  mcpButton.className = 'ghost-button mcp-inspector-action'; mcpButton.hidden = true;
-  mcpButton.title = mcpAction.label;
-  const statusControls = root.querySelector('[data-pi-id="status-controls"]')!;
-  statusControls.before(mcpButton);
   conversation.append(root);
   const sessionNotices = installApplicationNotices(window, notices.store, { owner: id, container: root });
-  const rowNode = document.createElement('div'); rowNode.className = 'open-session';
-  const row = button('', () => activate(tab, 'row')); row.className = 'session-row'; row.id = `session-${id}`; row.setAttribute('aria-controls', root.id);
-  root.setAttribute('aria-labelledby', row.id);
-  const { rowLabel, rowIndicator, rowTime, rowHarness } = createSessionRowContent(row, `session-time-${id}`);
-  const extensionIndicator = document.createElement('span');
-  extensionIndicator.id = `session-extension-${id}`;
-  extensionIndicator.className = 'session-extension-indicators'; extensionIndicator.hidden = true;
-  extensionIndicator.setAttribute('role', 'group');
-  row.setAttribute('aria-describedby', `${row.getAttribute('aria-describedby')} ${extensionIndicator.id}`);
-  const pinButton = button('', () => { void runSessionRowAction(tab, 'pin'); }); pinButton.className = 'session-pin';
-  pinButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-4 1-3 5v4l-8-8h4l5-3zM9 15l-6 6"/></svg>';
-  const closeButton = button('×', () => { void runSessionRowAction(tab, 'close'); }); closeButton.className = 'session-close';
-  rowNode.append(row, extensionIndicator, pinButton, closeButton); required('open-sessions').append(rowNode);
-  rowNode.addEventListener('mousedown', event => {
-    // Opening a context menu must not blur the composer or select its row.
-    if (event.button === 2 || event.button === 0 && event.ctrlKey && isMac(window)) event.preventDefault();
+  const sidebar = mountOpenSession(id, root, mcpAction.label, {
+    mac: isMac(window),
+    select: () => activate(tab, 'row'),
+    pin: () => { void runSessionRowAction(tab, 'pin'); },
+    close: () => { void runSessionRowAction(tab, 'close'); },
+    menu: position => { void showSessionContextMenu(tab, position); },
+    inspect: () => { if (presentation.current === tab) void runSessionAction(tab, 'mcp'); },
   });
-  rowNode.addEventListener('contextmenu', event => {
-    event.preventDefault(); event.stopPropagation();
-    if (event.clientX || event.clientY) void showSessionContextMenu(tab, { x: event.clientX, y: event.clientY });
-    else { const rect = row.getBoundingClientRect(); void showSessionContextMenu(tab, { x: rect.left, y: rect.bottom }); }
-  });
-  rowNode.addEventListener('keydown', event => {
-    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-    event.preventDefault(); event.stopPropagation();
-    if (event.repeat) return;
-    const rect = row.getBoundingClientRect(); void showSessionContextMenu(tab, { x: rect.left, y: rect.bottom });
-  });
+  const { row, rowNode, extensionIndicator } = sidebar;
   const owner: SessionLifecycleOwner = { starting: false, ended: false };
   let integration!: HarnessSession;
   const tab: Tab = { id, title, pinned, project, get integration() { return integration; }, get lifecycle() { return integration.lifecycle; },
     get token() { return owner.token; }, set token(value) { owner.token = value; },
     get starting() { return owner.starting; }, set starting(value) { owner.starting = value; },
     get ended() { return owner.ended; }, set ended(value) { owner.ended = value; },
-    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, closeButton, pinButton, mcpButton, row, rowLabel, rowIndicator, rowTime, rowHarness, rowNode, extensionIndicator,
+    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, sidebar, row, rowNode, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
     view: { userTextLifetime: {}, validateUserText: () => 'Session view is not ready', submitUserText() { throw new Error('Session view is not ready'); },
       stageSlashCommand: () => 'Session view is not ready', setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
-  catch (error) { sessionNotices.dispose(); root.remove(); rowNode.remove(); throw error; }
+  catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
   tab.failed = blocked(tab);
   root.addEventListener('focusin', event => { if (event.target instanceof HTMLElement) tab.focus = event.target; });
   tab.drafts.select(integration.lifecycle.draftScope ?? (integration.drafts.durability === 'memory' ? `temporary:${workspace}:${id}` : `unassigned:${id}`), copyDraft);
@@ -1174,7 +1126,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   selectedConnection.request();
 }
 function refreshTime(tab: Tab): void {
-  updateSessionRowTime(tab.rowTime, tab.lastUsed);
+  tab.sidebar.time(tab.lastUsed);
 }
 function status(tab: Tab) {
   const state = tab.integration.conversation.state, projection = tab.integration.presentation.snapshot();
@@ -1195,25 +1147,17 @@ function updateTab(tab: Tab): void {
   measureWork(settingsSurface.performanceProbe, 'sidebar-row-update', () => updateTabPresentation(tab), presentation.current === tab);
 }
 function updateTabPresentation(tab: Tab): void {
-  const entry = sessionRow(tab), name = sessionListLabel(entry);
-  tab.root.setAttribute('aria-busy', String(tab.integration.conversation.state?.busy === true));
-  updateSessionRowContent(tab, entry, false);
-  extensionSidebar.update(tab.id, entry);
-  tab.row.disabled = !ready;
+  const entry = sessionRow(tab);
   const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
-  const mcpCount = mcp?.count;
-  const mcpLabel = mcpCount ? `${mcpCount} MCP ${mcpCount === 1 ? 'server' : 'servers'}` : '';
-  if (tab.mcpButton.textContent !== mcpLabel) tab.mcpButton.textContent = mcpLabel;
-  tab.mcpButton.hidden = !mcpLabel;
-  tab.mcpButton.disabled = locked(tab);
-  if (presentation.current === tab && !tab.mcpButton.disabled) mcp?.prime();
-  tab.closeButton.setAttribute('aria-label', `Close ${name}`); tab.closeButton.disabled = !ready || tab.deleting || locked(tab) || tab.closing || tab.starting || tab.reloading;
-  tab.pinButton.setAttribute('aria-label', `${tab.pinned ? 'Unpin' : 'Pin'} ${name}`);
-  tab.pinButton.setAttribute('aria-pressed', String(tab.pinned));
-  tab.pinButton.title = tab.pinned ? 'Unpin session' : 'Pin session';
-  tab.pinButton.disabled = !canPin(tab);
-  tab.rowNode.classList.toggle('pinned', tab.pinned);
-  if (tab.pinned) tab.row.setAttribute('aria-label', `${tab.row.getAttribute('aria-label')} — Pinned`);
+  const count = mcp?.count, preventMcp = locked(tab);
+  tab.sidebar.patch({
+    title: entry.title, harnessLabel: entry.harnessLabel, status: entry.status, timestamp: entry.timestamp,
+    busy: tab.integration.conversation.state?.busy === true, disabled: !ready,
+    preventPin: !canPin(tab), preventClose: !canClose(tab), pinned: tab.pinned, preventMcp,
+    mcpLabel: count ? `${count} MCP ${count === 1 ? 'server' : 'servers'}` : '',
+  });
+  extensionSidebar.update(tab.id, entry);
+  if (presentation.current === tab && !preventMcp) mcp?.prime();
   presentation.refresh(tab);
   renderSidebar();
 }
@@ -1578,7 +1522,7 @@ function disposeTab(tab: Tab): void {
   dialogs.cancel(tab.id);
   tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
-  tab.root.remove(); tab.rowNode.remove();
+  tab.root.remove(); tab.sidebar.dispose();
 }
 function detachTab(tab: Tab): void {
   if (!tabs.includes(tab)) return;
@@ -1595,7 +1539,7 @@ function detachTab(tab: Tab): void {
   metadata.rememberClosed(tab);
   navigation.remove(tab); extensionSidebar.linksChanged(); tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
-  tab.root.remove(); tab.rowNode.remove();
+  tab.root.remove(); tab.sidebar.dispose();
   if (active === tab) {
     active = undefined;
     selectCleanupReplacement(before);
@@ -1654,13 +1598,11 @@ async function pickWorkspace(): Promise<void> {
   try { const path = await open({ directory: true, multiple: false, title: 'Open project directory' }); if (typeof path === 'string') await openWorkspace(path); }
   catch (e) { error.textContent = String(e); }
 }
-required('launch-form').addEventListener('submit', event => { event.preventDefault(); void newSession(); });
-for (const id of ['sidebar-new', 'workspace-new']) required(id).addEventListener('click', () => void newSession());
-required('workspace-resume').addEventListener('click', () => { if (ready && !settings.isOpen) void palette.sessions(); });
-required('start-temporary').addEventListener('click', () => void newSession('temporary'));
-required('browse').addEventListener('click', () => void pickWorkspace());
-required('enter-workspace').addEventListener('click', () => void openWorkspace(cwd.value.trim()));
-required('resume-last').addEventListener('click', () => { const last = lastSession(); if (last) void (async () => { if (workspace !== last.project && !await openWorkspace(last.project)) return; await openSavedReference(last.reference); })().catch(failure => { error.textContent = String(failure); }); });
+async function resumeLast(): Promise<void> {
+  const last = lastSession();
+  if (!last || workspace !== last.project && !await openWorkspace(last.project)) return;
+  await openSavedReference(last.reference);
+}
 async function recoverDraft(): Promise<void> {
   if (!canRecoverDraft()) return;
   const options = recoverableDrafts();
@@ -1668,11 +1610,9 @@ async function recoverDraft(): Promise<void> {
     const index = choice ? Number.parseInt(choice, 10) - 1 : -1; if (options[index] && recoverableDrafts().some(entry => entry.key === options[index].key)) return newSession('saved', options[index].key);
   });
 }
-required('recover-draft').addEventListener('click', () => void recoverDraft());
 projectActions.reload.addEventListener('click', () => { if (presentation.current) void reloadSession(presentation.current); });
 projectActions.delete.addEventListener('click', () => { if (presentation.current) void runSessionRowAction(presentation.current, 'delete'); });
 projectActions.sidebar.addEventListener('click', () => { sidebarVisible = !sidebarVisible; save('nimrod.sidebar.visible', sidebarVisible); controls(); });
-for (const view of sidebarViews) required(`sidebar-${view}`).addEventListener('click', () => selectSidebarView(view));
 required('sidebar-views').addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.repeat) return;
   const controls = [...required('sidebar-views').querySelectorAll<HTMLButtonElement>('[role=tab]')];

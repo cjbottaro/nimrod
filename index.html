@@ -5,34 +5,13 @@
   <p id="storage-error" role="alert" hidden></p>
   <div id="workspace-layout" class="sidebar-layout">
   <aside id="session-sidebar" class="layout-sidebar" aria-label="Open sessions" hidden>
-    <button id="sidebar-new" type="button">+ New session</button>
-    <div id="sidebar-views" role="tablist" aria-label="Session sidebar view">
-      <button id="sidebar-all" type="button" role="tab" aria-selected="true" aria-controls="sidebar-session-panel">All <span class="sidebar-view-count">(<span id="sidebar-all-count">0</span>)</span></button>
-      <button id="sidebar-unread" type="button" role="tab" aria-selected="false" aria-controls="sidebar-session-panel" tabindex="-1">Unread <span class="sidebar-view-count">(<span id="sidebar-unread-count">0</span>)</span></button>
-      <button id="sidebar-working" type="button" role="tab" aria-selected="false" aria-controls="sidebar-session-panel" tabindex="-1">Working <span class="sidebar-view-count">(<span id="sidebar-working-count">0</span>)</span></button>
-    </div>
-    <div id="sidebar-session-panel" role="tabpanel" aria-labelledby="sidebar-all">
-      <div id="open-sessions" aria-label="Open sessions"></div>
-      <p id="sidebar-empty" role="status" aria-atomic="true" hidden><span id="sidebar-empty-text">No unread sessions.</span><span id="sidebar-empty-dots" aria-hidden="true" hidden></span></p>
-    </div>
   </aside>
   <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Resize session sidebar" aria-orientation="vertical" aria-controls="session-sidebar" tabindex="0" hidden></div>
   <div id="workspace-content" class="layout-content">
   <p id="launch-error" role="alert"></p>
   <main id="welcome" hidden>
-    <div class="welcome-copy"><span class="wordmark">nimrod<span class="spark">✦</span></span><br><span class="eyebrow">A place for the work around the code.</span><h1>Give your agents<br>a room of their own.</h1><p>Pi first. Bespoke integrations, not a lowest-common-denominator chat box.</p></div>
-    <form id="launch-form" novalidate>
-      <label for="cwd">Project folder</label><div class="path-row"><input id="cwd" required autocomplete="off" spellcheck="false"><button id="browse" type="button">Choose…</button><button id="enter-workspace" type="button">Open</button></div>
-      <div class="launch-actions"><button id="start-pi" type="submit" disabled>New session</button><button id="resume-last" type="button" class="secondary" disabled hidden>Resume last session</button></div>
-      <div class="launch-actions"><button id="start-temporary" type="button" class="secondary" disabled>Temporary session</button><button id="recover-draft" type="button" class="secondary" disabled hidden>Recover unattached draft…</button></div>
-      <p class="fine-print">A project is a directory. Select open sessions in the sidebar; find earlier work with ⌘/Ctrl ⇧ P → Resume session. Background agents keep running.<br>Pi owns conversation history. New sessions are written after an assistant response. Resume is explicit.</p>
-      <div id="recent-workspaces" aria-label="Recent projects"></div>
-    </form>
   </main>
   <section id="workspace-empty" aria-labelledby="workspace-empty-title" hidden>
-    <h1 id="workspace-empty-title">No open sessions</h1>
-    <p>Start a new session or resume an earlier conversation in this project.</p>
-    <div class="launch-actions"><button id="workspace-new" type="button" disabled>New session</button><button id="workspace-resume" type="button" class="secondary" disabled>Resume session…</button></div>
   </section>
   <div id="conversation" hidden></div>
   </div>
