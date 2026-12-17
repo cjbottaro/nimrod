@@ -26,8 +26,15 @@ test('personal TS is loaded without manifests/settings and reload reuses cache t
   const demo = await demoFixture(page, {}, [], undefined, { settings: '{}', packages: {}, personal: () => compiler.load() }, { enforceCsp: true });
   try {
     await expect(page.locator('#card-plugin-status')).toContainText('1 personal'); await demo.turn(1);
-    const cards = page.locator(visible('messages')).locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
-    const first = cards.first(); await first.locator('summary').first().click();
+    async function openFixtureCard(turn: number) {
+      const invocation = `[data-detail-key="tool:demo-${turn}"]`;
+      const activity = page.locator(visible('messages')).locator('.transcript-activity').filter({ has: page.locator(invocation) });
+      if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+      const card = activity.locator(invocation);
+      if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
+      return card;
+    }
+    const first = await openFixtureCard(1);
     const note = first.getByRole('textbox', { name: 'Local card note' }); await note.fill('keep inspected state');
     await note.evaluate(node => node.setAttribute('data-fixture-identity', 'same'));
     const prompt = page.locator(visible('prompt')); await prompt.fill('untouched draft'); await prompt.focus();
@@ -44,7 +51,7 @@ test('personal TS is loaded without manifests/settings and reload reuses cache t
     await expect.poll(() => compiler.builds()).toBe(2); await expect(page.locator('#card-plugin-status')).toContainText('0 cached');
     await expect(first.getByRole('button', { name: 'Copy command', exact: true })).toBeVisible();
     expect(demo.calls.filter(call => call.command === 'start_pi' || call.command === 'stop_pi')).toHaveLength(stops);
-    await demo.turn(2); const next = cards.nth(1); await next.locator('summary').first().click();
+    await demo.turn(2); const next = await openFixtureCard(2);
     await expect(next.getByRole('button', { name: 'Copy updated command' })).toBeVisible(); await expect(note).toHaveValue('keep inspected state');
     expect(demo.calls.some(call => call.command === 'read_card_plugin' || call.command === 'read_card_plugin_module')).toBe(false); expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }

@@ -22,7 +22,9 @@ for (const width of [1440, 800, 480]) {
       const group = await settings.locator('#settings-typography > .settings-group').boundingBox();
       const pane = await appearance.boundingBox();
       expect(group!.width).toBeLessThanOrEqual(pane!.width);
-      await expect(settings.getByLabel('Size (px)', { exact: true }).first()).toHaveAttribute('type', 'number');
+      for (const font of ['Conversation', 'Monospace']) {
+        await expect(appearance.getByRole('spinbutton', { name: `${font} font size in pixels`, exact: true })).toBeVisible();
+      }
       for (const category of ['interaction', 'notifications', 'diagnostics', 'keybindings', 'runtime', 'appearance']) {
         await settings.locator(`#settings-category-${category}`).click();
         const panel = settings.locator(category === 'keybindings' ? '#keybindings-section' : `#settings-panel-${category}`);

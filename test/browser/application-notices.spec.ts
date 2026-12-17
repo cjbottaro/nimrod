@@ -207,7 +207,8 @@ test('window strip keeps its position and remains actionable through Settings an
     const globalPosition = await globalStrip.boundingBox();
     await settingsPage.locator('.keybinding-row[data-action="sidebar"]').getByRole('button', { name: /^Add/ }).click();
     await expect(settingsPage.locator('#keybinding-recorder > #application-notices')).toBeVisible();
-    expect(Math.abs((await globalStrip.boundingBox())!.y - globalPosition!.y)).toBeLessThanOrEqual(1);
+    // The native dialog's temporary entrance transform is not its resting geometry.
+    await expect.poll(async () => Math.abs((await globalStrip.boundingBox())!.y - globalPosition!.y)).toBeLessThanOrEqual(1);
     await settingsPage.getByRole('button', { name: 'Dismiss Read global settings', exact: true }).click();
     await expect(globalStrip).toBeHidden(); await expect(settingsPage.locator('#keybinding-recorder')).toBeVisible();
     await expect(settingsPage.locator('#keybinding-record')).toBeFocused();
@@ -254,21 +255,22 @@ test('notification timeout stays in global Settings with accessible dismissal an
 test('runtime validation uses the strip, not an inline error or native validation popup', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {
-    await page.locator('#open-settings').click(); await page.locator('#settings-category-runtime').click();
-    await page.locator('#pi-path').fill(''); await page.locator('#pi-path').press('Tab');
-    await expect(page.locator('#application-notices')).toContainText('Save runtime paths');
-    await expect(page.locator('#application-notices')).toContainText('non-empty');
-    await expect(page.locator('#runtime-status')).not.toContainText('Not saved');
-    await expect(page.locator('#settings-page')).toBeVisible();
-    await page.locator('#pi-path').fill('/fixture/pi');
-    await page.locator('#pi-path').press('Enter');
-    await expect(page.locator('#application-notices')).toBeHidden();
-    await expect(page.locator('#runtime-status')).toContainText('Saved.');
+    // Empty project overrides mean inheritance; only global paths require a value.
+    const settings = await fixture.settingsWindow(); await settings.locator('#settings-category-runtime').click();
+    await settings.locator('#pi-path').fill(''); await settings.locator('#pi-path').press('Tab');
+    await expect(settings.locator('#application-notices')).toContainText('Save runtime paths');
+    await expect(settings.locator('#application-notices')).toContainText('non-empty');
+    await expect(settings.locator('#runtime-status')).not.toContainText('Not saved');
+    await expect(settings.locator('#settings-page')).toBeVisible();
+    await settings.locator('#pi-path').fill('/fixture/pi');
+    await settings.locator('#pi-path').press('Enter');
+    await expect(settings.locator('#application-notices')).toBeHidden();
+    await expect(settings.locator('#runtime-status')).toContainText('Saved.');
     expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }
 });
 
-test('connection loss before acceptance has one dismissible uncertainty notice without draft recovery or focus changes', async ({ page }) => {
+test('connection loss before acceptance has one uncertain operation without duplicate notices, recovery or focus changes', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {
     await page.evaluate(() => {
@@ -283,14 +285,18 @@ test('connection loss before acceptance has one dismissible uncertainty notice w
     });
     const prompt = page.locator(visible('prompt')); await prompt.fill('Maybe received'); await prompt.press('Enter');
     const sessionNotice = page.locator(visible('session-notices'));
-    await expect(sessionNotice.locator('.application-notice')).toHaveCount(1);
-    await expect(sessionNotice).toContainText('Message delivery unknown');
+    const outcome = page.getByRole('article', { name: 'Message: Outcome unknown' });
+    await expect(outcome).toHaveCount(1);
+    await expect(outcome).toContainText('Maybe received');
+    await expect(outcome).toContainText('Outcome unknown');
+    await expect(sessionNotice.locator('.application-notice')).toHaveCount(0);
     await expect(page.locator('#application-notices')).toBeHidden();
     await expect(prompt).toBeFocused(); await expect(prompt).toHaveValue('');
     await expect(page.locator(visible('submission-notice'))).toBeHidden();
     await expect(page.locator('.session-view:not([hidden]) .tab-notice')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Write a new message', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Dismiss Message delivery unknown', exact: true }).click();
+    await outcome.locator('summary').click();
+    await expect(outcome).toContainText(/disconnected|acknowledge|connection/i);
     await expect(prompt).toHaveValue('');
     await expect(page.locator('#application-notices')).toBeHidden();
     await expect(sessionNotice).toBeHidden();

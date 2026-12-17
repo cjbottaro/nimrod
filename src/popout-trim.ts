@@ -33,6 +33,7 @@ export function createPopoutTrim(win: Window, { initial, full, preview, save, re
       const input = document.createElement('input');
       input.type = 'range';
       input.min = '0'; input.max = String(full.end); input.step = '1';
+      input.tabIndex = 0;
       input.setAttribute('aria-label', label);
       // Keep native keyboard/AT behavior, but own the pointer target outside the native thumb's shadow DOM.
       const thumb = document.createElement('span');
@@ -127,6 +128,15 @@ export function createPopoutTrim(win: Window, { initial, full, preview, save, re
         thumb.addEventListener(event, event => { if (owns(event)) endDrag(); }, events);
       }
       thumb.addEventListener('click', focus, events);
+      input.addEventListener('keydown', event => {
+        // WebKit can skip native sliders in sequential focus. Preserve Tab within
+        // the pair; leave Tab out of the pair and all other keys to the browser.
+        if (event.defaultPrevented || event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey
+          || event.shiftKey !== (edge === 'end')) return;
+        const other = handles[edge === 'start' ? 'end' : 'start'].input;
+        other.focus({ preventScroll: true });
+        if (document.activeElement === other) event.preventDefault();
+      }, events);
       input.addEventListener('input', () => move(edge, input.valueAsNumber), events);
       input.addEventListener('change', () => { void commit(); }, events);
     }

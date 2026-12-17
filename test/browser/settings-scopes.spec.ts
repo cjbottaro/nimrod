@@ -14,8 +14,10 @@ test('project provenance and global defaults reconcile across independent Settin
     await expect(page.locator('#settings-translucency')).toBeHidden();
     await expect(page.locator('#settings-zoom')).toBeHidden();
     await expect(page.locator('#settings-send-auto-follow')).toBeHidden();
-    await expect(page.locator('.settings-source')).toHaveCount(2);
-    await expect(page.locator('#theme-picker-source')).toHaveText('Inherited');
+    await expect(page.locator('.settings-source')).toHaveCount(3);
+    for (const id of ['theme-picker', 'autocomplete-accept', 'default-harness']) {
+      await expect(page.locator(`#${id}-source`)).toHaveText('Inherited');
+    }
     await page.locator('#theme-picker').click();
     await page.locator('#palette-list [data-key="dracula"]').click();
     await expect(page.locator('#command-palette')).not.toBeVisible();
@@ -27,6 +29,7 @@ test('project provenance and global defaults reconcile across independent Settin
     await expect(settingsPage.locator('#workspace-layout')).toBeHidden();
     await expect(settingsPage.locator('#settings-zoom')).toBeVisible();
     await expect(settingsPage.locator('#settings-send-auto-follow')).toBeVisible();
+    await expect(settingsPage.locator('.settings-source')).toHaveCount(0);
     await chooseSetting(settingsPage, 'zoom-level', '150');
     await expect(page.locator('#zoom-level')).toHaveAttribute('value', '150');
     await chooseSetting(settingsPage, 'send-auto-follow', 'never');
@@ -75,7 +78,8 @@ test('project provenance and global defaults reconcile across independent Settin
     await page.locator('#node-path').click();
     await expect(page.locator('#pi-path')).toHaveValue('');
     await expect(page.locator('#pi-path')).toHaveAttribute('placeholder', '/changed/global/pi');
-    await expect(page.locator('.settings-source')).toHaveCount(2);
+    await expect(page.locator('#settings-panel-runtime .settings-source')).toHaveCount(0);
+    await expect(page.locator('.settings-source')).toHaveCount(3);
     await page.locator('#settings-back').click();
     await expect(prompt).toHaveValue('Keep my draft');
     expect(fixture.calls.filter(call => call.command === 'start_pi')).toHaveLength(starts);

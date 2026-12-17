@@ -20,13 +20,18 @@ test('global opt-in captures only the project and preserves reading, draft and d
     const sends = fixture.calls.filter(c => c.command === 'write_pi' && (c.args.message as { type?: string })?.type === 'prompt').length;
     const primary = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
     await prompt.focus();
+    const opened = page.context().waitForEvent('page');
     await page.keyboard.press(primary + '+,');
-    const settingsPage = await fixture.settingsWindow();
+    // Observe the window opened by the command; a second open races fixture creation.
+    const settingsPage = await opened;
+    await expect(settingsPage.locator('#settings-page')).toBeVisible();
     await settingsPage.locator('#settings-category-diagnostics').click();
     await expect(settingsPage.locator('#performance-mode')).not.toBeChecked();
     await expect(settingsPage.locator('#performance-capture')).toBeHidden();
     await chooseSetting(settingsPage, 'performance-mode', 'on');
+    await expect(settingsPage.locator('#performance-mode')).toBeEnabled();
     await settingsPage.locator('#settings-back').click();
+    await page.bringToFront();
     await expect(prompt).toBeFocused();
     // Local fixture packet exercises the ordered event-to-shell probes without a prompt.
     await page.evaluate(() => {
@@ -71,9 +76,11 @@ test('global opt-in captures only the project and preserves reading, draft and d
     await capture();
     await expect(page.locator('#application-notices')).toContainText('fixture report disk full', { timeout: 10_000 });
     await capture();
+    await expect(page.locator('#application-notices')).toContainText('Capturing five more seconds');
     const reopened = await fixture.settingsWindow();
     await reopened.locator('#settings-category-diagnostics').click();
     await chooseSetting(reopened, 'performance-mode', 'off');
+    await expect(reopened.locator('#performance-mode')).toBeEnabled();
     await expect(page.locator('#application-notices')).not.toContainText('Capturing five more seconds');
     await reopened.locator('#settings-back').click();
     await expect(prompt).toHaveValue('Private draft: never record this text');

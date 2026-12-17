@@ -7,9 +7,13 @@ for (const height of [150, 300]) {
     try {
       await fixture.editPreferences('{"appearance.modalAnimation":"crt","appearance.modalScanSpeed":500}');
       const settings = await fixture.settingsWindow(); await settings.setViewportSize({ width: 1000, height: 900 }); await settings.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect(settings.getByRole('button', { name: 'Preview animation', exact: true })).toBeVisible();
       const enter = await settings.evaluate(async height => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         const dialog = document.querySelector<HTMLDialogElement>('#modal-animation-preview-dialog')!; dialog.style.height = height + 'px';
-        document.getElementById('modal-animation-preview')!.click(); await Promise.resolve();
+        const launch = document.querySelector<HTMLButtonElement>('#settings-page #modal-animation-preview')!;
+        // Scripted clicks don't transfer button focus in WebKit.
+        launch.focus(); launch.click(); await Promise.resolve();
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         const panel = dialog.getAnimations().find(animation => (animation.effect as KeyframeEffect).getKeyframes().some(frame => 'clipPath' in frame))!;
         const beams = [...document.querySelectorAll<HTMLElement>('[data-modal-motion=enter] [data-modal-crt-line]')];
@@ -39,7 +43,8 @@ for (const height of [150, 300]) {
       });
       expect(exit.duration).toBeCloseTo(height * .8, 1); expect(exit.edges[0]).toBeCloseTo(.25, 2); expect(exit.edges[1]).toBeCloseTo(.75, 2);
       expect(exit.open).toBe(false); expect(exit.focused).toBe('modal-animation-preview'); expect(exit.opacity).toBe('1'); expect(exit.inert).toBe(true);
-      await settings.locator('#modal-animation-preview').click(); await expect(settings.locator('[data-modal-motion=exit]')).toHaveCount(0);
+      await settings.getByRole('button', { name: 'Preview animation', exact: true }).press('Enter');
+      await expect(settings.locator('[data-modal-motion=exit]')).toHaveCount(0);
       await settings.emulateMedia({ reducedMotion: 'reduce' }); await expect(settings.locator('[data-modal-motion]')).toHaveCount(0);
       expect(fixture.errors).toEqual([]);
     } finally { await fixture.close(); }
@@ -52,15 +57,19 @@ test('visual exit works without popovers above its remaining parent Settings dia
     await fixture.editPreferences('{"appearance.modalAnimation":"subtle","appearance.modalAnimationDuration":500}');
     const settings = await fixture.settingsWindow(); await settings.emulateMedia({ reducedMotion: 'no-preference' });
     await settings.evaluate(() => Object.defineProperty(HTMLElement.prototype, 'showPopover', { configurable: true, value: undefined }));
-    await settings.locator('#modal-animation-preview').click();
-    const result = await settings.evaluate(async () => {
-      const dialog = document.querySelector<HTMLDialogElement>('#modal-animation-preview-dialog')!;
-      dialog.getAnimations().forEach(animation => animation.finish()); dialog.querySelector<HTMLButtonElement>('button')!.click();
-      if (!document.querySelector('[data-modal-motion=exit]')) await new Promise<void>(resolve => dialog.addEventListener('close', () => resolve(), { once: true }));
-      const layer = document.querySelector<HTMLElement>('[data-modal-motion=exit]')!;
-      layer.getAnimations({ subtree: true }).forEach(animation => animation.pause());
-      return { open: dialog.open, parent: layer.parentElement?.id, focused: document.activeElement?.id };
+    const launch = settings.getByRole('button', { name: 'Preview animation', exact: true });
+    await launch.press('Enter');
+    const preview = settings.getByRole('dialog', { name: 'Modal animation preview', exact: true });
+    await preview.evaluate(dialog => {
+      dialog.getAnimations().forEach(animation => animation.finish());
+      dialog.addEventListener('close', () => {
+        document.querySelector('[data-modal-motion=exit]')?.getAnimations({ subtree: true }).forEach(animation => animation.pause());
+      }, { once: true });
     });
-    expect(result).toEqual({ open: false, parent: 'settings-page', focused: 'modal-animation-preview' }); expect(fixture.errors).toEqual([]);
+    await settings.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await expect(launch).toBeFocused();
+    await expect(settings.locator('#settings-page[open] > [data-modal-motion=exit]')).toHaveCount(1);
+    expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }
 });

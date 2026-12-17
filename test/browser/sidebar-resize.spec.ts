@@ -17,7 +17,10 @@ test('sidebar drag uses layout pixels at zoom, persists/restores app state and k
     await expect.poll(() => sidebarWidth(page)).toBe(340);
     await demo.turn(1);
     const panel = (await page.locator('.session-view').getAttribute('id'))!;
-    const tool = page.locator(`#${panel} .tool-card`).first(); await tool.locator('summary').first().click();
+    const tool = page.locator(`#${panel} .tool-card`).first();
+    const activity = page.locator(`#${panel} .transcript-activity`).filter({ has: page.locator('.tool-card') }).first();
+    if (await activity.count() && await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+    if (await tool.getAttribute('open') === null) await tool.locator(':scope > summary').click();
     const prompt = page.locator(visible('prompt')); await prompt.fill('Preserved draft'); await prompt.focus();
     await drag(page, 100); // 100 physical/fixture pixels at 125% = 80 layout pixels.
     await expect.poll(() => sidebarWidth(page)).toBe(420);

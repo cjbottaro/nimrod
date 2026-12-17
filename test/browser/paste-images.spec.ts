@@ -107,7 +107,10 @@ for (const readingHistory of [false, true]) test(`idle image Send adopts Pi-norm
       };
     });
     const prompt = page.locator(visible('prompt'));
-    await prompt.fill('Look at this'); await prompt.focus(); await paste(page); await prompt.press('Enter');
+    await prompt.fill('Look at this'); await prompt.focus(); await paste(page);
+    // Enter is blocked until local paste preparation commits the attachment.
+    await expect(page.locator('.session-view:not([hidden]) .composer-attachments img')).toHaveCount(1);
+    await prompt.press('Enter');
     const messages = page.locator(visible('messages'));
     const turn = messages.locator('.message.user').filter({ hasText: 'Look at this' });
     await expect(turn).toHaveCount(1);
@@ -169,7 +172,9 @@ for (const readingHistory of [false, true]) test(`late scroll before image load 
       };
     });
     const prompt = page.locator(visible('prompt'));
-    await prompt.focus(); await paste(page); await prompt.press('Enter');
+    await prompt.focus(); await paste(page);
+    await expect(page.locator('.session-view:not([hidden]) .composer-attachments img')).toHaveCount(1);
+    await prompt.press('Enter');
     const image = page.locator(`${visible('messages')} .transcript-image img`);
     await expect(image).toHaveCount(1);
     await expect(image).toHaveJSProperty('naturalWidth', 0);
@@ -197,7 +202,9 @@ test('a queued image with a Pi normalization hint unpins without duplicating the
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Start offline work'); await prompt.press('Enter');
     await expect(page.locator(visible('keyboard-hint'))).toContainText('Enter to steer');
-    await prompt.fill('Queued image'); await paste(page); await prompt.press('Alt+Enter');
+    await prompt.fill('Queued image'); await paste(page);
+    await expect(page.locator('.session-view:not([hidden]) .composer-attachments img')).toHaveCount(1);
+    await prompt.press('Alt+Enter');
     const messages = page.locator(visible('messages'));
     const turn = messages.locator('.message.user').filter({ hasText: 'Queued image' });
     await expect(messages.locator('.queued-turns .transcript-image img')).toHaveCount(1);
@@ -206,6 +213,8 @@ test('a queued image with a Pi normalization hint unpins without duplicating the
     await expect(turn).toHaveCount(1);
     await expect(turn).toHaveAttribute('data-test-identity', 'queued-image-preview');
     await expect(turn).not.toHaveClass(/sticky-turn/);
+    await expect(turn).toHaveAttribute('data-operation-state', 'succeeded');
+    await expect(turn).not.toContainText('Multiply coordinates');
     await expect(turn.locator('.steering-status')).toHaveText('Queued');
     await expect(turn.locator('.delivery-status-shimmer')).toHaveCount(0);
     await expect(messages.locator('.transcript-image img')).toHaveCount(1);

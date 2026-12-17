@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
-import { ACTIONS } from '../../src/keybindings';
+import { ACTIONS, type ActionId } from '../../src/keybindings';
 import { INTENTIONALLY_UNBOUND_ACTIONS } from '../keybindings-fixture';
 
 test('session shortcut defaults open Switch, Resume and New named directly without disturbing the offline draft', async ({ page }) => {
@@ -25,9 +25,16 @@ test('session shortcut defaults open Switch, Resume and New named directly witho
     await page.keyboard.press(primary + '+Shift+P');
     const commands = page.locator('#palette-list [role=option]');
     await expect(commands).not.toHaveCount(0);
-    const unbound = new Set<string>(INTENTIONALLY_UNBOUND_ACTIONS.map(id => ACTIONS.find(action => action.id === id)!.label));
-    const labels = await commands.locator('.palette-item-label').allTextContents();
-    expect(labels.filter(label => !unbound.has(label)).length).toBe(await commands.locator('kbd').count());
+    // Labels such as “Pin session” change with project state; bindings are keyed by action ID.
+    const unbound = new Set<ActionId>(INTENTIONALLY_UNBOUND_ACTIONS);
+    const shortcuts = await commands.evaluateAll(rows => rows.map(row => ({
+      id: (row as HTMLElement).dataset.key as ActionId,
+      count: row.querySelectorAll('.palette-item-shortcut').length,
+    })));
+    for (const { id, count } of shortcuts) {
+      expect(ACTIONS.some(action => action.id === id), id).toBe(true);
+      expect(count, id).toBe(unbound.has(id) ? 0 : 1);
+    }
     await expect(commands.filter({ hasText: 'Reload customizations' }).locator('kbd')).toHaveCount(0);
     await expect(commands.filter({ hasText: 'Capture performance report' }).locator('kbd')).toHaveCount(0);
     await expect(page.locator('#palette-list')).not.toContainText('New offline demo');

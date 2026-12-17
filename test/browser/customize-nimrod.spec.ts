@@ -1,10 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
+import { parseCustomizationMessage } from '../../src/customization-message';
 
 test('Customize Nimrod previews installed guidance, preserves the draft and sends one disclosed ordinary user turn', async ({ page }) => {
   const f = await demoFixture(page);
   try {
-    await page.locator('#sidebar-new').click();
+    // The fixture already connected an eligible temporary Pi session.
+    const prompts = () => f.calls.flatMap(call => {
+      const message = call.args.message as { type?: string; message?: string } | undefined;
+      return call.command === 'write_pi' && message?.type === 'prompt' ? [message] : [];
+    });
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Keep this Composer draft');
     await prompt.evaluate(input => { (window as unknown as { retainedPrompt: Element }).retainedPrompt = input; });
@@ -19,23 +24,29 @@ test('Customize Nimrod previews installed guidance, preserves the draft and send
     const input = page.locator('#customize-nimrod-input');
     await expect(input).toBeFocused();
     await page.locator('#customize-nimrod-instructions > summary').click();
-    await expect(page.locator('#customize-nimrod-instructions > pre')).toContainText('/fixture installed app/resources/customization/docs/ui-templates.md');
-    const before = f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length;
+    const preview = page.locator('#customize-nimrod-instructions > pre');
+    await expect(preview).toContainText('/fixture installed app/resources/customization/docs/ui-templates.md');
+    const before = prompts().length;
     await input.fill('Cancel this request'); await page.keyboard.press('Escape');
     await expect(page.locator('#customize-nimrod')).not.toBeVisible();
-    expect(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length).toBe(before);
+    expect(prompts()).toHaveLength(before);
     await expect(prompt).toHaveValue('Keep this Composer draft');
-    await open(); await input.fill('Make the Project bar compact.');
+    await open();
+    const instructions = await preview.textContent();
+    const request = 'Make the Project bar compact.';
+    await input.fill(request);
     await input.press('Enter');
     await expect(page.locator('#customize-nimrod')).not.toBeVisible();
     await expect(prompt).toHaveValue('Keep this Composer draft'); await expect(prompt).toBeFocused();
     expect(await prompt.evaluate(input => input === (window as unknown as { retainedPrompt: Element }).retainedPrompt)).toBe(true);
     const card = page.locator('.session-view:not([hidden]) .customization-request');
-    await expect(card).toContainText('Make the Project bar compact.');
-    await expect(card.locator('details')).not.toHaveAttribute('open', '');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByText(request, { exact: true })).toBeVisible();
+    await expect(card.locator('details')).toHaveJSProperty('open', false);
     await card.locator('summary').click();
     await expect(card.locator('.skill-body')).toContainText('Do not look for a Nimrod checkout');
-    expect(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length).toBe(before + 1);
+    await expect.poll(() => prompts().length).toBe(before + 1);
+    expect(parseCustomizationMessage(prompts()[before].message ?? '')).toEqual({ instructions, request });
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });

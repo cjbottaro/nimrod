@@ -22,17 +22,22 @@ test('local declarative plugin renders offline tool data and settings changes pr
   const demo = await demoFixture(page, {}, [], undefined, { settings: '{"cards.plugins":["bash.json"]}', packages });
   try {
     await demo.turn(1);
-    const card = page.locator(visible('messages')).locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) }).first();
+    const messages = page.locator(visible('messages'));
+    const activity = messages.locator('.transcript-activity').filter({ has: page.locator('[data-detail-key="tool:demo-1"]') });
+    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+    const card = activity.locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
     await expect(card.locator('.tool-card-preview')).toContainText('Custom:');
-    await card.locator('summary').first().click();
+    if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
+    await expect(card.locator('[data-output-kind="plugin:command"]')).toBeVisible();
     await expect(card.locator('[data-output-kind="plugin:command"]')).toContainText('demo: stream fixture output');
     await expect(card.locator('[data-output-kind="result"]')).toContainText('Fixture complete');
     await card.evaluate(node => { node.setAttribute('data-fixture-identity', 'retained'); });
     await demo.editPreferences('{"cards.plugins":[],"cards.renderers":{"bash":"nimrod.raw"}}');
     await demo.turn(2);
     await expect(card).toHaveAttribute('data-fixture-identity', 'retained');
+    await expect(card.locator('[data-output-kind="plugin:command"]')).toBeVisible();
     await expect(card.locator('.tool-card-preview')).toContainText('Custom:');
-    const tools = page.locator(visible('messages')).locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
+    const tools = messages.locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
     await expect(tools).toHaveCount(2);
     await expect(tools.nth(1).locator('[data-output-kind="plugin:command"]')).toHaveCount(0);
     expect(demo.errors).toEqual([]);

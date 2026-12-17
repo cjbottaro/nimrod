@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
 test('recent-project rows show dot/name/muted parent/Enter inline without a folder action', async ({ page }) => {
+  // Compare settled rectangles, not separate frames of the modal's scale-in.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const longParent = `/other/${'long-parent-directory-'.repeat(20)}`;
   const f = await demoFixture(page, { 'nimrod.workspaces.v1': ['/work/nimrod', `${longParent}/nimrod`] });
   try {

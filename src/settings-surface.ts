@@ -141,16 +141,23 @@ function mountSettingsSurface(
   });
   onCleanup(() => runtime.dispose());
   let selectTheme = () => {};
+  const themePicker = required<HTMLButtonElement>('theme-picker');
   const themes = installThemes({
     root: document.documentElement,
-    select: required<HTMLButtonElement>('theme-picker'), current: required('theme-current'),
+    select: themePicker, current: required('theme-current'),
     importButton: required<HTMLButtonElement>('theme-import'), removeButton: required<HTMLButtonElement>('theme-remove'), file: required<HTMLInputElement>('theme-file'),
     notice: required('theme-notice'), noticeText: required('theme-notice-text'), dismiss: required<HTMLButtonElement>('theme-notice-dismiss'),
   }, {
     read: () => preferences.theme(),
     save: library => preferences.saveTheme(library), newId: () => `import-${crypto.randomUUID()}`,
     error: feedback('themes', 'Color theme'),
-    libraryEdits: global, selectTheme: () => selectTheme(),
+    libraryEdits: global,
+    selectTheme: () => {
+      // WebKit need not focus buttons on pointer activation. The nested
+      // palette captures its opener from the active element.
+      themePicker.focus({ preventScroll: true });
+      selectTheme();
+    },
   });
   onCleanup(() => themes.dispose());
   if (!global) required('theme-library-actions').hidden = true;

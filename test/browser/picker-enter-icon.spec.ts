@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { demoFixture } from './demo-fixture';
 
 for (const zoom of [1, 1.25, 1.5]) test(`session picker Enter hints stay aligned and unclipped at ${zoom * 100}% zoom`, async ({ page }) => {
+  // Compare settled rectangles, not separate frames of the modal's scale-in.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const catalog = ['First', 'Second'].map((name, index) => ({
     path: `/fixture/${index}.jsonl`, sessionId: String(index), name: name + ' conversation '.repeat(30),
     preview: '', modified: 100, lastUserMessageAt: 100,

@@ -10,7 +10,14 @@ test('inline argument hints and completions stay outside the draft and track wra
     await page.locator('#palette-input').press('Enter');
     await page.locator('#palette-list [data-key="copilot-sdk"]').click();
     await expect(page.locator(visible('send'))).toBeEnabled();
-    const token = String(demo.calls.find(call => call.command === 'start_copilot')!.args.token);
+    const prompt = page.locator(visible('prompt'));
+    // Observe the SDK's initial catalog before replacing it with synthetic
+    // presentation data; the first process can be the history-only bridge.
+    await prompt.fill('/permissions sh');
+    const suffix = page.locator(visible('composer-shell')).locator('.composer-inline-suffix');
+    await expect(suffix).toHaveText('ow');
+    const token = String(demo.calls.find(call => call.command === 'write_copilot'
+      && (call.args.message as { method?: string }).method === 'connect')!.args.token);
     // Synthetic catalog update only. No harness invocation or provider work.
     await page.evaluate(({ token, longName }) => {
       const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
@@ -23,10 +30,8 @@ test('inline argument hints and completions stay outside the draft and track wra
         ] } },
       ] } });
     }, { token, longName });
-    const prompt = page.locator(visible('prompt'));
     const shell = page.locator(visible('composer-shell'));
     const overlay = shell.locator('.composer-inline-completion');
-    const suffix = shell.locator('.composer-inline-suffix');
     await prompt.fill('/review-pr');
     await expect(overlay).toBeVisible(); await expect(suffix).toHaveText(' [instructions for the skill]');
     await expect(page.locator(visible('slash-suggestions'))).toBeHidden();

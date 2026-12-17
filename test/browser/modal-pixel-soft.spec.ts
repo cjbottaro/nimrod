@@ -7,6 +7,7 @@ test('Pixel options preserve live per-tile blur/fade through a partial close and
     await fixture.editPreferences('{"appearance.modalAnimation":"pixel","appearance.modalAnimationDuration":1000}');
     const settings = await fixture.settingsWindow(); await settings.setViewportSize({ width: 1000, height: 900 });
     await settings.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(settings.getByRole('button', { name: 'Preview animation', exact: true })).toBeVisible();
     const size = settings.locator('#modal-pixel-size'), blur = settings.locator('#modal-pixel-blur'), fade = settings.locator('#modal-pixel-fade');
     await expect(size).toHaveValue('48'); await expect(blur).toHaveValue('6'); await expect(fade).toBeChecked();
     await expect(size).toHaveCSS('--range-fill', '25%'); await expect(blur).toHaveCSS('--range-fill', '50%');
@@ -17,7 +18,8 @@ test('Pixel options preserve live per-tile blur/fade through a partial close and
     await expect(settings.locator('html')).toHaveCSS('--modal-pixel-blur', '4');
     const result = await settings.evaluate(async () => {
       const dialog = document.querySelector<HTMLDialogElement>('#modal-animation-preview-dialog')!; dialog.style.height = '240px';
-      document.getElementById('modal-animation-preview')!.click(); await Promise.resolve();
+      const launch = document.querySelector<HTMLButtonElement>('#settings-page #modal-animation-preview')!;
+      launch.focus(); launch.click(); await Promise.resolve();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const enter = document.querySelector<HTMLElement>('[data-modal-motion=enter]')!;
       const panel = dialog.getAnimations().find(animation => (animation.effect as KeyframeEffect).getKeyframes().some(frame => 'clipPath' in frame))!;
@@ -46,7 +48,9 @@ test('Pixel options preserve live per-tile blur/fade through a partial close and
     await chooseSetting(settings, 'modal-animation-style', 'pixel');
     await blur.focus(); await blur.press('Home'); await expect(settings.locator('#modal-pixel-blur-value')).toHaveText('Off');
     await fade.uncheck(); await expect(settings.locator('html')).toHaveCSS('--modal-pixel-fade', 'false');
-    await settings.locator('#modal-animation-preview').click();
+    await settings.getByRole('button', { name: 'Preview animation', exact: true }).press('Enter');
+    await expect(settings.locator('#modal-animation-preview-dialog')).toHaveAttribute('open', '');
+    await expect(settings.locator('[data-modal-motion=enter]')).toHaveCount(1);
     await expect(settings.locator('[data-modal-pixel-mask], [data-modal-pixel-blur-tile]')).toHaveCount(0);
     expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }

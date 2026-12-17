@@ -133,40 +133,38 @@ test('Status area, notices and buttons retain hierarchy across the slider, inclu
   } finally { await fixture.close(); }
 });
 
-test('normal and hovered primary base fills do not exceed the pre-glass recipe at matching settings', async ({ page }) => {
+for (const scheme of ['dark', 'light'] as const) test(`normal and hovered primary base fills do not exceed the pre-glass recipe (${scheme} system)`, async ({ page }) => {
   const fixture = await demoFixture(page);
   try {
-    for (const scheme of ['dark', 'light'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      for (const theme of ['nimrod', 'dracula', 'catalog-atom-one-light-vscode-atom-one-light']) {
-        for (const legacyArea of [undefined, 'chrome']) {
-          for (const opacity of [0, 25, 50, 65, 85, 90, 95, 99, 100]) {
-            await fixture.editPreferences(JSON.stringify({ 'appearance.theme': theme, 'appearance.backgroundOpacity': opacity, 'appearance.translucencyArea': legacyArea }));
-            for (const hovered of [false, true]) {
-              if (hovered) await page.locator('#sidebar-new').hover(); else await page.mouse.move(799, 1);
-              const palette = await page.locator('html').evaluate(root => {
-                const style = getComputedStyle(root);
-                return ['--nimrod-primary-foreground', '--nimrod-primary-background', '--nimrod-primary-hover-background'].map(key => style.getPropertyValue(key).trim());
-              });
-              const normal = buttonSurface(palette[0], palette[1])!;
-              const hover = buttonSurface(palette[0], palette[2])!;
-              const floor = hovered ? Math.max(normal.minimum, hover.minimum, .45) : Math.max(normal.minimum, .35);
-              const previousDensity = floor + (1 - floor) * (opacity / 100) ** 8;
-              const comparison = await page.locator('#sidebar-new').evaluate((button: HTMLElement, { hovered, previousDensity }) => {
-                const root = getComputedStyle(document.documentElement);
-                const current = getComputedStyle(button).backgroundColor;
-                const saved = button.style.background;
-                const color = root.getPropertyValue(hovered ? '--nimrod-primary-hover-background' : '--nimrod-primary-background');
-                const density = `${previousDensity * 100}%`;
-                // The previous implementation resolved this fill at the root,
-                // with no local parent-tint credit. Compare on the actual node.
-                button.style.background = document.documentElement.dataset.translucency === 'off' ? color : `color-mix(in srgb, ${color} ${density}, transparent)`;
-                const previous = getComputedStyle(button).backgroundColor;
-                button.style.background = saved;
-                return { current, previous };
-              }, { hovered, previousDensity });
-              expect(alpha(comparison.current), `${scheme}/${theme}/${legacyArea ?? 'default'}/${opacity}/${hovered}`).toBeLessThanOrEqual(alpha(comparison.previous) + .000001);
-            }
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const theme of ['nimrod', 'dracula', 'catalog-atom-one-light-vscode-atom-one-light']) {
+      for (const legacyArea of [undefined, 'chrome']) {
+        for (const opacity of [0, 25, 50, 65, 85, 90, 95, 99, 100]) {
+          await fixture.editPreferences(JSON.stringify({ 'appearance.theme': theme, 'appearance.backgroundOpacity': opacity, 'appearance.translucencyArea': legacyArea }));
+          for (const hovered of [false, true]) {
+            if (hovered) await page.locator('#sidebar-new').hover(); else await page.mouse.move(799, 1);
+            const palette = await page.locator('html').evaluate(root => {
+              const style = getComputedStyle(root);
+              return ['--nimrod-primary-foreground', '--nimrod-primary-background', '--nimrod-primary-hover-background'].map(key => style.getPropertyValue(key).trim());
+            });
+            const normal = buttonSurface(palette[0], palette[1])!;
+            const hover = buttonSurface(palette[0], palette[2])!;
+            const floor = hovered ? Math.max(normal.minimum, hover.minimum, .45) : Math.max(normal.minimum, .35);
+            const previousDensity = floor + (1 - floor) * (opacity / 100) ** 8;
+            const comparison = await page.locator('#sidebar-new').evaluate((button: HTMLElement, { hovered, previousDensity }) => {
+              const root = getComputedStyle(document.documentElement);
+              const current = getComputedStyle(button).backgroundColor;
+              const saved = button.style.background;
+              const color = root.getPropertyValue(hovered ? '--nimrod-primary-hover-background' : '--nimrod-primary-background');
+              const density = `${previousDensity * 100}%`;
+              // The previous implementation resolved this fill at the root,
+              // with no local parent-tint credit. Compare on the actual node.
+              button.style.background = document.documentElement.dataset.translucency === 'off' ? color : `color-mix(in srgb, ${color} ${density}, transparent)`;
+              const previous = getComputedStyle(button).backgroundColor;
+              button.style.background = saved;
+              return { current, previous };
+            }, { hovered, previousDensity });
+            expect(alpha(comparison.current), `${scheme}/${theme}/${legacyArea ?? 'default'}/${opacity}/${hovered}`).toBeLessThanOrEqual(alpha(comparison.previous) + .000001);
           }
         }
       }

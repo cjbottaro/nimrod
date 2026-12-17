@@ -29,7 +29,7 @@ for (const width of [1100, 600]) {
       await expect(prompt).toHaveCSS('overflow-x', 'hidden');
 
       await prompt.fill('');
-      await expect.poll(() => prompt.evaluate(field => field.getBoundingClientRect().height)).toBeLessThanOrEqual(40);
+      await expect.poll(() => prompt.evaluate(field => (field as HTMLTextAreaElement).offsetHeight)).toBeLessThanOrEqual(40);
       await expect(prompt).toHaveCSS('overflow-x', 'hidden');
       expect(demo.errors).toEqual([]);
     } finally { await demo.close(); }

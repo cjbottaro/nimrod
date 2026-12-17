@@ -5,8 +5,11 @@ test('requested edit plugin copies through the host without sending a prompt, ch
   const demo = await demoFixture(page, {}, [], undefined, undefined, { tool: 'edit' });
   try {
     await demo.turn(1);
-    const card = page.locator(visible('messages')).locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'edit' }) }).first();
-    await card.locator('summary').first().click();
+    const activity = page.locator(visible('messages')).locator('.transcript-activity');
+    // The settled fixture groups reasoning and the edit tool behind Activity.
+    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+    const card = activity.locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'edit' }) });
+    if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
     const copy = card.getByRole('button', { name: 'Copy diff' });
     await expect(copy).toBeEnabled();
     await expect(card.locator('.edit-card-toolbar .tool-label')).toHaveText('+1 −1');

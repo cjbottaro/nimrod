@@ -5,8 +5,16 @@ test('modal style options, duration retention, preview and cross-window synchron
   const fixture = await demoFixture(page);
   try {
     await page.locator('#open-settings').click();
-    await expect(page.locator('#settings-modal-animation')).toBeHidden();
-    const settings = await fixture.settingsWindow();
+    const projectSettings = page.locator('#settings-page');
+    await expect(projectSettings).toHaveAttribute('open', '');
+    await expect(projectSettings.locator('#settings-modal-animation')).toBeHidden();
+    const [settings] = await Promise.all([
+      page.context().waitForEvent('page'),
+      projectSettings.getByRole('button', { name: 'Global Settings…', exact: true }).click(),
+    ]);
+    await expect(settings.locator('#settings-page')).toHaveAttribute('open', '');
+    await expect(settings.locator('#settings-scope-description')).toContainText('Global defaults for all projects');
+    await expect(settings.locator('#settings-modal-animation')).toBeVisible();
     const style = settings.locator('#modal-animation-style');
     const duration = settings.locator('#modal-animation-duration');
     await expect(style).toHaveAttribute('value', 'subtle');
@@ -56,7 +64,8 @@ test('modal style options, duration retention, preview and cross-window synchron
     await expect(duration).toHaveValue('750');
     await chooseSetting(settings, 'modal-animation-style', 'subtle');
     await expect(duration).toHaveValue('1200');
-    await settings.locator('#modal-animation-preview').click();
+    // Keyboard activation makes the launcher the native focus-restoration target.
+    await settings.getByRole('button', { name: 'Preview animation', exact: true }).press('Enter');
     const preview = settings.locator('#modal-animation-preview-dialog');
     await expect(preview).toHaveAttribute('open', '');
     await expect(preview.getByRole('button', { name: 'Close', exact: true })).toBeFocused();

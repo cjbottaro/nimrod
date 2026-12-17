@@ -93,6 +93,9 @@ for (const readingHistory of [false, true]) test(`steering reconciles without du
     await page.waitForFunction(() => (window as unknown as { __fixtureSettled: number }).__fixtureSettled >= 3);
     await expect(turn).toHaveCount(1);
     await expect(turn.locator('.delivery-status-shimmer')).toHaveCount(0);
+    await expect(turn.locator('.steering-status')).toHaveText('Steering');
+    await expect(turn).toHaveAttribute('data-operation-state', 'succeeded');
+    await expect(turn).not.toHaveClass(/sticky-turn/);
     await expect(turn).toHaveAttribute('data-test-identity', 'pending-steer');
     if (readingHistory) expect(Math.abs((await demo.metrics()).top - readingTop)).toBeLessThanOrEqual(2);
     else await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);

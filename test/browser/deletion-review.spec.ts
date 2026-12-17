@@ -103,7 +103,11 @@ test('Delete sessions returns from Cancel, Escape and Delete, retains search/foc
     await page.keyboard.press('Enter'); await expect(page.locator('#deletion-confirm')).toBeFocused(); await page.keyboard.press('Enter');
     await expect(page.locator('#palette-input')).toBeFocused(); await expect(page.locator('#palette-list [role="option"]')).toHaveCount(0);
     await page.keyboard.press('Escape'); await expect(page.locator('#command-palette')).not.toBeVisible(); await expect(prompt).toBeFocused(); await expect(prompt).toHaveValue('Keep my draft');
-    expect(demo.children.size).toBe(1); expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(1);
+    // History can own an offline Copilot catalog child, never an extra conversation.
+    expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(1);
+    const catalogs = demo.calls.filter(call => call.command === 'start_copilot');
+    expect(demo.children.size).toBe(1 + catalogs.length);
+    expect(demo.calls.filter(call => call.command === 'write_copilot').every(call => ['initialize', 'list'].includes((call.args.message as { method: string }).method))).toBe(true);
     expect(demo.calls.filter(call => call.command === 'list_workspace_sessions')).toHaveLength(1); expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });
@@ -159,6 +163,7 @@ test('deletion review preserves the idle sidebar indicator; only confirmed shutd
 });
 
 test('deletion tree has compact even rows, aligned session icons, guide lines and wrapped secondary details', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const demo = await demoFixture(page);
   try {
     const tree = [
