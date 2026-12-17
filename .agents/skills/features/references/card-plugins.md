@@ -2,6 +2,8 @@
 
 **Status: implemented — automatically discovered/cached personal TypeScript plugins, mounted DOM/capabilities and legacy executable/declarative packages.** User guide: [Card plugins](../../../../docs/card-plugins.md). [Historical extraction](history/card-plugins-declarative.md) records the first implementation; its five-milestone completion applied only to declarative JSON, not the intended outcome.
 
+For project-level lifecycle hooks and workspace UI contributions, see [Project extensions](project-extensions.md). They are a separate design from the transcript rendering contract below.
+
 ## Desired outcome and responsibility boundary
 
 - Plugins are authored in TypeScript, shipped as compiled JavaScript plus a JSON manifest. They mount custom HTML/DOM, update incrementally, own local UI state and event handlers, and dispose their resources. JSON declarations may remain a convenience adapter, not the extension ceiling.
