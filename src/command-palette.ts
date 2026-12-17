@@ -8,6 +8,14 @@ import { sessionStatusPresentation } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
 import { captureSidebarScroll } from './session-recency';
 
+interface InspectionAction {
+  label: string;
+  disabledReason?: string;
+  /** Temporary serialization guard; keep a focused action focusable while busy. */
+  busy?: boolean;
+  run(): void;
+}
+
 export interface PaletteItem {
   id: string;
   label: string;
@@ -21,7 +29,7 @@ export interface PaletteItem {
   projectParent?: string;
   sessionRow?: SessionListEntry;
   inspection?: { fields: [string, string][]; text?: string; feedback?: string;
-    actions?: readonly { label: string; disabledReason?: string; run(): void }[] };
+    actions?: readonly InspectionAction[] };
   shortcut?: string;
   keywords?: string;
   /** Keep an alternative action available even when the query matches no choices. */
@@ -144,6 +152,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   let preview: ((item?: PaletteItem) => void) | undefined;
   let cancelPreview: (() => void) | undefined;
   let dismissRetained: (() => void) | undefined;
+  let dismissInspection: (() => void) | undefined;
   let previewed: string | undefined;
   function failure(message: string): void {
     if (options.error) { options.error(message, title.textContent || 'Command palette'); notice = ''; }
@@ -172,6 +181,12 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   }
 
   function cancelChoice(): void { const resolve = resolveChoice; resolveChoice = undefined; resolve?.(undefined); }
+  function invalidatePage(): number {
+    const request = ++generation;
+    const dismiss = dismissInspection; dismissInspection = undefined;
+    dismiss?.();
+    return request;
+  }
   // Invalidate synchronously: native dialog close events are queued, and pending
   // metadata/choices must stop being actionable before focus restoration completes.
   // Omitting an action is cancellation, never navigation or command execution.
@@ -181,11 +196,14 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     bufferedHistory = undefined;
     endRetained();
     endPreview(!!action);
-    cancelChoice(); createNamed = undefined; retryAction = undefined; generation++;
+    cancelChoice(); createNamed = undefined; retryAction = undefined; invalidatePage();
     historyRequest?.abort(); historyRequest = undefined;
     closing = true;
     closeFinished = new Promise(resolve => { resolveClose = resolve; });
     closeModal(dialog);
+    // Capture the exit snapshot before retiring the live page. A synchronous
+    // close event (e.g. in fixtures) has already retired it.
+    if (closing) retirePageView(!!action && markerTracksSelection());
   }
   interface ViewPage { mode: PaletteMode; generation: number; items: PaletteItem[]; query: string; preview: boolean; tracksSelection: boolean; }
   // The controller owns requests/generations and native modality. Solid owns
@@ -194,7 +212,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   const [selectionStatus, setSelectionStatus] = createSignal({ loading: false, notice: '' });
   const [nameText, setNameText] = createSignal('');
   const [remainingText, setRemainingText] = createSignal('');
-  const [retainedBody, setRetainedBody] = createSignal<{ details: HTMLElement; formItems?: PaletteItem[]; current(): boolean }>();
+  const [retainedBody, setRetainedBody] = createSignal<{ details: HTMLElement; formItems?: PaletteItem[]; current(): boolean; focus(): void }>();
   const hasPage = createMemo(() => page() !== undefined);
   const viewMode = createMemo(() => page()?.mode ?? 'commands');
   const naming = createMemo(() => viewMode() === 'name');
@@ -220,23 +238,29 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   let mountedPage: ViewPage | undefined;
   let rowCache = new Map<string, MountedRow>();
   const [visibleRows, setVisibleRows] = createSignal<HTMLElement[]>([]);
-  function retireRows(): void {
-    for (const mounted of rowCache.values()) { mounted.dispose(); mounted.row.remove(); }
+  function retireRows(keepMarkup = false): void {
+    for (const mounted of rowCache.values()) mounted.dispose();
     rowCache.clear();
+    if (!keepMarkup) list.replaceChildren();
   }
-  onCleanup(() => { for (const mounted of rowCache.values()) mounted.dispose(); rowCache.clear(); });
+  function retirePageView(keepMarkup = false): void {
+    items = [];
+    // Accepted creation keeps its final painted candidate until the next open,
+    // but no live row owners or item records survive the close.
+    retireRows(keepMarkup); mountedPage = undefined;
+    setPage(undefined);
+  }
+  onCleanup(retireRows);
   createRenderEffect(() => {
     const current = page();
-    if (!current) return;
+    if (!current) { setVisibleRows([]); return; }
     if (!mountedPage || mountedPage.generation !== current.generation || mountedPage.mode !== current.mode || mountedPage.preview !== current.preview) retireRows();
     mountedPage = current;
     const next = new Map<string, MountedRow>();
     const occurrences = new Map<string, number>();
     const filtered = matches();
     const rows = filtered.map((item, index) => {
-      const occurrence = occurrences.get(item.id) ?? 0;
-      occurrences.set(item.id, occurrence + 1);
-      const key = JSON.stringify([item.id, occurrence]);
+      const key = occurrenceKey(occurrences, item.id);
       const state = { item, index, tracksSelection: current.tracksSelection,
         startsGroup: index > 0 && item.group !== undefined && item.group !== filtered[index - 1].group };
       let mounted = rowCache.get(key);
@@ -311,57 +335,42 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     context.classList.toggle('modal-body', body?.formItems !== undefined);
     context.replaceChildren(...(body ? [body.details] : []));
     formActions.hidden = !body?.formItems;
-    if (!body?.formItems) { formActions.replaceChildren(); return; }
-    formActions.replaceChildren(...body.formItems.map((item, index, all) => {
+    formActions.replaceChildren(...(body?.formItems ?? []).map((item, index, all) => {
       const button = doc.createElement('button'); button.type = 'button'; button.textContent = item.label;
       if (index !== all.length - 1) button.className = 'secondary utility-button';
-      button.onclick = () => { if (body.current() && !anotherDialog() && formActions.contains(button)) void item.run(); };
+      button.onclick = () => { if (body?.current() && !anotherDialog() && formActions.contains(button)) void item.run(); };
       onCleanup(() => { button.onclick = null; });
       return button;
     }));
-    context.scrollTop = 0;
+    if (body?.formItems) context.scrollTop = 0;
+    // Retained decisions can publish from inside a Solid batch. Focus the
+    // form after the committed DOM is mounted, not from its publisher.
+    untrack(() => body?.focus());
   });
   createRenderEffect(() => {
     const value = remainingText(); remaining.textContent = value; remaining.hidden = !value;
   });
+  const inspected = createMemo(() => viewMode() === 'inspection' ? active() : undefined);
+  const inspectionKey = createMemo(() => {
+    const row = inspected();
+    return row?.inspection ? JSON.stringify([page()?.generation, row.id]) : undefined;
+  });
+  const canActOnInspection = () => !disposed && !closing && dialog.open && mode === 'inspection' && !anotherDialog();
+  const focusInspectionFilter = () => { if (canActOnInspection()) input.focus({ preventScroll: true }); };
+  let lostInspectionFocus = false;
   createRenderEffect(() => {
-    if (viewMode() !== 'inspection') { inspection.hidden = true; inspection.replaceChildren(); return; }
-    const item = active();
-    const actionFocused = inspection.contains(doc.activeElement);
-    inspection.replaceChildren();
-    if (item?.inspection) {
-      const heading = doc.createElement('h3'); heading.textContent = item.label;
-      const fields = doc.createElement('dl');
-      for (const [label, value] of item.inspection.fields) {
-        const term = doc.createElement('dt'); term.textContent = label;
-        const description = doc.createElement('dd'); description.textContent = value;
-        fields.append(term, description);
-      }
-      inspection.append(heading, fields);
-      if (item.inspection.text) {
-        const text = doc.createElement('pre'); text.textContent = item.inspection.text;
-        inspection.append(text);
-      }
+    const key = inspectionKey();
+    inspection.hidden = key === undefined;
+    if (key !== undefined) {
+      const request = generation;
+      mountInspectionDetails(inspection, inspected,
+        () => canActOnInspection() && request === generation && inspectionKey() === key, focusInspectionFilter);
+      onCleanup(() => {
+        lostInspectionFocus = inspection.contains(doc.activeElement);
+        inspection.replaceChildren();
+      });
     }
-    if (item?.inspection?.actions?.length) {
-      const actions = doc.createElement('div'); actions.className = 'palette-inspection-actions';
-      for (const action of item.inspection.actions) {
-        const button = doc.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = action.label;
-        if (action.disabledReason) { button.disabled = true; button.title = action.disabledReason; }
-        button.onclick = () => {
-          if (dialog.open && mode === 'inspection' && active() === item && !anotherDialog() && !action.disabledReason) action.run();
-        };
-        onCleanup(() => { button.onclick = null; });
-        actions.append(button);
-      }
-      inspection.append(actions);
-    }
-    if (item?.inspection?.feedback) {
-      const feedback = doc.createElement('p'); feedback.className = 'palette-inspection-feedback'; feedback.setAttribute('role', 'status');
-      feedback.textContent = item.inspection.feedback; inspection.append(feedback);
-    }
-    inspection.hidden = !item?.inspection;
-    if (actionFocused) untrack(() => input.focus({ preventScroll: true }));
+    if (lostInspectionFocus) { lostInspectionFocus = false; focusInspectionFilter(); }
   });
   function updateStatus(): void { setSelectionStatus({ loading, notice }); }
   function draw(preserveScroll = false, preferredId: string | null = active()?.id ?? null): void {
@@ -391,7 +400,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     historyRequest?.abort(); historyRequest = undefined;
     endRetained(); endPreview();
     deletionControls(false);
-    cancelChoice(); createNamed = undefined; selectionMarker = 'current'; generation++; mode = 'commands'; loading = false; notice = ''; items = options.commands();
+    cancelChoice(); createNamed = undefined; selectionMarker = 'current'; invalidatePage(); mode = 'commands'; loading = false; notice = ''; items = options.commands();
     title.textContent = 'Commands'; input.placeholder = 'Type a command…'; input.setAttribute('aria-label', 'Search commands');
     input.value = commandQuery; back.hidden = true; retry.hidden = true; retryAction = undefined; draw(false, null); input.focus();
   }
@@ -407,7 +416,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     retry.textContent = kind === 'sessions' ? 'Refresh' : 'Retry';
     loading = true; notice = ''; items = [];
     if (!keepQuery) input.value = '';
-    const request = ++generation;
+    const request = invalidatePage();
     draw(false, null); input.focus(); return request;
   }
   async function sessions(kind: 'resume' | 'open' | 'delete' = 'resume', refresh = false): Promise<void> {
@@ -448,10 +457,11 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     }
     if (dialog.open && generation === request) { loading = false; draw(); }
   }
-  function startInspection(heading: string): InspectionRequest | undefined {
+  function startInspection(heading: string, onDismiss?: () => void): InspectionRequest | undefined {
     const request = beginPage('inspection', heading, 'Search servers…');
-    if (request === undefined) return;
-    const current = () => !disposed && dialog.open && generation === request && mode === 'inspection';
+    if (request === undefined || !dialog.open || request !== generation) return;
+    dismissInspection = onDismiss;
+    const current = () => !disposed && !closing && dialog.open && generation === request && mode === 'inspection';
     return {
       isCurrent: current,
       show(page) { if (current()) { items = page.items; notice = page.notice || ''; loading = false; draw(true); } },
@@ -525,13 +535,12 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
       isCurrent: current,
       show(page, details) {
         if (!current()) return;
-        setRetainedBody({ details, current, formItems: presentation === 'form' ? page.items : undefined });
+        setRetainedBody({ details, current, focus, formItems: presentation === 'form' ? page.items : undefined });
         if (presentation !== 'form') {
           items = page.items.map(item => ({ ...item, next: true, run: () => { if (current()) return item.run(); } }));
           input.value = ''; notice = page.notice || ''; loading = false;
           draw(false, null);
         }
-        focus();
       },
       query() { return current() ? input.value : ''; },
       remaining(text) { if (current()) setRemainingText(text); },
@@ -564,7 +573,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     historyRequest?.abort(); historyRequest = undefined;
     deletionControls(false);
     if (mode === 'commands') commandQuery = input.value;
-    endRetained(); endPreview(); cancelChoice(); generation++; mode = 'name'; createNamed = onCreate; composing = false;
+    endRetained(); endPreview(); cancelChoice(); invalidatePage(); mode = 'name'; createNamed = onCreate; composing = false;
     title.textContent = 'New named session'; input.placeholder = 'Session name…'; input.setAttribute('aria-label', 'Session name');
     input.value = ''; back.hidden = true; retry.hidden = true; retryAction = undefined;
     loading = false; notice = choices.notice || '';
@@ -656,8 +665,9 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     closing = false;
     resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
     endRetained(); endPreview();
-    cancelChoice(); createNamed = undefined; retryAction = undefined; generation++;
+    cancelChoice(); createNamed = undefined; retryAction = undefined; invalidatePage();
     const action = afterClose; afterClose = undefined;
+    retirePageView(!!action && markerTracksSelection());
     if (!anotherDialog() && opener?.isConnected && !opener.closest('[hidden], [inert]')) opener.focus({ preventScroll: true });
     parentDialog = undefined;
     if (action) void Promise.resolve().then(action).catch(error => {
@@ -697,5 +707,107 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     if (dialog.open) { event.preventDefault(); return; }
     if (open()) event.preventDefault();
   }, { signal });
-  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, whenCloseSettles: () => closeFinished, dispose: () => { if (disposed) return; disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined; historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview(); cancelChoice(); createNamed = undefined; generation++; controller.abort(); disposeView(); } };
+  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, whenCloseSettles: () => closeFinished, dispose: () => {
+    if (disposed) return;
+    disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
+    historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview();
+    cancelChoice(); createNamed = undefined; invalidatePage(); retirePageView();
+    controller.abort(); disposeView();
+  } };
+}
+
+/** One retained detail view per selected server. Updating feedback must not
+ * replace its text selection, scroll container, live region or action targets. */
+function mountInspectionDetails(section: HTMLElement, item: () => PaletteItem | undefined, canAct: () => boolean, focusFilter: () => void): void {
+  const doc = section.ownerDocument;
+  const title = doc.createElement('h3'), fields = doc.createElement('dl'), text = doc.createElement('pre');
+  const actions = doc.createElement('div'); actions.className = 'palette-inspection-actions';
+  const feedback = doc.createElement('p'); feedback.className = 'palette-inspection-feedback'; feedback.setAttribute('role', 'status');
+  section.append(title, fields, feedback);
+  const detail = () => item()?.inspection;
+  const label = createMemo(() => item()?.label ?? '');
+  const fieldValues = createMemo(() => detail()?.fields);
+  const actionValues = createMemo(() => detail()?.actions);
+  const description = createMemo(() => detail()?.text);
+  const message = createMemo(() => detail()?.feedback);
+  createRenderEffect(() => { title.textContent = label(); });
+  createRenderEffect(() => {
+    const value = description();
+    if (value) {
+      text.textContent = value;
+      if (!text.parentNode) fields.after(text);
+    } else text.remove();
+  });
+  createRenderEffect(() => {
+    const value = message();
+    feedback.textContent = value ?? '';
+    feedback.hidden = !value;
+  });
+
+  const mountedFields = new Map<string, { term: HTMLElement; description: HTMLElement }>();
+  createRenderEffect(() => {
+    const keys = new Map<string, number>(), keep = new Set<string>();
+    for (const [index, [label, value]] of (fieldValues() ?? []).entries()) {
+      const key = occurrenceKey(keys, label); keep.add(key);
+      let field = mountedFields.get(key);
+      if (!field) {
+        const term = doc.createElement('dt'); term.textContent = label;
+        field = { term, description: doc.createElement('dd') }; mountedFields.set(key, field);
+      }
+      if (field.description.textContent !== value) field.description.textContent = value;
+      if (fields.children[index * 2] !== field.term) fields.insertBefore(field.term, fields.children[index * 2] ?? null);
+      if (fields.children[index * 2 + 1] !== field.description) fields.insertBefore(field.description, fields.children[index * 2 + 1] ?? null);
+    }
+    for (const [key, field] of mountedFields) if (!keep.has(key)) {
+      field.term.remove(); field.description.remove(); mountedFields.delete(key);
+    }
+  });
+
+  interface MountedAction { button: HTMLButtonElement; action: InspectionAction; }
+  const mountedActions = new Map<string, MountedAction>();
+  const retireAction = (mounted: MountedAction) => { mounted.button.onclick = null; mounted.button.remove(); };
+  createRenderEffect(() => {
+    const keys = new Map<string, number>(), keep = new Set<string>();
+    const focused = actions.contains(doc.activeElement) ? doc.activeElement as HTMLButtonElement : undefined;
+    const values = actionValues() ?? [];
+    for (const [index, action] of values.entries()) {
+      const key = occurrenceKey(keys, action.label); keep.add(key);
+      let mounted = mountedActions.get(key);
+      if (!mounted) {
+        const button = doc.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = action.label;
+        const entry = { button, action }; mountedActions.set(key, entry); mounted = entry;
+        button.onclick = () => {
+          const current = entry.action;
+          if (canAct() && !current.busy && !current.disabledReason && section.contains(button)) current.run();
+        };
+      }
+      mounted.action = action;
+      const { button } = mounted;
+      button.disabled = !!action.disabledReason && !action.busy;
+      if (action.busy) {
+        button.setAttribute('aria-disabled', 'true');
+        button.style.opacity = '.55'; button.style.cursor = 'default';
+      } else {
+        button.removeAttribute('aria-disabled');
+        button.style.removeProperty('opacity'); button.style.removeProperty('cursor');
+      }
+      if (action.disabledReason) button.title = action.disabledReason;
+      else button.removeAttribute('title');
+      if (actions.children[index] !== button) actions.insertBefore(button, actions.children[index] ?? null);
+    }
+    for (const [key, mounted] of mountedActions) if (!keep.has(key)) { retireAction(mounted); mountedActions.delete(key); }
+    if (!values.length) actions.remove();
+    else if (!actions.parentNode) section.insertBefore(actions, feedback);
+    if (focused && canAct()) {
+      if (focused.disabled || !actions.contains(focused)) focusFilter();
+      else if (doc.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
+  });
+  onCleanup(() => { for (const { button } of mountedActions.values()) button.onclick = null; });
+}
+
+function occurrenceKey(seen: Map<string, number>, id: string): string {
+  const occurrence = seen.get(id) ?? 0;
+  seen.set(id, occurrence + 1);
+  return JSON.stringify([id, occurrence]);
 }

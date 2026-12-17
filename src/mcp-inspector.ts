@@ -67,11 +67,14 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
     const session = read(), token = host.ownership.token;
     const valid = () => !!session && available(session, token) && host.ui.canPresent();
     if (!session || !valid()) return;
-    const page = host.ui.palette.startInspection('MCP servers');
+    let pageOwner: OpenPage | undefined;
+    const page = host.ui.palette.startInspection('MCP servers', () => {
+      if (pageOwner) release(pageOwner, false);
+    });
     if (!page) return;
     cancel();
     const owner: OpenPage = { page };
-    opened = owner;
+    opened = pageOwner = owner;
     initialOwner = session;
     const request = ++generation;
     const current = () => opened === owner && page.isCurrent() && valid();
@@ -106,7 +109,7 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
           return createMemo<PaletteItem>(() => ({ ...row, inspection: { ...detail,
             feedback: pendingText() ?? message(),
             actions: row.serverActions && (actions.length && busy()
-              ? actions.map(action => ({ ...action, disabledReason: 'An MCP server action is in progress.' }))
+              ? actions.map(action => action.disabledReason ? action : { ...action, busy: true, disabledReason: 'An MCP server action is in progress.' })
               : actions),
           } }));
         });
@@ -117,7 +120,6 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
           if (!current() || pending() || action.disabledReason || !rows().includes(row)) return;
           const [, setMessage] = rowFeedback(row.id);
           if (activeActions.has(session)) { setMessage('An MCP server action is still in progress.'); return; }
-          batch(() => { setPending({ row: row.id, text: action.pending }); setMessage(undefined); });
           let confirmed: McpServerRow | undefined, message: string | undefined;
           const task = Promise.resolve().then(async () => {
             if (!current()) return;
@@ -139,6 +141,7 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
             });
           });
           activeActions.set(session, task);
+          batch(() => { setPending({ row: row.id, text: action.pending }); setMessage(undefined); });
         }
       }, null);
     } catch (error) {

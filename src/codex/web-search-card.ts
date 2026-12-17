@@ -1,14 +1,19 @@
+import { batch, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { CardPluginContext, ToolCardData } from '../card-plugin-api';
 import { webUrl } from '../card-plugin-ui';
 import { isRecord } from '../json-rpc-connection';
+import { bindCardValue } from '../pi/card-shell';
 
 interface Result {
   url: string;
   domain: string;
   title: string;
-  snippet?: string;
+  snippet: string;
+  searchable: string;
 }
 
+type SearchPhase = 'streaming' | 'stopped' | 'failed' | 'complete';
+const sameValues = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 const previewSize = 5;
 const text = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 const count = (n: number, noun: string, plural = `${noun}s`) => `${n} ${n === 1 ? noun : plural}`;
@@ -27,96 +32,192 @@ function searchDetails(native: Record<string, unknown>) {
       notes.push(isRecord(record) ? text(record.title) || text(record.snippet) : '');
       continue;
     }
-    if (!links.has(url)) links.set(url, { url, domain: new URL(url).hostname, title: text(record.title) || url, snippet: text(record.snippet) });
+    if (links.has(url)) continue;
+    const domain = new URL(url).hostname, title = text(record.title) || url, snippet = text(record.snippet);
+    links.set(url, { url, domain, title, snippet, searchable: `${title} ${domain} ${snippet}`.toLowerCase() });
   }
-  return { queries, links: [...links.values()], notes, empty: records?.length === 0, reported: !!records };
+  return { queries, links, notes, empty: records?.length === 0, reported: !!records };
 }
 
 /** One retained results browser per native invocation; the core owns the outer disclosure and raw output. */
 export function mountWebSearchCard(context: CardPluginContext) {
-  const { document, summary, body } = context;
-  const root = document.createElement('div'); root.className = 'codex-web-search';
-  const queries = document.createElement('div'); queries.className = 'codex-web-queries';
-  const toolbar = document.createElement('div'); toolbar.className = 'codex-web-toolbar';
-  const filter = document.createElement('input'); filter.type = 'search'; filter.placeholder = 'Filter links…';
-  filter.setAttribute('aria-label', 'Filter search results'); filter.autocomplete = 'off'; filter.spellcheck = false;
-  const status = document.createElement('span'); status.setAttribute('role', 'status');
-  toolbar.append(filter, status);
-  const viewport = document.createElement('div'); viewport.className = 'codex-web-results'; viewport.tabIndex = 0;
-  viewport.setAttribute('role', 'region'); viewport.setAttribute('aria-label', 'Search results');
-  const list = document.createElement('ol'); viewport.append(list);
-  const more = document.createElement('button'); more.type = 'button'; more.className = 'utility-button codex-web-more';
-  more.setAttribute('aria-expanded', 'false');
-  const notes = document.createElement('div'); notes.className = 'codex-web-notes';
-  const badge = document.createElement('span'); badge.className = 'codex-web-count'; badge.setAttribute('aria-hidden', 'true');
-  root.append(queries, toolbar, viewport, more, notes); body.append(root);
-  const unregister = context.registerOutput('codex-web-results', viewport);
-  let rows: { match: string; result: Result; node?: HTMLLIElement }[] = [];
-  let expanded = false;
-  let last: { native: unknown; streaming: boolean; stopped: boolean; failed: boolean } | undefined;
+  return createRoot(dispose => {
+    const { document, summary, body } = context;
+    const root = document.createElement('div'); root.className = 'codex-web-search';
+    const queries = document.createElement('div'); queries.className = 'codex-web-queries';
+    const queryLabel = document.createElement('strong'), queryList = document.createElement('ul');
+    queries.append(queryLabel, queryList);
+    const toolbar = document.createElement('div'); toolbar.className = 'codex-web-toolbar';
+    const filter = document.createElement('input'); filter.type = 'search'; filter.placeholder = 'Filter links…';
+    filter.setAttribute('aria-label', 'Filter search results'); filter.autocomplete = 'off'; filter.spellcheck = false;
+    const status = document.createElement('span'); status.setAttribute('role', 'status');
+    toolbar.append(filter, status);
+    const viewport = document.createElement('div'); viewport.className = 'codex-web-results'; viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region'); viewport.setAttribute('aria-label', 'Search results');
+    const list = document.createElement('ol'); viewport.append(list);
+    const more = document.createElement('button'); more.type = 'button'; more.className = 'utility-button codex-web-more';
+    more.setAttribute('aria-expanded', 'false');
+    const notes = document.createElement('div'); notes.className = 'codex-web-notes';
+    const message = document.createTextNode(''), omitted = document.createElement('p');
+    notes.append(message);
+    const badge = document.createElement('span'); badge.className = 'codex-web-count'; badge.setAttribute('aria-hidden', 'true');
+    root.append(queries, toolbar, viewport, more, notes); body.append(root);
+    const unregister = context.registerOutput('codex-web-results', viewport);
 
-  function updateList() {
-    const needle = filter.value.trim().toLowerCase().split(/\s+/);
-    const matches = rows.filter(row => needle.every(word => row.match.includes(word)));
-    const shown = (expanded ? matches : matches.slice(0, previewSize)).map(row => row.node ??= resultRow(row.result));
-    const keep = new Set(shown);
-    for (const child of Array.from(list.children)) if (!keep.has(child as HTMLLIElement)) child.remove();
-    for (const [i, node] of shown.entries()) if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null);
-    viewport.hidden = !shown.length;
-    viewport.classList.toggle('codex-web-results-expanded', expanded);
-    viewport.tabIndex = expanded ? 0 : -1;
-    more.hidden = matches.length <= previewSize;
-    more.setAttribute('aria-expanded', String(expanded && !more.hidden));
-    more.textContent = expanded ? 'Show fewer links' : `Show all ${matches.length} links`;
-    status.textContent = !rows.length ? '' : !matches.length ? 'No matching links'
-      : matches.length === rows.length ? count(rows.length, 'link') : `${matches.length} of ${rows.length} links`;
-  }
+    const [native, setNative] = createSignal<Record<string, unknown>>();
+    const [phase, setPhase] = createSignal<SearchPhase>('complete');
+    const [needle, setNeedle] = createSignal('');
+    const [expanded, setExpanded] = createSignal(false);
+    const details = createMemo(() => searchDetails(native() ?? {}));
+    const links = createMemo(() => details().links);
+    const words = createMemo(() => needle().trim().toLowerCase().split(/\s+/));
+    const matches = createMemo(() => {
+      const terms = words();
+      return [...links().values()].filter(result => terms.every(word => result.searchable.includes(word)));
+    });
+    const mounted = new Map<string, ReturnType<typeof resultRow>>();
+    let disposed = false;
 
-  function resultRow(result: Result): HTMLLIElement {
-    const node = document.createElement('li');
-    const link = document.createElement('a'); link.href = result.url; link.textContent = result.title;
-    const domain = document.createElement('span'); domain.className = 'codex-web-domain'; domain.textContent = result.domain;
-    node.append(link, domain);
-    if (result.snippet) { const snippet = document.createElement('p'); snippet.textContent = result.snippet; node.append(snippet); }
-    return node;
-  }
-
-  const unfilter = context.on(filter, 'input', () => context.mutate(() => { expanded = false; updateList(); }));
-  const untoggle = context.on(more, 'click', () => context.mutate(() => { expanded = !expanded; updateList(); }));
-
-  return {
-    update(data: Readonly<ToolCardData>, streaming: boolean) {
-      const native = data.native;
-      if (!isRecord(native)) return;
-      const stopped = data.uiPhase === 'stopped', failed = data.isError === true;
-      if (last?.native === native && last.streaming === streaming && last.stopped === stopped && last.failed === failed) return;
-      const changed = last?.native !== native;
-      last = { native, streaming, stopped, failed };
-      const details = searchDetails(native);
-      const preview = details.queries[0] ? text(details.queries[0]) : undefined;
-      const meta = [details.queries.length > 1 ? `+${count(details.queries.length - 1, 'query', 'queries')}` : '',
-        details.links.length ? count(details.links.length, 'link') : !streaming && !stopped && !failed && details.empty ? 'No results' : ''].filter(Boolean).join(' · ');
+    const paintSummary = bindCardValue(() => {
+      const { queries, empty } = details();
+      const total = links().size;
+      const preview = queries[0] ? text(queries[0]) : undefined;
+      const meta = [queries.length > 1 ? `+${count(queries.length - 1, 'query', 'queries')}` : '',
+        total ? count(total, 'link') : phase() === 'complete' && empty ? 'No results' : ''].filter(Boolean).join(' · ');
+      return [preview, meta] as const;
+    }, ([preview, meta]) => {
       context.renderPresentation({ title: 'Web search', preview, sections: [], rawInputsPlacement: 'after', rawOutputDisclosure: true });
-      if (meta) { badge.textContent = meta; summary.append(badge); } else badge.remove();
+      if (meta) {
+        setText(badge, meta);
+        if (summary.lastChild !== badge) summary.append(badge);
+      } else badge.remove();
       summary.setAttribute('aria-label', ['Web search', meta, preview].filter(Boolean).join('. '));
-      const queryList = document.createElement('ul');
-      for (const q of details.queries) { const li = document.createElement('li'); li.textContent = q; queryList.append(li); }
-      const label = document.createElement('strong'); label.textContent = details.queries.length === 1 ? 'Query' : 'Queries';
-      queries.replaceChildren(label, queryList); queries.hidden = !details.queries.length;
-      if (changed) rows = details.links.map(result => ({ result, match: `${result.title} ${result.domain} ${result.snippet ?? ''}`.toLowerCase() }));
-      toolbar.hidden = !rows.length;
-      notes.replaceChildren();
-      const message = stopped ? '' : failed ? 'Search failed. See Raw output for details.' : streaming ? 'Waiting for search results…'
-        : details.empty ? 'No results returned.' : !details.reported ? 'Codex did not provide a result list.' : '';
-      if (message) notes.append(message);
-      if (details.notes.length) {
-        const omitted = document.createElement('p');
-        omitted.textContent = `${count(details.notes.length, 'record')} without a usable link.${details.notes[0] ? ` ${details.notes[0]}` : ''}`;
-        notes.append(omitted);
+    }, sameValues);
+    const paintQueries = bindCardValue(() => details().queries, values => {
+      queries.hidden = !values.length;
+      setText(queryLabel, values.length === 1 ? 'Query' : 'Queries');
+      for (const [i, value] of values.entries()) {
+        const item = queryList.children[i] ?? queryList.appendChild(document.createElement('li'));
+        setText(item, value);
       }
-      notes.hidden = !notes.childNodes.length;
-      updateList();
-    },
-    dispose() { unfilter(); untoggle(); unregister(); root.remove(); badge.remove(); summary.removeAttribute('aria-label'); },
-  };
+      while (queryList.children.length > values.length) queryList.lastElementChild!.remove();
+    }, sameValues);
+    const paintNotes = bindCardValue(() => {
+      const state = phase();
+      const { notes, empty, reported } = details();
+      const message = state === 'stopped' ? '' : state === 'failed' ? 'Search failed. See Raw output for details.'
+        : state === 'streaming' ? 'Waiting for search results…'
+          : empty ? 'No results returned.' : !reported ? 'Codex did not provide a result list.' : '';
+      const unusable = notes.length ? `${count(notes.length, 'record')} without a usable link.${notes[0] ? ` ${notes[0]}` : ''}` : '';
+      return [message, unusable] as const;
+    }, ([value, unusable]) => {
+      if (message.data !== value) message.data = value;
+      if (unusable) {
+        setText(omitted, unusable);
+        if (!omitted.parentNode) notes.append(omitted);
+      } else omitted.remove();
+      notes.hidden = !value && !unusable;
+    }, sameValues);
+    const refreshRows = bindCardValue(links, latest => {
+      for (const [url, row] of mounted) {
+        const result = latest.get(url);
+        if (result) row.update(result);
+        else mounted.delete(url);
+      }
+    });
+    const paintRows = bindCardValue(() => {
+      const results = matches();
+      return (expanded() ? results : results.slice(0, previewSize)).map(result => result.url);
+    }, keys => {
+      const latest = links();
+      const visible = keys.map(url => {
+        let row = mounted.get(url);
+        if (!row) {
+          row = resultRow(document, latest.get(url)!);
+          mounted.set(url, row);
+        }
+        return row.node;
+      });
+      placeRows(list, visible);
+      viewport.hidden = !visible.length;
+    }, sameValues);
+    const paintViewport = bindCardValue(expanded, open => {
+      viewport.classList.toggle('codex-web-results-expanded', open);
+      viewport.tabIndex = open ? 0 : -1;
+    });
+    const paintMore = bindCardValue(() => [expanded(), matches().length] as const, ([open, total]) => {
+      more.hidden = total <= previewSize;
+      more.setAttribute('aria-expanded', String(open && !more.hidden));
+      setText(more, open ? 'Show fewer links' : `Show all ${total} links`);
+    }, sameValues);
+    const paintStatus = bindCardValue(() => {
+      const total = links().size, matched = matches().length;
+      return !total ? '' : !matched ? 'No matching links' : matched === total ? count(total, 'link') : `${matched} of ${total} links`;
+    }, value => {
+      toolbar.hidden = !value;
+      setText(status, value);
+    });
+
+    // Pull retained bindings synchronously: the card host samples scroll and
+    // summary metadata before an enclosing Solid batch may have flushed.
+    function paintResults() { paintRows(); paintViewport(); paintMore(); paintStatus(); }
+    const unfilter = context.on(filter, 'input', () => context.mutate(() => {
+      batch(() => { setExpanded(false); setNeedle(filter.value); });
+      paintResults();
+    }));
+    const untoggle = context.on(more, 'click', () => context.mutate(() => {
+      setExpanded(open => !open);
+      paintResults();
+    }));
+    onCleanup(() => {
+      disposed = true;
+      unfilter(); untoggle(); unregister(); mounted.clear();
+      root.remove(); badge.remove(); summary.removeAttribute('aria-label');
+    });
+
+    return {
+      update(data: Readonly<ToolCardData>, streaming: boolean) {
+        const next = data.native;
+        if (disposed || !isRecord(next)) return;
+        const state = data.uiPhase === 'stopped' ? 'stopped' : data.isError === true ? 'failed' : streaming ? 'streaming' : 'complete';
+        if (untrack(native) === next && untrack(phase) === state) return;
+        batch(() => { setNative(next); setPhase(state); });
+        paintSummary(); paintQueries(); paintNotes(); refreshRows(); paintResults();
+      },
+      dispose,
+    };
+  }, null);
 }
+
+function resultRow(document: Document, result: Result) {
+  const node = document.createElement('li');
+  const link = document.createElement('a'); link.href = result.url;
+  const domain = document.createElement('span'); domain.className = 'codex-web-domain'; domain.textContent = result.domain;
+  const snippet = document.createElement('p');
+  node.append(link, domain);
+  function update(next: Result) {
+    setText(link, next.title);
+    if (next.snippet) {
+      setText(snippet, next.snippet);
+      if (!snippet.parentNode) node.append(snippet);
+    } else snippet.remove();
+  }
+  update(result);
+  return { node, update };
+}
+
+function placeRows(list: HTMLOListElement, rows: readonly HTMLLIElement[]) {
+  const wanted = new Set<Element>(rows);
+  for (const child of Array.from(list.children)) if (!wanted.has(child)) child.remove();
+  const active = list.ownerDocument.activeElement;
+  const focused = rows.find(row => row.contains(active));
+  let anchor: Element | null = null;
+  for (let i = rows.length - 1; i >= 0; --i) {
+    const row = rows[i];
+    // Move siblings around a surviving focused row, not the row itself.
+    if (row !== focused && (row.parentNode !== list || row.nextElementSibling !== anchor)) list.insertBefore(row, anchor);
+    anchor = row;
+  }
+}
+
+function setText(node: Element, value: string) { if (node.textContent !== value) node.textContent = value; }

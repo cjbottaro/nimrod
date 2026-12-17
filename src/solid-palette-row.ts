@@ -1,4 +1,4 @@
-import { createRenderEffect, createRoot, createSignal, type Accessor } from 'solid-js';
+import { createMemo, createRenderEffect, createRoot, createSignal, type Accessor } from 'solid-js';
 import type { PaletteItem } from './command-palette';
 import { createPaletteItemMarker } from './palette-item-marker';
 import { createPickerEnterHint } from './picker-hints';
@@ -10,26 +10,29 @@ export interface RowState { item: PaletteItem; index: number; startsGroup: boole
 export function mountPaletteRow(doc: Document, initial: RowState, mode: PaletteMode, preview: boolean, sessionId: string | undefined, isSelected: (index: number) => boolean) {
   return createRoot(dispose => {
     const [state, update] = createSignal(initial);
+    const index = createMemo(() => state().index);
+    const startsGroup = createMemo(() => state().startsGroup);
+    const item = createMemo(() => state().item);
+    const tracksSelection = createMemo(() => state().tracksSelection);
+    const selected = () => isSelected(index());
     const row = doc.createElement('div');
     row.dataset.key = initial.item.id;
     row.setAttribute('role', 'option');
     if (sessionId) row.id = sessionId;
     row.classList.toggle('palette-project-row', mode === 'projects');
     createRenderEffect(() => {
-      const { index, startsGroup } = state();
-      row.dataset.index = String(index);
-      if (!sessionId) row.id = `palette-option-${index}`;
-      row.classList.toggle('palette-group-start', startsGroup);
+      row.dataset.index = String(index());
+      if (!sessionId) row.id = `palette-option-${index()}`;
     });
-    createRenderEffect(() => row.setAttribute('aria-selected', String(isSelected(state().index))));
-    const item = () => state().item;
+    createRenderEffect(() => row.classList.toggle('palette-group-start', startsGroup()));
+    createRenderEffect(() => row.setAttribute('aria-selected', String(selected())));
     if (initial.item.sessionRow) {
       const content = createSessionRowContent(row, `${row.id}-time`);
       content.rowLabel.classList.add('palette-item-label');
       content.rowLabel.parentElement!.append(createPickerEnterHint(doc));
       createRenderEffect(() => {
         if (!sessionId) {
-          const timeId = `palette-option-${state().index}-time`;
+          const timeId = `palette-option-${index()}-time`;
           content.rowTime.id = timeId;
           content.rowHarness.id = `${timeId}-harness`;
           row.setAttribute('aria-describedby', `${timeId} ${content.rowHarness.id}`);
@@ -37,7 +40,7 @@ export function mountPaletteRow(doc: Document, initial: RowState, mode: PaletteM
         updateSessionRowContent(content, item().sessionRow!);
       });
     } else {
-      mountTextRow(doc, row, mode, preview, item, () => state().tracksSelection, () => isSelected(state().index));
+      mountTextRow(doc, row, mode, preview, item, tracksSelection, selected);
     }
     return { row, update, dispose };
   });
