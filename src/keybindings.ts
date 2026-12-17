@@ -41,6 +41,9 @@ const BUILTIN_ACTIONS = [
   { id: 'resume', label: 'Resume session…', scope: 'project', context: 'project', defaults: ['primary+k'] },
   { id: 'switch-session', label: 'Switch session…', scope: 'project', context: 'project', defaults: ['primary+t'] },
   { id: 'new-named', label: 'New named session…', scope: 'project', context: 'project', defaults: ['primary+alt+n'] },
+  { id: 'enable-project-extension', label: 'Enable project extension…', scope: 'project', context: 'project', defaults: [] },
+  { id: 'disable-project-extension', label: 'Disable project extension', scope: 'project', context: 'project', defaults: [] },
+  { id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', scope: 'project', context: 'project', defaults: [] },
   { id: 'link-pull-request', label: 'Link pull request…', scope: 'project', context: 'session', defaults: [] },
   { id: 'refresh-pull-request', label: 'Refresh PR status', scope: 'project', context: 'session', defaults: [] },
   { id: 'rename', label: 'Rename session…', scope: 'project', context: 'session', defaults: ['primary+shift+r'] },
@@ -105,7 +108,7 @@ export function readKeyOverrides(value: unknown): KeyOverrides {
   const result: KeyOverrides = {};
   if (Object.keys(value).length > 256) throw new Error('Too many keybinding actions.');
   for (const [id, bindings] of Object.entries(value)) {
-    if (!/^[a-z][a-z0-9-]{0,79}$/.test(id) || !Array.isArray(bindings) || bindings.length > 8) throw new Error('Each action needs an array of up to eight shortcuts.');
+    if (!/^(?:[a-z][a-z0-9-]{0,79}|extension-[a-z0-9-]{1,40}:[a-z0-9-]{1,40})$/.test(id) || !Array.isArray(bindings) || bindings.length > 8) throw new Error('Each action needs an array of up to eight shortcuts.');
     result[id] = bindings.map(validateBinding);
     if (new Set(result[id]).size !== bindings.length) throw new Error(`Duplicate shortcut for ${id}.`);
   }

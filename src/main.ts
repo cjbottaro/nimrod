@@ -839,7 +839,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
       id: projectExtensions.discovery.trusted ? 'disable-project-extension' : 'enable-project-extension',
       label: projectExtensions.discovery.trusted ? 'Disable project extension' : 'Enable project extension…',
       detail: projectExtensions.discovery.manifest.name,
-      run: () => projectExtensions.trust(!projectExtensions.discovery?.trusted),
+      run: projectExtensions.discovery.trusted ? () => projectExtensions.trust(false) : () => projectExtensions.trust(true),
     }] : []),
     ...(projectExtensions.key() ? [{ id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', detail: 'Customize shortcuts for this project’s extension actions', run: () => settingsSurface.openKeybindings() }] : []),
     ...(active && !extensionOwnsPR() && canEditPullRequest(active) ? [
