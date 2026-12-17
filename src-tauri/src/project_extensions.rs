@@ -48,6 +48,7 @@ struct Manifest {
 #[serde(rename_all = "camelCase")]
 struct Sidebar {
     label: String,
+    refresh_action: Option<String>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +155,16 @@ fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
         })
     {
         return Err("Invalid project extension manifest fields".into());
+    }
+    if let Some(id) = manifest
+        .sidebar
+        .as_ref()
+        .and_then(|view| view.refresh_action.as_ref())
+        && !manifest.actions.iter().any(|action| {
+            &action.id == id && action.scope.as_deref() == Some("project") && action.input.is_none()
+        })
+    {
+        return Err("sidebar.refreshAction must reference a project action without input".into());
     }
     let mut settings = std::collections::HashSet::new();
     if manifest.settings.len() > 12

@@ -3,12 +3,15 @@ import { demoFixture } from './demo-fixture';
 
 test('collection clicks create once; second-line links open without activating the row', async ({ page }) => {
   const demo = await demoFixture(page, {}, [], undefined, undefined, { extensions: [{
-    manifest: { version: 1, id: 'example', name: 'Example', sidebar: { label: 'Inbox' }, observe: 'linked' },
+    manifest: { version: 1, id: 'example', name: 'Example', sidebar: { label: 'Inbox', refreshAction: 'sync' }, observe: 'linked',
+      actions: [{ id: 'sync', scope: 'project', label: 'Refresh inbox', detail: 'Update tasks' }] },
     slot: 'example', fingerprint: 'fixture', trusted: true,
     source: `export function activate() {
       const indicators = ['one','two','three'].map(name => ({ icon: 'check', label: name, tone: 'green', href: 'https://example.org/' + name }));
+      let title = 'Task A';
       return {
-        list: () => [{ id: 'task', title: 'Task A', detail: 'Alex', group: 'Pending', sessionName: 'Work on A', attention: true, indicators }],
+        actions: { sync() { title = 'Refreshed task'; return { refresh: true }; } },
+        list: () => [{ id: 'task', title, detail: 'Alex', group: 'Pending', sessionName: 'Work on A', attention: true, indicators }],
         refresh: rows => rows.map(row => ({ id: row.id, indicators })),
       };
     }`,
@@ -20,6 +23,11 @@ test('collection clicks create once; second-line links open without activating t
     const before = starts().length;
     const original = await page.locator('#open-sessions .session-row[aria-current=true]').getAttribute('id');
     await tab.click();
+    const refresh = page.getByRole('button', { name: 'Refresh inbox' });
+    await refresh.click();
+    await expect(page.locator('.extension-item button')).toContainText('Refreshed task');
+    await expect(refresh).toBeEnabled();
+    expect(starts()).toHaveLength(before);
     await page.locator('.extension-item a').first().click();
     expect(starts()).toHaveLength(before);
     const item = page.locator('.extension-item button');

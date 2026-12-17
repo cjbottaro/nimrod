@@ -28,7 +28,10 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #sidebar-views:has([id^=sidebar-extension-]) { flex-wrap:wrap; }
 #sidebar-views:has([id^=sidebar-extension-]) [role=tab] { flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:2px; }
 #sidebar-views .has-attention { color:var(--vscode-textLink-foreground); font-weight:600; }
-.extension-collection { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
+.extension-collection { display:flex; flex-direction:column; flex:1; min-height:0; }
+.extension-collection-refresh { flex:none; align-self:flex-end; max-width:100%; margin:2px 3px 4px; padding:4px 8px; font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.extension-collection-refresh[aria-disabled=true] { opacity:.7; cursor:progress; }
+.extension-collection-scroll { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
 .extension-collection :is(h3,p) { margin:10px 6px 5px; color:var(--vscode-descriptionForeground); font-size:12px; overflow-wrap:anywhere; }
 .extension-item { position:relative; margin-block:3px; }
 .extension-item > button { width:100%; display:grid; min-width:0; gap:4px; text-align:left; background:transparent; padding:9px 6px; color:var(--vscode-foreground); }

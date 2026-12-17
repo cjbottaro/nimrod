@@ -6,6 +6,7 @@ export interface ExtensionCollection {
   label: string;
   items: readonly SidebarItem[];
   loading: boolean;
+  refreshAction?: { label: string; enabled: boolean; run(): Promise<void> };
   error?: string;
 }
 

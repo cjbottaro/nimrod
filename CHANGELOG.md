@@ -18,7 +18,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Independently approve up to eight JavaScript project extensions in Project settings → Extensions. Extensions can add project and session actions, shortcuts, settings and grouped Session sidebar views that open linked sessions on demand. Indicators share the age and harness line and can link to external pages. Extensions can also observe session events and run declared executables. Reload customizations reports extension activation alongside templates and card plugins.
+- Independently approve up to eight JavaScript project extensions in Project settings → Extensions. Extensions can add project and session actions, shortcuts, settings and grouped Session sidebar views. These views open linked sessions on demand and can include a refresh button. Indicators share the age and harness line and can link to external pages. Extensions can also observe session events and run declared executables. Reload customizations reports extension activation alongside templates and card plugins.
 
 - Personal card plugins can render Pi custom messages in live and saved conversations. The optional [Pi subagent notification plugin](docs/pi-subagents-plugin.md) uses the tool card’s summary layout and status dot, with a regular-weight task title, a muted Subagent label and metadata separated by evenly spaced dots, and one disclosure for the inset Markdown result and raw details.
 

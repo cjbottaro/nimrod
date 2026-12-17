@@ -80,6 +80,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
   const token = crypto.randomUUID();
   const declared = manifest.actions ?? [];
   const ids = declared.map(action => `extension-${manifest.id}:${action.id}` as ExtensionActionId);
+  const refreshIndex = declared.findIndex(action => action.id === manifest.sidebar?.refreshAction);
   const releases: (() => void)[] = [];
   const cache = new Map<string, RowResult>();
   const calls = new Map<string, string | undefined>();
@@ -218,6 +219,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           calls.set(key, row?.id);
           let failure: string | undefined;
           try {
+            if (i === refreshIndex) host.collectionsChanged?.();
             const input = action.input ? await host.input(action.input + (row ? ' · ' + row.title : ''), typeof row?.metadata === 'string' ? row.metadata : '', key) : undefined;
             if (!valid() || action.input && input === undefined) return;
             host.feedback(key, action.label, row?.id, 'Running…', true);
@@ -231,7 +233,10 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
             } else if (result.refresh === true) refresh(row?.id);
           } catch (error) { if (valid()) failure = String(error); }
           finally {
-            if (calls.delete(key)) host.feedback(key, action.label, row?.id, failure);
+            if (calls.delete(key)) {
+              host.feedback(key, action.label, row?.id, failure);
+              if (i === refreshIndex) host.collectionsChanged?.();
+            }
           }
         },
       }];
@@ -256,7 +261,12 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     }
   }
   return { start, dispose, actions, event, get ready() { return ready; },
-    get collection() { return ready ? collection?.state : undefined; },
+    get collection() {
+      if (!ready || !collection) return;
+      // Resolve against this activation, sharing palette/shortcut eligibility and dispatch.
+      const refreshAction = refreshIndex < 0 ? undefined : actions().find(action => action.id === ids[refreshIndex]);
+      return { ...collection.state, refreshAction };
+    },
     invalidate() {
       revision++;
       operations.abort(); operations = new AbortController();

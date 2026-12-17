@@ -21,7 +21,8 @@ export interface ExtensionManifest {
   actions?: ExtensionAction[]; settings?: ExtensionSetting[];
   processes?: Record<string, Executable>;
   refreshSeconds?: number; refreshOnSettlement?: boolean;
-  sidebar?: { label: string };
+  /** refreshAction is a local, input-free project action ID, not a handler or namespaced shortcut ID. */
+  sidebar?: { label: string; refreshAction?: string };
   observe?: 'all' | 'linked'; events?: LifecycleEvent[];
 }
 export interface Indicator {

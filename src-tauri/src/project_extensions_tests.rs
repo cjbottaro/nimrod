@@ -41,6 +41,33 @@ fn discovery_is_independent_ordered_and_requires_current_approval() {
 }
 
 #[test]
+fn sidebar_refresh_requires_an_input_free_project_action() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let action =
+        serde_json::json!({"id":"sync","label":"Refresh","detail":"Update","scope":"project"});
+    let sidebar = serde_json::json!({"label":"Inbox","refreshAction":"sync"});
+    install(
+        &root,
+        "example",
+        serde_json::json!({"sidebar":sidebar,"actions":[action]}),
+    );
+    assert!(bundle(&root, "example").unwrap().is_some());
+    let mut session = action.clone();
+    session["scope"] = "session".into();
+    let mut input = action;
+    input["input"] = "Value".into();
+    for actions in [vec![], vec![session], vec![input]] {
+        install(
+            &root,
+            "example",
+            serde_json::json!({"sidebar":sidebar,"actions":actions}),
+        );
+        assert!(bundle(&root, "example").is_err());
+    }
+}
+
+#[test]
 fn validates_contributions_and_file_bounds() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

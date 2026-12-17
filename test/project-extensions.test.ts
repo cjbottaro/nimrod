@@ -171,6 +171,42 @@ test('named processes are scoped to an activation and stopped on disable', async
   assert.equal(executed, true); assert.deepEqual(stopped, started);
 });
 
+test('the collection button shares the project action and retires with its activation', async t => {
+  const pending = gate<void>();
+  let actions = 0, lists = 0;
+  const f = fixture([found('inbox', {
+    sidebar: { label: 'Inbox', refreshAction: 'sync' },
+    actions: [action, { id: 'sync', label: 'Refresh inbox', detail: '', scope: 'project' }],
+  })], {
+    inbox: { activate: () => ({
+      list() { lists++; return []; },
+      actions: {
+        edit() { throw new Error('Wrong target'); },
+        async sync({ session }) {
+          assert.equal(session, undefined);
+          actions++; await pending.promise; return { refresh: true };
+        },
+      },
+    }) },
+  });
+  t.after(f.dispose);
+  f.sessions.clear();
+  await f.manager.load(); await tick();
+  const button = f.manager.collections()[0].refreshAction!;
+  assert.equal(button.label, 'Refresh inbox');
+  const running = button.run();
+  assert.equal(f.manager.actions()[0].enabled, false);
+  assert.equal(f.manager.collections()[0].refreshAction?.enabled, false);
+  await f.manager.actions()[0].run();
+  assert.equal(actions, 1);
+  pending.resolve(); await running; await tick();
+  assert.equal(lists, 2);
+  assert.equal(f.manager.collections()[0].refreshAction?.enabled, true);
+  await f.manager.toggle(f.manager.available(false)[0]);
+  await button.run();
+  assert.equal(actions, 1);
+});
+
 test('sidebar discovery works without sessions, coalesces refresh, retains stale results and retires', async t => {
   const gates = [gate<import('../src/extension-api').SidebarItem[]>(), gate<import('../src/extension-api').SidebarItem[]>()];
   let calls = 0;
@@ -186,6 +222,7 @@ test('sidebar discovery works without sessions, coalesces refresh, retains stale
   const item = { id: 'item', title: 'Task', detail: 'Team', sessionName: 'Work', group: 'Open', attention: true };
   gates[0].resolve([item]); await tick();
   assert.equal(calls, 2);
+  assert.equal(f.manager.collections()[0].refreshAction, undefined);
   assert.equal(f.manager.collections()[0].items[0].title, 'Task');
   gates[1].resolve([item, item]); await tick();
   assert.match(f.manager.collections()[0].error!, /duplicate/);

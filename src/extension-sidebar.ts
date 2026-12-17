@@ -17,8 +17,15 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
   panel.className = 'extension-collection';
   panel.setAttribute('role', 'tabpanel'); panel.id = 'extension-collection'; panel.hidden = true;
   sessions.after(panel);
+  const refresh = doc.createElement('button');
+  refresh.type = 'button'; refresh.className = 'utility-button extension-collection-refresh'; refresh.hidden = true;
+  refresh.addEventListener('click', () => {
+    const data = view();
+    if (!data?.loading && data?.refreshAction?.enabled) void data.refreshAction.run().catch(error => host.error(String(error)));
+  });
+  const scroller = doc.createElement('div'); scroller.className = 'extension-collection-scroll';
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const list = doc.createElement('div'); panel.append(status, list);
+  const list = doc.createElement('div'); scroller.append(status, list); panel.append(refresh, scroller);
   const controls = new Map<string, HTMLButtonElement>();
   const rows = new Map<string, HTMLElement>();
   const scroll = new Map<string, number>();
@@ -49,13 +56,23 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
   function render() {
     const data = view();
     if (!data) return;
+    const action = data.refreshAction;
+    refresh.hidden = !action;
+    if (action) {
+      // Keep keyboard focus when a timer begins refreshing under the user.
+      const busy = data.loading || !action.enabled;
+      refresh.setAttribute('aria-disabled', String(busy));
+      refresh.textContent = busy ? 'Refreshing…' : action.label;
+      refresh.setAttribute('aria-label', action.label);
+      refresh.title = action.label;
+    }
     status.textContent = data.error ? (data.items.length ? 'Showing previous results. ' : '') + data.error
       : data.loading && !data.items.length ? 'Loading…' : !data.items.length ? 'No items.' : '';
     status.hidden = !status.textContent;
     panel.setAttribute('aria-busy', String(data.loading));
     if (previous === data.items) return;
     previous = data.items;
-    const restore = captureSidebarScroll(panel, [...rows.values()]);
+    const restore = captureSidebarScroll(scroller, [...rows.values()]);
     const focus = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : undefined;
     const groups = new Map<string, SidebarItem[]>();
     for (const item of data.items) {
@@ -92,7 +109,7 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
   }
   function select(id?: string) {
     if (selected === id) return;
-    if (selected) scroll.set(selected, panel.scrollTop);
+    if (selected) scroll.set(selected, scroller.scrollTop);
     host.navigation();
     request++; selected = id; pending = undefined; previous = undefined;
     rows.clear(); list.replaceChildren();
@@ -103,7 +120,7 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
     }
     if (id) {
       panel.setAttribute('aria-labelledby', controls.get(id)!.id);
-      render(); panel.scrollTop = scroll.get(id) ?? 0;
+      render(); scroller.scrollTop = scroll.get(id) ?? 0;
     }
   }
   panel.addEventListener('keydown', event => {
