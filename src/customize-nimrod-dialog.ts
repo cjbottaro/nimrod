@@ -1,3 +1,4 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import { showModal, closeModal } from './modal-motion';
 import { labelDialogAction, navigateDialogActions } from './dialog-actions';
 import { resizeComposer } from './pi/composer-dom';
@@ -13,6 +14,10 @@ export interface CustomizationRequestOwner {
 
 /** A separate input owner: opening/editing/cancelling never mutates the Composer. */
 export function installCustomizeNimrodDialog(window: Window) {
+  return createRoot(dispose => createCustomizationDialog(window, dispose));
+}
+
+function createCustomizationDialog(window: Window, disposeView: () => void) {
   const document = window.document, dialog = document.createElement('dialog');
   dialog.id = 'customize-nimrod'; dialog.className = 'nimrod-modal modal-stack';
   dialog.setAttribute('aria-labelledby', 'customize-nimrod-title');
@@ -30,20 +35,36 @@ export function installCustomizeNimrodDialog(window: Window) {
   const status = dialog.querySelector<HTMLElement>('#customize-nimrod-status')!;
   const send = dialog.querySelector<HTMLButtonElement>('[value="send"]')!, cancel = dialog.querySelector<HTMLButtonElement>('[value="cancel"]')!;
   labelDialogAction(cancel, 'Cancel'); labelDialogAction(send, 'Send request');
-  let owner: CustomizationRequestOwner | undefined, brief: string | undefined, loading = false, disposed = false, generation = 0;
+  let owner: CustomizationRequestOwner | undefined, disposed = false, generation = 0;
+  const [brief, setBrief] = createSignal<string>();
+  const [phase, setPhase] = createSignal<'idle' | 'loading' | 'loaded'>('idle');
+  const [availability, setAvailability] = createSignal<string>();
+  const [requestText, setRequestText] = createSignal('');
+  const canSend = createMemo(() => !availability() && !!brief() && !!requestText().trim());
+  createRenderEffect(() => { instructions.textContent = brief() ?? ''; });
+  createRenderEffect(() => {
+    const message = availability() ?? (phase() === 'loading' ? 'Loading customization instructions…'
+      : phase() === 'loaded' && !brief() ? 'Customization instructions are unavailable. Cancel and try again.' : '');
+    if (status.textContent !== message) status.textContent = message;
+  });
+  createRenderEffect(() => { send.disabled = !canSend(); });
+  const listeners = new (window as Window & typeof globalThis).AbortController();
+  const { signal } = listeners;
+  onCleanup(() => listeners.abort());
   const refresh = () => {
     if (!dialog.open || !owner) return;
     const reason = owner.availability();
-    const message = reason ?? (loading ? 'Loading customization instructions…' : !brief ? 'Customization instructions are unavailable. Cancel and try again.' : '');
-    if (status.textContent !== message) status.textContent = message;
-    const disabled = !!reason || !brief || !input.value.trim();
-    if (send.disabled !== disabled) send.disabled = disabled;
+    batch(() => { setAvailability(reason); setRequestText(input.value); });
   };
-  const dismiss = () => { generation++; owner = undefined; brief = undefined; loading = false; input.value = ''; instructions.textContent = ''; };
+  const dismiss = () => {
+    generation++; owner = undefined; input.value = '';
+    batch(() => { setBrief(undefined); setPhase('idle'); setAvailability(undefined); setRequestText(''); });
+  };
   const submit = () => {
-    if (!owner || !brief || !dialog.open || !input.value.trim()) return;
+    const currentBrief = brief();
+    if (!owner || !currentBrief || !dialog.open || !input.value.trim()) return;
     const current = owner;
-    const text = customizationMessage(brief, input.value);
+    const text = customizationMessage(currentBrief, input.value);
     const error = current.availability() ?? current.validate(text);
     if (error) { current.report(error); refresh(); return; }
     // Synchronous dispatch revalidates the owning view before input is discarded.
@@ -52,7 +73,7 @@ export function installCustomizeNimrodDialog(window: Window) {
     closeModal(dialog, 'send'); dismiss();
   };
   const onInput = () => { resizeComposer(input); refresh(); };
-  input.addEventListener('input', onInput);
+  input.addEventListener('input', onInput, { signal });
   const onKey = (event: KeyboardEvent) => {
     if (event.target === input && event.key === 'Enter' && !event.shiftKey) {
       if (event.isComposing || event.keyCode === 229) return;
@@ -60,35 +81,37 @@ export function installCustomizeNimrodDialog(window: Window) {
       if (!event.repeat && !send.disabled) submit();
     } else navigateDialogActions(event, cancel, send);
   };
-  dialog.addEventListener('keydown', onKey);
-  send.addEventListener('click', () => { if (!send.disabled) submit(); });
-  cancel.addEventListener('click', () => { closeModal(dialog, 'cancel'); dismiss(); });
-  dialog.addEventListener('cancel', event => { event.preventDefault(); closeModal(dialog, 'cancel'); dismiss(); });
-  dialog.addEventListener('close', () => { if (!dialog.open) dismiss(); });
+  dialog.addEventListener('keydown', onKey, { signal });
+  send.addEventListener('click', () => { if (!send.disabled) submit(); }, { signal });
+  cancel.addEventListener('click', () => { closeModal(dialog, 'cancel'); dismiss(); }, { signal });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeModal(dialog, 'cancel'); dismiss(); }, { signal });
+  dialog.addEventListener('close', () => { if (!dialog.open) dismiss(); }, { signal });
   const resized = () => { if (dialog.open) resizeComposer(input); };
-  window.addEventListener('resize', resized);
+  window.addEventListener('resize', resized, { signal });
   return {
     refresh,
     open(next: CustomizationRequestOwner): void {
       if (disposed || document.querySelector('dialog[open], #dialog.open')) return;
       const reason = next.availability(); if (reason) { next.report(reason); return; }
-      owner = next; brief = undefined; loading = true; const version = ++generation;
-      input.value = ''; instructions.textContent = '';
+      owner = next; const version = ++generation;
+      input.value = '';
+      batch(() => { setBrief(undefined); setPhase('loading'); setAvailability(undefined); setRequestText(''); });
       dialog.querySelector('details')!.open = false;
       showModal(dialog); input.focus(); resizeComposer(input); refresh();
       void Promise.resolve().then(() => next.instructions()).then(value => {
         if (disposed || generation !== version || owner !== next || !dialog.open) return;
-        brief = value; instructions.textContent = value; loading = false; refresh();
+        batch(() => { setBrief(value); setPhase('loaded'); refresh(); });
       }).catch(error => {
         if (disposed || generation !== version || owner !== next || !dialog.open) return;
-        loading = false; next.report(String(error)); refresh();
+        batch(() => { setPhase('loaded'); next.report(String(error)); refresh(); });
       });
     },
     dispose() {
+      if (disposed) return;
       disposed = true;
       if (dialog.open) closeModal(dialog, 'cancel');
       dismiss();
-      window.removeEventListener('resize', resized); dialog.remove();
+      disposeView(); dialog.remove();
     },
   };
 }

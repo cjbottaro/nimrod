@@ -1,9 +1,10 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSelector, createSignal, onCleanup, untrack } from 'solid-js';
+import { mountPaletteRow, type PaletteMode } from './solid-palette-row';
 import { navigateDialogActions } from './dialog-actions';
 import { showModal, closeModal } from './modal-motion';
 import { vscodeMruRanking, type CommandRanking } from './command-ranking';
-import { createPickerEnterHint } from './picker-hints';
-import { createPaletteItemMarker, type PaletteItemMarker } from './palette-item-marker';
-import { createSessionRowContent, updateSessionRowContent, sessionStatusPresentation } from './session-sidebar';
+import type { PaletteItemMarker } from './palette-item-marker';
+import { sessionStatusPresentation } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
 import { captureSidebarScroll } from './session-recency';
 
@@ -76,6 +77,10 @@ export interface SelectionRequest {
  * Escape always dismisses the interaction. Only explicit Back navigates to commands.
  */
 export function installCommandPalette(win: Window, dialog: HTMLDialogElement, options: PaletteOptions) {
+  return createRoot(dispose => createPalette(win, dialog, options, dispose));
+}
+
+function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteOptions, disposeView: () => void) {
   const realm = win as Window & typeof globalThis;
   const doc = dialog.ownerDocument;
   const input = dialog.querySelector<HTMLInputElement>('#palette-input')!;
@@ -109,16 +114,16 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   hint.before(remaining);
   const controller = new realm.AbortController();
   const signal = controller.signal;
-  let mode: 'commands' | 'sessions' | 'projects' | 'selection' | 'inspection' | 'browse' | 'name' = 'commands';
-  let items: PaletteItem[] = [], matches: PaletteItem[] = [];
-  let selected = 0;
+  let mode: PaletteMode = 'commands';
+  let items: PaletteItem[] = [];
+  const [selected, setSelected] = createSignal(0);
+  const isSelected = createSelector(selected);
   let selectionMarker: 'current' | 'selection' = 'current';
   const markerTracksSelection = () => mode === 'name' || (mode === 'selection' && selectionMarker === 'selection');
   let generation = 0;
   let historyRequest: AbortController | undefined;
   let bufferedHistory: PalettePage | undefined;
   let sessionRowSequence = 0;
-  const sessionContent = new WeakMap<HTMLElement, ReturnType<typeof createSessionRowContent>>();
   let commandQuery = '';
   let notice = '';
   let loading = false;
@@ -154,11 +159,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
 
   function endRetained(): void {
     const dismiss = dismissRetained; dismissRetained = undefined;
-    context.hidden = true; context.replaceChildren(); remaining.hidden = true; remaining.textContent = '';
-    if (dialog.dataset.retained === 'form') {
-      context.classList.remove('modal-body'); formActions.hidden = true; formActions.replaceChildren();
-      inputRow.hidden = false; list.hidden = false; status.hidden = false;
-    }
+    batch(() => { setRetainedBody(undefined); setRemainingText(''); });
     delete dialog.dataset.retained;
     dismiss?.();
   }
@@ -186,173 +187,213 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     closeFinished = new Promise(resolve => { resolveClose = resolve; });
     closeModal(dialog);
   }
-  function validName(): boolean { return !!input.value.trim() && !/[\r\n\0]/.test(input.value) && !!matches[selected]; }
-  function filterItems(values: PaletteItem[]): PaletteItem[] {
-    const words = input.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  interface ViewPage { mode: PaletteMode; generation: number; items: PaletteItem[]; query: string; preview: boolean; tracksSelection: boolean; }
+  // The controller owns requests/generations and native modality. Solid owns
+  // the retained DOM projection; no input value is written back during editing.
+  const [page, setPage] = createSignal<ViewPage>();
+  const [selectionStatus, setSelectionStatus] = createSignal({ loading: false, notice: '' });
+  const [nameText, setNameText] = createSignal('');
+  const [remainingText, setRemainingText] = createSignal('');
+  const [retainedBody, setRetainedBody] = createSignal<{ details: HTMLElement; formItems?: PaletteItem[]; current(): boolean }>();
+  const hasPage = createMemo(() => page() !== undefined);
+  const viewMode = createMemo(() => page()?.mode ?? 'commands');
+  const naming = createMemo(() => viewMode() === 'name');
+  const isForm = createMemo(() => retainedBody()?.formItems !== undefined);
+  const matches = createMemo(() => {
+    const current = page();
+    if (!current) return [];
+    if (current.mode === 'name') return current.items;
+    const filtered = filterItems(current.items, current.query);
+    return current.mode === 'commands' ? untrack(() => (options.ranking?.strategy ?? vscodeMruRanking)
+      .rank(filtered, { query: current.query, usage: options.ranking?.usage() ?? [] })) : filtered;
+  });
+  const active = createMemo(() => matches()[selected()]);
+  const nameIsValid = createMemo(() => !!nameText().trim() && !/[\r\n\0]/.test(nameText()) && !!active());
+  function validName(): boolean { return !!input.value.trim() && !/[\r\n\0]/.test(input.value) && !!active(); }
+
+  function filterItems(values: PaletteItem[], query = input.value): PaletteItem[] {
+    const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
     return values.filter(item => item.alwaysVisible || words.every(word => `${item.label} ${item.badge || ''} ${item.detail || ''} ${item.sessionRow ? sessionStatusPresentation(item.sessionRow.status).label : ''} ${item.sessionRow?.harnessLabel || ''} ${item.sessionRow?.open ? 'Open' : ''} ${item.projectOpen ? 'Open' : ''} ${item.keywords || ''}`.toLocaleLowerCase().includes(word)));
   }
-  function draw(preserveScroll = false, preferredId = matches[selected]?.id): void {
+
+  type MountedRow = ReturnType<typeof mountPaletteRow> & { session: boolean };
+  let mountedPage: ViewPage | undefined;
+  let rowCache = new Map<string, MountedRow>();
+  const [visibleRows, setVisibleRows] = createSignal<HTMLElement[]>([]);
+  function retireRows(): void {
+    for (const mounted of rowCache.values()) { mounted.dispose(); mounted.row.remove(); }
+    rowCache.clear();
+  }
+  onCleanup(() => { for (const mounted of rowCache.values()) mounted.dispose(); rowCache.clear(); });
+  createRenderEffect(() => {
+    const current = page();
+    if (!current) return;
+    if (!mountedPage || mountedPage.generation !== current.generation || mountedPage.mode !== current.mode || mountedPage.preview !== current.preview) retireRows();
+    mountedPage = current;
+    const next = new Map<string, MountedRow>();
+    const occurrences = new Map<string, number>();
+    const filtered = matches();
+    const rows = filtered.map((item, index) => {
+      const occurrence = occurrences.get(item.id) ?? 0;
+      occurrences.set(item.id, occurrence + 1);
+      const key = JSON.stringify([item.id, occurrence]);
+      const state = { item, index, tracksSelection: current.tracksSelection,
+        startsGroup: index > 0 && item.group !== undefined && item.group !== filtered[index - 1].group };
+      let mounted = rowCache.get(key);
+      const session = !!item.sessionRow;
+      if (mounted && mounted.session !== session) { mounted.dispose(); mounted.row.remove(); rowCache.delete(key); mounted = undefined; }
+      if (!mounted) {
+        const sessionId = current.mode === 'sessions' ? `palette-session-option-${++sessionRowSequence}` : undefined;
+        mounted = { session, ...mountPaletteRow(doc, state, current.mode, current.preview, sessionId, isSelected) };
+      } else mounted.update(state);
+      next.set(key, mounted);
+      return mounted.row;
+    });
+    for (const [key, mounted] of rowCache) if (!next.has(key)) { mounted.dispose(); mounted.row.remove(); }
+    rowCache = next;
+    for (const [index, row] of rows.entries()) if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+    setVisibleRows(rows);
+  });
+
+  createRenderEffect(() => {
+    if (!hasPage()) return;
+    const named = naming(), form = isForm(), currentMode = viewMode();
+    dialog.dataset.mode = currentMode;
+    inputRow.hidden = list.hidden = form;
+    create.hidden = nameActions.hidden = nameHarnessLabel.hidden = !named;
+    hint.hidden = named;
+    remove.hidden = openItem.hidden = currentMode !== 'browse';
+    list.setAttribute('aria-label', named ? 'Harness' : 'Navigation results');
+    if (named) list.tabIndex = 0;
+    else list.removeAttribute('tabindex');
+    input.setAttribute('role', named ? 'textbox' : 'combobox');
+    if (named) for (const attr of ['aria-expanded', 'aria-controls', 'aria-autocomplete']) input.removeAttribute(attr);
+    else {
+      input.setAttribute('aria-expanded', 'true');
+      input.setAttribute('aria-controls', 'palette-list');
+      input.setAttribute('aria-autocomplete', 'list');
+    }
+  });
+  createRenderEffect(() => {
+    const index = selected(), row = visibleRows()[index];
+    const target = naming() ? list : input;
+    (naming() ? input : list).removeAttribute('aria-activedescendant');
+    if (row) target.setAttribute('aria-activedescendant', viewMode() === 'sessions' ? row.id : `palette-option-${index}`);
+    else target.removeAttribute('aria-activedescendant');
+  });
+  createRenderEffect(() => {
+    const current = page();
+    if (!current) return;
+    const { loading, notice } = selectionStatus();
+    const count = matches().length;
+    status.hidden = isForm() || current.mode === 'inspection' && !loading && count > 0;
+    input.setAttribute('aria-busy', String(current.mode !== 'name' && loading));
+    let message: string;
+    if (current.mode === 'name') {
+      const harness = active();
+      message = [notice, harness ? `Harness: ${harness.label} · ↑/↓ to choose · Enter to create · Esc to cancel` : 'No harnesses support named sessions.'].filter(Boolean).join('\n');
+    } else {
+      const noun = current.mode === 'commands' ? 'commands' : current.mode === 'sessions' ? 'sessions' : current.mode === 'projects' ? 'projects' : current.mode === 'inspection' ? 'servers' : current.mode === 'browse' ? 'notes' : 'options';
+      message = loading ? `Loading ${noun}…` : notice || (count ? `${count} ${noun}` : current.items.length || current.mode === 'commands' ? `No matching ${noun}.` : current.mode === 'sessions' ? 'No sessions yet.' : current.mode === 'projects' ? 'No recent projects. Use Open project… (Cmd/Ctrl+O by default) to open a folder.' : 'No options available.');
+    }
+    if (status.textContent !== message) status.textContent = message;
+  });
+  createRenderEffect(() => {
+    if (naming()) create.disabled = !nameIsValid();
+    if (viewMode() === 'browse') {
+      const { loading } = selectionStatus(), item = active();
+      openItem.disabled = loading || !item; remove.disabled = loading || !item?.remove;
+    }
+  });
+  createRenderEffect(() => {
+    const body = retainedBody();
+    context.hidden = !body;
+    context.classList.toggle('modal-body', body?.formItems !== undefined);
+    context.replaceChildren(...(body ? [body.details] : []));
+    formActions.hidden = !body?.formItems;
+    if (!body?.formItems) { formActions.replaceChildren(); return; }
+    formActions.replaceChildren(...body.formItems.map((item, index, all) => {
+      const button = doc.createElement('button'); button.type = 'button'; button.textContent = item.label;
+      if (index !== all.length - 1) button.className = 'secondary utility-button';
+      button.onclick = () => { if (body.current() && !anotherDialog() && formActions.contains(button)) void item.run(); };
+      onCleanup(() => { button.onclick = null; });
+      return button;
+    }));
+    context.scrollTop = 0;
+  });
+  createRenderEffect(() => {
+    const value = remainingText(); remaining.textContent = value; remaining.hidden = !value;
+  });
+  createRenderEffect(() => {
+    if (viewMode() !== 'inspection') { inspection.hidden = true; inspection.replaceChildren(); return; }
+    const item = active();
+    const actionFocused = inspection.contains(doc.activeElement);
+    inspection.replaceChildren();
+    if (item?.inspection) {
+      const heading = doc.createElement('h3'); heading.textContent = item.label;
+      const fields = doc.createElement('dl');
+      for (const [label, value] of item.inspection.fields) {
+        const term = doc.createElement('dt'); term.textContent = label;
+        const description = doc.createElement('dd'); description.textContent = value;
+        fields.append(term, description);
+      }
+      inspection.append(heading, fields);
+      if (item.inspection.text) {
+        const text = doc.createElement('pre'); text.textContent = item.inspection.text;
+        inspection.append(text);
+      }
+    }
+    if (item?.inspection?.actions?.length) {
+      const actions = doc.createElement('div'); actions.className = 'palette-inspection-actions';
+      for (const action of item.inspection.actions) {
+        const button = doc.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = action.label;
+        if (action.disabledReason) { button.disabled = true; button.title = action.disabledReason; }
+        button.onclick = () => {
+          if (dialog.open && mode === 'inspection' && active() === item && !anotherDialog() && !action.disabledReason) action.run();
+        };
+        onCleanup(() => { button.onclick = null; });
+        actions.append(button);
+      }
+      inspection.append(actions);
+    }
+    if (item?.inspection?.feedback) {
+      const feedback = doc.createElement('p'); feedback.className = 'palette-inspection-feedback'; feedback.setAttribute('role', 'status');
+      feedback.textContent = item.inspection.feedback; inspection.append(feedback);
+    }
+    inspection.hidden = !item?.inspection;
+    if (actionFocused) untrack(() => input.focus({ preventScroll: true }));
+  });
+  function updateStatus(): void { setSelectionStatus({ loading, notice }); }
+  function draw(preserveScroll = false, preferredId: string | null = active()?.id ?? null): void {
     const oldRows = [...list.children] as HTMLElement[];
     const preferredRow = oldRows.find(row => row.dataset.key === preferredId);
     const restoreScroll = preserveScroll ? captureSidebarScroll(list, preferredRow ? [preferredRow, ...oldRows.filter(row => row !== preferredRow)] : oldRows) : undefined;
-    const naming = mode === 'name';
-    dialog.dataset.mode = mode;
-    list.hidden = false; create.hidden = !naming; hint.hidden = naming;
-    nameActions.hidden = !naming; nameHarnessLabel.hidden = !naming;
-    remove.hidden = openItem.hidden = mode !== 'browse';
-    list.setAttribute('aria-label', naming ? 'Harness' : 'Navigation results');
-    if (naming) list.tabIndex = 0;
-    else { list.removeAttribute('tabindex'); list.removeAttribute('aria-activedescendant'); }
-    inspection.hidden = mode !== 'inspection';
-    if (mode !== 'inspection') inspection.replaceChildren();
-    if (naming) {
-      input.setAttribute('role', 'textbox');
-      for (const attr of ['aria-expanded', 'aria-controls', 'aria-autocomplete', 'aria-activedescendant']) input.removeAttribute(attr);
-      input.setAttribute('aria-busy', 'false');
-    } else {
-      input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true');
-      input.setAttribute('aria-controls', 'palette-list'); input.setAttribute('aria-autocomplete', 'list');
-    }
-    const previous = preferredId;
-    // A name is not a harness-search query.
-    matches = naming ? items : filterItems(items);
-    if (mode === 'commands') matches = (options.ranking?.strategy ?? vscodeMruRanking).rank(matches, { query: input.value, usage: options.ranking?.usage() ?? [] });
-    selected = Math.max(0, matches.findIndex(item => item.id === previous));
-    const existing = mode === 'sessions' ? new Map(oldRows.map(row => [row.dataset.key, row])) : new Map<string, HTMLElement>();
-    const rows = matches.map((item, index) => {
-      const row = existing.get(item.id) || doc.createElement('div');
-      row.dataset.key = item.id;
-      if (mode !== 'sessions') row.id = `palette-option-${index}`;
-      else if (!row.id) row.id = `palette-session-option-${++sessionRowSequence}`;
-      row.setAttribute('role', 'option'); row.dataset.index = String(index);
-      if (index > 0 && item.group !== undefined && item.group !== matches[index - 1].group) row.classList.add('palette-group-start');
-      if (item.sessionRow) {
-        let content = sessionContent.get(row);
-        if (!content) {
-          content = createSessionRowContent(row, `${row.id}-time`);
-          sessionContent.set(row, content);
-          content.rowLabel.classList.add('palette-item-label');
-          content.rowLabel.parentElement!.append(createPickerEnterHint(doc));
-        }
-        updateSessionRowContent(content, item.sessionRow);
-        return row;
-      }
-      row.replaceChildren();
-      const heading = doc.createElement('div'); heading.className = 'palette-item-heading';
-      const label = doc.createElement('span'); label.className = 'palette-item-label'; label.textContent = item.label;
-      if (mode === 'selection' && item.current) row.setAttribute('aria-current', 'true');
-      if (item.marker) {
-        if (preview) heading.append(label);
-        heading.append(createPaletteItemMarker(doc, item.marker));
-      } else if (mode === 'selection' || mode === 'projects' || mode === 'name') {
-        const marker = doc.createElement('span'); marker.className = 'palette-selection-marker';
-        marker.setAttribute('aria-hidden', 'true'); marker.textContent = (mode === 'projects' ? item.projectOpen : item.current) ? '•' : '';
-        if (preview) heading.append(label, marker);
-        else heading.append(marker);
-        if (mode === 'projects') row.setAttribute('aria-label', `${item.label} — ${item.detail || item.id}${item.projectOpen ? ' — Open project window' : ''}`);
-      }
-      if (!preview) heading.append(label);
-      if (mode === 'projects') {
-        row.className = 'palette-project-row';
-        const parent = doc.createElement('small'); parent.className = 'palette-project-parent'; parent.textContent = item.projectParent || '';
-        heading.append(parent, createPickerEnterHint(doc)); row.append(heading);
-        row.title = item.detail || item.id;
-        row.setAttribute('aria-label', `${item.label} — ${item.detail || item.id}${item.projectOpen ? ' — Open project window' : ''} — Enter to open`);
-        return row;
-      }
-      if (preview) heading.append(createPickerEnterHint(doc));
-      if (item.shortcut) { const shortcut = doc.createElement('kbd'); shortcut.className = 'palette-item-shortcut'; shortcut.textContent = item.shortcut; heading.append(shortcut); }
-      if (item.badge) { const badge = doc.createElement('span'); badge.className = 'palette-item-badge'; badge.textContent = item.badge; heading.append(badge); }
-      const detail = doc.createElement('small'); detail.className = 'palette-item-description'; detail.textContent = item.detail || '';
-      row.append(heading);
-      if ((mode !== 'selection' && mode !== 'name') || item.detail) row.append(detail);
-      row.title = item.keywords || item.detail || item.label;
-      return row;
+    batch(() => {
+      setPage({ mode, generation, items, query: input.value, preview: !!preview, tracksSelection: markerTracksSelection() });
+      setNameText(input.value);
+      setSelected(Math.max(0, matches().findIndex(item => item.id === preferredId)));
+      updateStatus();
     });
-    if (mode === 'sessions') {
-      const retained = new Set(rows);
-      for (const row of oldRows) if (!retained.has(row)) row.remove();
-      for (const [index, row] of rows.entries()) if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
-    } else list.replaceChildren(...rows);
-    updateStatus();
     selection(!preserveScroll);
     restoreScroll?.();
   }
-  function updateStatus(): void {
-    status.hidden = mode === 'inspection' && !loading && matches.length > 0;
-    if (mode === 'name') {
-      const harness = matches[selected];
-      status.textContent = [notice, harness ? `Harness: ${harness.label} · ↑/↓ to choose · Enter to create · Esc to cancel` : 'No harnesses support named sessions.'].filter(Boolean).join('\n');
-      return;
-    }
-    const noun = mode === 'commands' ? 'commands' : mode === 'sessions' ? 'sessions' : mode === 'projects' ? 'projects' : mode === 'inspection' ? 'servers' : mode === 'browse' ? 'notes' : 'options';
-    status.textContent = loading ? `Loading ${noun}…` : notice || (matches.length ? `${matches.length} ${noun}` : items.length || mode === 'commands' ? `No matching ${noun}.` : mode === 'sessions' ? 'No sessions yet.' : mode === 'projects' ? 'No recent projects. Use Open project… (Cmd/Ctrl+O by default) to open a folder.' : 'No options available.');
-    input.setAttribute('aria-busy', String(loading));
-  }
+  // Layout reads and theme preview side effects stay on the interaction boundary.
   function selection(reveal = true): void {
-    for (const [index, row] of [...list.children].entries()) {
-      row.setAttribute('aria-selected', String(index === selected));
-      if (markerTracksSelection()) {
-        const marker = row.querySelector('.palette-selection-marker');
-        if (marker) marker.textContent = index === selected ? '•' : '';
-      }
+    const row = visibleRows()[selected()];
+    if (reveal && row) {
+      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+      else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
     }
-    const row = list.children[selected] as HTMLElement | undefined;
-    if (row) {
-      (mode === 'name' ? list : input).setAttribute('aria-activedescendant', row.id);
-      if (reveal) {
-        if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
-        else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
-      }
-    } else (mode === 'name' ? list : input).removeAttribute('aria-activedescendant');
-    if (mode === 'name') { create.disabled = !validName(); updateStatus(); }
-    const item = matches[selected];
-    if (mode === 'browse') { openItem.disabled = loading || !item; remove.disabled = loading || !item?.remove; }
-    if (mode === 'inspection') {
-      const actionFocused = inspection.contains(doc.activeElement);
-      inspection.replaceChildren();
-      if (item?.inspection) {
-        const heading = doc.createElement('h3'); heading.textContent = item.label;
-        const fields = doc.createElement('dl');
-        for (const [label, value] of item.inspection.fields) {
-          const term = doc.createElement('dt'); term.textContent = label;
-          const description = doc.createElement('dd'); description.textContent = value;
-          fields.append(term, description);
-        }
-        inspection.append(heading, fields);
-        if (item.inspection.text) {
-          const text = doc.createElement('pre'); text.textContent = item.inspection.text;
-          inspection.append(text);
-        }
-      }
-      if (item?.inspection?.actions?.length) {
-        const actions = doc.createElement('div'); actions.className = 'palette-inspection-actions';
-        for (const action of item.inspection.actions) {
-          const button = doc.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = action.label;
-          if (action.disabledReason) { button.disabled = true; button.title = action.disabledReason; }
-          button.addEventListener('click', () => {
-            if (dialog.open && mode === 'inspection' && matches[selected] === item && !anotherDialog() && !action.disabledReason) action.run();
-          });
-          actions.append(button);
-        }
-        inspection.append(actions);
-      }
-      if (item?.inspection?.feedback) {
-        const feedback = doc.createElement('p'); feedback.className = 'palette-inspection-feedback'; feedback.setAttribute('role', 'status');
-        feedback.textContent = item.inspection.feedback; inspection.append(feedback);
-      }
-      inspection.hidden = !item?.inspection;
-      if (actionFocused) input.focus({ preventScroll: true });
-    }
+    const item = active();
     if (preview && item?.id !== previewed) { previewed = item?.id; preview(item); }
   }
   function commands(): void {
     historyRequest?.abort(); historyRequest = undefined;
     endRetained(); endPreview();
     deletionControls(false);
-    cancelChoice(); createNamed = undefined; selectionMarker = 'current'; generation++; mode = 'commands'; loading = false; notice = ''; items = options.commands(); matches = []; selected = 0;
+    cancelChoice(); createNamed = undefined; selectionMarker = 'current'; generation++; mode = 'commands'; loading = false; notice = ''; items = options.commands();
     title.textContent = 'Commands'; input.placeholder = 'Type a command…'; input.setAttribute('aria-label', 'Search commands');
-    input.value = commandQuery; back.hidden = true; retry.hidden = true; retryAction = undefined; draw(); input.focus();
+    input.value = commandQuery; back.hidden = true; retry.hidden = true; retryAction = undefined; draw(false, null); input.focus();
   }
   function beginPage(kind: 'sessions' | 'projects' | 'selection' | 'inspection' | 'browse', heading: string, placeholder: string, onRetry?: () => void, keepQuery = false): number | undefined {
     if (!dialog.open && !open()) return;
@@ -364,10 +405,10 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     input.setAttribute('aria-label', kind === 'sessions' ? 'Search project sessions' : heading);
     back.hidden = false; retry.hidden = !onRetry; retryAction = onRetry;
     retry.textContent = kind === 'sessions' ? 'Refresh' : 'Retry';
-    loading = true; notice = ''; items = []; matches = []; selected = 0;
+    loading = true; notice = ''; items = [];
     if (!keepQuery) input.value = '';
     const request = ++generation;
-    draw(); input.focus(); return request;
+    draw(false, null); input.focus(); return request;
   }
   async function sessions(kind: 'resume' | 'open' | 'delete' = 'resume', refresh = false): Promise<void> {
     if (kind === 'delete' && !options.deleteSessions) return;
@@ -449,8 +490,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
         items = values.map(value => ({ ...value, current: marker === 'current' && value.id === selectedValue,
           keywords: [value.keywords, marker === 'current' && value.id === selectedValue ? 'Current' : undefined].filter(Boolean).join(' ') || undefined,
           run: () => { accepted = true; resolve(value.id); } }));
-        matches = items; selected = Math.max(0, items.findIndex(item => item.id === selectedValue));
-        loading = false; notice = guidance || ''; draw();
+        loading = false; notice = guidance || ''; draw(false, selectedValue ?? null);
       });
     };
     return {
@@ -485,26 +525,16 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
       isCurrent: current,
       show(page, details) {
         if (!current()) return;
-        context.replaceChildren(details); context.hidden = false;
-        if (presentation === 'form') {
-          inputRow.hidden = list.hidden = status.hidden = true;
-          context.classList.add('modal-body'); context.scrollTop = 0;
-          formActions.replaceChildren(...page.items.map((item, index) => {
-            const button = doc.createElement('button'); button.type = 'button'; button.textContent = item.label;
-            if (index !== page.items.length - 1) button.className = 'secondary utility-button';
-            button.onclick = () => { if (current() && !anotherDialog() && formActions.contains(button)) void item.run(); };
-            return button;
-          }));
-          formActions.hidden = false;
-        } else {
+        setRetainedBody({ details, current, formItems: presentation === 'form' ? page.items : undefined });
+        if (presentation !== 'form') {
           items = page.items.map(item => ({ ...item, next: true, run: () => { if (current()) return item.run(); } }));
-          matches = []; selected = 0; input.value = ''; notice = page.notice || ''; loading = false;
-          draw();
+          input.value = ''; notice = page.notice || ''; loading = false;
+          draw(false, null);
         }
         focus();
       },
       query() { return current() ? input.value : ''; },
-      remaining(text) { if (current()) { remaining.textContent = text; remaining.hidden = !text; } },
+      remaining(text) { if (current()) setRemainingText(text); },
       focus,
       cancel() { if (current()) closeInteraction(); },
     };
@@ -522,8 +552,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
       show(page, currentId) {
         if (!current()) return;
         items = page.items; notice = page.notice || ''; loading = false;
-        if (!matches.length) { matches = items; selected = Math.max(0, items.findIndex(item => item.id === currentId)); }
-        draw();
+        draw(false, matches().length ? active()?.id ?? null : currentId ?? null);
       },
       error(message) { if (current()) { loading = false; failure(message); updateStatus(); } },
       cancel() { if (current()) closeInteraction(); },
@@ -539,13 +568,12 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     title.textContent = 'New named session'; input.placeholder = 'Session name…'; input.setAttribute('aria-label', 'Session name');
     input.value = ''; back.hidden = true; retry.hidden = true; retryAction = undefined;
     loading = false; notice = choices.notice || '';
-    items = choices.harnesses.map((harness, index) => ({ ...harness, run: () => { selected = index; selection(); } }));
-    matches = items; selected = Math.max(0, items.findIndex(harness => harness.id === choices.current));
-    draw(); input.focus();
+    items = choices.harnesses.map(harness => ({ ...harness, run() {} }));
+    draw(false, choices.current); input.focus();
   }
   function submitName(): void {
     if (!dialog.open || mode !== 'name' || !createNamed || composing || !validName() || anotherDialog()) return;
-    const action = createNamed, name = input.value.trim(), harness = matches[selected].id;
+    const action = createNamed, name = input.value.trim(), harness = active()!.id;
     // Use the same post-close action boundary as selection, not a prompt.
     closeInteraction(() => action(name, harness));
   }
@@ -556,20 +584,20 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     commandQuery = ''; afterClose = undefined;
     showModal(dialog); commands(); return true;
   }
-  function choose(index = selected): void {
-    const item = matches[index];
+  function choose(index = selected()): void {
+    const item = matches()[index];
     if (!dialog.open || !item || loading || deleting || anotherDialog()) return;
-    if (mode === 'inspection' || mode === 'name') { selected = index; selection(); return; }
-    if (markerTracksSelection()) { selected = index; selection(false); }
+    if (mode === 'inspection' || mode === 'name') { setSelected(index); selection(); return; }
+    if (markerTracksSelection()) { setSelected(index); selection(false); }
     if (mode === 'commands') options.ranking?.record(item.id);
     if (item.next) {
-      if (dismissRetained) { selected = index; selection(); }
+      if (dismissRetained) { setSelected(index); selection(); }
       void item.run(); return;
     }
     if (mode === 'sessions' && sessionKind === 'delete') {
-      if (selected !== index) { selected = index; selection(); }
-      const request = generation, selectedId = matches[selected]?.id;
-      const neighbors = [...matches.slice(selected + 1), ...matches.slice(0, selected).reverse()].map(item => item.id);
+      if (selected() !== index) { setSelected(index); selection(); }
+      const request = generation, selectedId = active()?.id;
+      const neighbors = [...matches().slice(index + 1), ...matches().slice(0, index).reverse()].map(item => item.id);
       deletionControls(true);
       // Discovery continues while review owns focus. Buffer the latest complete
       // snapshot, then reconcile once using pre-review selection/neighbors.
@@ -593,11 +621,16 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     resolveChoice = undefined;
     closeInteraction(item.run);
   }
+  function moveSelection(key: string): void {
+    const count = matches().length;
+    if (count) setSelected(index => (index + (key === 'ArrowDown' ? 1 : -1) + count) % count);
+    selection();
+  }
   input.addEventListener('compositionstart', () => { composing = true; }, { signal });
   input.addEventListener('compositionend', () => { composing = false; }, { signal });
   input.addEventListener('input', () => {
-    if (mode === 'name') { create.disabled = !validName(); return; }
-    matches = []; selected = 0; draw();
+    if (mode === 'name') { setNameText(input.value); return; }
+    draw(false, null);
   }, { signal });
   dialog.addEventListener('keydown', event => {
     if (!dialog.open || event.isComposing || event.keyCode === 229 || mode === 'name' && composing || anotherDialog()) return;
@@ -606,12 +639,11 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     else if (mode === 'name' && (event.target === input || event.target === list) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        if (matches.length) selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
-        selection();
+        moveSelection(event.key);
       } else if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) submitName(); }
     } else if (!deleting && event.target === input && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault(); if (matches.length) selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length; selection();
+        event.preventDefault(); moveSelection(event.key);
       } else if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) choose(); }
     } else if (event.target === create && event.key === 'Enter' && event.repeat) {
       event.preventDefault();
@@ -638,7 +670,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   list.addEventListener('click', event => {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
     if (!row) return;
-    if (mode === 'browse') { selected = Number(row.dataset.index); selection(); }
+    if (mode === 'browse') { setSelected(Number(row.dataset.index)); selection(); }
     else choose(Number(row.dataset.index));
   }, { signal });
   list.addEventListener('dblclick', event => {
@@ -648,7 +680,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   list.addEventListener('mousemove', event => {
     if ((!preview && mode !== 'inspection' && !markerTracksSelection()) || !dialog.open || anotherDialog()) return;
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
-    if (row && selected !== Number(row.dataset.index)) { selected = Number(row.dataset.index); selection(!markerTracksSelection()); }
+    if (row && selected() !== Number(row.dataset.index)) { setSelected(Number(row.dataset.index)); selection(!markerTracksSelection()); }
   }, { signal });
   create.addEventListener('click', submitName, { signal });
   cancelName.addEventListener('click', () => closeInteraction(), { signal });
@@ -656,7 +688,7 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
   retry.addEventListener('click', () => retryAction?.(), { signal });
   openItem.addEventListener('click', () => { if (mode === 'browse') choose(); }, { signal });
   remove.addEventListener('click', () => {
-    const action = matches[selected]?.remove;
+    const action = active()?.remove;
     if (action && dialog.open && mode === 'browse' && !loading && !anotherDialog()) closeInteraction(action);
   }, { signal });
   win.addEventListener('keydown', event => {
@@ -665,5 +697,5 @@ export function installCommandPalette(win: Window, dialog: HTMLDialogElement, op
     if (dialog.open) { event.preventDefault(); return; }
     if (open()) event.preventDefault();
   }, { signal });
-  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, whenCloseSettles: () => closeFinished, dispose: () => { disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined; historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview(); cancelChoice(); createNamed = undefined; generation++; controller.abort(); } };
+  return { get isDeleting() { return dialog.open && mode === 'sessions' && sessionKind === 'delete' && deleting; }, open, projects, close: () => closeInteraction(), sessions: () => sessions('resume'), openSessions: () => sessions('open'), deleteSessions: () => sessions('delete'), namedSession, startSelection, startRetainedSelection, startInspection, startBrowse, startPreviewSelection, whenCloseSettles: () => closeFinished, dispose: () => { if (disposed) return; disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined; historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview(); cancelChoice(); createNamed = undefined; generation++; controller.abort(); disposeView(); } };
 }
