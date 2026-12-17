@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { demoFixture } from './demo-fixture';
 
 test('collection subtabs, explicit harness choice, multiple linked children and secondary-line links', async ({ page }) => {
-  const demo = await demoFixture(page, {}, [], undefined, undefined, { extensions: [{
+  const demo = await demoFixture(page, {}, [], { drafts: {}, persistent: true }, undefined, { extensions: [{
     manifest: { version: 1, id: 'example', name: 'Example', sidebar: { label: 'Inbox', refreshAction: 'sync' }, observe: 'linked',
       actions: [{ id: 'sync', scope: 'project', label: 'Refresh inbox', detail: 'Update tasks' }] },
     slot: 'example', fingerprint: 'fixture', trusted: true,

@@ -114,7 +114,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       return text;
     }
     if (command === 'pi_runtime_available' || command === 'copilot_runtime_available') return true;
-    if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available') return false;
+    if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available' || command === 'claude_runtime_available') return false;
     if (command === 'runtime_defaults') return { cwd: process.cwd(), node: 'node', pi: 'pi' };
     if (command === 'take_project_picker_request') return false;
     if (command === 'list_projects') return (preferences.value.state['nimrod.workspaces.v1'] as string[] || []).map(cwd => ({ cwd, open: cwd === process.cwd() }));
@@ -131,6 +131,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command === 'deletion_snapshot') return { pending: false, quarantine: [], files: [] };
     if (command === 'confirm_session_deletion' || command === 'acknowledge_deletion') return; // Recorded only, no native file deletion.
     if (command === 'plugin:window|is_focused') return true;
+    if (command === 'diagnostic_logs_directory') return '/fixture/.local/state/nimrod/diagnostic-logs';
     if (command === 'transcript_logs_directory') return '/fixture/.local/state/nimrod/transcript-logs';
     if (command === 'append_transcript_logs') return; // Fixture-only: never writes user files.
     if (command === 'write_performance_report') return '/fixture/.local/state/nimrod/performance-captures/2026-10-14_12-00-00.000Z.json'; // Recorded only; never writes user files.
@@ -158,6 +159,8 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       child.stdin.write(JSON.stringify(args.message) + '\n'); return;
     }
     if (command === 'stop_copilot') { await stopChildren(typeof args.token === 'string' ? args.token : undefined); return 'sdk-generation'; }
+    if (command === 'stop_claude' && !args.token) return 'claude-generation';
+    if (command === 'stop_codex' && !args.token) return 'codex-generation';
     if (command === 'stop_acp') return; // Antigravity is unavailable in the browser fixture.
     if (command === 'start_pi') {
       const token = String(args.token);

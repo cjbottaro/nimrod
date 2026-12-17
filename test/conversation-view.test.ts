@@ -187,7 +187,9 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     assert.equal(group.open, false);
     assert.match(summary.textContent!, /1 failed/);
     assert.equal(summary.querySelector('.tool-card-failed'), indicator);
-    assert.equal(group.nextElementSibling?.textContent, 'Answer');
+    // Marked emits a block separator outside the paragraph; check both nodes.
+    assert.equal(group.nextElementSibling?.querySelector('p')?.textContent, 'Answer');
+    assert.equal(group.nextElementSibling?.textContent, 'Answer\n');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .tool-card'));
     group.querySelector('summary')!.click();
     f.snapshot({ busy: false, messages: finished });
@@ -219,7 +221,8 @@ test('mixed activity retains cards in order and collapses before visible respons
       { ...next, key: 'later' }] });
     assert.equal(group.open, false);
     assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps · 1 failed');
-    assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.');
+    assert.equal(group.nextElementSibling?.querySelector('p')?.textContent, 'Here is what I found.');
+    assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.\n');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .reasoning-card'));
   } finally { f.dom.window.close(); }
 });
@@ -473,7 +476,9 @@ test('Antigravity assistant artifact links retain a preview across streaming tex
     reply(`Here is the concept art:\n\n- ${link}\n\nThe camera is isometric.`);
     assert.equal(f.win.document.querySelector('.tool-image-thumbnail'), preview);
     assert.equal(reads, 1);
-    await Promise.resolve();
+    // The fixture and webview promises live in different realms. Let the
+    // rejection cross the boundary before checking the retained preview.
+    await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(preview.hasAttribute('hidden'), true);
     reply('The artifact link was withdrawn.');
     assert.equal(preview.isConnected, false);

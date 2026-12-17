@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import catalog from '../src/themes/catalog.json';
 import { CATALOG_THEMES, selectedTheme } from '../src/themes/builtins';
 import { importTheme, readLibrary } from '../src/themes/theme';
@@ -35,5 +35,11 @@ test('normal development/build tasks never run theme collection and app has no G
     assert.doesNotMatch(section, /themes-update|cargo run|theme-bundler/);
   }
   assert.doesNotMatch(readFileSync('src/main.ts', 'utf8'), /fetch_gogh_catalog|createGoghCatalog/);
-  assert.doesNotMatch(readFileSync('src-tauri/Cargo.toml', 'utf8'), /reqwest/);
+  // The app ships reqwest for explicit remote image previews, not theme collection.
+  for (const file of readdirSync('src-tauri/src', { recursive: true })) {
+    if (!file.endsWith('.rs')) continue;
+    const source = readFileSync('src-tauri/src/' + file, 'utf8');
+    assert.doesNotMatch(source, /fetch_gogh_catalog|create_gogh_catalog/i, file);
+    if (file !== 'tool_image_preview.rs') assert.doesNotMatch(source, /\breqwest\b/, file);
+  }
 });
