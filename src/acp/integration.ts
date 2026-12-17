@@ -136,6 +136,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
         }
         effects.changed();
       }, completed: (failed, response) => {
+        if (valid()) effects.settled?.(token);
         if (valid()) effects.attention(failed ? 'failed' : 'completed', token, label, response);
         if (!failed && active() && !owner.ended) adapter.accountQuota?.refresh(false);
       },

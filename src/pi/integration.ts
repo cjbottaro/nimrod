@@ -142,6 +142,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
       transcriptLog: host.transcriptLog, performance: host.performance, active: lifetime.selected, commandInteraction: commandInteraction(host),
       publish: message => { if (currentToken()) publish(message); },
       notice: (message, severity, cause) => { if (currentToken() && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()) effects.notice({ id: `pi:${++sequence}`, cause, operation: 'Pi operation', message, severity }); },
+      settled: () => { if (currentToken()) effects.settled?.(token); },
       attention: (kind, response) => { if (currentToken()) effects.attention(kind, token, backend.session?.state.sessionName || 'Session', response); },
       choose: (title, options) => host.ui.withDialog(label => host.ui.dialogs.choose(label, options, token), title),
       input: (title, prefill) => host.ui.withDialog(label => host.ui.dialogs.input(label, prefill, token), title),

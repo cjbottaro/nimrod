@@ -304,6 +304,7 @@ export function createClaudeSession(
           publish();
           effects.changed();
           control?.update();
+          if (!e.interrupted) effects.settled?.(c.token);
           if (!e.interrupted && (e.failed || (!busy() && !taskCount())))
             effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
           if (e.failed && !skill)

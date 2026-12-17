@@ -6,7 +6,7 @@ import { ACTIONS, actionsForWindow, bindingsFor, bindingConflicts, isMac, record
 export function installKeybindingEditor(window: Window, content: HTMLElement, host: {
   read(): KeyOverrides;
   save(id: ActionId, bindings: readonly string[] | undefined, reassign: boolean): Promise<void>;
-  resetAll(): Promise<void>;
+  resetAll?(): Promise<void>;
   error?(message?: string): void;
 }, accepts: (action: typeof ACTIONS[number]) => boolean = () => true) {
   const document = content.ownerDocument, mac = isMac(window);
@@ -71,6 +71,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
   }
   function updateRecorder() {
     if (!recorder.open || resetAll || !editing) return;
+    if (!ACTIONS.some(action => action.id === editing!.id)) { save.disabled = true; closeModal(recorder); return; }
     const bindings = proposed() ?? ACTIONS.find(action => action.id === editing!.id)!.defaults;
     const overrides = host.read();
     const stale = JSON.stringify(editingBindings) !== JSON.stringify(bindingsFor(editing.id, overrides));
@@ -138,12 +139,14 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
   get('keybinding-cancel').addEventListener('click', () => { if (!saving) closeModal(recorder); });
   save.addEventListener('click', () => {
     if (save.disabled || saving) return;
-    if (resetAll) void commit(() => host.resetAll(), true);
+    if (resetAll && host.resetAll) void commit(host.resetAll, true);
     else if (editing) { const id = editing.id, bindings = proposed(), reassigning = reassign.checked; void commit(() => host.save(id, bindings, reassigning), true); }
   });
   reassign.addEventListener('change', updateRecorder);
   search.addEventListener('input', render);
-  get('keybinding-reset-all').addEventListener('click', () => open());
+  get('keybinding-reset-all').hidden = !host.resetAll;
+  if (!host.resetAll) section.querySelector('.settings-description')!.textContent = 'Extension shortcuts are shared across projects using the same extension. Reset affects only the selected action.';
+  if (host.resetAll) get('keybinding-reset-all').addEventListener('click', () => open());
   render();
   return {
     reload(force = false) { if (!force && JSON.stringify(host.read()) === renderedOverrides) return; render(); updateRecorder(); },

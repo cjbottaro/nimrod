@@ -1,34 +1,202 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { ACTIONS, readKeyOverrides, registerExtensionAction } from '../src/keybindings';
-import { paintExtensionIndicators } from '../src/project-extensions';
+import { ACTIONS, readKeyOverrides } from '../src/keybindings';
+import { installProjectExtensions, paintExtensionIndicators } from '../src/project-extensions';
+import type { ExtensionBackend, ExtensionHost, Discovery } from '../src/extension-activation';
+import type { ExtensionManifest, ExtensionModule, ExtensionSession, RowResult } from '../src/extension-api';
+import { extensionState } from '../src/extension-state';
 
-test('extension shortcut overrides survive registry release', () => {
-  assert.ok(!ACTIONS.some(action => ['Link pull request…', 'Refresh PR status'].includes(action.label)));
-  const id = 'extension-example:inspect';
-  const unregister = registerExtensionAction({ id, label: 'Inspect status…', context: 'session', defaults: [] });
-  try {
-    assert.ok(ACTIONS.some(action => action.id === id));
-    assert.throws(() => registerExtensionAction({ id, label: 'Duplicate', context: 'session', defaults: [] }));
-  } finally { unregister(); }
-  assert.ok(!ACTIONS.some(action => action.id === id));
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+function gate<T>() {
+  let resolve!: (result: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+function found(id: string, fields: Partial<ExtensionManifest> = {}, trusted = true): Discovery {
+  return { slot: id, fingerprint: id, trusted, manifest: { version: 1, name: id, id, ...fields }, source: trusted ? id : undefined };
+}
+const label = (id: string, text: string): RowResult => ({ id, indicators: [{ icon: 'check', tone: 'green', label: text }] });
+const action = { id: 'edit', label: 'Edit', detail: 'Edit metadata', rowMenu: true };
+function fixture(entries: Discovery[], modules: Record<string, ExtensionModule>) {
+  const dom = new JSDOM('<main></main>');
+  const sessions = new Map<string, ExtensionSession>();
+  for (const id of ['one', 'two']) sessions.set(id, { id, title: id, harness: 'fixture' });
+  const settings = new Map<string, Record<string, string>>();
+  const notices = new Map<string, { owner?: string; message: string }>();
+  const host: ExtensionHost = {
+    project: () => '/fixture', sessions: () => [...sessions.values()], session: (_, id) => sessions.get(id),
+    readSettings: id => settings.get(id) ?? {}, saveSettings: async (id, values) => { settings.set(id, values); },
+    metadata: (_, id, value) => sessions.set(id, { ...sessions.get(id)!, metadata: value ?? undefined }),
+    confirm: async () => true, input: async () => 'test', cancel() {}, paint() {}, changed() {},
+    feedback(id, _, owner, message) { if (message) notices.set(id, { owner, message }); else notices.delete(id); },
+  };
+  const backend: ExtensionBackend = {
+    discover: async () => ({ entries: structuredClone(entries), errors: [] }),
+    trust: async (item, enable) => {
+      const source = entries.find(entry => entry.slot === item.slot)!;
+      source.trusted = enable; source.source = enable ? item.slot : undefined;
+    },
+    load: async source => modules[source], start: async () => {}, stop: async () => {},
+    exec: async () => ({ stdout: '', code: 0 }),
+  };
+  const manager = installProjectExtensions(dom.window as unknown as Window, host, backend);
+  return { manager, dom, host, backend, sessions, settings, notices,
+    dispose() { manager.dispose(); dom.window.close(); } };
+}
+
+test('approval, independent activation failures, live action registration and disable rollback', async t => {
+  let starts = 0;
+  const f = fixture([found('alpha', { actions: [action] }, false), found('broken')], {
+    alpha: { activate() { starts++; return { actions: { edit() {} } }; } },
+    broken: { activate() { throw new Error('fixture load failure'); } },
+  });
+  t.after(f.dispose);
+  const result = await f.manager.load();
+  assert.match(result.error!, /fixture load failure/);
+  assert.equal(result.active, 0); assert.equal(starts, 0);
+  await f.manager.toggle(f.manager.available(true)[0]);
+  const id = 'extension-alpha:edit';
+  assert.ok(ACTIONS.some(item => item.id === id));
+  const original = f.backend.trust;
+  f.backend.trust = async () => { throw new Error('disk full'); };
+  await f.manager.toggle(f.manager.available(false)[0]);
+  assert.equal(starts, 2);
+  assert.match(f.notices.get('extension:alpha')!.message, /disk full/);
+  f.backend.trust = original;
+  await f.manager.toggle(f.manager.available(false)[0]);
+  assert.ok(!ACTIONS.some(item => item.id === id));
   assert.deepEqual(readKeyOverrides({ [id]: ['primary+shift+y'] }), { [id]: ['primary+shift+y'] });
 });
 
-test('a row can show lifecycle, review verdict and head-change together', () => {
+test('a hung refresh neither blocks siblings nor survives reload; stale results cannot repaint', async t => {
+  const wait = gate<RowResult[]>();
+  let retired = 0, runs = 0, previous: AbortSignal | undefined;
+  const f = fixture([found('slow'), found('other')], {
+    slow: { activate({ signal }) {
+      previous ??= signal;
+      return { dispose() { retired++; }, refresh: () => ++runs === 1 ? wait.promise : [label('one', 'fresh')] };
+    } },
+    other: { activate: () => ({ refresh: () => [label('one', 'sibling')] }) },
+  });
+  t.after(f.dispose);
+  await f.manager.load(); await tick();
+  assert.equal(f.manager.row('one')?.indicators[0].label, 'sibling');
+  await f.manager.load(); await tick();
+  assert.equal(previous?.aborted, true); assert.equal(retired, 1);
+  wait.resolve([label('one', 'retired')]); await tick();
+  assert.deepEqual(f.manager.row('one')?.indicators.map(item => item.label), ['fresh', 'sibling']);
+});
+
+test('initial batching, linked-only observation and coalesced targeted settlement', async t => {
+  const batches: string[][] = [], events: string[] = [];
+  const f = fixture([found('watch', { observe: 'linked', refreshOnSettlement: true, events: ['settled', 'closed'] })], {
+    watch: { activate: () => ({
+      refresh(rows) { batches.push(rows.map(row => row.id)); return rows.map(row => label(row.id, 'ready')); },
+      onEvent(event, row) { events.push(event + ':' + row.id); },
+    }) },
+  });
+  t.after(f.dispose);
+  for (let i = 0; i < 25; i++) f.sessions.set(String(i), { id: String(i), title: '', harness: 'fixture', metadata: { value: i } });
+  await f.manager.load(); await tick();
+  assert.deepEqual(batches.map(batch => batch.length), [24, 1]);
+  f.manager.event('settled', 'one');
+  f.manager.event('settled', '3'); f.manager.event('settled', '3'); await tick();
+  assert.deepEqual(batches[2], ['3']);
+  f.manager.event('closed', '3'); f.sessions.delete('3');
+  assert.equal(f.manager.row('3'), undefined);
+  assert.deepEqual(events, ['settled:3', 'settled:3', 'closed:3']);
+});
+
+test('project actions need no selected session; row actions keep the original target and pending owner', async t => {
+  const wait = gate<{ metadata: string }>();
+  const f = fixture([found('sample', { actions: [action, { ...action, id: 'global', scope: 'project', rowMenu: false }] })], {
+    sample: { activate: () => ({ actions: {
+      edit({ session }) { assert.equal(session?.id, 'two'); return wait.promise; },
+      global({ session }) { assert.equal(session, undefined); },
+    } }) },
+  });
+  t.after(f.dispose); await f.manager.load();
+  assert.equal(f.manager.actions().length, 1);
+  await f.manager.actions()[0].run();
+  const actions = f.manager.actions('two', true);
+  assert.equal(actions.length, 1);
+  const pending = actions[0].run();
+  assert.equal([...f.notices.values()][0]?.owner, 'two');
+  f.manager.event('closed', 'two'); f.sessions.delete('two');
+  wait.resolve({ metadata: 'late' }); await pending;
+  assert.equal(f.sessions.size, 1);
+  assert.equal(f.sessions.get('one')?.metadata, undefined);
+  assert.equal(f.notices.size, 0);
+});
+
+test('settings preserve whitespace and invalidate stale action and refresh results', async t => {
+  const actionGate = gate<{metadata: string}>(), refreshGate = gate<RowResult[]>();
+  const f = fixture([found('config', { actions: [action], settings: [{ id: 'prefix', label: 'Prefix', description: 'Label', default: 'old' }] })], {
+    config: { activate: () => ({
+      actions: { edit: () => actionGate.promise },
+      refresh: (_, api) => api.settings.prefix === 'old' ? refreshGate.promise : [label('one', api.settings.prefix)],
+    }) },
+  });
+  t.after(f.dispose); await f.manager.load();
+  const pending = f.manager.actions('one')[0].run();
+  const root = f.dom.window.document.querySelector('main')!;
+  f.manager.render(root);
+  const field = root.querySelector('input')!;
+  field.value = 'New: '; field.dispatchEvent(new f.dom.window.Event('change')); await tick();
+  assert.equal(f.settings.get('config')?.prefix, 'New: ');
+  actionGate.resolve({ metadata: 'stale' }); refreshGate.resolve([label('one', 'stale')]); await pending; await tick();
+  assert.equal(f.sessions.get('one')?.metadata, undefined);
+  assert.equal(f.manager.row('one')?.indicators[0].label, 'New: ');
+});
+
+test('named processes are scoped to an activation and stopped on disable', async t => {
+  const stopped: string[] = [], started: string[] = [];
+  const f = fixture([found('process', { actions: [action], processes: { example: { executable: 'example', pathSetting: 'path' } } })], {
+    process: { activate: () => ({ actions: { async edit(_, api) {
+      await assert.rejects(api.exec('other', []));
+      await api.exec('example', ['a b']);
+    } } }) },
+  });
+  t.after(f.dispose);
+  f.backend.start = async id => { started.push(id); };
+  f.backend.stop = async id => { stopped.push(id); };
+  let executed = false;
+  f.backend.exec = async (_, token, args, name) => {
+    assert.equal(token, started[0]); assert.equal(name, 'example'); assert.deepEqual(args, ['a b']);
+    executed = true; return { stdout: '', code: 0 };
+  };
+  await f.manager.load(); await f.manager.actions('one')[0].run();
+  await f.manager.toggle(f.manager.available(false)[0]);
+  assert.equal(executed, true); assert.deepEqual(stopped, started);
+});
+
+test('session data isolates extension IDs, follows late identity and purges without a runtime', () => {
+  const values = new Map<string, unknown>();
+  const state = extensionState({ project: () => '/project', read: key => values.get(key),
+    save: (key, value) => values.set(key, value), remove: keys => keys.forEach(key => values.delete(key)) });
+  const tab = { lifecycle: { key: undefined as string | undefined } };
+  state.set(tab, 'alpha', { note: 'temporary' }); assert.equal(values.size, 0);
+  tab.lifecycle.key = 'saved'; state.identified(tab);
+  state.set(tab, 'beta', 'other');
+  assert.deepEqual(state.read(tab, 'alpha'), { note: 'temporary' });
+  state.set(tab, 'alpha', null);
+  assert.equal(state.read(tab, 'beta'), 'other');
+  state.removeSessions(['saved']); assert.equal(values.size, 0);
+});
+
+test('row slots bound visible indicators, keep accessible labels and avoid unchanged DOM work', () => {
   const dom = new JSDOM('<span></span>');
   try {
     const node = dom.window.document.querySelector('span')!;
-    const row = { indicators: [{ icon: 'status', tone: 'green', label: 'Open', path: 'M0 0L16 16' }, { icon: 'x', tone: 'red', label: 'Changes requested' }, { icon: 'sync', tone: 'amber', label: 'Head changed' }] } as const;
-    paintExtensionIndicators(node, { indicators: [...row.indicators] });
-    assert.equal(node.children.length, 3);
-    assert.equal(node.textContent, '×↻');
-    assert.equal(node.getAttribute('aria-label'), 'Open · Changes requested · Head changed');
+    const row = { indicators: ['A', 'B', 'C', 'D', 'E'].map(text => label('one', text).indicators[0]) };
+    paintExtensionIndicators(node, row);
+    assert.equal(node.children.length, 4);
+    assert.equal(node.textContent, '✓✓✓+2');
+    assert.equal(node.getAttribute('aria-label'), 'A · B · C · D · E');
     const first = node.firstChild;
-    paintExtensionIndicators(node, { indicators: [...row.indicators] });
+    paintExtensionIndicators(node, row);
     assert.equal(node.firstChild, first);
-    paintExtensionIndicators(node);
-    assert.equal(node.hidden, true);
+    paintExtensionIndicators(node); assert.equal(node.hidden, true);
   } finally { dom.window.close(); }
 });

@@ -100,7 +100,11 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
         effects.notice({ id: `codex-interaction:${++sequence}`, operation: 'Codex interaction', message: `Codex requested an interaction Nimrod could not handle (${failure.method}). No answer or approval was supplied. ${guidance}`, details: JSON.stringify(failure, null, 2) });
       },
       notice: message => { if (!lifetime.closing()) effects.notice({ id: `codex:${++sequence}`, operation: 'Codex', message }); },
-      completed: (failed, response) => { if (owner.token) effects.attention(failed ? 'failed' : 'completed', owner.token, 'Codex', response); },
+      completed: (failed, response) => {
+        if (!(owner.token)) return;
+        effects.settled?.(owner.token);
+        effects.attention(failed ? 'failed' : 'completed', owner.token, 'Codex', response);
+      },
     },
   });
   return {

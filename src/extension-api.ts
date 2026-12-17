@@ -1,0 +1,47 @@
+/** Public v1 types. Modules are self-contained JavaScript; import types only. */
+export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
+export type Metadata = string | { readonly [key: string]: Json };
+export interface ExtensionSession {
+  readonly id: string;
+  readonly title: string;
+  readonly harness: string;
+  readonly metadata?: Metadata;
+}
+export type LifecycleEvent = 'opened' | 'closed' | 'settled';
+export interface ExtensionAction {
+  id: string; label: string; detail: string; input?: string;
+  scope?: 'project' | 'session'; rowMenu?: boolean; requiresMetadata?: boolean;
+}
+export interface ExtensionSetting {
+  id: string; label: string; description: string; default?: string; choices?: string[];
+}
+export interface Executable { executable: string; pathSetting: string }
+export interface ExtensionManifest {
+  version: 1; id: string; name: string;
+  actions?: ExtensionAction[]; settings?: ExtensionSetting[];
+  processes?: Record<string, Executable>;
+  refreshSeconds?: number; refreshOnSettlement?: boolean;
+  observe?: 'all' | 'linked'; events?: LifecycleEvent[];
+}
+export interface Indicator {
+  icon: 'check' | 'x' | 'sync' | 'status';
+  tone: 'muted' | 'green' | 'red' | 'purple' | 'amber';
+  label: string; path?: string;
+}
+export interface RowResult { id: string; indicators: Indicator[]; error?: string }
+export interface ExtensionApi {
+  readonly signal: AbortSignal;
+  readonly settings: Readonly<Record<string, string>>;
+  exec(name: string, args: string[]): Promise<{ stdout: string; code: number | null }>;
+}
+export interface ActionResult { refresh?: boolean; metadata?: Metadata | null }
+type Async<T> = T | Promise<T>;
+export interface ExtensionInstance {
+  actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
+  refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;
+  onEvent?(event: LifecycleEvent, session: ExtensionSession, api: ExtensionApi): Async<void>;
+  dispose?(): void;
+}
+export interface ExtensionModule {
+  activate(context: { project: string; signal: AbortSignal }): Async<ExtensionInstance>;
+}

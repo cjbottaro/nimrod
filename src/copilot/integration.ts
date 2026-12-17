@@ -113,7 +113,11 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
         if (initialized && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()) void stopToken(token).catch(error => { if (valid()) effects.connection(`Could not stop Copilot: ${String(error)}`, !!lifecycle.identity); });
         effects.changed();
       },
-      completed: (failed, response) => { if (valid()) effects.attention(failed ? 'failed' : 'completed', token, 'Copilot', response); },
+      completed: (failed, response) => {
+        if (!(valid())) return;
+        effects.settled?.(token);
+        effects.attention(failed ? 'failed' : 'completed', token, 'Copilot', response);
+      },
     });
     backend.session = session;
     effects.publish({ type: 'sessionReset', composerState: host.drafts.read() }); effects.publish({ type: 'snapshot', state: session.state });

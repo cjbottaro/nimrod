@@ -15,7 +15,7 @@ const BUILTIN_ACTIONS = [
   { id: 'delete-sessions', label: 'Delete sessions…', scope: 'project', context: 'project', defaults: ['primary+shift+backspace'] },
   { id: 'capture-performance', label: 'Capture performance report', scope: 'project', context: 'project', defaults: [] },
   { id: 'customize-nimrod', label: 'Customize Nimrod…', keywords: 'ui layout templates cards plugins', scope: 'project', context: 'session', defaults: [] },
-  { id: 'reload-customizations', label: 'Reload customizations', keywords: 'ui templates layout project bar cards plugins', scope: 'project', context: 'application', defaults: [] },
+  { id: 'reload-customizations', label: 'Reload customizations', keywords: 'ui templates layout project bar cards plugins extensions', scope: 'project', context: 'application', defaults: [] },
   { id: 'select-theme', label: 'Select theme…', scope: 'app', context: 'application', defaults: [] },
   { id: 'mcp', label: 'MCP servers…', scope: 'project', context: 'session', defaults: [] },
   { id: 'browse-skills', label: 'Browse skills…', scope: 'project', context: 'session', defaults: [] },

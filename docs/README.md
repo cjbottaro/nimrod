@@ -43,7 +43,7 @@
 
 ## Card customization
 
-- [Project extensions](project-extensions.md) — approve local extensions for session actions and sidebar indicators.
+- [Project extensions](project-extensions.md) — approve local extensions for project and session actions, events and sidebar indicators.
 - [Card plugins](card-plugins.md) — bundled renderers, edit previews, automatic cached personal TypeScript, compiled-JS compatibility and optional declarative tool customization.
 - [Built-in card cookbook](builtin-card-cookbook.md) — Pi/Copilot card catalogue, real-session prompts, prerequisites and expected appearances.
 - [Pi Web Access cards](pi-web-access-plugin.md) — optional external search/fetch/source renderer with read-only controls.

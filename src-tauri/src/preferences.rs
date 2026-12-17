@@ -679,8 +679,15 @@ pub fn preferences_state(
     app: tauri::AppHandle,
     preferences: tauri::State<'_, Preferences>,
     entries: Map<String, Value>,
+    remove: Option<Vec<String>>,
 ) -> Result<Snapshot, String> {
-    let result = preferences.update_state(entries);
+    let result = preferences.change_state(|state| {
+        for key in remove.into_iter().flatten() {
+            state.remove(&key);
+        }
+        state.extend(entries);
+        Ok(())
+    });
     let _ = app.emit("nimrod-preferences", preferences.snapshot());
     result
 }

@@ -368,10 +368,6 @@ test('performance diagnostics default off, preserve JSONC and synchronize only v
   } finally { p.dispose(); f.dom.window.close(); }
 });
 
-test('retired GitHub repository setting does not invalidate existing project preferences', () => {
-  assert.deepEqual(parseProjectSettings('{"github.defaultRepository":"https://github.com/acme/repo","sessions.defaultHarness":"pi"}', {}), { 'sessions.defaultHarness': 'pi' });
-});
-
 test('legacy migration excludes drafts and never deletes their recovery sources', () => {
   const f = fixture(); const storage = f.dom.window.localStorage;
   try {

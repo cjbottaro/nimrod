@@ -27,7 +27,7 @@ export interface PreferencesHost {
   snapshot(): Promise<PreferencesSnapshot>;
   settings(expected: string, text: string): Promise<PreferencesSnapshot>;
   projectSettings?(expected: string, text: string): Promise<PreferencesSnapshot>;
-  state(entries: Record<string, unknown>): Promise<PreferencesSnapshot>;
+  state(entries: Record<string, unknown>, remove?: string[]): Promise<PreferencesSnapshot>;
   commandUsage(id: string): Promise<PreferencesSnapshot>;
   migrate(text: string, entries: Record<string, unknown>): Promise<PreferencesSnapshot>;
   listen(receive: (snapshot: PreferencesSnapshot) => void): Promise<() => void>;
@@ -40,7 +40,7 @@ const LEGACY_TRANSCRIPT_LOGS_SETTING = 'diagnostics.toolCapture';
 
 export const PROJECT_SETTING_KEYS = ['appearance.theme', 'runtime.piPath', 'runtime.nodePath', 'runtime.copilotPath', 'runtime.codexPath', 'runtime.claudePath', AUTOCOMPLETE_ACCEPT_SETTING, DEFAULT_HARNESS_SETTING] as const;
 // Retain these old project-file entries without applying or migrating them.
-const LEGACY_PROJECT_SETTING_KEYS = ['appearance.zoom', 'appearance.autoFollowAfterSending', 'github.defaultRepository'];
+const LEGACY_PROJECT_SETTING_KEYS = ['appearance.zoom', 'appearance.autoFollowAfterSending'];
 export type ProjectSettingKey = typeof PROJECT_SETTING_KEYS[number];
 
 export function parseProjectSettings(text: string, global: Record<string, unknown>): Record<string, unknown> {
@@ -307,6 +307,9 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     saveZoom(percent: number) { return patch({ 'appearance.zoom': percent }, false); },
     recordCommandUsage(id: string) {
       return enqueue(async () => { receive(await host.commandUsage(id)); });
+    },
+    removeState(keys: string[]) {
+      return enqueue(async () => { receive(await host.state({}, keys)); });
     },
     readState(key: string) { return snapshot?.state[key]; },
     saveState,

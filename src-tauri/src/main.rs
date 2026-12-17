@@ -512,6 +512,7 @@ fn main() {
         .manage(ExitState::default())
         .manage(popouts::Popouts::default())
         .manage(native_menu::ProjectPickerRequests::default())
+        .manage(project_extensions::Activations::default())
         .manage(session_menu::SessionMenus::default())
         .manage(cli::CliRequests::default())
         .manage(cli_actions::CliActions::default());
@@ -645,6 +646,8 @@ fn main() {
             session_menu::popup_session_menu,
             project_extensions::discover_project_extension,
             project_extensions::trust_project_extension,
+            project_extensions::start_extension_processes,
+            project_extensions::stop_extension_processes,
             project_extensions::project_extension_exec,
             window_workspace,
             list_workspace_sessions,
@@ -712,6 +715,7 @@ fn main() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
+                project_extensions::forget(window);
             }
             if window.label() == settings_window::LABEL {
                 if matches!(event, tauri::WindowEvent::Destroyed) {

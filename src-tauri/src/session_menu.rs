@@ -2,8 +2,8 @@
 //! the captured target and dispatches the existing session actions.
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{
-    menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem},
     Emitter, Manager,
+    menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem},
 };
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ pub fn popup_session_menu(
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-')
         || options.extensions.as_ref().is_some_and(|items| {
-            items.len() > 8
+            items.len() > 64
                 || items
                     .iter()
                     .any(|item| item.label.is_empty() || item.label.len() > 100)
@@ -145,9 +145,11 @@ pub fn popup_session_menu(
 fn decode(id: &str) -> Option<[String; 3]> {
     let parts: [String; 3] = serde_json::from_str(id.strip_prefix(PREFIX)?).ok()?;
     if !["pin", "close", "delete", "rename", "notes"].contains(&parts[2].as_str())
-        && !parts[2]
-            .strip_prefix("ext-")
-            .is_some_and(|index| index.len() == 1 && matches!(index.as_bytes()[0], b'0'..=b'7'))
+        && !parts[2].strip_prefix("ext-").is_some_and(|index| {
+            index
+                .parse::<usize>()
+                .is_ok_and(|i| i < 64 && i.to_string() == index)
+        })
     {
         return None;
     }

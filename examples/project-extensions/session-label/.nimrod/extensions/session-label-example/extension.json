@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "session-label-example",
+  "name": "Session label example",
+  "observe": "linked",
+  "settings": [
+    {
+      "id": "prefix",
+      "label": "Label prefix",
+      "description": "Shown in the indicator tooltip.",
+      "default": "Note: "
+    }
+  ],
+  "actions": [
+    {
+      "id": "set-label",
+      "label": "Set session label…",
+      "detail": "Set or clear a local session label",
+      "input": "Session label",
+      "rowMenu": true
+    },
+    {
+      "id": "refresh",
+      "label": "Refresh session labels",
+      "detail": "Refresh labels on all sessions",
+      "scope": "project"
+    }
+  ]
+}

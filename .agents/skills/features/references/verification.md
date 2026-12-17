@@ -8,7 +8,7 @@ The previously failing suite exposed one user-visible regression: Copilot discon
 
 ## Project extension runtime
 
-Authored fixtures cover dynamic action registration, retained shortcut settings and independent review/lifecycle indicators. Compile validation is separate; live execution against GitHub and installed-app menus, approval, and project keybinding behavior remain unverified.
+Authored fixtures: `test/project-extensions.test.ts` (activation isolation, hung refresh, approval rollback, targeted batching, actions, settings revisions, process lifetime, metadata and indicators), `test/shell.test.ts` (reload receipt), `src-tauri/src/project_extensions_tests.rs` (discovery, digest changes, bounds and fixture process), and CLI result tests. Fixture execution, installed-app approval/menu/shortcut behavior, OS subprocess cancellation and live harness settlement require separate validation.
 
 ## Claude Code SDK
 

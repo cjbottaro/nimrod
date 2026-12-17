@@ -23,6 +23,7 @@ import { copilotSdkScope } from '../src/copilot/session-lifecycle';
 interface ShellOptions {
   uiTemplates?: import('../src/ui-templates').UiTemplateFiles;
   uiTemplatesError?: string;
+  extensionErrors?: string[];
   authoringContextError?: string;
   authoringContextGate?: Promise<void>;
   fixtureHarness?: boolean;
@@ -224,7 +225,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         return { projectDirectory: workspace, uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
       }
       if (command === 'application_action' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
-      if (command === 'discover_project_extension') return null;
+      if (command === 'discover_project_extension') return { entries: [], errors: options.extensionErrors ?? [] };
       if (command === 'popup_session_menu') {
         await options.menuGate;
         if (options.menuError) throw new Error(options.menuError);
@@ -4840,12 +4841,15 @@ test('window-scoped CLI reload returns actual coalesced results and partial erro
     const result = replies[0].args.result as import('../src/customization-reload').CustomizationReloadResult;
     assert.equal(result.uiTemplates.applied, true); assert.equal(result.cardPlugins.report?.personalLoaded, 0); assert.equal(result.cardPlugins.error, undefined);
     assert.equal(f.calls.filter(call => call.command === 'read_ui_templates').length, readsBefore + 1);
+    assert.equal(result.projectExtensions.active, 0);
+    options.extensionErrors = ['fixture manifest error'];
     options.uiTemplatesError = 'fixture template read error';
     options.personalGate = Promise.resolve({ entries: [], plugins: [], warnings: ['fixture plugin compile error'] });
     f.cliAction('partial', 'project-fixture'); await f.tick(); await f.tick();
     const partial = f.calls.filter(call => call.command === 'complete_cli_action').at(-1)!.args.result as import('../src/customization-reload').CustomizationReloadResult;
     assert.equal(partial.uiTemplates.applied, false); assert.match(partial.uiTemplates.error!, /template read error/);
     assert.match(partial.cardPlugins.error!, /plugin compile error/);
+    assert.match(partial.projectExtensions.error!, /fixture manifest error/);
     assert.equal(f.element('prompt'), prompt); assert.equal(prompt.value, 'Unsent CLI draft');
     assert.equal(f.win.document.activeElement, prompt);
     assert.equal(f.calls.filter(call => ['start_pi', 'stop_pi', 'write_pi'].includes(call.command)).length, harnessBefore);

@@ -30,7 +30,9 @@ import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
-import { installProjectExtensions, paintExtensionIndicators } from './project-extensions';
+import type { Discovery } from './extension-activation';
+import { extensionSettingsKey, extensionState } from './extension-state';
+import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from './project-extensions';
 import { sessionStatus, sessionListLabel, createSessionRowContent, updateSessionRowContent, updateSessionRowTime, installSessionTimeRefresh } from './session-sidebar';
 import { installDeletionReview } from './deletion-review';
 import { listen } from '@tauri-apps/api/event';
@@ -138,12 +140,12 @@ let ready = false;
 let unloading = false;
 let customizationReload: Promise<CustomizationReloadResult> | undefined;
 function reloadCustomizations(): Promise<CustomizationReloadResult> {
-  if (!ready || unloading) return Promise.resolve({ uiTemplates: { applied: false, error: 'Window is not ready' }, cardPlugins: { error: 'Window is not ready' } });
+  if (!ready || unloading) return Promise.resolve({ uiTemplates: { applied: false, error: 'Window is not ready' }, cardPlugins: { error: 'Window is not ready' }, projectExtensions: { active: 0, discovered: 0, error: 'Window is not ready' } });
   if (customizationReload) return customizationReload;
-  if (workspace) void projectExtensions.load();
-  // Each subsystem owns its errors: invalid UI files must not skip the card rescan.
-  customizationReload = Promise.all([reloadUiTemplates(), reloadCardPlugins(true)])
-    .then(([uiTemplates, cardPlugins]) => ({ uiTemplates, cardPlugins })).finally(() => { customizationReload = undefined; });
+  // Activation is part of completion; initial background refresh is not.
+  customizationReload = Promise.all([reloadUiTemplates(), reloadCardPlugins(true),
+    workspace ? projectExtensions.load() : { active: 0, discovered: 0 }])
+    .then(([uiTemplates, cardPlugins, projectExtensions]) => ({ uiTemplates, cardPlugins, projectExtensions })).finally(() => { customizationReload = undefined; });
   return customizationReload;
 }
 async function reloadUiTemplates(): Promise<CustomizationReloadResult['uiTemplates']> {
@@ -169,32 +171,55 @@ const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isCon
 const sessionContextMenu = installSessionContextMenu();
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
+const extensionTabs = new Map<string, Tab>();
+const metadata = extensionState({
+  project: () => workspace!, read: stored, save,
+  remove: keys => {
+    for (const key of keys) localState.set(key, undefined);
+    void preferences.removeState(keys).catch(persistenceError);
+  },
+});
+function extensionSession(found: Discovery, tab: Tab) {
+  return { id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id,
+    metadata: metadata.read(tab, found.manifest.id) };
+}
 const projectExtensions = installProjectExtensions(window, {
-  context: () => ({ project: workspace }),
-  sessions: (key, legacyPrefix) => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => ({
-    id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id, metadata: extensionMetadata(tab, key, legacyPrefix),
-  })),
-  readSettings: id => extensionSettings(id),
+  project: () => workspace!,
+  sessions: found => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => extensionSession(found, tab)),
+  session: (found, id, closing) => {
+    const tab = extensionTabs.get(id);
+    return tab && (closing || !tab.closing && !tab.deleting) ? extensionSession(found, tab) : undefined;
+  },
+  readSettings: id => {
+    const values = stored(extensionSettingsKey(workspace!, id));
+    return values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, string> : {};
+  },
   saveSettings: async (id, values) => {
-    const key = extensionSettingsKey(id);
+    const key = extensionSettingsKey(workspace!, id);
     await preferences.saveStateIfChanged(key, values);
     localState.set(key, values);
   },
-  metadata: (key, id, value) => {
-    const tab = tabs.find(row => row.id === id);
-    if (!tab) return;
-    (tab.extensionMetadata ??= new Map()).set(key, value);
-    if (tab.lifecycle.key) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
+  metadata: (found, id, value) => {
+    const tab = extensionTabs.get(id);
+    if (tab) metadata.set(tab, found.manifest.id, value);
   },
-  input: (title, value, id) => dialogs.input(title, value, id, 'Save', true),
-  confirm: (name, executable) => dialogs.confirm('Enable project extension?', `${name} runs trusted JavaScript inside the Nimrod project window.${executable ? ` It can run ${executable} with arguments under your user account.` : ''} Review .nimrod/extension.json and .nimrod/extension.js before enabling.`, undefined, 'Enable extension'),
+  input: (title, value, owner) => dialogs.input(title, value, owner, 'Save', true),
+  cancel: owner => dialogs.cancel(owner),
+  confirm: ({ manifest, slot }) => {
+    const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
+    return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review extension.json and extension.js in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
+  },
   paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
   changed: () => {
     for (const tab of tabs) paintTabExtensionIndicators(tab);
-    settingsSurface.reloadExtensionKeybindings(!!projectExtensions.key());
-    renderExtensionSettings();
+    settingsSurface.reloadExtensionKeybindings(projectExtensions.active);
+    projectExtensions.render(required('project-extension-settings'));
   },
-  error: message => message ? notices.report({ id: 'project-extension', operation: 'Project extension', message }) : notices.resolve('project-extension'),
+  feedback: (id, operation, owner, message, pending) => {
+    if (unloading) return;
+    if (message) notices.report({ id, operation, owner, message, severity: pending ? 'info' : 'error', dismissible: !pending });
+    else notices.resolve(id);
+  },
 });
 const presentation = new SessionPresenter<Tab>({
   sessions: () => tabs, conversation,
@@ -235,8 +260,7 @@ interface Tab {
   root: HTMLElement; view: ConversationView; drafts: SessionDrafts; receive?: (message: ConversationViewMessage) => void;
   starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
   awaitingSelection: boolean;
-  extensionWasWorking?: boolean;
-  extensionIndicator: HTMLElement; extensionMetadata?: Map<string, string | undefined>;
+  extensionIndicator: HTMLElement;
   inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
   notices: ReturnType<typeof installApplicationNotices>;
   cancelPreference?: () => void;
@@ -582,56 +606,14 @@ function reloadControl(): void {
   button.title = active?.integration.reload.reason() ?? 'Reload session — no open session';
   customizationDialog.refresh();
 }
-function extensionSettingsKey(id: string): string { return `nimrod.extension-settings.v1:${JSON.stringify([workspace, id])}`; }
-function extensionSettings(id: string): Record<string, string> {
-  const values = stored(extensionSettingsKey(id));
-  return values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, string> : {};
-}
-function extensionStateKey(key: string, session: string): string {
-  return `nimrod.extension-metadata.v1:${JSON.stringify([workspace, key, session])}`;
-}
-function extensionMetadata(tab: Tab, key: string, legacyPrefix?: string): string | undefined {
-  if (tab.extensionMetadata?.has(key)) return tab.extensionMetadata.get(key);
-  const session = tab.lifecycle.key;
-  if (!session) return undefined;
-  const stateKey = extensionStateKey(key, session);
-  let value = stored(stateKey);
-  if (value === undefined && legacyPrefix) {
-    const legacy = stored(legacyPrefix + JSON.stringify([workspace, session]));
-    if (typeof legacy === 'string' && legacy.length <= 512) {
-      value = legacy;
-      save(stateKey, legacy);
-    }
-  }
-  return typeof value === 'string' && value.length <= 512 ? value : undefined;
-}
 function paintTabExtensionIndicators(tab: Tab): void {
-  const key = projectExtensions.key();
-  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id, key ? extensionMetadata(tab, key) : undefined));
+  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id));
 }
-function renderExtensionSettings(): void {
-  const container = required('project-extension-settings');
-  const found = projectExtensions.discovery;
-  if (!found) { container.textContent = 'No project extension found.'; return; }
-  const heading = document.createElement('h3'); heading.textContent = found.manifest.name;
-  const state = document.createElement('p'); state.className = 'settings-hint';
-  state.textContent = `.nimrod/extension.js · ${found.trusted ? 'Enabled' : 'Not approved'}`;
-  const toggle = button(found.trusted ? 'Disable extension' : 'Enable extension…', () => { void projectExtensions.trust(!found.trusted); });
-  const group = document.createElement('div'); group.className = 'settings-group';
-  const values = projectExtensions.settings();
-  for (const field of found.manifest.settings) {
-    const row = document.createElement('div'); row.className = 'settings-row';
-    const label = document.createElement('label'), input = document.createElement('input'), hint = document.createElement('p');
-    input.id = `project-extension-setting-${field.id}`; label.htmlFor = input.id; label.textContent = field.label;
-    input.value = values[field.id] ?? ''; input.maxLength = 1024; input.spellcheck = false;
-    hint.className = 'settings-hint settings-row-note'; hint.id = input.id + '-hint'; hint.textContent = field.description;
-    input.setAttribute('aria-describedby', hint.id);
-    const slot = document.createElement('div'); slot.className = 'settings-field'; slot.append(input);
-    input.addEventListener('change', () => { void projectExtensions.configure(field.id, input.value).then(() => notices.resolve('extension-setting:' + field.id), error => notices.report({ id: 'extension-setting:' + field.id, operation: 'Save extension setting', message: String(error) })); });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); input.blur(); } });
-    row.append(label, slot, hint); group.append(row);
-  }
-  container.replaceChildren(heading, state, toggle, group);
+function manageExtension(enable: boolean) {
+  const choices = projectExtensions.available(enable);
+  if (choices.length === 1) return projectExtensions.toggle(choices[0]);
+  settings.open();
+  settingsSurface.settingsNavigation.select('extensions');
 }
 function layoutKey(): string { return `nimrod.tabs.v1:${workspace}`; }
 function recencyKey(): string { return `nimrod.recency.v1:${workspace}`; }
@@ -817,7 +799,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...applicationCommands(window, runApplication),
     { id: 'open-recent-project', label: 'Open recent project…', detail: 'Open or focus a previously opened project', next: true, run: () => palette.projects() },
     { id: 'capture-performance', label: 'Capture performance report', detail: settingsSurface.performancePath ? `Last report: ${settingsSurface.performancePath}` : 'Save recent timing data and copy its path; enable in global Settings → Diagnostics first.', run: () => capturePerformance(true) },
-    { id: 'reload-customizations', label: 'Reload customizations', detail: 'Reload layout, Project bar and card plugins without restarting agents', keywords: actionDefinition('reload-customizations').keywords, run: async () => { await reloadCustomizations(); } },
+    { id: 'reload-customizations', label: 'Reload customizations', detail: 'Reload layout, Project bar, card plugins and project extensions without restarting agents', keywords: actionDefinition('reload-customizations').keywords, run: async () => { await reloadCustomizations(); } },
     { id: 'select-theme', label: 'Select theme…', detail: 'Preview bundled VS Code themes and saved imports', next: true, run: () => pickTheme() },
     ...(canRecoverDraft() ? [{ id: 'recover-draft', label: 'Recover draft…', detail: 'Copy a retained draft into a new session without sending it', run: recoverDraft }] : []),
     { id: 'resume', label: 'Resume session…', detail: 'Open a saved conversation in this project', next: true, run: () => palette.sessions() },
@@ -838,14 +820,14 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(active && tabDeletion(active)?.available() ? [{
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
-    ...projectExtensions.actions(active?.id),
-    ...(projectExtensions.discovery ? [{
-      id: projectExtensions.discovery.trusted ? 'disable-project-extension' : 'enable-project-extension',
-      label: projectExtensions.discovery.trusted ? 'Disable project extension' : 'Enable project extension…',
-      detail: projectExtensions.discovery.manifest.name,
-      run: projectExtensions.discovery.trusted ? () => projectExtensions.trust(false) : () => projectExtensions.trust(true),
-    }] : []),
-    ...(projectExtensions.key() ? [{ id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', detail: 'Customize shortcuts for this project’s extension actions', run: () => settingsSurface.openKeybindings() }] : []),
+    ...projectExtensions.actions(active?.id).filter(action => action.enabled),
+    ...[true, false].flatMap(enable => {
+      const choices = projectExtensions.available(enable);
+      if (!choices.length) return [];
+      const id = enable ? 'enable-project-extension' : 'disable-project-extension';
+      return [{ id, label: actionDefinition(id).label, detail: choices.length === 1 ? choices[0].found.manifest.name : 'Choose in Project settings → Extensions', run: () => manageExtension(enable) }];
+    }),
+    ...(projectExtensions.active ? [{ id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', detail: 'Customize shortcuts shared by projects using these extensions', run: () => settingsSurface.openKeybindings() }] : []),
     ...(active && supportsRename(active) ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
     ...(active ? [
       { id: 'pin', label: active.pinned ? 'Unpin session' : 'Pin session', detail: 'Keep this session above unpinned sessions in the sidebar', run: () => runSessionRowAction(active, 'pin') },
@@ -944,11 +926,15 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
       identified: () => {
         if (!current()) return;
         harnesses.assertIdentity(tab.project, tab.integration);
-        if (tab.lifecycle.key && tab.extensionMetadata) for (const [key, value] of tab.extensionMetadata) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
+        metadata.identified(tab);
         persistTabs(); syncPopouts();
       },
       retire: () => { tab.cancelPreference?.(); if (tab.token) dialogs.cancel(tab.token); },
       input: delta => { tab.inputCount += delta; if (current()) updateTab(tab); },
+      settled: token => {
+        if (current() && tab.token === token && isConnected(tab) && !tab.ended && !tab.inputCount)
+          projectExtensions.event('settled', tab.id);
+      },
       attention: (kind, token, label, response, signal) => {
         const valid = () => current() && tab.token === token && !tab.closing && !tab.reloading && !tab.deleting && !signal?.aborted && (kind === 'failed' || !tab.ended);
         if (!valid()) return;
@@ -1132,7 +1118,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
   tab.view.setActive(false);
-  navigation.add(tab); updateTab(tab); projectExtensions.refresh(); return tab;
+  navigation.add(tab); extensionTabs.set(tab.id, tab); updateTab(tab); projectExtensions.event('opened', tab.id); return tab;
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   if (!ready) return;
@@ -1180,12 +1166,6 @@ function updateTabPresentation(tab: Tab): void {
   const entry = sessionRow(tab), name = sessionListLabel(entry);
   tab.root.setAttribute('aria-busy', String(tab.integration.conversation.state?.busy === true));
   updateSessionRowContent(tab, entry, false);
-  const projection = tab.integration.presentation.snapshot();
-  const working = projection.working || projection.compacting;
-  const becameIdle = tab.extensionWasWorking && !working && isConnected(tab) && !tab.ended && !tab.inputCount;
-  tab.extensionWasWorking = working;
-  if (becameIdle) projectExtensions.settled(tab.id);
-  paintTabExtensionIndicators(tab);
   tab.row.disabled = !ready;
   const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
   const mcpCount = mcp?.count;
@@ -1469,10 +1449,7 @@ function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void 
   if (workspace && keys.length) void invoke('purge_session_notes', { keys }).catch(error => {
     if (!unloading) notices.report({ id: `delete-notes:${++noticeSequence}`, operation: 'Remove deleted session notes', message: String(error) });
   });
-  for (const key of keys) {
-    const extension = projectExtensions.key();
-    if (extension && stored(extensionStateKey(extension, key))) save(extensionStateKey(extension, key), null);
-  }
+  if (workspace) metadata.removeSessions(keys);
   const deleted = new Set(keys), before = navigationSnapshot(), selected = active;
   if (recency.delete(keys) && workspace) save(recencyKey(), recency.dump());
   const removed = tabs.filter(tab => tab.lifecycle.key !== undefined && deleted.has(tab.lifecycle.key));
@@ -1495,6 +1472,7 @@ function disposeTab(tab: Tab): void {
   if (!tabs.includes(tab)) return;
   tab.closing = true;
   tab.root.dispatchEvent(new Event('nimrod-dispose-images'));
+  projectExtensions.event('closed', tab.id); extensionTabs.delete(tab.id);
   navigation.remove(tab);
   if (active === tab) active = undefined;
   presentation.remove(tab);
@@ -1518,6 +1496,7 @@ function detachTab(tab: Tab): void {
   if (tab.token) dialogs.cancel(tab.token);
   tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
   dialogs.cancel(tab.id);
+  projectExtensions.event('closed', tab.id); extensionTabs.delete(tab.id);
   navigation.remove(tab); tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
   tab.root.remove(); tab.rowNode.remove();
@@ -1652,11 +1631,10 @@ const keybindingDispatch = installKeybindingDispatch(window, {
   read: () => preferences.keybindings(),
   enabled: id => {
     if (unloading) return false;
-    const contributed = new Set<string>();
+    const contributed = new Set<string>(projectExtensions.actions(presentation.current?.id).filter(action => action.enabled).map(action => action.id));
     if (presentation.current) {
       for (const action of sessionActions(presentation.current)) contributed.add(action.id);
       contributed.add('close');
-      for (const action of projectExtensions.actions(presentation.current.id)) contributed.add(action.id);
       if (canPin(presentation.current)) contributed.add('pin');
       if (canBrowseNotes(presentation.current)) contributed.add('session-notes');
       if (!customizationAvailability(presentation.current)) contributed.add('customize-nimrod');
@@ -1667,9 +1645,9 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (!actionContextAvailable(id, { project: !!workspace, sessionActions: contributed })) return false;
     if (id === 'customize-nimrod') return !!presentation.current && !customizationAvailability(presentation.current);
     if (id.startsWith('extension-')) return contributed.has(id);
-    if (id === 'enable-project-extension') return projectExtensions.discovery?.trusted === false;
-    if (id === 'disable-project-extension') return projectExtensions.discovery?.trusted === true;
-    if (id === 'project-extension-keybindings') return !!projectExtensions.key();
+    if (id === 'enable-project-extension') return !!projectExtensions.available(true).length;
+    if (id === 'disable-project-extension') return !!projectExtensions.available(false).length;
+    if (id === 'project-extension-keybindings') return projectExtensions.active;
     if (id === 'reload-customizations') return ready;
     if (actionDefinition(id).context === 'application') return true;
     if (!ready) return false;
@@ -1694,8 +1672,8 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (presentation.current && sessionActions(presentation.current).some(action => action.id === id)) return runSessionAction(presentation.current, id);
     if (id.startsWith('extension-')) return projectExtensions.actions(presentation.current?.id).find(action => action.id === id)?.run();
     switch (id) {
-      case 'enable-project-extension': return projectExtensions.trust(true);
-      case 'disable-project-extension': return projectExtensions.trust(false);
+      case 'enable-project-extension': return manageExtension(true);
+      case 'disable-project-extension': return manageExtension(false);
       case 'project-extension-keybindings': return settingsSurface.openKeybindings();
       case 'open-recent-project': return palette.projects();
       case 'new': return newSession();

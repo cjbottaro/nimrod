@@ -17,23 +17,31 @@ pub(crate) struct Action {
     label: String,
     detail: String,
     input: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
     row_menu: bool,
+    #[serde(default)]
     requires_metadata: bool,
 }
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Manifest {
     version: u32,
     id: String,
     name: String,
-    metadata_key: String,
+    #[serde(default)]
     actions: Vec<Action>,
     refresh_seconds: Option<u32>,
+    #[serde(default)]
     refresh_on_settlement: bool,
     #[serde(default)]
     settings: Vec<Setting>,
-    process: Option<Process>,
-    legacy_metadata_prefix: Option<String>,
+    observe: Option<String>,
+    #[serde(default)]
+    events: Vec<String>,
+    #[serde(default)]
+    processes: std::collections::BTreeMap<String, Process>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +50,8 @@ struct Setting {
     label: String,
     description: String,
     default: Option<String>,
+    #[serde(default)]
+    choices: Vec<String>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +64,7 @@ struct Process {
 pub(crate) struct Discovery {
     manifest: Manifest,
     fingerprint: String,
+    slot: String,
     trusted: bool,
     source: Option<String>,
 }
@@ -91,8 +102,12 @@ fn bounded_file(root: &Path, name: &str, limit: u64) -> Result<Option<String>, S
     }
     Ok(Some(content))
 }
-fn bundle(root: &Path) -> Result<Option<Bundle>, String> {
-    let Some(text) = bounded_file(root, ".nimrod/extension.json", 8192)? else {
+fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
+    if !identifier(slot) {
+        return Err("Invalid extension directory".into());
+    }
+    let dir = format!(".nimrod/extensions/{slot}");
+    let Some(text) = bounded_file(root, &format!("{dir}/extension.json"), 8192)? else {
         return Ok(None);
     };
     let manifest: Manifest = serde_json::from_str(&text)
@@ -100,15 +115,24 @@ fn bundle(root: &Path) -> Result<Option<Bundle>, String> {
     let mut ids = std::collections::HashSet::new();
     if manifest.version != 1
         || !identifier(&manifest.id)
+        || slot != manifest.id
+        || !matches!(manifest.observe.as_deref(), None | Some("all" | "linked"))
+        || manifest.events.len() > 3
+        || manifest
+            .events
+            .iter()
+            .any(|event| !matches!(event.as_str(), "opened" | "closed" | "settled"))
         || manifest.name.is_empty()
         || manifest.name.len() > 100
-        || !identifier(&manifest.metadata_key)
         || manifest.actions.len() > 8
         || manifest
             .refresh_seconds
             .is_some_and(|s| !(15..=3600).contains(&s))
         || manifest.actions.iter().any(|action| {
             !identifier(&action.id)
+                || !matches!(action.scope.as_deref(), None | Some("session" | "project"))
+                || (action.scope.as_deref() == Some("project")
+                    && (action.row_menu || action.requires_metadata))
                 || !ids.insert(&action.id)
                 || action.label.is_empty()
                 || action.label.len() > 100
@@ -126,6 +150,16 @@ fn bundle(root: &Path) -> Result<Option<Bundle>, String> {
         || manifest.settings.iter().any(|item| {
             !identifier(&item.id)
                 || !settings.insert(item.id.as_str())
+                || item.choices.len() > 32
+                || item
+                    .choices
+                    .iter()
+                    .any(|v| v.len() > 1024 || v.contains('\0'))
+                || (!item.choices.is_empty()
+                    && item
+                        .default
+                        .as_ref()
+                        .is_some_and(|v| !item.choices.contains(v)))
                 || item.label.is_empty()
                 || item.label.len() > 100
                 || item.description.len() > 240
@@ -134,26 +168,25 @@ fn bundle(root: &Path) -> Result<Option<Bundle>, String> {
                     .as_ref()
                     .is_some_and(|value| value.len() > 1024 || value.contains('\0'))
         })
-        || manifest.process.as_ref().is_some_and(|process| {
-            !identifier(&process.executable) || !settings.contains(process.path_setting.as_str())
+        || manifest.processes.len() > 4
+        || manifest.processes.keys().any(|id| !identifier(id))
+        || manifest.processes.values().any(|process| {
+            !identifier(&process.executable)
+                || !settings.contains(process.path_setting.as_str())
+                || manifest.settings.iter().any(|field| {
+                    field.id == process.path_setting
+                        && (!field.choices.is_empty()
+                            || field
+                                .default
+                                .as_deref()
+                                .is_some_and(|v| !v.is_empty() && !Path::new(v).is_absolute()))
+                })
         })
-        || manifest
-            .legacy_metadata_prefix
-            .as_ref()
-            .is_some_and(|value| {
-                value.len() > 80
-                    || !value.strip_suffix(':').is_some_and(|prefix| {
-                        !prefix.is_empty()
-                            && prefix
-                                .bytes()
-                                .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
-                    })
-            })
     {
         return Err("Invalid project extension settings or capabilities".into());
     }
     let source =
-        bounded_file(root, ".nimrod/extension.js", 32768)?.ok_or("Missing .nimrod/extension.js")?;
+        bounded_file(root, &format!("{dir}/extension.js"), 32768)?.ok_or("Missing extension.js")?;
     let mut digest = Sha256::new();
     digest.update(text.as_bytes());
     digest.update([0]);
@@ -175,43 +208,110 @@ fn project(window: &tauri::Window) -> Result<PathBuf, String> {
         .cloned()
         .ok_or_else(|| "Open a project first".into())
 }
-fn trust_key(root: &Path) -> String {
-    format!("nimrod.extension-trust.v1:{}", root.display())
+fn trust_key(root: &Path, slot: &str) -> String {
+    format!(
+        "nimrod.extension-trust.v2:{}",
+        serde_json::json!([root, slot])
+    )
 }
-fn trusted(window: &tauri::Window, root: &Path, hash: &str) -> bool {
+fn trusted(window: &tauri::Window, root: &Path, slot: &str, hash: &str) -> bool {
     window
         .state::<crate::preferences::Preferences>()
         .snapshot()
         .state
-        .get(&trust_key(root))
+        .get(&trust_key(root, slot))
         .and_then(Value::as_str)
         == Some(hash)
 }
-#[tauri::command]
-pub(crate) fn discover_project_extension(
-    window: tauri::Window,
-) -> Result<Option<Discovery>, String> {
-    let root = project(&window)?;
-    Ok(bundle(&root)?.map(|bundle| {
-        let trusted = trusted(&window, &root, &bundle.fingerprint);
-        Discovery {
+#[derive(Default, Serialize)]
+pub(crate) struct Catalog {
+    entries: Vec<Discovery>,
+    errors: Vec<String>,
+}
+
+fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
+    let mut catalog = Catalog::default();
+    let mut slots = Vec::new();
+    let path = root.join(".nimrod/extensions");
+    match path.canonicalize() {
+        Ok(dir) if dir.starts_with(root) => match std::fs::read_dir(dir) {
+            Ok(entries) => {
+                for item in entries {
+                    let item = match item {
+                        Ok(item) => item,
+                        Err(error) => {
+                            catalog.errors.push(error.to_string());
+                            break;
+                        }
+                    };
+                    let name = item.file_name().to_string_lossy().into_owned();
+                    if identifier(&name) && item.file_type().is_ok_and(|t| t.is_dir()) {
+                        slots.push(name);
+                    }
+                }
+            }
+            Err(error) => catalog.errors.push(error.to_string()),
+        },
+        Ok(_) => catalog.errors.push("Invalid extensions directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => catalog.errors.push(error.to_string()),
+    }
+    slots.sort();
+    for slot in slots {
+        if catalog.entries.len() >= 8 {
+            catalog
+                .errors
+                .push("At most eight project extensions are supported".into());
+            break;
+        }
+        let bundle = match bundle(root, &slot) {
+            Ok(Some(bundle)) => bundle,
+            Ok(None) => continue,
+            Err(error) => {
+                catalog.errors.push(format!("{slot}: {error}"));
+                continue;
+            }
+        };
+        if catalog
+            .entries
+            .iter()
+            .any(|entry| entry.manifest.id == bundle.manifest.id)
+        {
+            catalog
+                .errors
+                .push(format!("Duplicate extension ID: {}", bundle.manifest.id));
+            continue;
+        }
+        let trusted = approved(&slot, &bundle.fingerprint);
+        catalog.entries.push(Discovery {
             source: trusted.then_some(bundle.source),
+            slot,
             trusted,
             manifest: bundle.manifest,
             fingerprint: bundle.fingerprint,
-        }
+        });
+    }
+    catalog
+}
+
+#[tauri::command]
+pub(crate) fn discover_project_extension(window: tauri::Window) -> Result<Catalog, String> {
+    let root = project(&window)?;
+    Ok(discover(&root, |slot, hash| {
+        trusted(&window, &root, slot, hash)
     }))
 }
 #[tauri::command]
 pub(crate) fn trust_project_extension(
     window: tauri::Window,
+    slot: String,
     fingerprint: Option<String>,
 ) -> Result<(), String> {
     let root = project(&window)?;
     let preferences = window.state::<crate::preferences::Preferences>();
-    let key = trust_key(&root);
+    let key = trust_key(&root, &slot);
     if let Some(hash) = fingerprint {
-        if !bundle(&root)?.is_some_and(|bundle| bundle.fingerprint == hash) {
+        if !bundle(&root, &slot)?.is_some_and(|bundle| bundle.fingerprint == hash) {
             return Err("Extension changed; review its files and reload customizations".into());
         }
         preferences.update_state([(key, Value::String(hash))].into_iter().collect())?;
@@ -227,22 +327,69 @@ fn settings_key(root: &Path, id: &str) -> String {
     )
 }
 
+// Dropping the sender cancels queued work and drops kill_on_drop children.
+#[derive(Default)]
+pub(crate) struct Activations(std::sync::Mutex<ProcessOwners>);
+type ProcessOwners = std::collections::HashMap<(String, String), tokio::sync::watch::Sender<()>>;
+
+pub(crate) fn forget(window: &tauri::Window) {
+    window
+        .state::<Activations>()
+        .0
+        .lock()
+        .unwrap()
+        .retain(|(label, _), _| label != window.label());
+}
+#[tauri::command]
+pub(crate) fn start_extension_processes(
+    window: tauri::Window,
+    activation: String,
+) -> Result<(), String> {
+    project(&window)?;
+    window.state::<Activations>().0.lock().unwrap().insert(
+        (window.label().to_owned(), activation),
+        tokio::sync::watch::channel(()).0,
+    );
+    Ok(())
+}
+#[tauri::command]
+pub(crate) fn stop_extension_processes(window: tauri::Window, activation: String) {
+    window
+        .state::<Activations>()
+        .0
+        .lock()
+        .unwrap()
+        .remove(&(window.label().to_owned(), activation));
+}
+
 #[tauri::command]
 pub(crate) async fn project_extension_exec(
     window: tauri::Window,
     fingerprint: String,
+    slot: String,
+    activation: String,
+    name: String,
     args: Vec<String>,
 ) -> Result<Value, String> {
     let root = project(&window)?;
-    let bundle = bundle(&root)?
+    let mut cancellation = window
+        .state::<Activations>()
+        .0
+        .lock()
+        .unwrap()
+        .get(&(window.label().to_owned(), activation))
+        .ok_or("Extension is inactive")?
+        .subscribe();
+    let bundle = bundle(&root, &slot)?
         .filter(|item| item.fingerprint == fingerprint)
         .ok_or("Project extension changed; reload customizations")?;
-    if !trusted(&window, &root, &fingerprint) {
+    if !trusted(&window, &root, &slot, &fingerprint) {
         return Err("Project extension is not approved".into());
     }
     let process = bundle
         .manifest
-        .process
+        .processes
+        .get(&name)
         .ok_or("Extension has no subprocess permission")?;
     if args.len() > 64
         || args.iter().map(String::len).sum::<usize>() > 128 * 1024
@@ -251,12 +398,12 @@ pub(crate) async fn project_extension_exec(
         return Err("Invalid extension subprocess arguments".into());
     }
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    tokio::time::timeout(Duration::from_secs(30), async move {
+    let work = tokio::time::timeout(Duration::from_secs(30), async {
         let _slot = SLOTS
             .acquire()
             .await
             .map_err(|_| "Extension subprocess unavailable")?;
-        if !trusted(&window, &root, &fingerprint) {
+        if !trusted(&window, &root, &slot, &fingerprint) {
             return Err("Project extension approval was removed");
         }
         let snapshot = window.state::<crate::preferences::Preferences>().snapshot();
@@ -265,6 +412,15 @@ pub(crate) async fn project_extension_exec(
             .get(&settings_key(&root, &bundle.manifest.id))
             .and_then(|value| value.get(&process.path_setting))
             .and_then(Value::as_str)
+            .or_else(|| {
+                bundle
+                    .manifest
+                    .settings
+                    .iter()
+                    .find(|s| s.id == process.path_setting)?
+                    .default
+                    .as_deref()
+            })
             .filter(|value| !value.is_empty());
         let executable = if let Some(path) = configured {
             let path = Path::new(path);
@@ -281,35 +437,48 @@ pub(crate) async fn project_extension_exec(
             })
         }
         .map_err(|_| "Executable not found; check Project settings → Extensions")?;
-        let mut child = tokio::process::Command::new(executable)
-            .args(args)
-            .current_dir(root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| "Could not start extension subprocess")?;
-        const LIMIT: u64 = 8 * 1024 * 1024;
-        let mut output = Vec::new();
-        child
-            .stdout
-            .take()
-            .ok_or("Subprocess output unavailable")?
-            .take(LIMIT + 1)
-            .read_to_end(&mut output)
-            .await
-            .map_err(|_| "Could not read extension subprocess output")?;
-        if output.len() as u64 > LIMIT {
-            return Err("Extension subprocess output is too large");
-        }
-        let status = child
-            .wait()
-            .await
-            .map_err(|_| "Extension subprocess did not finish")?;
-        Ok(serde_json::json!({"stdout": String::from_utf8_lossy(&output), "code": status.code()}))
-    })
-    .await
-    .map_err(|_| "Extension subprocess timed out".to_string())?
-    .map_err(str::to_string)
+        run_process(executable, &root, args, 8 * 1024 * 1024).await
+    });
+    tokio::select! {
+        biased;
+        _ = cancellation.changed() => Err("Extension stopped".into()),
+        result = work => result.map_err(|_| "Extension subprocess timed out".to_string())?.map_err(str::to_string),
+    }
 }
+
+async fn run_process(
+    executable: PathBuf,
+    root: &Path,
+    args: Vec<String>,
+    limit: u64,
+) -> Result<Value, &'static str> {
+    let mut child = tokio::process::Command::new(executable)
+        .args(args)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| "Could not start extension subprocess")?;
+    let mut output = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or("Subprocess output unavailable")?
+        .take(limit + 1)
+        .read_to_end(&mut output)
+        .await
+        .map_err(|_| "Could not read extension subprocess output")?;
+    if output.len() as u64 > limit {
+        return Err("Extension subprocess output is too large");
+    }
+    let status = child
+        .wait()
+        .await
+        .map_err(|_| "Extension subprocess did not finish")?;
+    Ok(serde_json::json!({"stdout": String::from_utf8_lossy(&output), "code": status.code()}))
+}
+#[cfg(test)]
+#[path = "project_extensions_tests.rs"]
+mod tests;

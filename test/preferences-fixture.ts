@@ -22,7 +22,8 @@ export class MemoryPreferences implements PreferencesHost {
     this.value.projectText = text; this.value.projectError = error; this.value.projectRevision = (this.value.projectRevision ?? 0) + 1;
     this.receive?.(structuredClone(this.value));
   }
-  state = async (entries: Record<string, unknown>) => {
+  state = async (entries: Record<string, unknown>, remove?: string[]) => {
+    for (const key of remove ?? []) delete this.value.state[key];
     Object.assign(this.value.state, structuredClone(entries)); this.value.revision++; this.receive?.(structuredClone(this.value));
     return this.snapshot();
   };
@@ -50,7 +51,7 @@ export class MemoryPreferences implements PreferencesHost {
     if (command === 'preferences_migrate') return this.migrate(String(args.text), args.entries as Record<string, unknown>);
     if (command === 'preferences_settings') return this.settings(String(args.expected), String(args.text));
     if (command === 'record_command_usage') return this.commandUsage(String(args.id));
-    if (command === 'preferences_state') return this.state(args.entries as Record<string, unknown>);
+    if (command === 'preferences_state') return this.state(args.entries as Record<string, unknown>, args.remove as string[] | undefined);
     throw new Error(`Unexpected preferences command: ${command}`);
   }
 }

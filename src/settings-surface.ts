@@ -43,7 +43,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
   const keybindingEditor = installKeybindingEditor(window, required('settings-page').querySelector<HTMLElement>('.settings-content')!, {
     read: () => preferences.keybindings(),
     save: (id, bindings, reassign) => preferences.saveKeybinding(id, bindings, reassign, isMac(window)),
-    resetAll: () => preferences.resetKeybindings(),
+    resetAll: global ? () => preferences.resetKeybindings() : undefined,
     error: feedback('keybindings', 'Edit keybindings'),
   }, global ? undefined : action => action.id.startsWith('extension-'));
   if (!global) {

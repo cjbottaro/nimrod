@@ -29,7 +29,7 @@ export function installSessionContextMenu() {
     const current = target;
     if (disposed || !current || event.payload.request !== current.request) return;
     const key = event.payload.action;
-    const index = /^ext-([0-7])$/.exec(key);
+    const index = /^ext-([0-9]|[1-5][0-9]|6[0-3])$/.exec(key);
     const builtin = key as 'pin' | 'close' | 'delete' | 'rename' | 'notes';
     if (!index && !['pin', 'close', 'delete', 'rename', 'notes'].includes(builtin)) return;
     target = undefined; // A popup can accept at most one action.

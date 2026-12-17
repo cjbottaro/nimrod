@@ -6,6 +6,11 @@ fn success() -> ReloadResult {
             applied: true,
             error: None,
         },
+        project_extensions: ExtensionResult {
+            active: 0,
+            discovered: 0,
+            error: None,
+        },
         card_plugins: CardResult {
             report: Some(CardReport {
                 personal_loaded: 2,
@@ -76,6 +81,9 @@ fn targets_exactly_one_project_without_falling_back_to_another_window() {
 
 #[test]
 fn partial_failures_and_bounded_diagnostics_are_machine_readable() {
+    let mut extensions = success();
+    extensions.project_extensions.error = Some("activation failed".into());
+    assert!(!extensions.ok());
     let mut result = success();
     assert!(result.ok());
     result.ui_templates.applied = false;
