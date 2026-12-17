@@ -26,6 +26,7 @@ export interface ApplicationNotice {
 export class NoticeStore {
   private entries = new Map<string, ApplicationNotice>();
   private subscribers = new Set<() => void>();
+  private ownerSubscribers = new Map<string | undefined, Set<(kind: 'notices' | 'eligibility') => void>>();
   private signatures = new Map<string, string>();
   private dismissed = new Map<string, { signature: string; cause?: string; owner?: string }>();
   get notices(): readonly ApplicationNotice[] {
@@ -38,20 +39,43 @@ export class NoticeStore {
     return result;
   }
   subscribe(callback: () => void): () => void { this.subscribers.add(callback); return () => { this.subscribers.delete(callback); }; }
+  subscribeOwner(owner: string | undefined, callback: (kind: 'notices' | 'eligibility') => void): () => void {
+    const listeners = this.ownerSubscribers.get(owner) ?? new Set<typeof callback>();
+    this.ownerSubscribers.set(owner, listeners);
+    listeners.add(callback);
+    return () => { if (listeners.delete(callback) && !listeners.size) this.ownerSubscribers.delete(owner); };
+  }
+  getOwned(id: string, owner: string | undefined): ApplicationNotice | undefined {
+    const notice = this.entries.get(id);
+    return notice?.owner === owner ? notice : undefined;
+  }
+  private publish(owner: string | undefined, previous?: ApplicationNotice): void {
+    for (const listener of this.ownerSubscribers.get(owner) ?? []) listener('notices');
+    if (previous && previous.owner !== owner)
+      for (const listener of this.ownerSubscribers.get(previous.owner) ?? []) listener('notices');
+    for (const listener of this.subscribers) listener();
+  }
   report(notice: ApplicationNotice): void {
-    const signature = JSON.stringify([notice.operation, notice.message, notice.details, notice.owner, notice.cause, notice.priority, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => [action.label, action.enabled?.() !== false])]);
+    const signature = untrack(() => JSON.stringify([notice.operation, notice.message, notice.details, notice.owner, notice.cause, notice.priority, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => [action.label, action.enabled?.() !== false])]));
     if (this.dismissed.get(notice.id)?.signature === signature) return;
+    const previous = this.entries.get(notice.id);
     this.dismissed.delete(notice.id);
     this.entries.set(notice.id, notice); // Always refresh guarded action closures.
-    if (this.signatures.get(notice.id) === signature) return;
+    if (this.signatures.get(notice.id) === signature) {
+      if (notice.actions?.some(action => action.enabled) || previous?.actions?.some(action => action.enabled))
+        for (const listener of this.ownerSubscribers.get(notice.owner) ?? []) listener('eligibility');
+      return;
+    }
     this.signatures.set(notice.id, signature);
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner, previous);
   }
   resolve(id: string): void {
     this.dismissed.delete(id);
-    if (!this.entries.delete(id)) return;
+    const notice = this.entries.get(id);
+    if (!notice) return;
+    this.entries.delete(id);
     this.signatures.delete(id);
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner);
   }
   resolveOwner(owner: string): void {
     for (const [id, entry] of this.entries) if (entry.owner === owner) this.resolve(id);
@@ -69,7 +93,7 @@ export class NoticeStore {
       this.dismissed.set(key, { signature: this.signatures.get(key)!, cause: entry.cause, owner: entry.owner });
       this.entries.delete(key); this.signatures.delete(key);
     }
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner);
   }
 }
 
@@ -98,7 +122,7 @@ const hasOperationContext = (session: boolean, notice: ApplicationNotice) => !se
 
 function createNoticeRow(
   document: Document, id: string, notice: Accessor<ApplicationNotice>, session: boolean,
-  run: (button: HTMLButtonElement, index: number) => Promise<void>, dismissNotice: () => void,
+  eligible: (index: number) => boolean, run: (button: HTMLButtonElement, index: number) => Promise<void>, dismissNotice: () => void,
 ) {
   const node = document.createElement('div'); node.className = 'application-notice'; node.dataset.noticeId = id;
   const icon = document.createElement('span'); icon.className = 'notice-icon'; icon.setAttribute('aria-hidden', 'true');
@@ -163,7 +187,7 @@ function createNoticeRow(
     const [busy, setBusy] = createSignal(false);
     createRenderEffect(() => setText(button, action().label));
     createRenderEffect(() => {
-      button.disabled = busy() || notice().actions?.[index]?.enabled?.() === false;
+      button.disabled = busy() || !eligible(index);
     });
     button.onclick = event => {
       event.stopPropagation();
@@ -178,6 +202,64 @@ function createNoticeRow(
   createRenderEffect(() => { actionButtons(); });
 
   return { node, presentation };
+}
+
+type DialogActivity = {
+  revision: Accessor<number>;
+  top(): HTMLDialogElement | undefined;
+  release(): void;
+};
+const dialogActivity = new WeakMap<Document, { activity: DialogActivity; retain(): void }>();
+
+// One observer for both the shell portal and active notice guards, regardless
+// of mounted session count. Notice guards don't need transcript DOM mutations.
+function retainDialogActivity(win: Window & typeof globalThis): DialogActivity {
+  const { document } = win;
+  const shared = dialogActivity.get(document);
+  if (shared) { shared.retain(); return shared.activity; }
+  const dialogs = new Set(document.querySelectorAll<HTMLDialogElement>('dialog[open]'));
+  const [revision, setRevision] = createSignal(0);
+  let references = 1;
+  const observer = new win.MutationObserver(records => {
+    let changed = false;
+    for (const record of records) {
+      if (record.type === 'attributes' && record.target instanceof win.HTMLDialogElement) {
+        const dialog = record.target;
+        // A report may arrive between a same-turn open and close, before
+        // either record is delivered. Invalidate even if it ended closed.
+        changed = true;
+        dialogs.delete(dialog);
+        if (dialog.open && dialog.isConnected) dialogs.add(dialog);
+      } else if (record.type === 'childList') {
+        for (const node of record.addedNodes) {
+          if (node instanceof win.HTMLDialogElement && node.open && node.isConnected && !dialogs.has(node)) {
+            dialogs.add(node); changed = true;
+          }
+        }
+      }
+    }
+    for (const dialog of dialogs) if (!dialog.isConnected) { dialogs.delete(dialog); changed = true; }
+    if (changed) setRevision(value => value + 1);
+  });
+  observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  // Dynamic dialogs are attached to body; also handle removing a body-level
+  // container with open dialogs without watching child lists inside sessions.
+  observer.observe(document.body, { childList: true });
+  const activity: DialogActivity = {
+    revision,
+    top() {
+      let current: HTMLDialogElement | undefined;
+      for (const dialog of dialogs) if (dialog.open && dialog.isConnected) current = dialog;
+      return current;
+    },
+    release() {
+      if (--references) return;
+      observer.disconnect();
+      dialogActivity.delete(document);
+    },
+  };
+  dialogActivity.set(document, { activity, retain() { references++; } });
+  return activity;
 }
 
 /** Shared presentation and store, scoped by operation ownership.
@@ -208,20 +290,21 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
     const readNotices = () => store.notices.filter(notice => notice.owner === session?.owner);
     const [notices, setNotices] = createSignal(readNotices());
     const [active, setActive] = createSignal(!session);
+    const [eligibilityRevision, setEligibilityRevision] = createSignal(0);
     const byId = createMemo(() => new Map(notices().map(notice => [notice.id, notice] as const)));
-    const dialogs: HTMLDialogElement[] = [];
     const focus = new WeakMap<Element, HTMLElement>();
     let disposed = false;
     let sequence = 0;
     let measureFrame: number | undefined;
     const realm = win as Window & typeof globalThis;
+    const dialogActivity = retainDialogActivity(realm);
     const focused = (event: FocusEvent) => {
       if (!(event.target instanceof realm.HTMLElement) || event.target instanceof realm.HTMLDialogElement || strip.contains(event.target)) return;
       if (session && !session.container.contains(event.target)) return;
       focus.set(session?.container ?? event.target.closest('dialog[open]') ?? document.body, event.target);
     };
-    document.addEventListener('focusin', focused);
-    const owner = () => session?.container ?? dialogs.filter(dialog => dialog.open && dialog.isConnected).at(-1) ?? document.body;
+    (session?.container ?? document).addEventListener('focusin', focused as EventListener);
+    const owner = () => session?.container ?? dialogActivity.top() ?? document.body;
     const scheduleMeasure = () => {
       if (session || disposed || measureFrame !== undefined) return;
       measureFrame = win.requestAnimationFrame(() => {
@@ -248,34 +331,28 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
       if (selected instanceof realm.HTMLElement && node.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
     };
     const position = () => appendRetainingFocus(owner(), strip);
-    const modalObserver = session ? undefined : new realm.MutationObserver(records => {
-      if (disposed) return;
-      for (const record of records) {
-        if (!(record.target instanceof realm.HTMLDialogElement)) continue;
-        const dialog = record.target, index = dialogs.indexOf(dialog);
-        if (index >= 0) dialogs.splice(index, 1);
-        if (dialog.open) dialogs.push(dialog);
-      }
+    if (!session) createRenderEffect(() => {
+      dialogActivity.revision();
       position(); scheduleMeasure();
     });
-    if (modalObserver) {
-      for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) dialogs.push(dialog);
-      modalObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
-    }
-    const resize = 'ResizeObserver' in win ? new realm.ResizeObserver(scheduleMeasure) : undefined;
+    const resize = !session && 'ResizeObserver' in win ? new realm.ResizeObserver(scheduleMeasure) : undefined;
     resize?.observe(strip);
 
-    const refresh = (nextActive?: boolean) => {
+    const refreshActionEligibility = () => {
+      if (!disposed) setEligibilityRevision(value => value + 1);
+    };
+    const refresh = () => {
       if (disposed) return;
       const wasInStrip = strip.contains(document.activeElement);
       batch(() => {
-        if (nextActive !== undefined) setActive(nextActive);
         setNotices(readNotices());
+        refreshActionEligibility();
       });
       position(); scheduleMeasure(); restoreFocus(wasInStrip);
     };
+    const ownedNotice = (id: string) => store.getOwned(id, session?.owner);
     const run = async (id: string, button: HTMLButtonElement, index: number) => {
-      const current = () => store.notices.find(notice => notice.id === id && notice.owner === session?.owner);
+      const current = () => byId().has(id) ? ownedNotice(id) : undefined;
       const notice = current(), action = notice?.actions?.[index];
       if (!notice || !action || action.enabled?.() === false) return;
       try {
@@ -286,12 +363,22 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
       } catch (error) {
         if (!disposed) store.report({ id: `notice-action:${session?.owner ?? 'application'}:${++sequence}`, operation: `${notice.operation}: ${action.label}`, message: String(error), owner: notice.owner });
       } finally {
-        if (!disposed) { refresh(); restoreFocus(true); }
+        if (!disposed) { refreshActionEligibility(); restoreFocus(true); }
       }
     };
     const rows = mapArray(() => [...byId().keys()], id => {
       const initial = byId().get(id)!;
       return createNoticeRow(document, id, () => byId().get(id) ?? initial, !!session,
+        index => {
+          // Track same-signature reports even when the displayed row didn't
+          // change: they may have replaced the closure or its dependencies.
+          eligibilityRevision();
+          const action = ownedNotice(id)?.actions?.[index];
+          if (!action?.enabled) return !!action;
+          if (!active()) return false;
+          dialogActivity.revision();
+          return action.enabled() !== false;
+        },
         (button, index) => run(id, button, index),
         () => { store.dismiss(id); restoreFocus(true); });
     });
@@ -308,13 +395,15 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
     });
 
     strip.addEventListener('toggle', scheduleMeasure, true);
-    const unsubscribe = store.subscribe(() => refresh());
+    const unsubscribe = store.subscribeOwner(session?.owner, kind => {
+      if (kind === 'notices') refresh(); else refreshActionEligibility();
+    });
     position(); scheduleMeasure();
     onCleanup(() => {
       disposed = true;
       if (measureFrame !== undefined) win.cancelAnimationFrame(measureFrame);
-      unsubscribe(); modalObserver?.disconnect(); resize?.disconnect();
-      document.removeEventListener('focusin', focused);
+      unsubscribe(); dialogActivity.release(); resize?.disconnect();
+      (session?.container ?? document).removeEventListener('focusin', focused as EventListener);
       strip.removeEventListener('toggle', scheduleMeasure, true);
       strip.remove(); slot.remove();
       if (!session) {
@@ -324,7 +413,13 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
     });
     return {
       store, strip,
-      setActive: (value: boolean) => refresh(value),
+      setActive(value: boolean) {
+        if (disposed) return;
+        batch(() => { setActive(value); refreshActionEligibility(); });
+        scheduleMeasure();
+      },
+      /** Re-read guards that close over nonreactive shell lifecycle state. */
+      refreshActionEligibility,
       report: (notice: ApplicationNotice) => store.report(notice),
       resolve: (id: string) => store.resolve(id),
       dispose,

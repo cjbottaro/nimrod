@@ -1,5 +1,5 @@
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, mapArray, onCleanup } from 'solid-js';
-import { reconcileSettingsList } from './settings-list';
+import { reconcileRetainedChildren } from './solid-retained-dom';
 import { showModal, closeModal } from './modal-motion';
 import { confirmationKey, labelDialogAction, navigateDialogActions } from './dialog-actions';
 import { ACTIONS, actionsForWindow, bindingsFor, bindingConflicts, isMac, recordBinding, shortcutLabel, type ActionId, type KeyOverrides } from './keybindings';
@@ -99,7 +99,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
       createRenderEffect(() => {
         const focused = controls.contains(document.activeElement) ? document.activeElement : null;
         const buttons = shortcuts().flat();
-        reconcileSettingsList(controls, [...(buttons.length ? buttons : [none]), add, reset]);
+        reconcileRetainedChildren(controls, [...(buttons.length ? buttons : [none]), add, reset]);
         if (focused && !controls.contains(focused)) restore(focused);
       });
       const keywords = createMemo(() => `${action.label} ${action.keywords ?? ''} ${action.id} ${bindings().map(binding => `${binding} ${shortcutLabel(binding, mac)}`).join(' ')} ${modified() ? 'modified' : ''}`.toLowerCase());
@@ -109,7 +109,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
     createRenderEffect(() => {
       const focused = list.contains(document.activeElement) ? document.activeElement : null;
       const visible = rows().filter(item => item.visible()).map(item => item.row);
-      reconcileSettingsList(list, visible.length ? visible : [empty]);
+      reconcileRetainedChildren(list, visible.length ? visible : [empty]);
       if (focused && !list.contains(focused)) restore(focused);
     });
     createRenderEffect(() => {

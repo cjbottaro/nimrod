@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { installApplicationNotices } from '../src/application-notices';
+import { NoticeStore, installApplicationNotices } from '../src/application-notices';
 import { createPopoutPresentation } from '../src/popout-presentation';
 import type { ResponseTrim } from '../src/response-markdown';
+import { stubDialogs } from './dialog-fixture';
 
 const turn = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -81,4 +82,87 @@ test('reference preview coalesces trim frames while Copy source uses the exact o
     await turn();
     assert.deepEqual(reports, []);
   } finally { view.dispose(); window.close(); }
+});
+
+const actionButton = (strip: HTMLElement) => strip.querySelector<HTMLButtonElement>('[data-action-index="0"]')!;
+
+class CountingNoticeStore extends NoticeStore {
+  reads = 0;
+  override get notices() { this.reads++; return super.notices; }
+}
+
+test('closing Settings enables a retained session action without republishing or scanning notices', async () => {
+  const dom = new JSDOM('<body><section id="selected"></section><section id="background" hidden></section><dialog id="settings"></dialog><dialog id="nested"></dialog></body>', { pretendToBeVisual: true });
+  const win = dom.window, document = win.document, store = new CountingNoticeStore();
+  stubDialogs(win);
+  const settings = document.querySelector<HTMLDialogElement>('#settings')!, nested = document.querySelector<HTMLDialogElement>('#nested')!;
+  const shell = installApplicationNotices(win as unknown as Window, store);
+  const selected = installApplicationNotices(win as unknown as Window, store, { owner: 'selected', container: document.getElementById('selected')! });
+  const background = installApplicationNotices(win as unknown as Window, store, { owner: 'background', container: document.getElementById('background')! });
+  try {
+    selected.setActive(true); settings.showModal(); nested.showModal();
+    let runs = 0, backgroundChecks = 0;
+    store.report({ id: 'waiting', owner: 'selected', message: 'Waiting for input', operation: 'Agent question', presentation: 'pending-action', dismissible: false,
+      actions: [{ label: 'Answer question', enabled: () => !settings.open && !document.querySelector('dialog[open]:not(#command-palette)'), run: () => { runs++; } }] });
+    store.report({ id: 'waiting-other', owner: 'background', message: 'Waiting for background input', operation: 'Agent question', presentation: 'pending-action',
+      actions: [{ label: 'Answer question', enabled: () => { backgroundChecks++; return true; }, run() {} }] });
+    const button = actionButton(selected.strip);
+    const announcement = selected.strip.querySelector('.notice-announcement')!.firstChild;
+    const reads = store.reads, backgroundReads = backgroundChecks;
+    assert.equal(button.disabled, true);
+    assert.equal(background.strip.hidden, true);
+    assert.equal(background.strip.querySelector('.notice-announcement')!.textContent, '');
+
+    nested.close(); await turn();
+    assert.equal(button.disabled, true, 'Settings still owns the modal barrier');
+    assert.equal(shell.strip.parentElement, settings);
+    assert.equal(selected.strip.parentElement, document.getElementById('selected'));
+    settings.close(); await turn();
+    assert.equal(button.disabled, false);
+    settings.showModal(); await turn();
+    assert.equal(button.disabled, true);
+    settings.close(); await turn();
+    assert.equal(actionButton(selected.strip), button);
+    assert.equal(button.disabled, false);
+    assert.equal(selected.strip.querySelector('.notice-announcement')!.firstChild, announcement);
+    assert.equal(store.reads, reads, 'dialog transitions invalidate only guards');
+    assert.equal(backgroundChecks, backgroundReads, 'inactive owners do not re-evaluate their guards');
+    assert.equal(runs, 0, 'removing a barrier does not reopen or resolve the decision');
+    button.click(); await turn();
+    assert.equal(runs, 1);
+  } finally { background.dispose(); selected.dispose(); shell.dispose(); win.close(); }
+});
+
+test('eligibility follows lifecycle invalidation and current same-signature action closures', async () => {
+  const dom = new JSDOM('<body><section id="session"></section></body>', { pretendToBeVisual: true });
+  const win = dom.window, store = new CountingNoticeStore();
+  const ui = installApplicationNotices(win as unknown as Window, store, { owner: 'session', container: win.document.getElementById('session')! });
+  try {
+    ui.setActive(true);
+    let previousEligible = true, eligible = true, runs = 0;
+    const latestGuard = () => eligible;
+    const latestRun = () => { runs++; };
+    const report = (enabled: () => boolean, run: () => void) => store.report({ id: 'waiting', owner: 'session', message: 'Waiting for input', operation: 'Agent question',
+      actions: [{ label: 'Answer question', enabled, run }] });
+    report(() => previousEligible, () => assert.fail('superseded action ran'));
+    const button = actionButton(ui.strip), reads = store.reads;
+    report(latestGuard, latestRun);
+    previousEligible = false;
+    ui.refreshActionEligibility();
+    assert.equal(button.disabled, false, 'use the latest guard without requiring a changed notice signature');
+
+    eligible = false; ui.refreshActionEligibility();
+    assert.equal(button.disabled, true);
+    eligible = true; report(latestGuard, latestRun);
+    assert.equal(button.disabled, false, 'a report matching the stored signature still refreshes the live guard');
+    assert.equal(actionButton(ui.strip), button);
+    assert.equal(store.reads, reads, 'lifecycle transitions and equivalent reports do not rebuild the notice projection');
+
+    button.click(); eligible = false; await turn();
+    assert.equal(runs, 0, 'the execution boundary still checks the live guard');
+    assert.equal(button.disabled, true);
+    eligible = true; ui.refreshActionEligibility();
+    button.click(); await turn();
+    assert.equal(runs, 1);
+  } finally { ui.dispose(); win.close(); }
 });

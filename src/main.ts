@@ -296,6 +296,8 @@ interface Tab {
   inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
   notices: ReturnType<typeof installApplicationNotices>;
   cancelPreference?: () => void;
+  membership?: { unread: boolean; working: boolean; pinned: boolean };
+  noticeGuards?: { inactive: boolean; ended: boolean; locked: boolean };
   sidebar: ReturnType<typeof mountOpenSession>;
   row: HTMLButtonElement; rowNode: HTMLElement;
 }
@@ -352,7 +354,7 @@ const harnesses = createBundledHarnessRegistry({
       lock: (locked, executing) => { tab.deleting = locked; if (executing !== undefined) tab.deletionExecuting = executing; else if (!locked) tab.deletionExecuting = false; tab.receive?.({ type: 'deletionLock', locked }); updateTab(tab); },
       failed: message => { tab.ended = true; tab.lifecycle.disconnect('Session deletion did not complete'); showNotice(tab, message); } };
   }),
-  changed: () => { if (!registryConstructed || unloading) return; for (const tab of tabs) updateTab(tab); controls(); selectedConnection.barriersChanged(); },
+  changed: () => { if (!registryConstructed || unloading) return; publishAllRows(); controls(); selectedConnection.barriersChanged(); },
   notice: notice => { if (!unloading) notices.report(notice); }, resolve: id => notices.resolve(id),
 });
 registryConstructed = true;
@@ -387,7 +389,7 @@ const deletions = new SessionDeletionCoordinator({
   }, progress: deletionReview.progress, closeReview: deletionReview.cancel },
   deleted: removeDeletedSessions,
   changed: () => {
-    for (const tab of tabs) updateTab(tab);
+    publishAllRows();
     controls(); selectedConnection.barriersChanged();
   },
   error: message => { notices.report({ id: `delete:${++noticeSequence}`, operation: 'Delete session', message }); },
@@ -521,7 +523,7 @@ function touchTab(tab: Tab): void {
   persistTabs();
 }
 function canPin(tab: Tab): boolean {
-  return ready && !unloading && tabs.includes(tab) && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab);
+  return ready && !unloading && extensionTabs.get(tab.id) === tab && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab);
 }
 function canClose(tab: Tab): boolean {
   return canPin(tab) && !tab.starting;
@@ -755,7 +757,7 @@ async function paletteSessions(signal: AbortSignal, publish: (page: PalettePage)
   };
   const update = (snapshot: SessionHistorySnapshot) => {
     if (signal.aborted || unloading || workspace !== project) return;
-    for (const tab of tabs) updateTab(tab);
+    publishAllRows();
     controls();
     for (const source of sources) {
       const issue = snapshot.issues.find(issue => issue.source === source.id);
@@ -1120,7 +1122,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   presentation.show(navigation.presented(navigationSnapshot()), plan.focus);
   if (presentation.current === tab) tab.unread = false;
   // Effects live at this one boundary; the model never touches Pi or drafts.
-  for (const item of tabs) updateTab(item);
+  publishAllRows();
   persistTabs(); controls(); syncPopouts();
   if (plan.reveal && presentation.current === tab) revealSidebarRow(required('sidebar-session-panel'), tab.rowNode, intent === 'startup' ? 'prefer-top' : 'nearest');
   selectedConnection.request();
@@ -1143,13 +1145,31 @@ function sessionRow(tab: Tab): SessionListEntry {
     timestamp: tab.lastUsed || undefined, open: true, status: status(tab), reference,
   };
 }
-function updateTab(tab: Tab): void {
-  measureWork(settingsSurface.performanceProbe, 'sidebar-row-update', () => updateTabPresentation(tab), presentation.current === tab);
+// A shared transition publishes each affected row, then controls() reconciles
+// the list once. Streaming events only invalidate the list on membership changes.
+function publishAllRows(): void {
+  for (const tab of tabs) updateTab(tab, false);
+}
+function updateTab(tab: Tab, reconcile = true): void {
+  measureWork(settingsSurface.performanceProbe, 'sidebar-row-update', () => {
+    updateTabPresentation(tab);
+    const previous = tab.membership;
+    const unread = needsAttention(tab), working = isWorking(tab);
+    if (previous && previous.unread === unread && previous.working === working && previous.pinned === tab.pinned) return;
+    tab.membership = { unread, working, pinned: tab.pinned };
+    if (reconcile) renderSidebar();
+  }, presentation.current === tab);
 }
 function updateTabPresentation(tab: Tab): void {
   const entry = sessionRow(tab);
   const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
   const count = mcp?.count, preventMcp = locked(tab);
+  const inactive = tab.closing || tab.reloading || tab.deleting;
+  const guards = tab.noticeGuards;
+  if (!guards || guards.inactive !== inactive || guards.ended !== tab.ended || guards.locked !== preventMcp) {
+    tab.noticeGuards = { inactive, ended: tab.ended, locked: preventMcp };
+    tab.notices.refreshActionEligibility();
+  }
   tab.sidebar.patch({
     title: entry.title, harnessLabel: entry.harnessLabel, status: entry.status, timestamp: entry.timestamp,
     busy: tab.integration.conversation.state?.busy === true, disabled: !ready,
@@ -1159,7 +1179,6 @@ function updateTabPresentation(tab: Tab): void {
   extensionSidebar.update(tab.id, entry);
   if (presentation.current === tab && !preventMcp) mcp?.prime();
   presentation.refresh(tab);
-  renderSidebar();
 }
 function showNotice(tab: Tab, text: string, retry = false, details?: string): void {
   tab.notice.hidden = true; tab.notice.replaceChildren();
@@ -1544,7 +1563,7 @@ function detachTab(tab: Tab): void {
     active = undefined;
     selectCleanupReplacement(before);
   }
-  for (const item of tabs) updateTab(item);
+  publishAllRows();
   controls(); persistTabs(); syncPopouts();
 }
 async function closeTab(tab: Tab, deletingUnsaved = false): Promise<void> {

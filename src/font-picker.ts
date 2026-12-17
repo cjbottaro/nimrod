@@ -1,5 +1,5 @@
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
-import { reconcileSettingsList } from './settings-list';
+import { reconcileRetainedChildren } from './solid-retained-dom';
 import { showModal, closeModal } from './modal-motion';
 import { fontStack, validFontFamily } from './typography';
 
@@ -60,7 +60,7 @@ export function installFontPicker(doc: Document, host: {
         if (row.dataset.index !== String(index)) row.dataset.index = String(index);
         return row;
       });
-      reconcileSettingsList(list, rows);
+      reconcileRetainedChildren(list, rows);
     });
     const active = createMemo(() => matches()[selected()]?.row);
     createRenderEffect(() => {
