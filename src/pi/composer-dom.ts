@@ -1,3 +1,4 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal } from 'solid-js';
 import { newlineHint, sendHint, type ComposerHint } from '../composer-hints';
 
 export interface PrimaryActionState {
@@ -34,16 +35,40 @@ export function keyboardHint(mainBusy: boolean): string {
   return keyboardHints(mainBusy).map(hint => hint.text).join(' · ');
 }
 
+const primaryActions = new WeakMap<HTMLButtonElement, (state: PrimaryActionState) => void>();
+
+function mountPrimaryAction(button: HTMLButtonElement, initial: PrimaryActionState): (state: PrimaryActionState) => void {
+  // The graph is local to this weakly keyed button; it has no external listeners.
+  return createRoot(_dispose => {
+    const [busy, setBusy] = createSignal(initial.mainBusy);
+    const [preparing, setPreparing] = createSignal(initial.preparing);
+    const [unavailable, setUnavailable] = createSignal(initial.sessionUnavailable);
+    const action = createMemo(() => busy() ? 'stop' : 'send');
+    const disabled = createMemo(() => !busy() && (preparing() || unavailable()));
+    createRenderEffect(() => {
+      const name = action();
+      if (button.dataset.action !== name) {
+        button.dataset.action = name;
+        button.replaceChildren(icon(button.ownerDocument, name));
+      }
+    });
+    createRenderEffect(() => { button.disabled = disabled(); });
+    return (state: PrimaryActionState) => batch(() => {
+      setBusy(state.mainBusy); setPreparing(state.preparing); setUnavailable(state.sessionUnavailable);
+    });
+  }, null);
+}
+
 /** Keep the primary composer affordance stable while its main-agent action changes. */
 export function renderPrimaryAction(button: HTMLButtonElement, state: PrimaryActionState): void {
-  const stopping = state.mainBusy;
-  const action = stopping ? "stop" : "send";
-  const changed = button.dataset.action !== action;
-  button.dataset.action = action;
-  button.disabled = stopping ? false : state.preparing || state.sessionUnavailable;
-  button.setAttribute("aria-label", stopping ? state.stopLabel || "Stop Pi" : "Send message");
-  button.title = stopping ? state.stopLabel || "Stop Pi" : "Send message";
-  if (changed) button.replaceChildren(icon(button.ownerDocument, action));
+  const update = primaryActions.get(button);
+  if (update) update(state);
+  else primaryActions.set(button, mountPrimaryAction(button, state));
+  // The host can override the title for input locks directly after this call.
+  // Reassert the default so unlocking restores it even with an unchanged action.
+  const label = state.mainBusy ? state.stopLabel || 'Stop Pi' : 'Send message';
+  if (button.title !== label) button.title = label;
+  if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
 }
 
 /** Size the draft field to its contents without allowing it to take over the editor. */

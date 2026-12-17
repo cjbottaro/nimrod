@@ -1,5 +1,6 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import type { RenderBlock, RenderMessage } from './conversation-view-host';
-import { createCardSummary, setCardSummaryLabel } from './pi/card-shell';
+import { createCardSummary } from './pi/card-shell';
 import { isEmptyAssistantMessage } from './pi/transcript-presentation';
 
 function singleAssistantBlock(row: RenderMessage): RenderBlock | undefined {
@@ -54,14 +55,19 @@ export interface TranscriptActivityGroup {
   keepOpen?: boolean;
 }
 
+interface MountedGroup extends TranscriptActivityGroup {
+  present(label: string, status: string, indicatorClass: string): void;
+  dispose(): void;
+}
+
 /** Session-local mounted presentation. The dirty path never reads transcript history. */
 export class TranscriptActivity {
-  private groups = new Map<string, TranscriptActivityGroup>();
-  private owners = new Map<string, TranscriptActivityGroup>();
+  private groups = new Map<string, MountedGroup>();
+  private owners = new Map<string, MountedGroup>();
   private knownMembers = new Set<string>();
-  private tail?: TranscriptActivityGroup;
+  private tail?: MountedGroup;
   private freshTail = false;
-  private changed = new Set<TranscriptActivityGroup>();
+  private changed = new Set<MountedGroup>();
 
   constructor(private readonly viewport: HTMLElement, private readonly expanded: ReadonlyMap<string, boolean>,
     private readonly onToggle: () => void) {}
@@ -104,6 +110,7 @@ export class TranscriptActivity {
       } else flush(false);
     }
     flush(true);
+    for (const [key, group] of previous) if (!this.groups.has(key)) group.dispose();
     return placements;
   }
 
@@ -138,12 +145,11 @@ export class TranscriptActivity {
         reasoning ? `${reasoning} reasoning ${reasoning === 1 ? 'step' : 'steps'}` : [...names].join(', '),
         failed ? `${failed} failed` : '', stopped ? `${stopped} stopped` : '',
       ].filter(Boolean).join(' · ');
-      setCardSummaryLabel(group.summary, label);
       const status = running ? `${running} running` : live ? 'Working' : failed || stopped ? '' : 'Completed';
-      const accessibleLabel = status ? `${label} · ${status}` : label;
-      if (group.summary.getAttribute('aria-label') !== accessibleLabel) group.summary.setAttribute('aria-label', accessibleLabel);
       const indicatorClass = live ? 'tool-card-spinner' : `tool-card-dot tool-card-${failed ? 'failed' : stopped ? 'stopped' : 'succeeded'}`;
-      if (group.indicator.className !== indicatorClass) group.indicator.className = indicatorClass;
+      group.present(label, status, indicatorClass);
+      // Native disclosure and reader/viewport inspection remain in this exact
+      // refresh path, after the summary is updated and before scroll recovery.
       if (group.manual === undefined) {
         if (!live && !group.keepOpen && (group.details.open || !group.details.isConnected)
           && this.inspecting(group, following)) group.keepOpen = true;
@@ -174,25 +180,43 @@ export class TranscriptActivity {
     return false;
   }
 
-  private createGroup(): TranscriptActivityGroup {
+  private createGroup(): MountedGroup {
     const document = this.viewport.ownerDocument;
     const details = document.createElement('details'); details.className = 'message transcript-activity';
     const body = document.createElement('div'); body.className = 'transcript-activity-body';
     const summary = createCardSummary(document);
     const indicator = document.createElement('span');
     indicator.setAttribute('aria-hidden', 'true');
-    summary.append(indicator);
+    const labelNode = document.createElement('span'); labelNode.className = 'card-disclosure-label';
+    summary.append(indicator, labelNode);
     details.append(summary, body);
-    const group: TranscriptActivityGroup = { details, summary, indicator, body, members: new Map(), live: false };
-    summary.addEventListener('click', event => {
-      event.preventDefault();
-      group.manual = details.open = !details.open;
-      this.onToggle();
-    });
-    return group;
+    return createRoot(dispose => {
+      const [label, setLabel] = createSignal('');
+      const [status, setStatus] = createSignal('');
+      const [indicatorClass, setIndicatorClass] = createSignal('');
+      const accessibleLabel = createMemo(() => status() ? `${label()} · ${status()}` : label());
+      createRenderEffect(() => { labelNode.textContent = label(); });
+      createRenderEffect(() => { summary.setAttribute('aria-label', accessibleLabel()); });
+      createRenderEffect(() => { indicator.className = indicatorClass(); });
+      const group: MountedGroup = {
+        details, summary, indicator, body, members: new Map(), live: false, dispose,
+        present(nextLabel, nextStatus, nextClass) {
+          batch(() => { setLabel(nextLabel); setStatus(nextStatus); setIndicatorClass(nextClass); });
+        },
+      };
+      const toggle = (event: Event) => {
+        event.preventDefault();
+        group.manual = details.open = !details.open;
+        this.onToggle();
+      };
+      summary.addEventListener('click', toggle);
+      onCleanup(() => { summary.removeEventListener('click', toggle); group.members.clear(); });
+      return group;
+    }, null);
   }
 
   clear(): void {
+    for (const group of this.groups.values()) group.dispose();
     this.groups.clear(); this.owners.clear(); this.knownMembers.clear(); this.changed.clear(); this.tail = undefined; this.freshTail = false;
   }
 }

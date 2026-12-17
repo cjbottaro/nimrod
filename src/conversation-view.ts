@@ -1,7 +1,8 @@
 import { showModalOverlay, closeModalOverlay } from "./modal-motion";
 import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
-import { createMainActivityDom, createSubagentActivityDom, renderMainActivity, renderSubagentActivity } from "./pi/activity-dom";
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, mapArray, on, onCleanup, untrack } from 'solid-js';
+import { bindConversationStatus } from './conversation-status';
 import { installSlashCompletion } from "./pi/slash-completion";
 import { commandSuggestions, findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
 
@@ -37,10 +38,26 @@ import type { PreparedSubmission, ConversationViewHost, ConversationView, Conver
 export type { ConversationView, ConversationViewHost, ConversationViewMessage } from './conversation-view-host';
 
 export function mountConversationView(host: ConversationViewHost, root: HTMLElement | Document = document): ConversationView {
+  return createRoot(dispose => {
+    try { return createConversationView(host, root, dispose); }
+    catch (error) { dispose(); throw error; }
+  }, null);
+}
+
+function createConversationView(host: ConversationViewHost, root: HTMLElement | Document, disposeRoot: () => void): ConversationView {
+  const document = root.ownerDocument ?? (root as Document);
+  const window = document.defaultView!;
+  const { AbortController, Element, HTMLElement, HTMLDetailsElement, navigator } = window;
   let active = true;
   let disposed = false;
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    disposeRoot();
+  }
   let userTextLifetime: object = {};
   const listeners = new AbortController();
+  onCleanup(() => listeners.abort());
   const markdown = createSafeMarkdownRenderer(window);
   const messages = required("messages");
   const transcriptViewport = required("transcript-viewport");
@@ -53,40 +70,14 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const send = required<HTMLButtonElement>("send");
   const attachmentTray = document.createElement('div'); attachmentTray.className = 'composer-attachments'; attachmentTray.setAttribute('aria-label', 'Image attachments');
   required('composer').prepend(attachmentTray);
-  const attachmentUrls = new Map<string, string>();
   let composerGeneration = 0;
-  let preparing = 0;
-  let attachmentSignature = '';
-  let errorNoticeText: string | undefined;
   let recoveryNoticeText: string | undefined;
   let errorNoticeSequence = 0;
-  let composerNoticeCause: string | undefined;
-  let composerNoticeOperation: string | undefined;
   const keyboardHints = installComposerHints(prompt, required("keyboard-hint"), {
     enabled: () => active && !disposed && !prompt.readOnly,
     signal: listeners.signal,
   });
-  const controlsNode = required('status-controls');
-  const controlNodes = new Map<string, HTMLButtonElement>(['model', 'thinking'].map(id => [id, required<HTMLButtonElement>(id)]));
-  for (const [id, node] of controlNodes) node.dataset.controlId = id;
-  const controlSeparators = new Map<string, HTMLElement>();
-  const initialSeparator = controlsNode.querySelector<HTMLElement>('.status-separator');
-  if (initialSeparator) controlSeparators.set('thinking', initialSeparator);
-  const activity = required("activity");
-  const mainActivity = required("main-activity");
-  const subagentActivity = required("subagent-activity");
-  const sessionMetrics = required("session-metrics");
-  const usageRow = element("div", "status-usage-row");
-  usageRow.hidden = true;
-  const quotaActivity = element("div", "status-quota");
-  quotaActivity.hidden = true;
-  sessionMetrics.before(usageRow);
-  usageRow.append(sessionMetrics, quotaActivity);
-  const extensionActivity = required("extension-activity");
-  const queueActivity = required("queue-activity");
   const submissionNotice = required("submission-notice");
-  const mainActivityDom = createMainActivityDom(mainActivity);
-  const subagentActivityDom = createSubagentActivityDom(subagentActivity);
   const dialog = required("dialog");
   const dialogTitle = required("dialog-title");
   const dialogText = required<HTMLTextAreaElement>("dialog-text");
@@ -94,7 +85,6 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   let deletionLocked = false;
   let pendingState: State | undefined;
   let displayedState: State = {};
-  let renderFrame: number | undefined;
   let receivedRevision: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
@@ -102,6 +92,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>>();
   let lastCommands: unknown;
   let presentationEpoch = 0;
+  const [paintRequested, requestPaint] = createSignal(false);
   const outputFrames = new Set<number>();
   const pendingOutputPositions = new Map<string, ReturnType<typeof captureStreamingOutput>>();
   let suspendedOutputPositions: Map<string, ReturnType<typeof captureStreamingOutput>> | undefined;
@@ -124,7 +115,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     transcriptScroll.request(transcriptScroll.capture());
   });
   const resizeTranscript = () => transcriptScroll.resize();
-  const transcriptResizeObserver = "ResizeObserver" in window ? new ResizeObserver(entries => {
+  const transcriptResizeObserver = "ResizeObserver" in window ? new window.ResizeObserver(entries => {
     const height = entries[0]?.contentRect.height;
     // Bound to the actual pane, not the window (composer growth and zoom matter).
     if (height && height > 0) {
@@ -165,26 +156,22 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }, { signal: listeners.signal });
   function cancelPresentationFrames(): void {
     presentationEpoch++;
-    if (renderFrame !== undefined) window.cancelAnimationFrame(renderFrame);
-    renderFrame = undefined;
+    requestPaint(false);
     for (const frame of outputFrames) window.cancelAnimationFrame(frame);
     outputFrames.clear();
     pendingOutputPositions.clear();
   }
-  function dispose(): void {
-    disposed = true;
+  function releaseResources(): void {
     cancelPresentationFrames();
-    pendingState = undefined; pendingRows.clear(); pendingMediaLayout.clear();
+    pendingState = undefined; pendingRows.clear(); pendingMediaLayout.clear(); pendingCopies.clear();
     suspendedOutputPositions = undefined;
     typographyOutputs.clear();
     if (composerResizeFrame !== undefined) window.cancelAnimationFrame(composerResizeFrame);
     composerGeneration++;
-    for (const url of attachmentUrls.values()) URL.revokeObjectURL(url);
-    attachmentUrls.clear();
-    listeners.abort();
     slashCompletion.dispose();
     toolDisclosure.dispose();
     for (const entry of rendered.values()) disposeMessageCards(entry.node);
+    rendered.clear();
     for (const card of toolCards.values()) disposeToolCard(card);
     toolCards.clear(); codemodeGroups.clear(); transcriptActivity.clear();
     transcriptScroll.dispose();
@@ -207,6 +194,117 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   sizeComposer();
   const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"), text => updateComposer(updateDraft(composer, text)), host.commands ? () => commandSuggestions(host.commands!.catalog().commands) : host.interaction.commands, host.autocompleteAccept);
   slashCompletion.setActive(active);
+  onCleanup(releaseResources);
+
+  // The native textarea remains the IME/selection owner. Draft keystrokes do
+  // not publish a snapshot or invalidate any of the presentation bindings.
+  const [snapshot, setSnapshot] = createSignal<State | undefined>(undefined, { equals: false });
+  const [recovered, setRecovered] = createSignal(composer.recovered);
+  const [attachments, setAttachments] = createSignal(composer.attachments);
+  const [lastError, setLastError] = createSignal(composer.lastError);
+  const [preparing, setPreparing] = createSignal(0);
+  const preparingImages = createMemo(() => preparing() > 0);
+  const [deletionLock, setDeletionLock] = createSignal(false);
+  const { busy, unavailable, controlsNode, queueActivity, sessionMetrics } =
+    bindConversationStatus(required, snapshot, recovered, host.interaction.label, listeners.signal);
+  const inputLocked = createMemo(() => snapshot()?.inputLocked === true);
+  const readOnly = createMemo(() => inputLocked() || deletionLock());
+  const recoveryNotice = createMemo(() => snapshot()?.recoveryNotice);
+  // A full publication can change harness-local policy (e.g. Claude's active
+  // skill). Continuous content updates do not consult that policy.
+  const [policyRevision, refreshPolicy] = createSignal(undefined, { equals: false });
+  const controls = createMemo(() => snapshot()?.statusArea?.controls);
+  const controlsLabel = createMemo(() => snapshot()?.statusArea?.controlsLabel);
+  const policy = createMemo(on(
+    [policyRevision, busy, inputLocked, unavailable, recoveryNotice, controls, controlsLabel],
+    () => host.interaction.composer(displayedState),
+  ));
+  const stopLabel = createMemo(() => policy().stopLabel);
+
+  createRenderEffect(() => {
+    const locked = readOnly();
+    if (prompt.readOnly === locked) return;
+    prompt.readOnly = locked;
+    keyboardHints.reset();
+    untrack(() => slashCompletion.refresh());
+  });
+  createRenderEffect(() => { prompt.setAttribute('aria-busy', String(inputLocked())); });
+  createRenderEffect(() => {
+    renderPrimaryAction(send, {
+      mainBusy: busy(), stopLabel: stopLabel(), preparing: preparingImages(), sessionUnavailable: unavailable(),
+    });
+    if (busy() || inputLocked()) { send.title = stopLabel(); send.setAttribute('aria-label', send.title); }
+  });
+  createRenderEffect(() => {
+    const presentation = policy();
+    const waitingWithImages = busy() && !readOnly() && !unavailable()
+      && attachments()?.length && untrack(() => host.messageInput.capabilities().imageSteering === false);
+    keyboardHints.render(waitingWithImages
+      ? [{ text: 'Send images when idle' }, { text: 'Stop to cancel' }, newlineHint]
+      : presentation.hint);
+  });
+  if (host.reportNotice) {
+    submissionNotice.hidden = true;
+    submissionNotice.replaceChildren();
+    createRenderEffect(() => {
+      const message = lastError();
+      if (message) untrack(() => host.reportNotice!({ id: `composer:${++errorNoticeSequence}`, operation: 'Send message', message }));
+    });
+  } else {
+    createRenderEffect(() => {
+      const message = recoveryNotice() || lastError() || '';
+      submissionNotice.hidden = !message;
+      submissionNotice.textContent = message;
+    });
+  }
+
+  // mapArray owns one lifetime per retained attachment. Preparing/locking the
+  // composer must not restart blob reads, replace buttons or drop focus.
+  const preparingLabel = element('span');
+  preparingLabel.textContent = 'Preparing images…';
+  const previews = mapArray(attachments, image => {
+    const card = element('div', 'composer-attachment'); card.dataset.imageId = image.id;
+    const preview = element('img'); preview.alt = image.name; preview.width = 72; preview.height = 72;
+    const remove = element('button'); remove.type = 'button'; remove.textContent = '×';
+    remove.title = `Remove ${image.name}`; remove.setAttribute('aria-label', remove.title);
+    createRenderEffect(() => { remove.disabled = readOnly(); });
+    const removeImage = () => {
+      updateComposer({ ...composer, attachments: composer.attachments?.filter(item => item.id !== image.id) });
+      if (active && !document.querySelector('dialog[open]')) prompt.focus({ preventScroll: true });
+    };
+    remove.addEventListener('click', removeImage);
+    card.append(preview, remove);
+    let retired = false;
+    let url: string | undefined;
+    onCleanup(() => {
+      retired = true;
+      remove.removeEventListener('click', removeImage);
+      if (url) window.URL.revokeObjectURL(url);
+      if (!disposed) host.resolveNotice?.(`image-preview:${image.id}`);
+      card.remove();
+    });
+    if (host.attachments) void host.attachments.get(image).then(blob => {
+      if (retired || disposed) return;
+      preview.src = url = window.URL.createObjectURL(blob);
+    }).catch(error => {
+      if (retired || disposed) return;
+      card.classList.add('error'); preview.alt = 'Image unavailable';
+      host.reportNotice?.({ id: `image-preview:${image.id}`, cause: `image:${image.id}`, operation: `Read image: ${image.name}`, message: String(error) });
+    });
+    return card;
+  });
+  createRenderEffect(() => {
+    const cards = previews();
+    for (const [index, card] of cards.entries()) {
+      const current = attachmentTray.children.item(index);
+      if (current !== card) attachmentTray.insertBefore(card, current);
+    }
+  });
+  createRenderEffect(() => {
+    if (preparingImages()) attachmentTray.append(preparingLabel);
+    else preparingLabel.remove();
+  });
+  createRenderEffect(() => { attachmentTray.hidden = !attachments()?.length && !preparingImages(); });
 
   function post(type: string, extra: Record<string, unknown> = {}): void { host.postMessage({ type, ...extra }); }
   function required<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -254,95 +352,18 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const draftOnly = next.attachments === composer.attachments
       && next.lastError === composer.lastError
       && next.recovered === composer.recovered && next.queue === composer.queue;
-    const recoveryChanged = next.recovered !== composer.recovered;
     composer = next;
     if (prompt.value !== composer.draft) prompt.value = composer.draft;
     if (draftOnly) schedulePromptResize();
     else resizePrompt();
     // Only editable drafts and authoritative queue recovery are persisted.
     persistComposer();
-    if (recoveryChanged) renderActivity(displayedState);
-    if (!draftOnly) renderComposer();
-    slashCompletion.refresh();
-  }
-
-  function renderAttachments(): void {
-    const signature = JSON.stringify([composer.attachments, deletionLocked, displayedState.inputLocked, preparing]);
-    if (signature === attachmentSignature) return;
-    attachmentSignature = signature;
-    const images = composer.attachments ?? [];
-    for (const [id, url] of attachmentUrls) if (!images.some(image => image.id === id)) { URL.revokeObjectURL(url); attachmentUrls.delete(id); }
-    for (const old of attachmentTray.querySelectorAll<HTMLElement>('[data-image-id]')) if (!images.some(image => image.id === old.dataset.imageId)) host.resolveNotice?.(`image-preview:${old.dataset.imageId}`);
-    attachmentTray.replaceChildren(); attachmentTray.hidden = !images.length && !preparing;
-    for (const image of images) {
-      const card = element('div', 'composer-attachment'); card.dataset.imageId = image.id;
-      const preview = element('img'); preview.alt = image.name; preview.width = 72; preview.height = 72;
-      const remove = element('button'); remove.type = 'button'; remove.textContent = '×'; remove.title = `Remove ${image.name}`; remove.setAttribute('aria-label', remove.title);
-      remove.disabled = deletionLocked || displayedState.inputLocked === true;
-      remove.addEventListener('click', () => { updateComposer({ ...composer, attachments: composer.attachments?.filter(item => item.id !== image.id) }); if (active && !document.querySelector('dialog[open]')) prompt.focus({ preventScroll: true }); });
-      card.append(preview, remove); attachmentTray.append(card);
-      const url = attachmentUrls.get(image.id);
-      if (url) preview.src = url;
-      else if (host.attachments) {
-        const generation = composerGeneration;
-        void host.attachments.get(image).then(blob => {
-          if (disposed || generation !== composerGeneration || !composer.attachments?.some(item => item.id === image.id)) return;
-          const loaded = attachmentUrls.get(image.id) ?? URL.createObjectURL(blob); attachmentUrls.set(image.id, loaded);
-          for (const node of attachmentTray.querySelectorAll<HTMLImageElement>('img')) if (node.parentElement?.dataset.imageId === image.id) node.src = loaded;
-        }).catch(error => {
-          if (!disposed && generation === composerGeneration && composer.attachments?.some(item => item.id === image.id)) {
-            card.classList.add('error'); preview.alt = 'Image unavailable';
-            host.reportNotice?.({ id: `image-preview:${image.id}`, cause: `image:${image.id}`, operation: `Read image: ${image.name}`, message: String(error) });
-          }
-        });
-      }
-    }
-    if (preparing) { const status = element('span'); status.textContent = 'Preparing images…'; attachmentTray.append(status); }
-  }
-
-  function renderComposer(): void {
-    renderAttachments();
-    const mainBusy = displayedState.busy === true;
-    const inputLocked = displayedState.inputLocked === true;
-    const wasLocked = prompt.readOnly;
-    prompt.readOnly = inputLocked || deletionLocked;
-    prompt.setAttribute("aria-busy", String(inputLocked));
-    if (wasLocked !== prompt.readOnly) {
-      slashCompletion.refresh();
-    }
-    const presentation = host.interaction.composer(displayedState);
-    renderPrimaryAction(send, {
-      mainBusy, stopLabel: presentation.stopLabel,
-      preparing: preparing > 0,
-      sessionUnavailable: displayedState.sessionUnavailable === true,
+    if (!draftOnly) batch(() => {
+      setRecovered(composer.recovered);
+      setAttachments(composer.attachments);
+      setLastError(composer.lastError);
     });
-    const waitingWithImages = mainBusy && !inputLocked && !deletionLocked && !displayedState.sessionUnavailable
-      && composer.attachments?.length && host.messageInput.capabilities().imageSteering === false;
-    keyboardHints.render(waitingWithImages
-      ? [{ text: 'Send images when idle' }, { text: 'Stop to cancel' }, newlineHint]
-      : presentation.hint);
-    if (mainBusy || inputLocked) { send.title = presentation.stopLabel; send.setAttribute('aria-label', send.title); }
-    if (host.reportNotice) {
-      submissionNotice.hidden = true; submissionNotice.replaceChildren();
-      if (composer.lastError && composer.lastError !== errorNoticeText) {
-        host.reportNotice({ id: `composer:${++errorNoticeSequence}`, operation: composerNoticeOperation || 'Send message', message: composer.lastError, cause: composerNoticeCause, priority: composerNoticeOperation === 'Message delivery unknown' ? 100 : composerNoticeCause ? 20 : undefined });
-        composerNoticeCause = undefined; composerNoticeOperation = undefined;
-      }
-      errorNoticeText = composer.lastError;
-      return;
-    }
-    if (displayedState.recoveryNotice) {
-      submissionNotice.hidden = false;
-      submissionNotice.textContent = displayedState.recoveryNotice;
-      return;
-    }
-    if (composer.lastError) {
-      submissionNotice.hidden = false;
-      submissionNotice.textContent = composer.lastError;
-      return;
-    }
-    submissionNotice.hidden = true;
-    submissionNotice.textContent = "";
+    slashCompletion.refresh();
   }
 
   function renderMarkdown(value: unknown, detectUnlabeledCode = false): HTMLElement {
@@ -529,8 +550,11 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const container = element('div', 'transcript-image');
     if (!validImageContent(block)) { container.textContent = '[Unsupported or invalid image]'; return container; }
     const image = element('img'); image.alt = 'Attached image'; image.src = `data:${block.mimeType};base64,${block.data}`;
-    image.addEventListener('load', () => transcriptScroll.resize(), { once: true });
-    image.addEventListener('error', () => { container.textContent = '[Image could not be decoded]'; transcriptScroll.resize(); }, { once: true });
+    image.addEventListener('load', () => { if (!disposed) transcriptScroll.resize(); }, { once: true });
+    image.addEventListener('error', () => {
+      if (disposed) return;
+      container.textContent = '[Image could not be decoded]'; transcriptScroll.resize();
+    }, { once: true });
     container.append(image); return container;
   }
 
@@ -664,6 +688,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function disposeMessageCards(node: HTMLElement): void {
+    renderOperationCard(node, undefined, () => {});
     customCards.get(node)?.card.dispose();
     customCards.delete(node);
     for (const block of node.children) {
@@ -769,7 +794,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   /** Manual disclosure is a local reveal, never an automatic bottom-follow request. */
   function revealExpandedCard(details: HTMLDetailsElement): void {
     const epoch = presentationEpoch;
-    requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
       if (epoch !== presentationEpoch || disposed || !active || !details.isConnected || !details.open) return;
       const viewport = transcriptViewport.getBoundingClientRect();
       const bounds = details.getBoundingClientRect();
@@ -817,112 +842,6 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     setCopyStatus(pending.button, pending.status, success);
   }
 
-  function renderControls(state: State): void {
-    const controls = state.statusArea?.controls || [];
-    controlsNode.setAttribute('aria-label', state.statusArea?.controlsLabel || 'Session configuration');
-    const ids = new Set(controls.map(control => control.id));
-    for (const [id, node] of controlNodes) if (!ids.has(id)) node.hidden = true;
-    for (const separator of controlSeparators.values()) separator.hidden = true;
-    let position = 0;
-    for (const [index, control] of controls.entries()) {
-      let node = controlNodes.get(control.id);
-      if (!node) {
-        node = element('button'); node.type = 'button'; node.dataset.controlId = control.id;
-        controlNodes.set(control.id, node);
-      }
-      if (index) {
-        let separator = controlSeparators.get(control.id);
-        if (!separator) { separator = element('span', 'status-separator'); separator.textContent = '•'; separator.setAttribute('aria-hidden', 'true'); controlSeparators.set(control.id, separator); }
-        separator.hidden = false;
-        if (controlsNode.children.item(position) !== separator) controlsNode.insertBefore(separator, controlsNode.children.item(position));
-        position++;
-      }
-      if (controlsNode.children.item(position) !== node) controlsNode.insertBefore(node, controlsNode.children.item(position));
-      position++;
-      if (!node.classList.contains('ghost-button')) node.classList.add('ghost-button');
-      node.hidden = false; node.textContent = control.label; node.title = control.title; node.setAttribute('aria-label', control.title);
-      node.disabled = control.disabled || state.sessionUnavailable === true;
-    }
-    controlsNode.hidden = !controls.length;
-  }
-
-  let activityState: State | undefined;
-  let activityRecovered: ComposerState['recovered'] | undefined;
-  function renderActivity(state: State): { busy: boolean; text: string } {
-    const before = activityState;
-    const status = state.statusArea, previousStatus = before?.statusArea;
-    const capabilities = status?.capabilities;
-    const subagents = capabilities?.subagents ? status?.subagents : undefined;
-    const presentation = { busy: !!state.busy, text: state.status || (state.busy ? 'Working…' : 'Idle'), subagents };
-    mainActivity.hidden = false;
-    if (!before || before.busy !== state.busy || before.status !== state.status || previousStatus?.subagents !== status?.subagents
-      || previousStatus?.capabilities.subagents !== capabilities?.subagents) {
-      renderMainActivity(mainActivityDom, presentation);
-      renderSubagentActivity(subagentActivityDom, presentation.subagents);
-    }
-    if (!before || previousStatus?.metrics !== status?.metrics || previousStatus?.metricParts !== status?.metricParts
-      || previousStatus?.metricsTitle !== status?.metricsTitle || previousStatus?.capabilities !== capabilities) {
-      const metrics = capabilities?.metrics ? status?.metrics : undefined;
-      const label = capabilities?.metrics?.label || '';
-      const title = capabilities?.metrics ? status?.metricsTitle || label : label;
-      sessionMetrics.title = title; sessionMetrics.setAttribute('aria-label', title);
-      sessionMetrics.hidden = metrics === undefined;
-      if (status?.metricParts?.length) {
-        sessionMetrics.replaceChildren(...status.metricParts.map(part => {
-          if (!part.actionId) return document.createTextNode(part.text);
-          const button = element('button'); button.type = 'button'; button.textContent = part.text;
-          button.className = 'ghost-button';
-          button.dataset.controlId = part.actionId; button.title = part.title || part.text;
-          button.setAttribute('aria-label', button.title);
-          return button;
-        }));
-      } else if (previousStatus?.metricParts?.length || sessionMetrics.textContent !== (metrics || '')) sessionMetrics.textContent = metrics || '';
-    }
-    if (!before || previousStatus?.quota !== status?.quota) {
-      quotaActivity.hidden = !status?.quota;
-      quotaActivity.textContent = status?.quota?.text ?? "";
-      quotaActivity.title = status?.quota?.title ?? "";
-    }
-    usageRow.hidden = sessionMetrics.hidden && quotaActivity.hidden;
-    if (!before || previousStatus?.information !== status?.information || previousStatus?.capabilities !== capabilities) {
-      extensionActivity.replaceChildren();
-      for (const row of capabilities?.information ? status?.information || [] : []) extensionActivity.append(activityRow(row.label, row.text));
-      extensionActivity.hidden = extensionActivity.childElementCount === 0;
-    }
-    if (!before || before.queue !== state.queue || previousStatus?.capabilities !== capabilities || activityRecovered !== composer.recovered) {
-      queueActivity.replaceChildren();
-      const queue = capabilities?.queue ? state.queue : undefined;
-      if (queue?.authoritative) {
-        const count = queue.steering?.length || 0;
-        if (count) queueActivity.append(activityRow('steering', `${count} pending`));
-        const followUps = queue.followUp?.length || 0;
-        if (followUps) queueActivity.append(activityRow('queued', `${followUps} pending`));
-      } else if (typeof queue?.pendingCount === 'number' && queue.pendingCount > 0) {
-        queueActivity.append(activityRow(queue.unavailableLabel || 'Queue', `${queue.pendingCount} message${queue.pendingCount === 1 ? '' : 's'} pending; text unavailable until ${host.interaction.label} sends a queue update.`));
-      }
-      for (const item of composer.recovered) {
-        const row = activityRow(`Recovered ${item.kind}`, item.text);
-        const restore = element('button', 'ghost-button');
-        restore.type = 'button'; restore.dataset.recoveryId = item.id; restore.textContent = 'Restore';
-        row.append(restore); queueActivity.append(row);
-      }
-      queueActivity.hidden = queueActivity.childElementCount === 0;
-    }
-    activityState = state; activityRecovered = composer.recovered;
-    activity.hidden = false;
-    return presentation;
-  }
-
-  function activityRow(label: string, text: string): HTMLElement {
-    const row = element("div", "activity-row");
-    const heading = element("strong");
-    heading.textContent = label;
-    const value = element("span");
-    value.textContent = text;
-    row.append(heading, value);
-    return row;
-  }
-
   let lastRenderError = "";
   let activeBuild = "unknown";
   function reportRenderError(error: unknown): void {
@@ -934,6 +853,62 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
   window.addEventListener("error", event => { if (active) reportRenderError(event.error || event.message); }, { signal: listeners.signal });
   window.addEventListener("unhandledrejection", event => { if (active) reportRenderError(event.reason); }, { signal: listeners.signal });
+
+  // The render effect owns one coalescing frame, not the incoming snapshots:
+  // receipts, queue consumption and revisions stay synchronous even while hidden.
+  createRenderEffect(() => {
+    if (!paintRequested()) return;
+    const epoch = presentationEpoch;
+    const frame = window.requestAnimationFrame(() => {
+      if (epoch !== presentationEpoch || disposed) return;
+      requestPaint(false);
+      flushRender();
+    });
+    onCleanup(() => window.cancelAnimationFrame(frame));
+  });
+
+  // A continuous delta doesn't depend on the authoritative message getter.
+  // Only structural frames (including failed eligibility checks) project it.
+  // Use an explicit publication rather than snapshot identity: local operations
+  // can change the display without changing the host's snapshot at all.
+  type Paint = { state: State; rows?: readonly DisplayMessage[] };
+  const [paint, setPaint] = createSignal<Paint>();
+  const noRows = { full: false, display: [] as readonly DisplayMessage[] };
+  const projection = createMemo(on(paint, frame => {
+    if (!frame || frame.rows?.length === 0) return noRows;
+    const rows = frame.rows;
+    if (rows && !rows.some(row => {
+      const entry = rendered.get(safeText(row.key));
+      if (!entry) return true;
+      const before = entry.message;
+      return !!before && (before.role !== row.role || before.parentToolCallId !== row.parentToolCallId
+        || before.sticky !== row.sticky || transcriptActivityRowKind(before) !== transcriptActivityRowKind(row));
+    })) return { full: false, display: rows };
+    const history = frame.state.messages;
+    return { full: true, display: configurationTranscript.project(steeringTranscript.project(Array.isArray(history) ? history : [])) };
+  }));
+  const patches = createMemo(on(projection, projected => {
+    const updates: Array<{ key: string; message: DisplayMessage; signature?: string }> = [];
+    projected.display.forEach((message, index) => {
+      const key = safeText(message.key) || `message-${index}`;
+      const entry = rendered.get(key);
+      if (entry?.message === message) return;
+      // Serialization is a compatibility/recovery fallback, never streaming change detection.
+      const signature = projected.full ? JSON.stringify(message) : undefined;
+      if (!projected.full || !entry || entry.signature !== signature) updates.push({ key, message, signature });
+    });
+    return updates;
+  }));
+  const affectedOutputs = createMemo(on(patches, updates => {
+    const affectedTools = new Set<string>();
+    for (const { message } of updates) {
+      if (message.role === 'tool' && message.toolCallId) affectedTools.add(`tool:${message.toolCallId}`);
+      if (Array.isArray(message.content)) for (const block of message.content) {
+        if (block.type === 'toolCall') affectedTools.add(safeText(block.id) ? `tool:${safeText(block.id)}` : `${message.key}:tool:${safeText(block.id) || message.content.indexOf(block)}`);
+      }
+    }
+    return affectedTools;
+  }));
 
   function queueRender(state: State, rows?: readonly DisplayMessage[]): void {
     const operations = configurationTranscript.sync(state.configurationOperations, () => steeringTranscript.project(state.messages || []));
@@ -948,13 +923,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (state.recoveryNotice) host.reportNotice({ id: 'session-recovery', operation: 'Session unavailable', message: state.recoveryNotice });
       else host.resolveNotice?.('session-recovery');
     }
-    if (!active || disposed || renderFrame !== undefined) return;
-    const epoch = presentationEpoch;
-    renderFrame = window.requestAnimationFrame(() => {
-      if (epoch !== presentationEpoch) return;
-      renderFrame = undefined;
-      flushRender();
-    });
+    if (active && !disposed) requestPaint(true);
   }
 
   function flushRender(): void {
@@ -963,7 +932,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     const rows = pendingFull ? undefined : [...pendingRows.values()];
     pendingState = undefined; pendingRows.clear(); pendingFull = false;
     try {
-      render(snapshot, rows);
+      untrack(() => render(snapshot, rows));
     } catch (error) {
       reportRenderError(error);
       pendingFull = true;
@@ -1044,32 +1013,13 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function renderState(state: State, rows?: readonly DisplayMessage[]): void {
+    // Pull the plan synchronously, including during a batched shell activation.
+    // Capture geometry before any status, composer or imperative card writes.
     const wasAtBottom = transcriptScroll.capture();
-    if (rows?.some(row => {
-      const entry = rendered.get(safeText(row.key));
-      if (!entry) return true;
-      const before = entry.message;
-      return !!before && (before.role !== row.role || before.parentToolCallId !== row.parentToolCallId
-        || before.sticky !== row.sticky || transcriptActivityRowKind(before) !== transcriptActivityRowKind(row));
-    })) rows = undefined;
-    const full = rows === undefined;
-    const display = rows === undefined ? configurationTranscript.project(steeringTranscript.project(Array.isArray(state.messages) ? state.messages : [])) : rows;
-    const updates: Array<{ key: string; message: DisplayMessage; signature?: string }> = [];
-    display.forEach((message, index) => {
-      const key = safeText(message.key) || `message-${index}`;
-      const entry = rendered.get(key);
-      if (entry?.message === message) return;
-      // Serialization is a compatibility/recovery fallback, never streaming change detection.
-      const signature = full ? JSON.stringify(message) : undefined;
-      if (!full || !entry || entry.signature !== signature) updates.push({ key, message, signature });
-    });
-    const affectedTools = new Set<string>();
-    for (const { message } of updates) {
-      if (message.role === 'tool' && message.toolCallId) affectedTools.add(`tool:${message.toolCallId}`);
-      if (Array.isArray(message.content)) for (const block of message.content) {
-        if (block.type === 'toolCall') affectedTools.add(safeText(block.id) ? `tool:${safeText(block.id)}` : `${message.key}:tool:${safeText(block.id) || message.content.indexOf(block)}`);
-      }
-    }
+    setPaint({ state, rows });
+    const { full, display } = untrack(projection);
+    const updates = untrack(patches);
+    const affectedTools = untrack(affectedOutputs);
     const outputPositions = suspendedOutputPositions ?? new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of affectedTools) {
       const card = toolCards.get(key);
@@ -1077,11 +1027,13 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         pendingOutputPositions.has(key) ? pendingOutputPositions.get(key) : captureStreamingOutput(card));
     }
     suspendedOutputPositions = undefined;
-    const previous = displayedState;
+    const wasBusy = untrack(busy);
     displayedState = state;
-    if (!activityState || activityChanged(previous, state)) renderActivity(state);
-    if (full || controlsChanged(previous, state)) renderControls(state);
-    if (full || composerPresentationChanged(previous, state)) renderComposer();
+    batch(() => {
+      setSnapshot(state);
+      setDeletionLock(deletionLocked);
+      if (full) refreshPolicy();
+    });
 
     for (const { key, message, signature } of updates) {
       let entry = rendered.get(key);
@@ -1108,7 +1060,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
         disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
       }
     }
-    if (!full) transcriptActivity.refresh(state.busy === true, previous.busy !== state.busy, wasAtBottom);
+    if (!full) transcriptActivity.refresh(state.busy === true, wasBusy !== (state.busy === true), wasAtBottom);
     // One deferred batch for affected live outputs, not one callback per registry entry.
     const restore = new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of new Set([...affectedTools, ...outputPositions.keys()])) {
@@ -1133,26 +1085,6 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     transcriptScroll.request(wasAtBottom);
   }
 
-  // Snapshot dependencies only; local draft/recovery/lock actions render directly.
-  function controlsChanged(before: State, after: State): boolean {
-    return before.statusArea?.controls !== after.statusArea?.controls || before.statusArea?.controlsLabel !== after.statusArea?.controlsLabel
-      || before.sessionUnavailable !== after.sessionUnavailable;
-  }
-
-  function composerPresentationChanged(before: State, after: State): boolean {
-    return controlsChanged(before, after) || before.busy !== after.busy || before.inputLocked !== after.inputLocked
-      || before.recoveryNotice !== after.recoveryNotice;
-  }
-
-  function activityChanged(before: State, after: State): boolean {
-    return before.busy !== after.busy || before.status !== after.status || before.queue !== after.queue
-      || before.statusArea?.capabilities !== after.statusArea?.capabilities || before.statusArea?.subagents !== after.statusArea?.subagents
-      || before.statusArea?.information !== after.statusArea?.information || before.statusArea?.metrics !== after.statusArea?.metrics
-      || before.statusArea?.quota !== after.statusArea?.quota
-      || before.statusArea?.metricParts !== after.statusArea?.metricParts
-      || before.statusArea?.metricsTitle !== after.statusArea?.metricsTitle;
-  }
-
   function previewSubmission(id: string, text: string, mode: SubmissionMode): void {
     steeringTranscript.begin(id, text, 'sending', undefined, mode);
     queueRender(pendingState || displayedState);
@@ -1174,7 +1106,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
   function prepareUserText(text: string): { error: string } | { mode: SubmissionMode; submission: Extract<PreparedSubmission, { kind: 'request' }> } {
     const state = pendingState || displayedState;
-    if (disposed || !active || deletionLocked || preparing || state.sessionUnavailable || state.inputLocked) return { error: 'This session cannot accept a message right now.' } as const;
+    if (disposed || !active || deletionLocked || preparing() || state.sessionUnavailable || state.inputLocked) return { error: 'This session cannot accept a message right now.' } as const;
     if (!text.trim()) return { error: 'A message is required.' } as const;
     const mode = host.interaction.keyboardMode({ key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 }, state.busy === true);
     if (!mode) return { error: 'This session cannot accept an ordinary message right now.' } as const;
@@ -1198,7 +1130,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   }
 
   function submit(mode: SubmissionMode = "normal"): void {
-    if (deletionLocked || preparing) return;
+    if (deletionLocked || preparing()) return;
     if (composer.attachments?.length && blocksImageDelivery(mode, (pendingState || displayedState).busy)) return;
     const text = composer.draft.trim();
     if (composer.attachments?.length && text.startsWith('/')) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
@@ -1250,7 +1182,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     // Local interaction effects belong to Send, never to a late RPC result.
     submissionEffects(submission.navigate);
     if (imagesReady) {
-      preparing++; renderComposer();
+      setPreparing(count => count + 1);
       void (async () => {
         try {
           const images = await imagesReady;
@@ -1262,7 +1194,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
           steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
           dispatchPrompt({ id, text: submittedText, mode, images });
         } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
-        finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); } }
+        finally { if (!disposed && generation === composerGeneration) setPreparing(count => count - 1); }
       })();
     } else if (submission.message.type === 'prompt') dispatchPrompt({ id, text: submittedText, mode });
     else host.postMessage({ id, text: submittedText, mode, ...submission.message });
@@ -1271,16 +1203,16 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
   const updateTopScrollEdge = (): void => {
     (root instanceof HTMLElement ? root : document.body).classList.toggle("transcript-scrolled", transcriptViewport.scrollTop > 0);
   };
-  transcriptViewport.addEventListener("scroll", updateTopScrollEdge, { passive: true });
+  transcriptViewport.addEventListener("scroll", updateTopScrollEdge, { passive: true, signal: listeners.signal });
   updateTopScrollEdge();
 
   send.addEventListener("click", () => {
     if (send.dataset.action === "stop") {
-      composerGeneration++; preparing = 0;
-      renderComposer(); post('stop');
+      composerGeneration++; setPreparing(0);
+      post('stop');
     }
     else submit();
-  });
+  }, { signal: listeners.signal });
   controlsNode.addEventListener('click', event => {
     const node = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-control-id]') : undefined;
     if (node && !node.disabled && !node.hidden && active && !disposed) post('selectControl', { id: node.dataset.controlId });
@@ -1311,7 +1243,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (text) { prompt.setRangeText(text, prompt.selectionStart, prompt.selectionEnd, 'end'); updateComposer(updateDraft(composer, prompt.value)); }
     }
     const generation = composerGeneration;
-    preparing++; renderComposer();
+    setPreparing(count => count + 1);
     void (async () => {
       try {
         if (!host.attachments) throw new Error('Image storage is unavailable.');
@@ -1333,19 +1265,19 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       } catch (error) {
         if (!disposed && generation === composerGeneration && !deletionLocked && !prompt.readOnly)
           reportImagePasteError(error instanceof Error ? error.message : String(error));
-      } finally { if (!disposed && generation === composerGeneration) { preparing--; renderComposer(); transcriptScroll.resize(); } }
+      } finally { if (!disposed && generation === composerGeneration) { setPreparing(count => count - 1); transcriptScroll.resize(); } }
     })();
   }, { signal: listeners.signal });
   prompt.addEventListener("input", () => {
     const update = () => updateComposer(updateDraft(composer, prompt.value));
     if (host.performance) host.performance.measure('input-handler', update, active);
     else update();
-  });
+  }, { signal: listeners.signal });
   queueActivity.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-recovery-id]") : undefined;
     const id = target?.dataset.recoveryId;
     if (id) updateComposer(restoreRecoveredQueueItem(composer, id));
-  });
+  }, { signal: listeners.signal });
   prompt.addEventListener("keydown", (event) => {
     const state = composer.attachments?.length && host.messageInput.capabilities().imageSteering === false
       ? pendingState || displayedState : displayedState;
@@ -1353,7 +1285,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     if (!mode) return;
     event.preventDefault();
     submit(mode);
-  });
+  }, { signal: listeners.signal });
   messages.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
     const copy = target?.closest<HTMLButtonElement>("button.code-copy");
@@ -1392,30 +1324,31 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       if (host.cardActions) { if (isSafeLink(href)) void host.cardActions.openLink(href).catch(reportRenderError); }
       else post('openLink', { href });
     }
-  });
+  }, { signal: listeners.signal });
   dialog.addEventListener("keydown", event => {
     if (active && !disposed && dialog.classList.contains("open") && !document.querySelector('dialog[open]')) {
       navigateDialogActions(event, required<HTMLButtonElement>("dialog-cancel"), required<HTMLButtonElement>("dialog-save"));
     }
-  });
+  }, { signal: listeners.signal });
   required("dialog-save").addEventListener("click", () => {
     if (editorRequest) post("uiResponse", { id: editorRequest, value: dialogText.value });
     editorRequest = undefined;
     closeModalOverlay(dialog);
-  });
+  }, { signal: listeners.signal });
   required("dialog-cancel").addEventListener("click", () => {
     if (editorRequest) post("uiResponse", { id: editorRequest, cancelled: true });
     editorRequest = undefined;
     closeModalOverlay(dialog);
-  });
+  }, { signal: listeners.signal });
   host.onMessage((data: ConversationViewMessage) => {
     if (disposed) return;
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingMediaLayout.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined; activityState = undefined;
+      pendingRows.clear(); pendingMediaLayout.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined;
+      setPaint(undefined);
       suspendedOutputPositions = undefined;
-      composerGeneration++; preparing = 0; attachmentSignature = '';
+      composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       toolDisclosure.dispose();
       for (const card of toolCards.values()) disposeToolCard(card);
@@ -1432,19 +1365,25 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
       displayedState = { sessionUnavailable: true };
       persistedState = data.composerState;
       slashCompletion.setCommands([]);
-      updateComposer(restoreComposerState(persistedState));
+      batch(() => {
+        setPreparing(0);
+        setSnapshot(displayedState);
+        setDeletionLock(deletionLocked);
+        refreshPolicy();
+        updateComposer(restoreComposerState(persistedState));
+      });
       queueRender(displayedState);
     }
     if (data.type === "sessionDisconnected") {
       userTextLifetime = {};
       steeringTranscript.disconnect();
-      composerGeneration++; preparing = 0; renderComposer();
+      composerGeneration++; setPreparing(0);
       queueRender(pendingState || displayedState);
     }
     if (data.type === "deletionLock") {
       deletionLocked = data.locked === true;
-      renderComposer();
-      if (deletionLocked) { persistComposer(); post("deletionState", { id: data.id, hasDraft: !!(composer.draft.trim() || composer.attachments?.length || preparing || composer.recovered.length) }); }
+      setDeletionLock(deletionLocked);
+      if (deletionLocked) { persistComposer(); post("deletionState", { id: data.id, hasDraft: !!(composer.draft.trim() || composer.attachments?.length || preparing() || composer.recovered.length) }); }
     }
     if (data.type === "snapshot") {
       host.performance?.record('snapshot', active);
@@ -1503,7 +1442,6 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     }
   });
   persistComposer();
-  renderComposer();
   if (active && window.__PI_GUI_INITIAL_FOCUS__) prompt.focus({ preventScroll: true });
   // Tab re-entry can focus the document's BODY instead of restoring a control.
   // Fill only that empty focus slot, synchronously; never override another input.
@@ -1521,7 +1459,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
     stageSlashCommand(command) {
       if (disposed || !active || deletionLocked || prompt.readOnly || document.querySelector('dialog[open]'))
         return 'The composer is not available. Your draft was kept.';
-      if (preparing || composer.attachments?.length) return 'Remove the images from your draft before inserting a skill.';
+      if (preparing() || composer.attachments?.length) return 'Remove the images from your draft before inserting a skill.';
       if (composer.draft.trimStart().startsWith('/')) return 'Finish or clear the slash command in your draft before inserting a skill.';
       updateComposer(updateDraft(composer, `${command} ${composer.draft}`));
       prompt.setSelectionRange(prompt.value.length, prompt.value.length);

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { mountConversationView, type ConversationViewMessage } from '../src/conversation-view';
+import { webviewHtml } from './view-fixture';
+
+test('retained conversation bindings isolate draft, dirty frames and attachment lifetimes without a global document', async () => {
+  const { window } = new JSDOM(webviewHtml(), { pretendToBeVisual: true });
+  const { document } = window;
+  let frameId = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  window.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
+  window.cancelAnimationFrame = id => { frames.delete(id); };
+  const flush = () => {
+    while (frames.size) {
+      const [id, frame] = frames.entries().next().value!;
+      frames.delete(id); frame(0);
+    }
+  };
+  const revoked: string[] = [];
+  Object.assign(window.URL, { createObjectURL: () => 'blob:retained', revokeObjectURL: (url: string) => revoked.push(url) });
+  const image = { id: 'restored', name: 'Draft image', size: 1, mimeType: 'image/png' };
+  let reads = 0, policyCalls = 0, writes = 0;
+  let receive!: (message: ConversationViewMessage) => void;
+  const view = mountConversationView({
+    getState: () => ({ attachments: [image] }), setState() { writes++; },
+    onMessage(listener) { receive = listener; }, postMessage(message) { assert.notEqual(message.type, 'renderError', String(message.error)); },
+    messageInput: { capabilities: () => ({}), submit: async () => {} },
+    attachments: { put: async () => image, get: async () => { reads++; return new Blob(['x']); } },
+    interaction: {
+      label: 'Fixture', commands: () => [], keyboardMode: () => undefined,
+      prepare: () => ({ kind: 'reject', error: 'Not sending' }),
+      composer() { policyCalls++; return { hint: 'Fixture hint', stopLabel: 'Stop fixture' }; },
+    },
+  }, document.body);
+  try {
+    await Promise.resolve();
+    const row = { role: 'assistant', key: 'a', content: 'first' };
+    const statusArea = { controlsLabel: 'Preferences', controls: [], capabilities: { metrics: { label: 'Usage' } },
+      metrics: '1k', metricParts: [{ actionId: 'tier', text: '1k' }] };
+    receive({ type: 'snapshot', state: { messages: [row], statusArea }, transcript: { base: 0, revision: 1 } });
+    flush();
+    const policyBefore = policyCalls;
+    const field = document.querySelector<HTMLTextAreaElement>('#prompt')!;
+    const remove = document.querySelector<HTMLButtonElement>('.composer-attachments button')!;
+    const metric = document.querySelector<HTMLButtonElement>('#session-metrics button')!;
+    const article = document.querySelector('article')!;
+    field.value = 'editing'; field.dispatchEvent(new window.Event('input')); flush();
+    metric.focus();
+    const delta = (base: number, content: string) => receive({ type: 'snapshot', state: {
+      get messages(): never { throw new Error('Dirty paint must not materialize history'); },
+      statusArea: { ...statusArea, metricsTitle: content },
+    }, transcript: { base, revision: base + 1, rows: [{ ...row, content }] } });
+    delta(1, 'second'); delta(2, 'third');
+    assert.equal(frames.size, 1);
+    view.setActive(false);
+    assert.equal(frames.size, 0);
+    delta(3, 'fourth');
+    assert.match(article.textContent!, /first/);
+    view.setActive(true);
+    assert.equal(document.querySelector('article'), article);
+    assert.match(article.textContent!, /fourth/);
+    assert.equal(document.activeElement, metric);
+    assert.equal(metric.parentElement?.title, 'fourth');
+    assert.equal(field.value, 'editing');
+    assert.equal(policyCalls, policyBefore);
+    receive({ type: 'deletionLock', locked: true });
+    assert.ok(remove.disabled && field.readOnly);
+    receive({ type: 'deletionLock', locked: false });
+    assert.equal(document.querySelector('.composer-attachments button'), remove);
+    assert.equal(reads, 1);
+    const beforeDispose = writes;
+    view.dispose();
+    field.dispatchEvent(new window.Event('input'));
+    assert.equal(writes, beforeDispose);
+    assert.deepEqual(revoked, ['blob:retained']);
+    assert.equal(frames.size, 0);
+  } finally { view.dispose(); window.close(); }
+});

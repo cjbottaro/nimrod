@@ -1,4 +1,38 @@
+import { createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+
 export const TOOL_AUTO_DISCLOSURE_MS = 500;
+
+/**
+ * A retained binding with a synchronous commit point. DOM plugin updates and
+ * scroll snapshots must see the committed nodes immediately, even when called
+ * inside a Solid batch. Pull the memo here instead of queueing a render effect.
+ */
+export function bindCardValue<T>(read: () => T, apply: (value: T) => void, equals: (a: T, b: T) => boolean = Object.is) {
+  const value = createMemo<T, undefined>(read, undefined, { equals });
+  let initialized = false;
+  let previous: T;
+  return (force = false) => {
+    const next = untrack(value);
+    if (!force && initialized && Object.is(previous, next)) return;
+    untrack(() => apply(next));
+    previous = next;
+    initialized = true;
+  };
+}
+
+/** Host chrome for cards with a permanent, decorative indicator node. */
+export function mountCardIndicator(summary: HTMLElement, indicator: HTMLElement, className: string,
+  describe: (count: number) => string, release: () => void) {
+  return createRoot(dispose => {
+    onCleanup(release);
+    const [running, setRunning] = createSignal(0);
+    const showIndicator = bindCardValue(() => running() > 0, busy => {
+      indicator.className = `${className} ${busy ? 'tool-card-spinner' : 'tool-card-dot tool-card-succeeded'}`;
+    });
+    const showLabel = bindCardValue(() => describe(running()), label => summary.setAttribute('aria-label', label));
+    return { dispose, update(count: number) { setRunning(count); showIndicator(); showLabel(); } };
+  }, null);
+}
 
 /** Paint the triangle directly, avoiding transient clip-path edges in WebKitGTK. */
 export function createCardSummary(document: Document, label?: string): HTMLElement {
