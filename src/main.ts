@@ -30,6 +30,7 @@ import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
+import { installProjectExtensions, paintExtensionIndicators } from './project-extensions';
 import { installPullRequests, paintPullRequest, pullRequestLabel, resolvePullRequest } from './pull-requests';
 import { sessionStatus, sessionListLabel, createSessionRowContent, updateSessionRowContent, updateSessionRowTime, installSessionTimeRefresh } from './session-sidebar';
 import { installDeletionReview } from './deletion-review';
@@ -140,6 +141,7 @@ let customizationReload: Promise<CustomizationReloadResult> | undefined;
 function reloadCustomizations(): Promise<CustomizationReloadResult> {
   if (!ready || unloading) return Promise.resolve({ uiTemplates: { applied: false, error: 'Window is not ready' }, cardPlugins: { error: 'Window is not ready' } });
   if (customizationReload) return customizationReload;
+  if (workspace) void projectExtensions.load();
   // Each subsystem owns its errors: invalid UI files must not skip the card rescan.
   customizationReload = Promise.all([reloadUiTemplates(), reloadCardPlugins(true)])
     .then(([uiTemplates, cardPlugins]) => ({ uiTemplates, cardPlugins })).finally(() => { customizationReload = undefined; });
@@ -168,9 +170,35 @@ const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isCon
 const sessionContextMenu = installSessionContextMenu();
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
-const pullRequests = installPullRequests(window, () => tabs.flatMap(tab => tab.pullRequest && !tab.closing ? [tab.pullRequest] : []), () => {
+const pullRequests = installPullRequests(window, () => extensionOwnsPR() ? [] : tabs.flatMap(tab => tab.pullRequest && !tab.closing ? [tab.pullRequest] : []), () => {
   for (const tab of tabs) paintTabPullRequest(tab);
 });
+const projectExtensions = installProjectExtensions(window, {
+  context: () => ({ project: workspace, defaultRepository: preferences.defaultRepository() }),
+  sessions: key => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => ({
+    id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id, metadata: extensionMetadata(tab, key),
+  })),
+  metadata: (key, id, value) => {
+    const tab = tabs.find(row => row.id === id);
+    if (!tab) return;
+    (tab.extensionMetadata ??= new Map()).set(key, value);
+    if (key === 'github-pull-request') tab.pullRequest = value;
+    if (tab.lifecycle.key) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
+  },
+  input: (title, value, id) => dialogs.input(title, value, id, 'Save', true),
+  confirm: name => dialogs.confirm('Enable project extension?', `${name} runs local Python code with your user permissions. Review .nimrod/extension.json and .nimrod/extension.py before enabling.`, undefined, 'Enable extension'),
+  paint: () => { for (const tab of tabs) paintTabPullRequest(tab); },
+  changed: () => {
+    pullRequests.prune();
+    for (const tab of tabs) {
+      if (!extensionOwnsPR() && tab.pullRequest && !tab.closing) pullRequests.ensure(tab.pullRequest);
+      paintTabPullRequest(tab);
+    }
+    settingsSurface.reloadExtensionKeybindings(!!projectExtensions.key());
+  },
+  error: message => message ? notices.report({ id: 'project-extension', operation: 'Project extension', message }) : notices.resolve('project-extension'),
+});
+function extensionOwnsPR(): boolean { return projectExtensions.key() === 'github-pull-request'; }
 const presentation = new SessionPresenter<Tab>({
   sessions: () => tabs, conversation,
   identityChanged: identity => uiTemplates.update({ 'session.present': identity.present, 'session.title': identity.title,
@@ -211,6 +239,7 @@ interface Tab {
   starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
   awaitingSelection: boolean;
   pullRequest?: string; prWasWorking?: boolean; prIndicator: HTMLElement;
+  extensionIndicator: HTMLElement; extensionMetadata?: Map<string, string | undefined>;
   inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
   notices: ReturnType<typeof installApplicationNotices>;
   cancelPreference?: () => void;
@@ -382,7 +411,7 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose();
-  pullRequests.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
+  projectExtensions.dispose(); pullRequests.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   keybindingDispatch.dispose(); unlistenProjectSettings();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
@@ -469,8 +498,9 @@ async function showSessionContextMenu(tab: Tab, position: { x: number; y: number
     rename: { label: 'Rename session…', visible: supportsRename(tab), enabled: canClose(tab) && !blocked(tab), run: () => runSessionRowAction(tab, 'rename') },
     close: { label: 'Close session', enabled: canClose(tab), run: () => runSessionRowAction(tab, 'close') },
     notes: { label: 'Session notes…', enabled: canBrowseNotes(tab), run: () => showSessionNotes(tab) },
-    linkPr: { label: 'Link pull request…', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'link-pull-request') },
-    refreshPr: tab.pullRequest ? { label: 'Refresh PR status', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'refresh-pull-request') } : undefined,
+    extensions: projectExtensions.actions(tab.id, true),
+    linkPr: extensionOwnsPR() ? undefined : { label: 'Link pull request…', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'link-pull-request') },
+    refreshPr: !extensionOwnsPR() && tab.pullRequest ? { label: 'Refresh PR status', enabled: canEditPullRequest(tab), run: () => runPullRequestAction(tab, 'refresh-pull-request') } : undefined,
     delete: { label: tabDeletion(tab)?.label || 'Delete session…', visible: tab.project.availability.available(), enabled: deletable(tab), run: () => runSessionRowAction(tab, 'delete') },
     error: error => notices.report({ id: `session-menu:${++noticeSequence}`, owner: tab.id, operation: 'Session menu', message: String(error) }),
   }, { x: position.x * window.devicePixelRatio, y: position.y * window.devicePixelRatio });
@@ -560,14 +590,25 @@ function reloadControl(): void {
 function pullRequestKey(session: string): string {
   return `nimrod.pull-request.v1:${JSON.stringify([workspace, session])}`;
 }
+function extensionStateKey(key: string, session: string): string {
+  return key === 'github-pull-request' ? pullRequestKey(session) : `nimrod.extension-metadata.v1:${JSON.stringify([workspace, key, session])}`;
+}
+function extensionMetadata(tab: Tab, key: string): string | undefined {
+  if (tab.extensionMetadata?.has(key)) return tab.extensionMetadata.get(key);
+  const value = tab.lifecycle.key ? stored(extensionStateKey(key, tab.lifecycle.key)) : undefined;
+  // Legacy PR links remain available without rewriting saved history.
+  return value === undefined && key === 'github-pull-request' ? tab.pullRequest : typeof value === 'string' ? value : undefined;
+}
 function paintTabPullRequest(tab: Tab): void {
-  paintPullRequest(tab.prIndicator, tab.pullRequest, tab.pullRequest ? pullRequests.get(tab.pullRequest) : undefined);
+  const builtin = extensionOwnsPR() ? undefined : tab.pullRequest;
+  paintPullRequest(tab.prIndicator, builtin, builtin ? pullRequests.get(builtin) : undefined);
+  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id));
 }
 function canEditPullRequest(tab: Tab): boolean {
   return ready && !unloading && !settings.isOpen && tabs.includes(tab) && !tab.closing && !tab.deleting;
 }
 async function runPullRequestAction(tab: Tab, action: 'link-pull-request' | 'refresh-pull-request'): Promise<void> {
-  if (!canEditPullRequest(tab)) return;
+  if (!canEditPullRequest(tab) || extensionOwnsPR()) return;
   if (action === 'refresh-pull-request') {
     if (tab.pullRequest) pullRequests.refresh(tab.pullRequest);
     return;
@@ -629,6 +670,7 @@ async function openWorkspace(path: string): Promise<boolean> {
 async function enterWorkspace(path: string): Promise<void> {
   workspace = path; cwd.value = path;
   await preferences.refresh();
+  await projectExtensions.load();
   refreshShortcutHints();
   recency = new SessionRecency(stored(recencyKey()));
   if (recency.delete(Object.keys(recency.dump()).filter(key => harnesses.projects.some(project => project.saved.removed(key))))) save(recencyKey(), recency.dump());
@@ -665,6 +707,7 @@ async function enterWorkspace(path: string): Promise<void> {
   }
   const selected = tabs.find(t => t.lifecycle.key === layout?.active) || navigation.all()[0];
   if (selected) activate(selected, 'startup');
+  projectExtensions.refresh();
   controls();
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }
@@ -791,7 +834,15 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(active && tabDeletion(active)?.available() ? [{
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
-    ...(active && canEditPullRequest(active) ? [
+    ...projectExtensions.actions(active?.id),
+    ...(projectExtensions.discovery ? [{
+      id: projectExtensions.discovery.trusted ? 'disable-project-extension' : 'enable-project-extension',
+      label: projectExtensions.discovery.trusted ? 'Disable project extension' : 'Enable project extension…',
+      detail: projectExtensions.discovery.manifest.name,
+      run: () => projectExtensions.trust(!projectExtensions.discovery?.trusted),
+    }] : []),
+    ...(projectExtensions.key() ? [{ id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', detail: 'Customize shortcuts for this project’s extension actions', run: () => settingsSurface.openKeybindings() }] : []),
+    ...(active && !extensionOwnsPR() && canEditPullRequest(active) ? [
       { id: 'link-pull-request', label: 'Link pull request…', detail: 'Set or remove the GitHub pull request for this session', run: () => runPullRequestAction(active, 'link-pull-request') },
       ...(active.pullRequest ? [{ id: 'refresh-pull-request', label: 'Refresh PR status', detail: pullRequestLabel(active.pullRequest), run: () => runPullRequestAction(active, 'refresh-pull-request') }] : []),
     ] : []),
@@ -894,6 +945,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
         if (!current()) return;
         harnesses.assertIdentity(tab.project, tab.integration);
         if (tab.lifecycle.key && tab.pullRequest) save(pullRequestKey(tab.lifecycle.key), tab.pullRequest);
+        if (tab.lifecycle.key && tab.extensionMetadata) for (const [key, value] of tab.extensionMetadata) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
         persistTabs(); syncPopouts();
       },
       retire: () => { tab.cancelPreference?.(); if (tab.token) dialogs.cancel(tab.token); },
@@ -944,8 +996,12 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   prIndicator.id = `session-pr-${id}`;
   prIndicator.setAttribute('role', 'img');
   prIndicator.className = 'session-pr-indicator'; prIndicator.hidden = true;
-  row.append(prIndicator);
-  row.setAttribute('aria-describedby', `${row.getAttribute('aria-describedby')} ${prIndicator.id}`);
+  const extensionIndicator = document.createElement('span');
+  extensionIndicator.id = `session-extension-${id}`;
+  extensionIndicator.className = 'session-extension-indicators'; extensionIndicator.hidden = true;
+  extensionIndicator.setAttribute('role', 'img');
+  row.append(prIndicator, extensionIndicator);
+  row.setAttribute('aria-describedby', `${row.getAttribute('aria-describedby')} ${prIndicator.id} ${extensionIndicator.id}`);
   const pinButton = button('', () => { void runSessionRowAction(tab, 'pin'); }); pinButton.className = 'session-pin';
   pinButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-4 1-3 5v4l-8-8h4l5-3zM9 15l-6 6"/></svg>';
   const closeButton = button('×', () => { void runSessionRowAction(tab, 'close'); }); closeButton.className = 'session-close';
@@ -971,7 +1027,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     get token() { return owner.token; }, set token(value) { owner.token = value; },
     get starting() { return owner.starting; }, set starting(value) { owner.starting = value; },
     get ended() { return owner.ended; }, set ended(value) { owner.ended = value; },
-    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, closeButton, pinButton, mcpButton, row, rowLabel, rowIndicator, rowTime, rowHarness, rowNode, prIndicator,
+    lastUsed: lastUsed(used), root, notice, notices: sessionNotices, closeButton, pinButton, mcpButton, row, rowLabel, rowIndicator, rowTime, rowHarness, rowNode, prIndicator, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
     view: { userTextLifetime: {}, validateUserText: () => 'Session view is not ready', submitUserText() { throw new Error('Session view is not ready'); },
@@ -1087,7 +1143,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
       try { tab.pullRequest = resolvePullRequest(link); } catch { /* Ignore malformed local bookkeeping. */ }
     }
   }
-  navigation.add(tab); updateTab(tab); return tab;
+  navigation.add(tab); updateTab(tab); projectExtensions.refresh(); return tab;
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   if (!ready) return;
@@ -1139,7 +1195,8 @@ function updateTabPresentation(tab: Tab): void {
   const working = projection.working || projection.compacting;
   const becameIdle = tab.prWasWorking && !working && isConnected(tab) && !tab.ended && !tab.inputCount;
   tab.prWasWorking = working;
-  if (tab.pullRequest && !tab.closing) {
+  if (becameIdle) projectExtensions.settled(tab.id);
+  if (!extensionOwnsPR() && tab.pullRequest && !tab.closing) {
     if (becameIdle) pullRequests.refresh(tab.pullRequest);
     else pullRequests.ensure(tab.pullRequest);
   }
@@ -1428,6 +1485,8 @@ function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void 
     if (!unloading) notices.report({ id: `delete-notes:${++noticeSequence}`, operation: 'Remove deleted session notes', message: String(error) });
   });
   for (const key of keys) {
+    const extension = projectExtensions.key();
+    if (extension && extension !== 'github-pull-request') save(extensionStateKey(extension, key), null);
     const stateKey = pullRequestKey(key);
     if (stored(stateKey)) save(stateKey, null);
   }
@@ -1614,7 +1673,8 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (presentation.current) {
       for (const action of sessionActions(presentation.current)) contributed.add(action.id);
       contributed.add('close');
-      if (canEditPullRequest(presentation.current)) {
+      for (const action of projectExtensions.actions(presentation.current.id)) contributed.add(action.id);
+      if (!extensionOwnsPR() && canEditPullRequest(presentation.current)) {
         contributed.add('link-pull-request');
         if (presentation.current.pullRequest) contributed.add('refresh-pull-request');
       }
@@ -1627,6 +1687,10 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     }
     if (!actionContextAvailable(id, { project: !!workspace, sessionActions: contributed })) return false;
     if (id === 'customize-nimrod') return !!presentation.current && !customizationAvailability(presentation.current);
+    if (id.startsWith('extension-')) return contributed.has(id);
+    if (id === 'enable-project-extension') return projectExtensions.discovery?.trusted === false;
+    if (id === 'disable-project-extension') return projectExtensions.discovery?.trusted === true;
+    if (id === 'project-extension-keybindings') return !!projectExtensions.key();
     if (id === 'reload-customizations') return ready;
     if (actionDefinition(id).context === 'application') return true;
     if (!ready) return false;
@@ -1649,7 +1713,11 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     const projectAction = harnesses.projectActions().find(action => action.id === id);
     if (projectAction) return runProjectAction(projectAction.id);
     if (presentation.current && sessionActions(presentation.current).some(action => action.id === id)) return runSessionAction(presentation.current, id);
+    if (id.startsWith('extension-')) return projectExtensions.actions(presentation.current?.id).find(action => action.id === id)?.run();
     switch (id) {
+      case 'enable-project-extension': return projectExtensions.trust(true);
+      case 'disable-project-extension': return projectExtensions.trust(false);
+      case 'project-extension-keybindings': return settingsSurface.openKeybindings();
       case 'open-recent-project': return palette.projects();
       case 'new': return newSession();
       case 'recover-draft': return recoverDraft();

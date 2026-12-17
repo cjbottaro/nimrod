@@ -41,12 +41,12 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
     unavailable: () => { void invoke('open_global_settings').catch(error => feedback('open-settings', 'Open Settings')(String(error))); },
     closeWindow: global ? () => { void getCurrentWindow().close().catch(error => feedback('close-settings', 'Close Settings')(String(error))); } : undefined,
   });
-  const keybindingEditor = global ? installKeybindingEditor(window, required('settings-page').querySelector<HTMLElement>('.settings-content')!, {
+  const keybindingEditor = installKeybindingEditor(window, required('settings-page').querySelector<HTMLElement>('.settings-content')!, {
     read: () => preferences.keybindings(),
     save: (id, bindings, reassign) => preferences.saveKeybinding(id, bindings, reassign, isMac(window)),
     resetAll: () => preferences.resetKeybindings(),
     error: feedback('keybindings', 'Edit keybindings'),
-  }) : undefined;
+  }, global ? undefined : action => action.id.startsWith('extension-'));
   if (!global) {
     for (const category of ['notifications', 'diagnostics', 'keybindings']) required('settings-category-' + category).hidden = true;
     required('settings-translucency').hidden = true;
@@ -626,6 +626,13 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
     transcriptLog, diagnosticLog,
     get capturingPerformance() { return capturingPerformance; },
     get performancePath() { return performancePath; },
+    reloadExtensionKeybindings(enabled: boolean) {
+      if (global) return;
+      const category = required('settings-category-keybindings');
+      if (!enabled && category.getAttribute('aria-selected') === 'true') settingsNavigation.select('interaction');
+      category.hidden = !enabled;
+      keybindingEditor.reload(true);
+    },
     openKeybindings() { settings.open(); if (settings.isOpen && settingsNavigation.select('keybindings')) keybindingEditor?.focus(); },
     dispose() {
       unloading = true; unsubscribe();

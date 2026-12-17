@@ -20,11 +20,18 @@ pub struct SessionMenuOptions {
     notes_enabled: Option<bool>,
     link_pr_enabled: Option<bool>,
     refresh_pr_enabled: Option<bool>,
+    extensions: Option<Vec<ExtensionItem>>,
     delete_visible: bool,
     delete_label: String,
     delete_enabled: bool,
     x: f64,
     y: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct ExtensionItem {
+    label: String,
+    enabled: bool,
 }
 
 const PREFIX: &str = "nimrod.session-menu:";
@@ -46,6 +53,12 @@ pub fn popup_session_menu(
         || !request
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        || options.extensions.as_ref().is_some_and(|items| {
+            items.len() > 8
+                || items
+                    .iter()
+                    .any(|item| item.label.is_empty() || item.label.len() > 100)
+        })
         || !options.x.is_finite()
         || !options.y.is_finite()
         || !["Pin session", "Unpin session"].contains(&options.pin_label.as_str())
@@ -111,6 +124,21 @@ pub fn popup_session_menu(
                 )?)?;
             }
         }
+        for (index, item) in options
+            .extensions
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
+            menu.append(&MenuItem::with_id(
+                &window,
+                item_id(window.label(), &request, &format!("ext-{index}")),
+                &item.label,
+                item.enabled,
+                None::<&str>,
+            )?)?;
+        }
         menu.append(&close)?;
         if options.delete_visible {
             menu.append(&PredefinedMenuItem::separator(&window)?)?;
@@ -142,6 +170,9 @@ fn decode(id: &str) -> Option<[String; 3]> {
         "refreshPr",
     ]
     .contains(&parts[2].as_str())
+        && !parts[2]
+            .strip_prefix("ext-")
+            .is_some_and(|index| index.len() == 1 && matches!(index.as_bytes()[0], b'0'..=b'7'))
     {
         return None;
     }

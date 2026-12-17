@@ -8,7 +8,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
   save(id: ActionId, bindings: readonly string[] | undefined, reassign: boolean): Promise<void>;
   resetAll(): Promise<void>;
   error?(message?: string): void;
-}) {
+}, accepts: (action: typeof ACTIONS[number]) => boolean = () => true) {
   const document = content.ownerDocument, mac = isMac(window);
   const section = document.createElement('section'); section.id = 'keybindings-section'; section.setAttribute('aria-labelledby', 'keybindings-title');
   section.innerHTML = `<h2 id="keybindings-title">Keybindings</h2><p class="settings-description">Search actions or shortcuts. Changes apply immediately after saving.</p><div class="keybinding-toolbar"><input id="keybinding-search" type="search" aria-label="Search keybindings" placeholder="Search actions or shortcuts…"><button id="keybinding-reset-all" type="button" class="secondary utility-button">Reset all…</button></div><p class="settings-hint">Cmd on macOS, Ctrl on Linux. Project shortcuts pause while dialogs are open. Composer text editing and native menu shortcuts are not customizable here.</p><div id="keybinding-list"></div><p id="keybinding-status" role="status"></p>`;
@@ -32,7 +32,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
     const overrides = host.read(), query = search.value.toLowerCase().trim();
     renderedOverrides = JSON.stringify(overrides);
     const focusedLabel = list.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : undefined;
-    const visible = actionsForWindow(window).filter(action => `${action.label} ${'keywords' in action ? action.keywords : ''} ${action.id} ${bindingsFor(action.id, overrides).map(binding => `${binding} ${shortcutLabel(binding, mac)}`).join(' ')} ${overrides[action.id] !== undefined ? 'modified' : ''}`.toLowerCase().includes(query));
+    const visible = actionsForWindow(window).filter(accepts).filter(action => `${action.label} ${'keywords' in action ? action.keywords : ''} ${action.id} ${bindingsFor(action.id, overrides).map(binding => `${binding} ${shortcutLabel(binding, mac)}`).join(' ')} ${overrides[action.id] !== undefined ? 'modified' : ''}`.toLowerCase().includes(query));
     list.replaceChildren(...visible.map(action => {
       const row = document.createElement('div'); row.className = 'keybinding-row'; row.dataset.action = action.id;
       const description = document.createElement('div'); description.className = 'keybinding-description';
@@ -146,7 +146,7 @@ export function installKeybindingEditor(window: Window, content: HTMLElement, ho
   get('keybinding-reset-all').addEventListener('click', () => open());
   render();
   return {
-    reload() { if (JSON.stringify(host.read()) === renderedOverrides) return; render(); updateRecorder(); },
+    reload(force = false) { if (!force && JSON.stringify(host.read()) === renderedOverrides) return; render(); updateRecorder(); },
     focus() { section.scrollIntoView?.({ block: 'start' }); search.focus({ preventScroll: true }); },
     dispose() { disposed = true; recorder.remove(); section.remove(); },
   };

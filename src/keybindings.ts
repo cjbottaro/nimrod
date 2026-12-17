@@ -48,7 +48,8 @@ const BUILTIN_ACTIONS = [
   { id: 'reload', label: 'Reload session', scope: 'project', context: 'session', defaults: ['primary+r'] },
 ] as const;
 export type BuiltinActionDefinition = typeof BUILTIN_ACTIONS[number];
-export type ActionId = BuiltinActionDefinition['id'] | `harness-${string}`;
+export type ExtensionActionId = `extension-${string}:${string}`;
+export type ActionId = BuiltinActionDefinition['id'] | `harness-${string}` | ExtensionActionId;
 export type ActionContext = typeof BUILTIN_ACTIONS[number]['context'];
 export interface ActionDefinition {
   id: ActionId; label: string; keywords?: string; scope: 'app' | 'project';
@@ -65,6 +66,12 @@ export function registerHarnessAction(action: Omit<ActionDefinition, 'scope'>): 
   }
   if (!/^harness-[a-z0-9-]{1,72}$/.test(action.id)) throw new Error('New integration actions must use the harness- namespace');
   actionRegistry.push({ ...action, scope: 'project' });
+}
+export function registerExtensionAction(action: Omit<ActionDefinition, 'scope'>): () => void {
+  if (!/^extension-[a-z0-9-]{1,40}:[a-z0-9-]{1,40}$/.test(action.id) || ACTIONS.some(item => item.id === action.id)) throw new Error('Invalid or duplicate extension action: ' + action.id);
+  const entry: ActionDefinition = { ...action, scope: 'project' };
+  actionRegistry.push(entry);
+  return () => { const index = actionRegistry.indexOf(entry); if (index !== -1) actionRegistry.splice(index, 1); };
 }
 export function actionsForWindow(window: Window) {
   return ACTIONS.filter(action => !('platform' in action) || /Linux/i.test(window.navigator.platform));
