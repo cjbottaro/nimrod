@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { registerExtensionAction, type ExtensionActionId } from './keybindings';
 import type { ExtensionApi, ExtensionInstance, ExtensionModule, ExtensionManifest, ExtensionSession, Indicator, LifecycleEvent, Metadata, RowResult } from './extension-api';
+import { extensionCollection } from './extension-collection';
 import { resultRows } from './extension-indicators';
 
 export interface Discovery { manifest: ExtensionManifest; slot: string; fingerprint: string; trusted: boolean; source?: string }
@@ -16,6 +17,7 @@ export interface ExtensionHost {
   confirm(found: Discovery): Promise<boolean>;
   paint(): void;
   changed(): void;
+  collectionsChanged?(): void;
   feedback(id: string, operation: string, owner?: string, message?: string, pending?: boolean): void;
 }
 export interface ExtensionBackend {
@@ -86,6 +88,8 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
   let instance: ExtensionInstance | undefined, interval: number | undefined, processStarted = false;
   let full = false, running = false, revision = 0, ready = false;
   let operations = new AbortController();
+  const collection = manifest.sidebar && extensionCollection(manifest.id, manifest.sidebar.label,
+    () => run((instance, api) => instance.list!(api)), () => host.collectionsChanged?.());
   const observes = (row: ExtensionSession) => manifest.observe !== 'linked' || row.metadata !== undefined;
   const report = (message: string) => host.feedback('extension:' + manifest.id, manifest.name, undefined, message);
   function release(instance?: ExtensionInstance) {
@@ -94,7 +98,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
   function dispose() {
     if (signal.aborted) return;
     ready = false;
-    controller.abort(); operations.abort();
+    collection?.dispose(); controller.abort(); operations.abort();
     if (interval !== undefined) window.clearInterval(interval);
     releases.splice(0).forEach(remove => remove());
     for (const [id, owner] of calls) {
@@ -120,7 +124,8 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           throw new Error('Missing action handler: ' + action.id);
       }
       if (manifest.events?.length && typeof instance.onEvent !== 'function') throw new Error('Missing onEvent handler');
-      if ((instance.refresh !== undefined || manifest.refreshSeconds || manifest.refreshOnSettlement) && typeof instance.refresh !== 'function') throw new Error('Missing refresh handler');
+      if (collection && typeof instance.list !== 'function') throw new Error('Missing sidebar list handler');
+      if ((instance.refresh !== undefined || !collection && (manifest.refreshSeconds || manifest.refreshOnSettlement)) && typeof instance.refresh !== 'function') throw new Error('Missing refresh handler');
       if (Object.keys(manifest.processes ?? {}).length) {
         await backend.start(token);
         if (signal.aborted) { await backend.stop(token); return; }
@@ -152,7 +157,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     finally { expired = true; }
   }
   function refresh(id?: string) {
-    if (!ready || !instance?.refresh) return;
+    if (!ready) return;
+    if (id === undefined) void collection?.refresh();
+    if (!instance?.refresh) return;
     if (id === undefined) full = true;
     else queued.add(id);
     if (!running) { running = true; queueMicrotask(() => { void pump(); }); }
@@ -240,6 +247,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
       }
     }
     if (!row || !observes(row)) return;
+    if (event === 'settled' && manifest.refreshOnSettlement) void collection?.refresh();
     if (event === 'opened' || event === 'settled' && manifest.refreshOnSettlement) refresh(id);
     if (manifest.events?.includes(event)) {
       const current = revision;
@@ -248,10 +256,11 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     }
   }
   return { start, dispose, actions, event, get ready() { return ready; },
+    get collection() { return ready ? collection?.state : undefined; },
     invalidate() {
       revision++;
       operations.abort(); operations = new AbortController();
-      cache.clear(); host.paint(); refresh();
+      collection?.invalidate(); cache.clear(); host.paint(); refresh();
     },
     indicators(id: string): Indicator[] {
       const row = cache.get(id);

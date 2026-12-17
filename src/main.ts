@@ -31,6 +31,8 @@ import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
 import type { Discovery } from './extension-activation';
+import type { SidebarItem } from './extension-api';
+import { installExtensionSidebar } from './extension-sidebar';
 import { extensionSettingsKey, extensionState } from './extension-state';
 import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from './project-extensions';
 import { sessionStatus, sessionListLabel, createSessionRowContent, updateSessionRowContent, updateSessionRowTime, installSessionTimeRefresh } from './session-sidebar';
@@ -174,6 +176,7 @@ const tabs = navigation.open();
 const extensionTabs = new Map<string, Tab>();
 const metadata = extensionState({
   project: () => workspace!, read: stored, save,
+  keys: () => new Set([...preferences.stateKeys(), ...localState.keys()]),
   remove: keys => {
     for (const key of keys) localState.set(key, undefined);
     void preferences.removeState(keys).catch(persistenceError);
@@ -202,6 +205,7 @@ const projectExtensions = installProjectExtensions(window, {
   metadata: (found, id, value) => {
     const tab = extensionTabs.get(id);
     if (tab) metadata.set(tab, found.manifest.id, value);
+    extensionSidebar.mark();
   },
   input: (title, value, owner) => dialogs.input(title, value, owner, 'Save', true),
   cancel: owner => dialogs.cancel(owner),
@@ -210,7 +214,9 @@ const projectExtensions = installProjectExtensions(window, {
     return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review extension.json and extension.js in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
   },
   paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
+  collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections()),
   changed: () => {
+    extensionSidebar.sync(projectExtensions.collections());
     for (const tab of tabs) paintTabExtensionIndicators(tab);
     settingsSurface.reloadExtensionKeybindings(projectExtensions.active);
     projectExtensions.render(required('project-extension-settings'));
@@ -225,12 +231,24 @@ const presentation = new SessionPresenter<Tab>({
   sessions: () => tabs, conversation,
   identityChanged: identity => uiTemplates.update({ 'session.present': identity.present, 'session.title': identity.title,
     'session.badge': identity.badge, 'session.badgeTitle': identity.badgeTitle, 'session.harness': identity.harness }),
-  emptyFocus: () => required(`sidebar-${sidebarView}`),
-  switched: syncPopouts, controlsChanged: reloadControl,
+  emptyFocus: () => extensionSidebar.activeTab ?? required(`sidebar-${sidebarView}`),
+  switched: () => { extensionSidebar.mark(); syncPopouts(); }, controlsChanged: reloadControl,
 });
 let recency = new SessionRecency(undefined);
 const sidebarViews = SESSION_VIEWS;
 let sidebarView: SessionView = 'all';
+function openIndicatorLink(href: string) {
+  void invoke('open_card_link', { href }).catch(error => notices.report({
+    id: 'extension-link', operation: 'Open link', message: String(error),
+  }));
+}
+const extensionSidebar = installExtensionSidebar(required('sidebar-views'), required('sidebar-session-panel'), {
+  nativeTab: () => required(`sidebar-${sidebarView}`),
+  currentItem: id => presentation.current && metadata.read(presentation.current, id),
+  navigation: () => { notificationNavigation++; },
+  link: openIndicatorLink, open: openExtensionItem,
+  error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
+});
 function popoutError(message: string): void {
   notices.report({ id: `popout:${++noticeSequence}`, operation: 'Reference windows', message });
 }
@@ -552,7 +570,8 @@ function reconcileSidebar(moved?: HTMLElement): void {
   const counts = navigation.counts();
   for (const view of sidebarViews) {
     const control = required<HTMLButtonElement>(`sidebar-${view}`);
-    control.setAttribute('aria-selected', String(sidebarView === view)); control.tabIndex = sidebarView === view ? 0 : -1;
+    const selected = !extensionSidebar.active && sidebarView === view;
+    control.setAttribute('aria-selected', String(selected)); control.tabIndex = selected ? 0 : -1;
     const count = required(`sidebar-${view}-count`), text = String(counts[view]);
     if (count.textContent !== text) count.textContent = text;
   }
@@ -570,6 +589,7 @@ function reconcileSidebar(moved?: HTMLElement): void {
   if (filteredFocus && !document.querySelector('dialog[open]')) required(`sidebar-${sidebarView}`).focus({ preventScroll: true });
 }
 function selectSidebarView(view: SessionView): void {
+  extensionSidebar.leave();
   notificationNavigation++;
   const returningToAll = view === 'all' && sidebarView !== 'all';
   sidebarView = view;
@@ -607,7 +627,9 @@ function reloadControl(): void {
   customizationDialog.refresh();
 }
 function paintTabExtensionIndicators(tab: Tab): void {
-  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id));
+  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id), openIndicatorLink);
+  const count = tab.extensionIndicator.childElementCount;
+  tab.rowNode.style.setProperty('--indicator-space', (18 * count + 2) + 'px');
 }
 function manageExtension(enable: boolean) {
   const choices = projectExtensions.available(enable);
@@ -957,7 +979,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
     },
   };
 }
-function createTab(request: SessionRequest, project: HarnessProject, title = request.mode === 'temporary' ? 'Temporary session' : project.creation.title, used = 0, pinned = false, copyDraft?: string): Tab {
+function createTab(request: SessionRequest, project: HarnessProject, title = request.mode === 'temporary' ? 'Temporary session' : project.creation.title, used = 0, pinned = false, copyDraft?: string, link?: ItemLink): Tab {
   const id = crypto.randomUUID();
   const root = document.createElement('section'); root.className = 'session-view'; root.id = `panel-${id}`; root.setAttribute('role', 'region'); root.hidden = true;
   root.innerHTML = transcript;
@@ -980,13 +1002,12 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   const extensionIndicator = document.createElement('span');
   extensionIndicator.id = `session-extension-${id}`;
   extensionIndicator.className = 'session-extension-indicators'; extensionIndicator.hidden = true;
-  extensionIndicator.setAttribute('role', 'img');
-  row.append(extensionIndicator);
+  extensionIndicator.setAttribute('role', 'group');
   row.setAttribute('aria-describedby', `${row.getAttribute('aria-describedby')} ${extensionIndicator.id}`);
   const pinButton = button('', () => { void runSessionRowAction(tab, 'pin'); }); pinButton.className = 'session-pin';
   pinButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-4 1-3 5v4l-8-8h4l5-3zM9 15l-6 6"/></svg>';
   const closeButton = button('×', () => { void runSessionRowAction(tab, 'close'); }); closeButton.className = 'session-close';
-  rowNode.append(row, pinButton, closeButton); required('open-sessions').append(rowNode);
+  rowNode.append(row, extensionIndicator, pinButton, closeButton); required('open-sessions').append(rowNode);
   rowNode.addEventListener('mousedown', event => {
     // Opening a context menu must not blur the composer or select its row.
     if (event.button === 2 || event.button === 0 && event.ctrlKey && isMac(window)) event.preventDefault();
@@ -1118,6 +1139,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
   tab.view.setActive(false);
+  if (link) metadata.set(tab, link.extension, link.item);
   navigation.add(tab); extensionTabs.set(tab.id, tab); updateTab(tab); projectExtensions.event('opened', tab.id); return tab;
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
@@ -1349,7 +1371,46 @@ async function requestCreation(kind: SessionCreationKind, pick = false, copyDraf
 async function newSession(mode: 'saved' | 'temporary' = 'saved', copyDraft?: string): Promise<void> {
   return requestCreation(mode, false, copyDraft);
 }
-async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'temporary' = project.creation.defaultMode, copyDraft?: string, initialName?: string): Promise<void> {
+interface ItemLink { extension: string; item: string; current(): boolean }
+async function openExtensionItem(extension: string, item: SidebarItem, stillSelected: () => boolean) {
+  if (!workspace || !ready || unloading || settings.isOpen) return;
+  if (deletions.pending) throw new Error('Wait for session deletion to finish.');
+  notices.resolve('extension-item');
+  const intent = ++notificationNavigation;
+  const current = () => intent === notificationNavigation && stillSelected() && !deletions.pending && !unloading && !settings.isOpen;
+  const linked = () => tabs.find(tab => metadata.read(tab, extension) === item.id);
+  const open = linked();
+  if (open) {
+    if (open.closing || open.deleting || locked(open)) throw new Error('Linked session is busy. Try again after the operation finishes.');
+    activate(open); return;
+  }
+  const saved = metadata.saved(extension, item.id).sort((a, b) => (b.reference?.lastUsed ?? 0) - (a.reference?.lastUsed ?? 0))[0];
+  if (saved) {
+    const reference = saved.reference ?? recency.reference(saved.key);
+    if (!reference) throw new Error('Could not identify the linked session. Resume it from history to check its association.');
+    const project = harnesses.forReference(reference);
+    if (!project.availability.available() || project.saved.key(reference) !== saved.key || project.saved.removed(saved.key))
+      throw new Error('Linked session unavailable. No replacement was created.');
+    return openSavedReference(reference, saved.reference?.name ?? item.sessionName,
+      recency.get(reference) || saved.reference?.lastUsed || 0,
+      () => current() && metadata.saved(extension, item.id).some(entry => entry.key === saved.key));
+  }
+  const preferred = preferences.defaultHarness();
+  let { project, notice } = creationDefault(harnesses.projects, preferred, 'saved');
+  if (!project) {
+    const choices = creationChoices(harnesses.projects, 'saved');
+    if (!choices.length) throw new Error('No harness is ready to create a saved session.');
+    const request = palette.startSelection('New linked session', () => {}, undefined, true);
+    if (!request) return;
+    const choice = await request.chooseItems(choices.map(option => ({ id: option.id, label: option.label })), preferred, notice, 'selection');
+    request.finish();
+    project = choices.find(option => option.id === choice);
+    if (!project || !current()) return;
+  }
+  await newHarnessSession(project, 'saved', undefined, project.creation.named ? item.sessionName : undefined,
+    { extension, item: item.id, current: () => current() && !linked() && !metadata.saved(extension, item.id).length });
+}
+async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'temporary' = project.creation.defaultMode, copyDraft?: string, initialName?: string, link?: ItemLink): Promise<void> {
   if (!ready || settings.isOpen) return;
   if (initialName !== undefined) {
     try {
@@ -1361,14 +1422,14 @@ async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'tempo
     }
   }
   if (!await ensureWorkspace()) return;
-  if (!ready || unloading || settings.isOpen) return;
+  if (!ready || unloading || settings.isOpen || link && !link.current()) return;
   if (!project.availability.available() || !project.initialization.ready() || !supportsCreation(project, initialName === undefined ? mode : 'named')) {
     notices.report({ id: `create-session:${++noticeSequence}`, operation: 'Create session', message: `${project.label} is no longer available for this session type. Choose New session again; nothing was created.` });
     return;
   }
   project.history.associate();
   let tab: Tab;
-  try { tab = createTab({ mode, initialName }, project, undefined, navigation.nextRecency(), false, copyDraft); }
+  try { tab = createTab({ mode, initialName }, project, link ? initialName : undefined, navigation.nextRecency(), false, copyDraft, link); }
   catch (error) { notices.report({ id: `create-session:${++noticeSequence}`, operation: 'Create session', message: String(error) }); return; }
   activate(tab); await tab.lifecycle.connect({ acceptedAction: true });
 }
@@ -1377,8 +1438,8 @@ async function openSavedSession(entry: SessionListEntry): Promise<void> {
   if (deletions.removed(sessionListItem(entry).id)) throw new Error('The selected session was deleted. Refresh history and choose another session.');
   await openSavedReference(entry.reference, entry.title, lastUsed(entry.timestamp));
 }
-async function openSavedReference(reference: SavedSessionIdentity, title = 'Session', timestamp = 0): Promise<void> {
-  if (!ready || settings.isOpen || !await ensureWorkspace() || unloading) return;
+async function openSavedReference(reference: SavedSessionIdentity, title = 'Session', timestamp = 0, current = () => true): Promise<void> {
+  if (!ready || settings.isOpen || !await ensureWorkspace() || unloading || !current()) return;
   const project = harnesses.forReference(reference), key = project.saved.key(reference);
   if (!project.availability.available()) return;
   const existing = () => tabs.find(tab => tab.project === project && tab.lifecycle.key === key);
@@ -1393,7 +1454,7 @@ async function openSavedReference(reference: SavedSessionIdentity, title = 'Sess
   // Explicit Resume must cross the integration's validation/recovery boundary
   // even when its mounted row can be reused (e.g. Pi quarantine recovery).
   const prepared = await project.saved.prepare(reference, { title, lastUsed: timestamp }, false);
-  if (!ready || unloading || settings.isOpen) return;
+  if (!ready || unloading || settings.isOpen || !current()) return;
   const concurrent = existing(); if (concurrent) { selectExisting(concurrent); return; }
   const tab = createTab(prepared.request, project, prepared.title, prepared.lastUsed);
   tab.receive?.({ type: 'sessionReset', composerState: tab.drafts.read() });
@@ -1579,13 +1640,13 @@ projectActions.sidebar.addEventListener('click', () => { sidebarVisible = !sideb
 for (const view of sidebarViews) required(`sidebar-${view}`).addEventListener('click', () => selectSidebarView(view));
 required('sidebar-views').addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.repeat) return;
-  const index = sidebarViews.indexOf(sidebarView);
-  const view = event.key === 'Home' ? 'all' : event.key === 'End' ? 'working' :
-    event.key === 'ArrowLeft' ? sidebarViews[(index + sidebarViews.length - 1) % sidebarViews.length] :
-    event.key === 'ArrowRight' ? sidebarViews[(index + 1) % sidebarViews.length] : undefined;
-  if (!view) return;
-  event.preventDefault(); selectSidebarView(view);
-  required(`sidebar-${view}`).focus({ preventScroll: true });
+  const controls = [...required('sidebar-views').querySelectorAll<HTMLButtonElement>('[role=tab]')];
+  const index = controls.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+  const next = event.key === 'Home' ? controls[0] : event.key === 'End' ? controls.at(-1) :
+    event.key === 'ArrowLeft' ? controls[(index + controls.length - 1) % controls.length] :
+    event.key === 'ArrowRight' ? controls[(index + 1) % controls.length] : undefined;
+  if (!next) return;
+  event.preventDefault(); next.click(); next.focus({ preventScroll: true });
 });
 required('open-sessions').addEventListener('keydown', event => {
   const visible = sidebarTabs();

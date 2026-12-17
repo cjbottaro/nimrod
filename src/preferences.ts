@@ -311,6 +311,7 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     removeState(keys: string[]) {
       return enqueue(async () => { receive(await host.state({}, keys)); });
     },
+    stateKeys() { return Object.keys(snapshot?.state ?? {}); },
     readState(key: string) { return snapshot?.state[key]; },
     saveState,
     // No request means no Promise/error handler for repeated streaming snapshots.

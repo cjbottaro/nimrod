@@ -25,6 +25,19 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #sidebar-views [role=tab][aria-selected=true] { color:var(--vscode-foreground); border-bottom-color:var(--vscode-progressBar-background); }
 #sidebar-views [role=tab]:hover { background:var(--nimrod-toolbar-hover-background, var(--vscode-toolbar-hoverBackground)); }
 .sidebar-view-count { display:inline-block; white-space:nowrap; color:var(--vscode-descriptionForeground); font-variant-numeric:tabular-nums; }
+#sidebar-views:has([id^=sidebar-extension-]) { flex-wrap:wrap; }
+#sidebar-views:has([id^=sidebar-extension-]) [role=tab] { flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:2px; }
+#sidebar-views .has-attention { color:var(--vscode-textLink-foreground); font-weight:600; }
+.extension-collection { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
+.extension-collection :is(h3,p) { margin:10px 6px 5px; color:var(--vscode-descriptionForeground); font-size:12px; overflow-wrap:anywhere; }
+.extension-item { position:relative; margin-block:3px; }
+.extension-item > button { width:100%; display:grid; min-width:0; gap:4px; text-align:left; background:transparent; padding:9px 6px; color:var(--vscode-foreground); }
+.extension-item > button:hover { background:var(--vscode-toolbar-hoverBackground); }
+.extension-item > button[aria-current=true] { background:var(--nimrod-selection-background, var(--vscode-list-activeSelectionBackground)); color:var(--vscode-list-activeSelectionForeground); }
+.extension-item > button > * { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.extension-item small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; padding-inline-end:60px; }
+.extension-item > button[aria-busy=true] small::before { content:"Opening… "; }
+.extension-item > .session-extension-indicators { position:absolute; inset-inline-end:6px; bottom:9px; }
 #sidebar-empty { margin:12px 6px; font-size:12px; line-height:1.5; color:var(--vscode-descriptionForeground); }
 #sidebar-empty-dots:not([hidden]) { display:inline-block; animation:sidebar-working-pulse 1.6s ease-in-out infinite; }
 @keyframes sidebar-working-pulse { 0%,100% { opacity:.4; } 50% { opacity:1; } }
@@ -49,7 +62,12 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 @keyframes sidebar-indicator-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .session-indicator::before { animation:none !important; } }
 .session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:4px; }
-.session-extension-indicators > span { display:grid; place-items:center; inline-size:16px; block-size:16px; font-weight:700; }
+.session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:14px; block-size:16px; font-size:13px; font-weight:700; text-decoration:none; }
+.session-extension-indicators a:hover { background:var(--vscode-toolbar-hoverBackground); outline:1px solid currentColor; border-radius:3px; }
+.session-extension-indicators a:focus-visible { outline:2px solid var(--vscode-focusBorder); }
+.open-session { position:relative; --row-control-width:26px; }
+.open-session > .session-extension-indicators { position:absolute; inset-inline-end:calc(2 * var(--row-control-width) + 9px); bottom:10px; }
+.open-session:has(.session-extension-indicators:not([hidden])) small { min-width:0; line-height:16px; padding-inline-end:var(--indicator-space); }
 .session-extension-indicators svg { inline-size:100%; block-size:100%; fill:currentColor; }
 .session-extension-indicators [data-tone=muted] { color:var(--vscode-descriptionForeground); }
 .session-extension-indicators [data-tone=green] { color:var(--vscode-testing-iconPassed); }
@@ -58,7 +76,7 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .session-extension-indicators [data-tone=amber] { color:var(--vscode-editorWarning-foreground); }
 
 .open-session.pin-boundary { border-top:1px solid var(--vscode-panel-border); margin-top:7px; padding-top:7px; }
-.session-pin, .session-close { display:flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:26px; height:26px; color:var(--vscode-descriptionForeground); background:transparent; padding:3px 6px; }
+.session-pin, .session-close { display:flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:var(--row-control-width,26px); height:26px; color:var(--vscode-descriptionForeground); background:transparent; padding:3px 6px; }
 .session-close { margin-right:3px; }
 .session-pin svg { width:14px; height:14px; }
 .open-session :is(.session-pin, .session-close) { opacity:0; pointer-events:none; }

@@ -171,18 +171,44 @@ test('named processes are scoped to an activation and stopped on disable', async
   assert.equal(executed, true); assert.deepEqual(stopped, started);
 });
 
+test('sidebar discovery works without sessions, coalesces refresh, retains stale results and retires', async t => {
+  const gates = [gate<import('../src/extension-api').SidebarItem[]>(), gate<import('../src/extension-api').SidebarItem[]>()];
+  let calls = 0;
+  const f = fixture([found('queue', { sidebar: { label: 'Inbox' }, observe: 'linked',
+    actions: [{ id: 'sync', label: 'Sync', detail: '', scope: 'project' }] })], {
+    queue: { activate: () => ({ list: () => gates[calls++].promise, actions: { sync: () => ({ refresh: true }) } }) },
+  });
+  t.after(f.dispose); f.sessions.clear();
+  await f.manager.load();
+  assert.equal(calls, 1);
+  await f.manager.actions()[0].run(); await f.manager.actions()[0].run();
+  assert.equal(calls, 1);
+  const item = { id: 'item', title: 'Task', detail: 'Team', sessionName: 'Work', group: 'Open', attention: true };
+  gates[0].resolve([item]); await tick();
+  assert.equal(calls, 2);
+  assert.equal(f.manager.collections()[0].items[0].title, 'Task');
+  gates[1].resolve([item, item]); await tick();
+  assert.match(f.manager.collections()[0].error!, /duplicate/);
+  assert.equal(f.manager.collections()[0].items.length, 1);
+  await f.manager.toggle(f.manager.available(false)[0]);
+  assert.deepEqual(f.manager.collections(), []);
+});
+
 test('session data isolates extension IDs, follows late identity and purges without a runtime', () => {
   const values = new Map<string, unknown>();
-  const state = extensionState({ project: () => '/project', read: key => values.get(key),
+  const state = extensionState({ project: () => '/project', keys: () => values.keys(), read: key => values.get(key),
     save: (key, value) => values.set(key, value), remove: keys => keys.forEach(key => values.delete(key)) });
-  const tab = { lifecycle: { key: undefined as string | undefined } };
+  const tab = { lifecycle: { key: undefined as string | undefined, identity: { kind: 'fixture', sessionId: '123' } } };
   state.set(tab, 'alpha', { note: 'temporary' }); assert.equal(values.size, 0);
   tab.lifecycle.key = 'saved'; state.identified(tab);
   state.set(tab, 'beta', 'other');
   assert.deepEqual(state.read(tab, 'alpha'), { note: 'temporary' });
   state.set(tab, 'alpha', null);
   assert.equal(state.read(tab, 'beta'), 'other');
+  assert.equal(state.saved('beta', 'other')[0].reference?.sessionId, '123');
+  assert.equal(state.saved('alpha', 'other').length, 0);
   state.removeSessions(['saved']); assert.equal(values.size, 0);
+  assert.deepEqual(state.saved('beta', 'other'), []);
 });
 
 test('row slots bound visible indicators, keep accessible labels and avoid unchanged DOM work', () => {

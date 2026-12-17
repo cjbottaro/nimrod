@@ -1,14 +1,17 @@
+import { readSavedSidebarSession, type SavedSessionIdentity } from './session-lifecycle';
 import type { Metadata } from './extension-api';
 
-interface Target { lifecycle: { key?: string } }
+interface Target { lifecycle: { key?: string; identity?: SavedSessionIdentity }; title?: string; lastUsed?: number }
 type RecordSet = Record<string, Metadata>;
-const stateKey = (project: string, key: string) => 'nimrod.extension-metadata.v2:' + JSON.stringify([project, key]);
+const prefix = 'nimrod.extension-metadata.v2:';
+const stateKey = (project: string, key: string) => prefix + JSON.stringify([project, key]);
 export const extensionSettingsKey = (project: string, id: string) => 'nimrod.extension-settings.v1:' + JSON.stringify([project, id]);
 
 /** One record per saved session. Unsaved sessions are strictly memory-only. */
 export function extensionState(host: {
   project(): string;
   read(key: string): unknown;
+  keys(): Iterable<string>;
   save(key: string, value: unknown): void;
   remove(keys: string[]): void;
 }) {
@@ -18,7 +21,28 @@ export function extensionState(host: {
     const value = host.read(stateKey(host.project(), tab.lifecycle.key));
     return value && typeof value === 'object' && !Array.isArray(value) ? value as RecordSet : {};
   }
+  // The host-only resume reference is never passed to extension code. Keep it
+  // in the same atomic record as its associations (IDs cannot contain @).
+  function persist(tab: Target, values: RecordSet) {
+    const { key, identity } = tab.lifecycle;
+    if (!key) { pending.set(tab, values); return; }
+    if (identity) values['@session'] = { ...identity, name: tab.title ?? 'Session', lastUsed: tab.lastUsed ?? 0 };
+    host.save(stateKey(host.project(), key), values);
+  }
   return {
+    // Only on explicit user intent, never during discovery or rendering.
+    saved(id: string, item: string) {
+      const matches: { key: string; reference: ReturnType<typeof readSavedSidebarSession> }[] = [];
+      for (const key of host.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        let scope: unknown;
+        try { scope = JSON.parse(key.slice(prefix.length)); } catch { continue; }
+        if (!Array.isArray(scope) || scope[0] !== host.project() || typeof scope[1] !== 'string') continue;
+        const data = host.read(key) as RecordSet | undefined;
+        if (data?.[id] === item) matches.push({ key: scope[1], reference: readSavedSidebarSession(data['@session']) });
+      }
+      return matches;
+    },
     read(tab: Target, id: string) {
       const values = records(tab);
       return Object.hasOwn(values, id) ? values[id] : undefined;
@@ -27,13 +51,12 @@ export function extensionState(host: {
       const values = { ...records(tab) };
       if (value === null) delete values[id];
       else values[id] = value;
-      if (!tab.lifecycle.key) pending.set(tab, values);
-      else host.save(stateKey(host.project(), tab.lifecycle.key), values);
+      persist(tab, values);
     },
     identified(tab: Target) {
       const values = pending.get(tab);
       if (!values || !tab.lifecycle.key) return;
-      host.save(stateKey(host.project(), tab.lifecycle.key), { ...records(tab), ...values });
+      persist(tab, { ...records(tab), ...values });
       pending.delete(tab);
     },
     removeSessions(sessions: readonly string[]) {

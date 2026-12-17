@@ -57,9 +57,9 @@ After Close or successful deletion of the selected session, selection prefers th
 
 Accessible labels distinguish compaction and lifecycle states. Reduced-motion preferences disable spinners/pulsing dots.
 
-## Extension indicators
+## Extension indicators and views
 
-An approved [project extension](project-extensions.md) can contribute indicators and actions to session rows. These are separate from session activity and do not change sidebar order or unread counts.
+An approved [project extension](project-extensions.md#sidebar-collections) can add its own grouped view, with a separate attention count and on-demand links to sessions. Its indicators share the age and harness line, leaving the title line free. Click a linked indicator to open its destination without selecting the row. These contributions do not change session activity, sidebar order or unread counts.
 
 ## Resize
 

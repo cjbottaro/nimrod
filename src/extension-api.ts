@@ -21,12 +21,23 @@ export interface ExtensionManifest {
   actions?: ExtensionAction[]; settings?: ExtensionSetting[];
   processes?: Record<string, Executable>;
   refreshSeconds?: number; refreshOnSettlement?: boolean;
+  sidebar?: { label: string };
   observe?: 'all' | 'linked'; events?: LifecycleEvent[];
 }
 export interface Indicator {
   icon: 'check' | 'x' | 'sync' | 'status';
   tone: 'muted' | 'green' | 'red' | 'purple' | 'amber';
-  label: string; path?: string;
+  label: string; path?: string; href?: string;
+}
+/** An explicit click links a saved session using the item's stable ID as metadata. */
+export interface SidebarItem {
+  id: string;
+  title: string;
+  detail: string;
+  group: string;
+  sessionName: string;
+  attention?: boolean;
+  indicators?: Indicator[];
 }
 export interface RowResult { id: string; indicators: Indicator[]; error?: string }
 export interface ExtensionApi {
@@ -37,6 +48,7 @@ export interface ExtensionApi {
 export interface ActionResult { refresh?: boolean; metadata?: Metadata | null }
 type Async<T> = T | Promise<T>;
 export interface ExtensionInstance {
+  list?(api: ExtensionApi): Async<readonly SidebarItem[]>;
   actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
   refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;
   onEvent?(event: LifecycleEvent, session: ExtensionSession, api: ExtensionApi): Async<void>;

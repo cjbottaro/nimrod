@@ -38,10 +38,16 @@ struct Manifest {
     #[serde(default)]
     settings: Vec<Setting>,
     observe: Option<String>,
+    sidebar: Option<Sidebar>,
     #[serde(default)]
     events: Vec<String>,
     #[serde(default)]
     processes: std::collections::BTreeMap<String, Process>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Sidebar {
+    label: String,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +128,10 @@ fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
             .events
             .iter()
             .any(|event| !matches!(event.as_str(), "opened" | "closed" | "settled"))
+        || manifest
+            .sidebar
+            .as_ref()
+            .is_some_and(|view| view.label.trim().is_empty() || view.label.len() > 40)
         || manifest.name.is_empty()
         || manifest.name.len() > 100
         || manifest.actions.len() > 8

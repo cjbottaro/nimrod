@@ -113,6 +113,7 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     available(enable: boolean) { return loading || management ? [] : entries.filter(entry => entry.found.trusted !== enable && !entry.busy); },
     toggle, actions(id?: string, menu = false) { return entries.flatMap(entry => entry.runtime?.actions(id, menu) ?? []); },
     event(event: LifecycleEvent, id: string) { for (const entry of entries) entry.runtime?.event(event, id); },
+    collections() { return entries.flatMap(entry => entry.runtime?.collection ?? []); },
     row(id: string) {
       const indicators = entries.flatMap(entry => entry.runtime?.indicators(id) ?? []);
       return indicators.length ? { indicators } : undefined;

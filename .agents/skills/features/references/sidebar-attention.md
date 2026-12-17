@@ -133,7 +133,7 @@ is measured in the shown pane.
 
 ## Extension indicators
 
-The trailing session-row slot is owned by [project extensions](project-extensions.md#ui-contributions). Its updates never change session activity, recency, focus, or sidebar membership.
+[Project extensions](project-extensions.md#ui-contributions) own the secondary-line indicator slot and optional collection views. Links are siblings of the selection button, never nested controls. Collections temporarily replace the list presentation, not navigation membership, the conversation or the persisted native filter. Discovery and link clicks must not select, resume, touch recency or mark anything read.
 
 ## Working view and counts
 
