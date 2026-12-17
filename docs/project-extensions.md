@@ -4,9 +4,11 @@ Nimrod can run one explicitly approved project extension per project. Extensions
 
 ## Enable an extension
 
-1. Review `.nimrod/extension.json` and `.nimrod/extension.py` in the project root. An enabled extension runs as your local user, not in a sandbox.
-2. Open the project in Nimrod and choose **Enable project extension…** in the command palette. Nimrod needs Python 3 to run it.
+1. Review `.nimrod/extension.json` and `.nimrod/extension.js` in the project root. Enabled extensions run inside the Nimrod project window and are trusted code, not sandboxed.
+2. Open the project in Nimrod and choose **Enable project extension…** in the command palette. Nimrod loads a self-contained JavaScript module; TypeScript authors can compile or bundle to that file.
 3. Use **Edit project extension keybindings…** to assign shortcuts, or **Disable project extension** to turn it off. Shortcut assignments survive disabling.
+
+Nimrod refreshes linked sessions when the extension is enabled and after restoring sessions at startup. Hover an unavailable indicator for the refresh error.
 
 If you change either file, use **Reload customizations** and approve the new version. Opening a project that contains extension files does not approve them. Extension actions aren't exposed by the `nimrod --action` CLI.
 
