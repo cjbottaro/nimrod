@@ -28,13 +28,13 @@ mod popout_windows;
 mod popouts;
 mod preferences;
 mod process;
+mod project_extensions;
 mod project_preferences;
 mod sdk_prompt;
 mod session_catalog;
 mod session_deletion;
 mod session_files;
 mod session_menu;
-mod project_extensions;
 #[cfg(test)]
 mod session_smoke;
 mod sessions;
