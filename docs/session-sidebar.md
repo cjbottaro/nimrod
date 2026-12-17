@@ -59,7 +59,7 @@ Accessible labels distinguish compaction and lifecycle states. Reduced-motion pr
 
 ## Extension indicators and views
 
-An approved [project extension](project-extensions.md#sidebar-collections) can add its own view with group subtabs and a separate attention count. Expand an item to select an individual linked session or use **+** to choose a harness for another one. Its indicators share the age and harness line, leaving the title line free. Click a linked indicator to open its destination without selecting the row. These contributions do not change session activity, sidebar order or unread counts.
+An approved [project extension](project-extensions.md#sidebar-collections) can add its own view with group subtabs and a separate attention count. Expand an item to select a linked session or use **+** to choose a harness for another one. Each linked session shows its activity, name, harness and age on one line. Hover for the full session name. Its indicators share the age and harness line, leaving the title line free. Click a linked indicator to open its destination without selecting the row. These contributions do not change session activity, sidebar order or unread counts.
 
 ## Resize
 

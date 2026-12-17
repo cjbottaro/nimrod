@@ -58,6 +58,16 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     await page.locator('#palette-list [data-key=copilot-sdk]').click();
     await expect(children).toHaveCount(2);
     await expect(children.first()).toContainText('Copilot');
+    await expect(page.locator('.extension-children')).toHaveCSS('border-inline-start-width', '0px');
+    await expect(children.first()).not.toHaveAttribute('aria-busy', 'true');
+    const compact = await children.first().evaluate(row => {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const title = box('.session-row-label'), harness = box('.session-row-harness'), age = box('time');
+      return title.right <= harness.left && harness.right <= age.left &&
+        Math.max(title.top, harness.top, age.top) < Math.min(title.bottom, harness.bottom, age.bottom);
+    });
+    expect(compact).toBe(true);
+    await expect(children.first().locator('time')).not.toContainText('·');
     await expect(children.first()).toHaveAttribute('aria-current', 'true');
     await children.last().click();
     await expect(children.last()).toHaveAttribute('aria-current', 'true');

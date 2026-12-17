@@ -7,6 +7,7 @@ import type { ExtensionBackend, ExtensionHost, Discovery } from '../src/extensio
 import type { ExtensionManifest, ExtensionModule, ExtensionSession, RowResult } from '../src/extension-api';
 import { collectionTree, type LinkedSession } from '../src/extension-tree';
 import { extensionState } from '../src/extension-state';
+import { installExtensionSidebar } from '../src/extension-sidebar';
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function gate<T>() {
@@ -230,6 +231,42 @@ test('sidebar discovery works without sessions, coalesces refresh, retains stale
   assert.equal(f.manager.collections()[0].items.length, 1);
   await f.manager.toggle(f.manager.available(false)[0]);
   assert.deepEqual(f.manager.collections(), []);
+});
+
+test('compact linked rows use contextual labels only for exact titles and keep their original identity', async t => {
+  const item = { id: 'task', title: 'Task', detail: 'Team', sessionName: 'Work on task', sessionLabel: 'Work', group: 'Open' };
+  const f = fixture([found('tasks', { sidebar: { label: 'Tasks' } })], {
+    tasks: { activate: () => ({ list: () => [item] }) },
+  });
+  t.after(f.dispose);
+  await f.manager.load(); await tick();
+  const doc = f.dom.window.document;
+  const tabs = doc.createElement('div'), sessions = doc.createElement('div'), native = doc.createElement('button');
+  tabs.append(native); doc.body.append(tabs, sessions);
+  const link: LinkedSession = {
+    id: 'one', item: item.id, lastUsed: 100,
+    entry: { key: 'one', title: item.sessionName, status: 'ready', open: true, harnessLabel: 'Copilot', timestamp: Date.now() - 150_000 },
+  };
+  const sidebar = installExtensionSidebar(tabs, sessions, {
+    nativeTab: () => native, links: () => [link], currentSession: () => link.id,
+    open: async () => {}, link() {}, navigation() {}, error: assert.fail,
+  });
+  sidebar.sync(f.manager.collections());
+  doc.getElementById('sidebar-extension-tasks')!.click();
+  const child = doc.querySelector<HTMLButtonElement>('.extension-children .session-row')!;
+  const label = child.querySelector('.session-row-label')!, time = child.querySelector('time')!;
+  assert.equal(label.textContent, 'Work');
+  assert.match(child.title, /Work on task/);
+  assert.match(child.getAttribute('aria-label')!, /Work on task/);
+  assert.equal(child.querySelector('small')!.firstElementChild!.textContent, 'Copilot');
+  assert.equal(time.textContent, '2m');
+  sidebar.refreshTimes();
+  assert.equal(time.textContent, '2m');
+  sidebar.update(link.id, { ...link.entry, title: 'Work on task — follow-up', status: 'working' });
+  assert.equal(label.textContent, 'Work on task — follow-up');
+  assert.equal(child.querySelector('.session-indicator')!.getAttribute('data-state'), 'working');
+  assert.equal(child.querySelector('time'), time);
+  assert.equal(link.entry.title, 'Work on task');
 });
 
 test('collection trees rank unique parents by All order and then creation time', () => {

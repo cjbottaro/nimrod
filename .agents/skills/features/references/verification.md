@@ -8,7 +8,7 @@ The previously failing suite exposed one user-visible regression: Copilot discon
 
 ## Project extension runtime
 
-Authored fixtures: `test/browser/extension-sidebar.spec.ts` (collection refresh dispatch, subtab filtering, Harness picker cancellation, multi-session selection, link dispatch and SVG alignment), `test/project-extensions.test.ts` (activation isolation, hung refresh, approval rollback, targeted batching, linked tree ordering and saved references, shared collection action lifetime, settings revisions, process lifetime, metadata and indicators), `test/shell.test.ts` (reload receipt), `src-tauri/src/project_extensions_tests.rs` (discovery, digest changes, collection action validation, bounds and fixture process), and CLI result tests. Fixture execution, installed-app approval/menu/shortcut behavior, OS subprocess cancellation and live harness settlement require separate validation.
+Authored fixtures: `test/browser/extension-sidebar.spec.ts` (collection refresh dispatch, subtab filtering, Harness picker cancellation, multi-session selection, compact row geometry, link dispatch and SVG alignment), `test/project-extensions.test.ts` (activation isolation, hung refresh, approval rollback, targeted batching, linked tree ordering, contextual labels, relative time and saved references, shared collection action lifetime, settings revisions, process lifetime, metadata and indicators), `test/shell.test.ts` (reload receipt), `src-tauri/src/project_extensions_tests.rs` (discovery, digest changes, collection action validation, bounds and fixture process), and CLI result tests. Fixture execution, installed-app approval/menu/shortcut behavior, OS subprocess cancellation and live harness settlement require separate validation.
 
 ## Claude Code SDK
 

@@ -7,6 +7,15 @@ import { captureSidebarScroll, revealSidebarRow } from './session-recency';
 import { createSessionRowContent, updateSessionRowContent, updateSessionRowTime, type SessionRowContent } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
 
+type LinkedRow = SessionRowContent & { item: SidebarItem };
+
+function updateLinkedRow(row: LinkedRow, entry: SessionListEntry) {
+  const label = entry.title === row.item.sessionName ? row.item.sessionLabel : undefined;
+  updateSessionRowContent(row, entry, false, label);
+  const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel;
+  if (row.row.title !== title) row.row.title = title;
+}
+
 /** The collection owns browsing state, never agent/session lifetime. */
 export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElement, host: {
   nativeTab(): HTMLElement;
@@ -35,7 +44,7 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
   const list = doc.createElement('div'); scroller.append(status, list); panel.append(refresh, filters.bar, scroller);
   const controls = new Map<string, HTMLButtonElement>();
   const rows = new Map<string, ReturnType<typeof createRow>>();
-  const children = new Map<string, SessionRowContent>();
+  const children = new Map<string, LinkedRow>();
   const browsing = new Map<string, { group: string; scroll: Map<string, number>; collapsed: Set<string> }>();
   let collections: readonly ExtensionCollection[] = [], selected: string | undefined;
   let request = 0, serial = 0, scheduled = false;
@@ -121,12 +130,12 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
         let content = children.get(link.id);
         if (!content) {
           const button = doc.createElement('button'); button.type = 'button';
-          content = createSessionRowContent(button, 'linked-time-' + ++serial);
+          content = { ...createSessionRowContent(button, 'linked-time-' + ++serial, 'compact'), item };
           children.set(link.id, content);
         }
         const button = content.row as HTMLButtonElement;
-        updateSessionRowContent(content, link.entry, false);
-        button.title = (link.entry.open ? 'Switch to ' : 'Resume ') + link.entry.title + ' · ' + link.entry.harnessLabel;
+        content.item = item;
+        updateLinkedRow(content, link.entry);
         button.onclick = () => { void choose(button, item, link); };
         if (button !== next) branch.insertBefore(button, next);
         next = button.nextElementSibling;
@@ -237,11 +246,7 @@ export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElem
     },
     update(id: string, entry: SessionListEntry) {
       const row = children.get(id);
-      if (row) {
-        updateSessionRowContent(row, entry, false);
-        const title = 'Switch to ' + entry.title + ' · ' + entry.harnessLabel;
-        if (row.row.title !== title) row.row.title = title;
-      }
+      if (row) updateLinkedRow(row, entry);
     },
     refreshTimes() {
       for (const row of children.values()) updateSessionRowTime(row.rowTime, Date.parse(row.rowTime.dateTime));

@@ -40,6 +40,8 @@ export interface SidebarItem {
   /** Unix milliseconds. Unlinked items sort newest first; undated items retain list order. */
   createdAt?: number;
   sessionName: string;
+  /** Collection-only label when a linked title exactly matches sessionName. */
+  sessionLabel?: string;
   attention?: boolean;
   indicators?: Indicator[];
 }

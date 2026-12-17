@@ -22,16 +22,20 @@ export function sessionStatusPresentation(state: SessionStatus): { state: Sessio
   return { state, ...statusPresentation[state] };
 }
 
+function relativeAge(used: number, now: number): string {
+  const elapsed = Math.max(0, now - used);
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+  return elapsed < minute ? 'Just now'
+    : elapsed < hour ? `${Math.floor(elapsed / minute)}m`
+    : elapsed < day ? `${Math.floor(elapsed / hour)}h`
+    : `${Math.floor(elapsed / day)}d`;
+}
+
 export function sessionTime(timestamp: unknown, now = Date.now(), locale?: string): string {
   const used = lastUsed(timestamp);
   if (!used) return 'No message time';
   const date = new Date(used), current = new Date(now);
-  const elapsed = Math.max(0, now - used);
-  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
-  const relative = elapsed < minute ? 'Just now'
-    : elapsed < hour ? `${Math.floor(elapsed / minute)}m`
-    : elapsed < day ? `${Math.floor(elapsed / hour)}h`
-    : `${Math.floor(elapsed / day)}d`;
+  const relative = relativeAge(used, now);
   const absolute = date.toLocaleDateString(locale, { month: 'short', day: 'numeric', ...(date.getFullYear() !== current.getFullYear() ? { year: 'numeric' } : {}) });
   return `${relative} · ${absolute}`;
 }
@@ -66,8 +70,8 @@ export interface SessionRowContent {
   rowTime: HTMLTimeElement;
   rowHarness: HTMLElement;
 }
-/** Shared content and styling for the sidebar and both session pickers. */
-export function createSessionRowContent(row: HTMLElement, timeId: string): SessionRowContent {
+/** Shared lifecycle and identity presentation for sidebar rows and session pickers. */
+export function createSessionRowContent(row: HTMLElement, timeId: string, layout: 'standard' | 'compact' = 'standard'): SessionRowContent {
   const doc = row.ownerDocument;
   row.classList.add('session-row');
   const text = doc.createElement('span'); text.className = 'session-row-text';
@@ -77,24 +81,30 @@ export function createSessionRowContent(row: HTMLElement, timeId: string): Sessi
   const secondary = doc.createElement('small'), rowTime = doc.createElement('time'), rowHarness = doc.createElement('span');
   rowTime.id = timeId; rowHarness.id = `${timeId}-harness`; rowHarness.className = 'session-row-harness';
   row.setAttribute('aria-describedby', `${timeId} ${rowHarness.id}`);
-  secondary.append(rowTime, ' · ', rowHarness); text.append(heading, secondary);
+  if (layout === 'compact') {
+    rowTime.dataset.relative = 'true';
+    secondary.append(rowHarness, rowTime);
+  } else secondary.append(rowTime, ' · ', rowHarness);
+  text.append(heading, secondary);
   const rowIndicator = doc.createElement('span'); rowIndicator.className = 'session-indicator'; rowIndicator.setAttribute('aria-hidden', 'true');
   row.append(rowIndicator, text);
   return { row, rowLabel, rowIndicator, rowTime, rowHarness };
 }
 
 export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, now = Date.now()): void {
-  const label = sessionTime(timestamp, now), used = lastUsed(timestamp);
+  const used = lastUsed(timestamp);
+  const label = time.dataset.relative ? (used ? relativeAge(used, now) : '—') : sessionTime(used, now);
   if (time.textContent !== label) time.textContent = label;
   const datetime = used ? new Date(used).toISOString() : '';
   if (datetime && time.getAttribute('datetime') !== datetime) time.setAttribute('datetime', datetime);
   else if (!datetime) time.removeAttribute('datetime');
 }
 
-export function updateSessionRowContent(content: SessionRowContent, entry: SessionListEntry, showMembership = true): void {
+export function updateSessionRowContent(content: SessionRowContent, entry: SessionListEntry, showMembership = true, displayTitle = entry.title): void {
   const { row, rowLabel, rowIndicator, rowTime, rowHarness } = content;
-  const name = sessionListLabel(entry), status = sessionStatusPresentation(entry.status);
-  if (rowLabel.textContent !== entry.title) rowLabel.textContent = entry.title;
+  const name = displayTitle === entry.title ? sessionListLabel(entry) : displayTitle + ' · ' + sessionListLabel(entry);
+  const status = sessionStatusPresentation(entry.status);
+  if (rowLabel.textContent !== displayTitle) rowLabel.textContent = displayTitle;
   if (rowHarness.textContent !== entry.harnessLabel) rowHarness.textContent = entry.harnessLabel;
   updateSessionRowTime(rowTime, entry.timestamp);
   if (rowIndicator.dataset.state !== status.state) rowIndicator.dataset.state = status.state;

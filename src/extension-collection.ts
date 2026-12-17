@@ -17,10 +17,11 @@ function validate(items: readonly SidebarItem[]): SidebarItem[] {
   return items.map(item => {
     if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 512 || ids.has(item.id)
         || [item.title, item.group, item.sessionName].some(value => typeof value !== 'string' || !value.trim() || value.length > 256)
+        || item.sessionLabel !== undefined && (typeof item.sessionLabel !== 'string' || !item.sessionLabel.trim() || item.sessionLabel.length > 256)
         || typeof item.detail !== 'string' || item.detail.length > 512) throw new Error('Invalid or duplicate sidebar item');
     ids.add(item.id);
     return { id: item.id, title: item.title, detail: item.detail, group: item.group, createdAt: lastUsed(item.createdAt) || undefined, sessionName: item.sessionName,
-      attention: item.attention === true, indicators: resultRows([item])[0]?.indicators ?? [] };
+      sessionLabel: item.sessionLabel, attention: item.attention === true, indicators: resultRows([item])[0]?.indicators ?? [] };
   });
 }
 
