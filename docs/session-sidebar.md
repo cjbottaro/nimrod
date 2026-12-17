@@ -59,6 +59,8 @@ Accessible labels distinguish compaction and lifecycle states. Reduced-motion pr
 
 ## Pull request status
 
+This section describes the built-in workflow. An approved [project extension](project-extensions.md) can replace its actions and indicators for your project.
+
 Choose **Link pull request…** in a session-row context menu, or in the command palette for the selected session. Paste a GitHub.com pull request URL, or enter a number if you've set a [default repository](settings.md#interaction). The dialog previews the resolved repository and number before saving. To unlink, reopen the dialog and save an empty field. Links on saved sessions survive Close and Resume; links on temporary sessions last only while open.
 
 The icon on the right matches GitHub: green for open, gray for draft, purple for merged, and red for closed without merging. An amber dot marks a review request, a head change since your last submitted review, or feedback on your own PR. Hover for the specific reason. This icon is separate from the session indicator. A head change does not mean someone requested a re-review. Nimrod cannot see reviews that weren't submitted to GitHub.

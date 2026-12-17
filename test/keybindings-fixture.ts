@@ -22,4 +22,9 @@ export const INTENTIONALLY_UNBOUND_ACTIONS = [
   'cancel-configuration',
   'permissions',
   'keybindings',
+  'enable-project-extension',
+  'disable-project-extension',
+  'project-extension-keybindings',
+  'link-pull-request',
+  'refresh-pull-request',
 ] as const satisfies readonly ActionId[];

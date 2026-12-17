@@ -2,7 +2,13 @@
 
 Nimrod is an extensible GUI for agent harnesses. **Project extensions** add behavior to the project workspace: observe lifecycle events, read project and session context, and contribute to Nimrod-owned UI surfaces. [Card plugins](card-plugins.md) remain the contract for rendering transcript content. Sharing discovery, packaging or tooling does not grant a card plugin project-level capabilities.
 
-This reference describes the extension design, not an available API. The existing pull-request indicator is built into the shared shell; it is the first use case for the extension boundary, not a project extension today.
+The initial runtime is a bounded, process-backed protocol, separate from the card renderer. See [usage](../../../../docs/project-extensions.md) and [verification](verification.md#project-extension-runtime). The built-in PR workflow is a migration fallback, not removed globally.
+
+### Protocol v1
+
+- Discover one `.nimrod/extension.json` and `.nimrod/extension.py` pair from the exact project root. The manifest declares `version`, `id`, `name`, `metadataKey`, `actions`, optional `refreshSeconds` (15–3600), and `refreshOnSettlement`. An action declares `id`, `label`, `detail`, `rowMenu`, `requiresMetadata`, and optional `input` dialog title. Only session scope is exposed in v1.
+- Core runs the approved Python bytes with one JSON object on stdin. Both operations include `version`, `project`, and optional `defaultRepository`. `event: "refresh"` includes `sessions` (up to 24 linked rows with opaque `id`, `title`, `harness`, string `metadata`); return `{rows:[{id,indicators,error?}]}`. Each row supports up to three `{icon,tone,label}` indicators. `event: "action"` includes `action`, `session`, and optional `input`; return `{metadata?: string|null, refresh?: true, error?: string}`. Null explicitly removes metadata. Native approval is tied to a digest of both files and the canonical project. Python runs with the local user's permissions, not in a sandbox; only the two top-level files are hashed.
+- `src/project-extensions.ts` owns scheduling, generation checks, action lifetime and structured rendering; `src-tauri/src/project_extensions.rs` owns discovery, approval, size/time bounds and invocation. V1 only exposes session settlement as a refresh trigger, not the general hook or harness-event APIs below. The interval is a manifest feature of this short-lived process protocol, not a public general scheduler. `github-pull-request` is a compatibility metadata key backed by existing PR link storage so the built-in fallback can read extension edits.
 
 ## Activation and context
 

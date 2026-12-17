@@ -181,6 +181,7 @@ const projectExtensions = installProjectExtensions(window, {
   metadata: (key, id, value) => {
     const tab = tabs.find(row => row.id === id);
     if (!tab) return;
+    if (key === 'github-pull-request' && value !== undefined) value = resolvePullRequest(value);
     (tab.extensionMetadata ??= new Map()).set(key, value);
     if (key === 'github-pull-request') tab.pullRequest = value;
     if (tab.lifecycle.key) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
@@ -602,7 +603,8 @@ function extensionMetadata(tab: Tab, key: string): string | undefined {
 function paintTabPullRequest(tab: Tab): void {
   const builtin = extensionOwnsPR() ? undefined : tab.pullRequest;
   paintPullRequest(tab.prIndicator, builtin, builtin ? pullRequests.get(builtin) : undefined);
-  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id));
+  const key = projectExtensions.key();
+  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id, key ? extensionMetadata(tab, key) : undefined));
 }
 function canEditPullRequest(tab: Tab): boolean {
   return ready && !unloading && !settings.isOpen && tabs.includes(tab) && !tab.closing && !tab.deleting;
@@ -670,7 +672,7 @@ async function openWorkspace(path: string): Promise<boolean> {
 async function enterWorkspace(path: string): Promise<void> {
   workspace = path; cwd.value = path;
   await preferences.refresh();
-  await projectExtensions.load();
+  void projectExtensions.load();
   refreshShortcutHints();
   recency = new SessionRecency(stored(recencyKey()));
   if (recency.delete(Object.keys(recency.dump()).filter(key => harnesses.projects.some(project => project.saved.removed(key))))) save(recencyKey(), recency.dump());

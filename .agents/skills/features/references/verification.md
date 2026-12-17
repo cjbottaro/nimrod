@@ -6,6 +6,10 @@ On macOS, the full pre-merge `mise run test` gate passed before the Claude compa
 
 The previously failing suite exposed one user-visible regression: Copilot disconnect could mark an undispatched configuration intent Failed. Its regression verifies Not applied and no native dispatch or replay. Most failures were fixture drift: declarative Project bar setup, exact event/request and identity shapes, authoritative replay data, cross-realm IPC assertions, and stale UI expectations. The Claude bridge fixture now uses a canonical temporary path. A follow-up run with unrestricted Node workers hit bridge fixture timeouts under load; the test gate now bounds concurrent Node test files. Rust checks also surfaced format/lint drift and two stale or timing-sensitive fixtures. This is offline fixture evidence, not installed-runtime or native UI acceptance.
 
+## Project extension runtime
+
+Authored fixtures cover dynamic action registration, retained shortcut settings and independent review/lifecycle indicators. Compile validation is separate; live execution against GitHub and installed-app menus, approval, and project keybinding behavior remain unverified.
+
 ## Pull request status
 
 Authored fixtures cover URL resolution and bounds, timer deduplication, follow-up refresh, stale status on failure, and native status classification. Live GitHub CLI authentication, private-repository payloads and native indicator/menu presentation remain unverified. No harness or GitHub writes are needed to exercise the feature.

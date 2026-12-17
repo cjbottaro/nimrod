@@ -51,8 +51,8 @@ export function installProjectExtensions(window: Window, host: {
       const found = await invoke<Discovery | null>('discover_project_extension');
       if (disposed || epoch !== generation) return;
       if (!found) { host.changed(); host.error(); return; }
-      if (found.trusted) {
-        releases = found.manifest.actions.map(action => registerExtensionAction({ id: actionId(found.manifest, action), label: action.label, context: 'session', defaults: [] }));
+      if (found.trusted) for (const action of found.manifest.actions) {
+        releases.push(registerExtensionAction({ id: actionId(found.manifest, action), label: action.label, context: 'session', defaults: [] }));
       }
       discovery = found;
       if (found.trusted && found.manifest.refreshSeconds) timer = window.setInterval(refresh, found.manifest.refreshSeconds * 1000);
@@ -78,7 +78,11 @@ export function installProjectExtensions(window: Window, host: {
         for (let offset = 0; offset < snapshot.length && epoch === generation; offset += 24) {
           const sessions = snapshot.slice(offset, offset + 24);
           let results: RowResult[];
-          try { results = resultRows((await run(found, { event: 'refresh', sessions })).rows); }
+          try {
+            const result = await run(found, { event: 'refresh', sessions });
+            if (typeof result.error === 'string') throw new Error(result.error.slice(0, 240));
+            results = resultRows(result.rows);
+          }
           catch (error) { results = sessions.map(row => ({ id: row.id, indicators: [], error: String(error) })); }
           if (disposed || epoch !== generation) break;
           for (const row of sessions) {
@@ -139,9 +143,7 @@ export function installProjectExtensions(window: Window, host: {
   }
   return { load, trust, actions, key, refresh, get discovery() { return discovery; },
     settled(id: string) { const found = active(); if (found?.manifest.refreshOnSettlement && session(found.manifest.metadataKey, id)?.metadata) refresh(); },
-    row(id: string) {
-      const namespace = key();
-      const metadata = namespace ? session(namespace, id)?.metadata : undefined;
+    row(id: string, metadata?: string) {
       if (!metadata) return undefined;
       const previous = cache.get(id);
       return previous?.metadata === metadata ? previous : { metadata, indicators: [], error: undefined };
