@@ -48,6 +48,7 @@ export function installProjectExtensions(window: Window, host: {
 }, importModule = loadModule) {
   let discovery: Discovery | undefined, timer: number | undefined, generation = 0, disposed = false, running = false, queued = false;
   let handler: Handler | undefined;
+  let settingsWrites = Promise.resolve();
   let releases: (() => void)[] = [];
   const cache = new Map<string, { metadata: string; indicators: Indicator[]; error?: string }>();
   const calls = new Set<string>();
@@ -185,7 +186,9 @@ export function installProjectExtensions(window: Window, host: {
     if (value.length > 1024 || value.includes('\0')) throw new Error('Extension setting is too long or invalid');
     value = value.trim();
     if (found.manifest.process?.pathSetting === field && value && !/^(?:\/|[a-z]:[\\/])/i.test(value)) throw new Error('Enter an absolute executable path or leave blank to auto-detect');
-    await host.saveSettings(found.manifest.id, { ...values(found), [field]: value });
+    const write = settingsWrites.then(() => host.saveSettings(found.manifest.id, { ...values(found), [field]: value }));
+    settingsWrites = write.catch(() => {});
+    await write;
     if (discovery === found) refresh();
   }
   return { load, trust, actions, key, refresh, configure, settings: () => discovery ? values(discovery) : {}, get discovery() { return discovery; },

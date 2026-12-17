@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "session-label-example",
+  "name": "Session label example",
+  "metadataKey": "label-example",
+  "refreshOnSettlement": true,
+  "settings": [{"id":"prefix","label":"Label prefix","description":"Shown in the indicator tooltip.","default":"Note: "}],
+  "actions": [{"id":"set-label","label":"Set session label…","detail":"Set or clear a local session label","input":"Session label","rowMenu":true,"requiresMetadata":false}]
+}
