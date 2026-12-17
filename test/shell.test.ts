@@ -388,7 +388,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       }
       if (command === 'write_codex') {
         const target = codexSessions.get(String(args.token)); assert.ok(target);
-        const request = args.message as JsonRecord;
+        const request = structuredClone(args.message) as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value });
         if (request.method === 'initialize') send({ id: request.id, result: { userAgent: 'offline-codex' } });
         else if (request.method === 'thread/list') send({ id: request.id, result: { data: (request.params as JsonRecord).archived === true ? [] : options.codexHistory || [], nextCursor: null } });
@@ -408,7 +408,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           send({ method: 'thread/name/updated', params: { threadId: params.threadId, threadName: params.name } });
         }
         else if (options.codexConversation && request.method === 'config/read') {
+          assert.notEqual(target.config.catalog, true, 'display guidance is read for a conversation, not history discovery');
+          assert.deepEqual(request.params, { cwd: target.config.cwd });
           send({ id: request.id, result: { developerInstructions: null } });
+        } else if (options.codexConversation && request.method === 'account/rateLimits/read') {
+          assert.notEqual(target.config.catalog, true, 'quota is read for a conversation, not history discovery');
+          assert.deepEqual(request.params, {});
+          send({ id: request.id, result: { rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null } });
         }
         else if (options.codexConversation && ['thread/start', 'thread/resume'].includes(String(request.method))) {
           if (request.method === 'thread/resume' && options.harnessResumeError) {

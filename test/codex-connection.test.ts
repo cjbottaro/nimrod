@@ -60,6 +60,9 @@ function fixture(options: { savedId?: string; initialName?: string; renameGate?:
         else if (packet.method === 'thread/turns/list' || packet.method === 'model/list') {
           assert.equal(lifecycle.draftScope, codexScope(backend.savedSessionId!), 'identity and real drafts bind before history/catalog');
           result = { data: [], nextCursor: null };
+        } else if (packet.method === 'account/rateLimits/read') {
+          assert.deepEqual(packet.params, {});
+          result = { rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null };
         } else throw new Error(`Unexpected provider-facing operation: ${String(packet.method)}`);
         receive({ id: packet.id, result });
       },
@@ -85,6 +88,9 @@ test('Codex connection owner binds actual drafts before readiness, and selection
   assert.ok(f.stages.some(record => record.key === codexScope('thread') && record.value !== null));
   assert.ok(f.stages.some(record => record.key === 'unassigned:new' && record.value === null));
   assert.equal(f.packets.some(packet => packet.method === 'turn/start'), false);
+  assert.deepEqual(f.packets.map(packet => packet.method), [
+    'initialize', 'initialized', 'thread/start', 'model/list', 'account/rateLimits/read', 'thread/turns/list',
+  ]);
   await f.lifecycle.stop(); f.lifecycle.disconnect('Closed by user'); await flush();
   assert.deepEqual(f.stops, f.starts, 'observed stop and disconnect cleanup share token work');
   assert.equal(f.lifecycle.connection, 'disconnected'); assert.equal(f.lifecycle.draftScope, codexScope('thread'));
@@ -194,6 +200,10 @@ test('successful exact Resume establishes saved history without changing the dra
   assert.equal(f.backend.historyConfirmed, true);
   assert.equal(f.lifecycle.draftScope, codexScope('persisted-thread'));
   assert.equal(f.packets.some(packet => packet.method === 'thread/start' || packet.method === 'turn/start'), false);
+  assert.deepEqual(f.packets.map(packet => packet.method), [
+    'initialize', 'initialized', 'thread/read', 'thread/resume', 'thread/turns/list', 'model/list', 'account/rateLimits/read',
+  ]);
+  assert.deepEqual(f.packets.find(packet => packet.method === 'thread/read')?.params, { threadId: 'persisted-thread', includeTurns: false });
   f.teardown(); await f.lifecycle.stop(); f.lifecycle.disconnect('done');
 });
 

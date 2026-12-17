@@ -36,7 +36,7 @@ test('normal development/build tasks never run theme collection and app has no G
   }
   assert.doesNotMatch(readFileSync('src/main.ts', 'utf8'), /fetch_gogh_catalog|createGoghCatalog/);
   // The app ships reqwest for explicit remote image previews, not theme collection.
-  for (const file of readdirSync('src-tauri/src', { recursive: true })) {
+  for (const file of readdirSync('src-tauri/src', { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.rs')) continue;
     const source = readFileSync('src-tauri/src/' + file, 'utf8');
     assert.doesNotMatch(source, /fetch_gogh_catalog|create_gogh_catalog/i, file);
