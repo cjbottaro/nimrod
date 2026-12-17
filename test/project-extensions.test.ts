@@ -6,8 +6,8 @@ import { paintExtensionIndicators } from '../src/project-extensions';
 
 test('extension shortcut overrides survive registry release', () => {
   assert.ok(!ACTIONS.some(action => ['Link pull request…', 'Refresh PR status'].includes(action.label)));
-  const id = 'extension-team-pr:link';
-  const unregister = registerExtensionAction({ id, label: 'Link pull request…', context: 'session', defaults: [] });
+  const id = 'extension-example:inspect';
+  const unregister = registerExtensionAction({ id, label: 'Inspect status…', context: 'session', defaults: [] });
   try {
     assert.ok(ACTIONS.some(action => action.id === id));
     assert.throws(() => registerExtensionAction({ id, label: 'Duplicate', context: 'session', defaults: [] }));
@@ -20,7 +20,7 @@ test('a row can show lifecycle, review verdict and head-change together', () => 
   const dom = new JSDOM('<span></span>');
   try {
     const node = dom.window.document.querySelector('span')!;
-    const row = { indicators: [{ icon: 'open', tone: 'green', label: 'Open' }, { icon: 'x', tone: 'red', label: 'Changes requested' }, { icon: 'sync', tone: 'amber', label: 'Head changed' }] } as const;
+    const row = { indicators: [{ icon: 'status', tone: 'green', label: 'Open', path: 'M0 0L16 16' }, { icon: 'x', tone: 'red', label: 'Changes requested' }, { icon: 'sync', tone: 'amber', label: 'Head changed' }] } as const;
     paintExtensionIndicators(node, { indicators: [...row.indicators] });
     assert.equal(node.children.length, 3);
     assert.equal(node.textContent, '×↻');

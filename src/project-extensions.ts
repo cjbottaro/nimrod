@@ -1,16 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { registerExtensionAction, type ExtensionActionId } from './keybindings';
-import { pullRequestOcticons } from './pull-request-octicons';
 
 export interface ExtensionSession { id: string; title: string; harness: string; metadata?: string }
 interface Action { id: string; label: string; detail: string; input?: string; rowMenu: boolean; requiresMetadata: boolean }
-interface Manifest { version: 1; id: string; name: string; metadataKey: string; actions: Action[]; refreshSeconds?: number; refreshOnSettlement: boolean }
+interface Setting { id: string; label: string; description: string; default?: string }
+interface Manifest { settings: Setting[]; process?: { executable: string; pathSetting: string }; legacyMetadataPrefix?: string; version: 1; id: string; name: string; metadataKey: string; actions: Action[]; refreshSeconds?: number; refreshOnSettlement: boolean }
 interface Discovery { manifest: Manifest; fingerprint: string; trusted: boolean; source?: string }
 type Request = { version: 1; project?: string } & (
   { event: 'refresh'; sessions: readonly ExtensionSession[] } |
   { event: 'action'; action: string; session: ExtensionSession; input?: string }
 );
-interface ExtensionApi { githubReviews(urls: string[]): Promise<unknown> }
+interface ExtensionApi { settings: Readonly<Record<string, string>>; exec(args: string[]): Promise<{ stdout: string; code: number | null }> }
 type Handler = (request: Request, api: ExtensionApi) => unknown;
 async function loadModule(source: string): Promise<Handler> {
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -21,25 +21,27 @@ async function loadModule(source: string): Promise<Handler> {
   } finally { URL.revokeObjectURL(url); }
 }
 const tones = ['muted', 'green', 'red', 'purple', 'amber'] as const;
-const marks = ['check', 'x', 'sync', 'open', 'draft', 'merged', 'closed'] as const;
-interface Indicator { icon: typeof marks[number]; tone: typeof tones[number]; label: string }
+const marks = ['check', 'x', 'sync', 'status'] as const;
+interface Indicator { icon: typeof marks[number]; tone: typeof tones[number]; label: string; path?: string }
 interface RowResult { id: string; indicators: Indicator[]; error?: string }
 
 function resultRows(value: unknown): RowResult[] {
   if (!Array.isArray(value)) throw new Error('Extension returned invalid row data');
   return value.flatMap(item => {
     if (!item || typeof item.id !== 'string' || !Array.isArray(item.indicators)) return [];
-    const indicators: Indicator[] = item.indicators.slice(0, 3).filter((entry: Indicator) => entry && marks.includes(entry.icon) && tones.includes(entry.tone) && typeof entry.label === 'string' && entry.label.length <= 240);
+    const indicators: Indicator[] = item.indicators.slice(0, 3).filter((entry: Indicator) => entry && marks.includes(entry.icon) && tones.includes(entry.tone) && typeof entry.label === 'string' && entry.label.length <= 240 && (entry.path == null || typeof entry.path === 'string' && entry.path.length <= 2048 && /^[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9.,+\- \t\n]*$/.test(entry.path)));
     return [{ id: item.id, indicators, error: typeof item.error === 'string' ? item.error.slice(0, 240) : undefined }];
   });
 }
 
 export function installProjectExtensions(window: Window, host: {
   context(): { project: string | undefined };
-  sessions(key: string): ExtensionSession[];
+  sessions(key: string, legacyPrefix?: string): ExtensionSession[];
+  readSettings(id: string): Record<string, string>;
+  saveSettings(id: string, values: Record<string, string>): Promise<void>;
   metadata(key: string, id: string, value?: string): void;
   input(title: string, value: string, id: string): Promise<string | undefined>;
-  confirm(name: string): Promise<boolean>;
+  confirm(name: string, executable?: string): Promise<boolean>;
   paint(): void;
   changed(): void;
   error(message?: string): void;
@@ -51,7 +53,7 @@ export function installProjectExtensions(window: Window, host: {
   const calls = new Set<string>();
   const active = () => discovery?.trusted && handler ? discovery : undefined;
   const key = () => active()?.manifest.metadataKey;
-  const session = (key: string, id: string) => host.sessions(key).find(row => row.id === id);
+  const session = (key: string, id: string) => host.sessions(key, active()?.manifest.legacyMetadataPrefix ?? undefined).find(row => row.id === id);
   const actionId = (manifest: Manifest, action: Action): ExtensionActionId => `extension-${manifest.id}:${action.id}`;
   function clear() {
     generation++; discovery = undefined; handler = undefined; queued = false;
@@ -84,9 +86,11 @@ export function installProjectExtensions(window: Window, host: {
     const epoch = generation, execute = handler;
     if (!execute || active() !== found || disposed) throw new Error('Extension is inactive');
     const result = await execute({ version: 1, ...host.context(), ...payload }, Object.freeze({
-      githubReviews(urls: string[]) {
+      settings: Object.freeze(values(found)),
+      exec(args: string[]) {
         if (disposed || epoch !== generation) return Promise.reject(new Error('Extension is inactive'));
-        return invoke('project_extension_github_reviews', { fingerprint: found.fingerprint, urls });
+        if (!found.manifest.process) return Promise.reject(new Error('Extension has no subprocess permission'));
+        return invoke<{ stdout: string; code: number | null }>('project_extension_exec', { fingerprint: found.fingerprint, args });
       },
     }));
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Extension returned invalid data');
@@ -101,7 +105,7 @@ export function installProjectExtensions(window: Window, host: {
         const found = active(), epoch = generation;
         if (!found) continue;
         const key = found.manifest.metadataKey;
-        const snapshot = host.sessions(key).filter(row => row.metadata);
+        const snapshot = host.sessions(key, found.manifest.legacyMetadataPrefix ?? undefined).filter(row => row.metadata);
         const live = new Set(snapshot.map(row => row.id));
         for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
         host.paint();
@@ -134,7 +138,7 @@ export function installProjectExtensions(window: Window, host: {
   async function trust(enable: boolean) {
     const found = discovery;
     if (!found || disposed || enable === found.trusted) return;
-    if (enable && !await host.confirm(found.manifest.name)) return;
+    if (enable && !await host.confirm(found.manifest.name, found.manifest.process?.executable)) return;
     if (disposed || discovery !== found) return;
     if (!enable) { clear(); host.changed(); }
     try { await invoke('trust_project_extension', { fingerprint: enable ? found.fingerprint : null }); }
@@ -171,7 +175,20 @@ export function installProjectExtensions(window: Window, host: {
       },
     }));
   }
-  return { load, trust, actions, key, refresh, get discovery() { return discovery; },
+  function values(found: Discovery): Record<string, string> {
+    const saved = host.readSettings(found.manifest.id);
+    return Object.fromEntries(found.manifest.settings.map(field => [field.id, typeof saved[field.id] === 'string' ? saved[field.id] : field.default ?? '']));
+  }
+  async function configure(field: string, value: string) {
+    const found = discovery;
+    if (!found || disposed || !found.manifest.settings.some(item => item.id === field)) return;
+    if (value.length > 1024 || value.includes('\0')) throw new Error('Extension setting is too long or invalid');
+    value = value.trim();
+    if (found.manifest.process?.pathSetting === field && value && !/^(?:\/|[a-z]:[\\/])/i.test(value)) throw new Error('Enter an absolute executable path or leave blank to auto-detect');
+    await host.saveSettings(found.manifest.id, { ...values(found), [field]: value });
+    if (discovery === found) refresh();
+  }
+  return { load, trust, actions, key, refresh, configure, settings: () => discovery ? values(discovery) : {}, get discovery() { return discovery; },
     settled(id: string) { const found = active(); if (found?.manifest.refreshOnSettlement && session(found.manifest.metadataKey, id)?.metadata) refresh(); },
     row(id: string, metadata?: string) {
       if (!metadata) return undefined;
@@ -182,9 +199,9 @@ export function installProjectExtensions(window: Window, host: {
   };
 }
 
-const glyphs = { check: '✓', x: '×', sync: '↻' } as const;
+const glyphs = { check: '✓', x: '×', sync: '↻', status: '·' } as const;
 export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: Indicator[]; error?: string }): void {
-  const items = row?.indicators.length ? row.indicators : row ? [{ icon: 'open' as const, tone: 'muted' as const, label: row.error ? 'Status unavailable' : 'Checking status…' }] : [];
+  const items = row?.indicators.length ? row.indicators : row ? [{ icon: 'status' as const, tone: 'muted' as const, label: row.error ? 'Status unavailable' : 'Checking status…' }] : [];
   const stamp = JSON.stringify([items, row?.error]);
   if (node.dataset.contribution === stamp) return;
   node.dataset.contribution = stamp;
@@ -193,10 +210,10 @@ export function paintExtensionIndicators(node: HTMLElement, row?: { indicators: 
   node.setAttribute('aria-label', node.title);
   node.replaceChildren(...items.map(item => {
     const badge = node.ownerDocument.createElement('span'); badge.dataset.tone = item.tone; badge.title = [item.label, row?.error].filter(Boolean).join(' · ');
-    if (item.icon in glyphs) badge.textContent = glyphs[item.icon as keyof typeof glyphs];
+    if (!item.path) badge.textContent = glyphs[item.icon];
     else {
       const ns = 'http://www.w3.org/2000/svg', svg = node.ownerDocument.createElementNS(ns, 'svg'), path = node.ownerDocument.createElementNS(ns, 'path');
-      svg.setAttribute('viewBox', '0 0 16 16'); path.setAttribute('d', pullRequestOcticons[item.icon as keyof typeof pullRequestOcticons]);
+      svg.setAttribute('viewBox', '0 0 16 16'); path.setAttribute('d', item.path);
       svg.append(path); badge.append(svg);
     }
     return badge;

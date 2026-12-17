@@ -645,7 +645,7 @@ fn main() {
             session_menu::popup_session_menu,
             project_extensions::discover_project_extension,
             project_extensions::trust_project_extension,
-            project_extensions::project_extension_github_reviews,
+            project_extensions::project_extension_exec,
             window_workspace,
             list_workspace_sessions,
             inspect_workspace_session,

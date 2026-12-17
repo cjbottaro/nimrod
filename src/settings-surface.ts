@@ -54,6 +54,7 @@ export function installSettingsSurface(preferences: Awaited<ReturnType<typeof in
     required('settings-send-auto-follow').hidden = true;
     required('settings-modal-animation').hidden = true;
   }
+  required('settings-category-extensions').hidden = global;
   required('card-plugin-status').hidden = !global;
   required('settings-project-inheritance').hidden = global;
   required('settings-project-file').hidden = global;

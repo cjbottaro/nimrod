@@ -51,6 +51,7 @@
           <button id="settings-category-notifications" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-notifications" data-category="notifications" tabindex="-1">Notifications</button>
           <button id="settings-category-diagnostics" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-diagnostics" data-category="diagnostics" tabindex="-1">Diagnostics</button>
           <button id="settings-category-keybindings" type="button" role="tab" aria-selected="false" aria-controls="keybindings-section" data-category="keybindings" tabindex="-1">Keybindings</button>
+          <button id="settings-category-extensions" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-extensions" data-category="extensions" tabindex="-1">Extensions</button>
           <button id="settings-category-runtime" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-runtime" data-category="runtime" tabindex="-1">Runtime</button>
         </div>
       </aside>
@@ -183,6 +184,10 @@ console.log(greeting); // 0123456789</code></pre>
         <p class="settings-hint">When the app feels slow, capture here or through the command palette. Recording continues for five seconds, then saves locally. No data is uploaded. Keeps the latest 20 reports.</p>
         <p id="performance-status" class="settings-hint" role="status">Performance diagnostics are off.</p>
         </div>
+      </section>
+      <section id="settings-panel-extensions" class="settings-panel" data-category="extensions" role="tabpanel" aria-labelledby="settings-category-extensions" tabindex="0" hidden>
+        <h2>Extensions</h2><p class="settings-description">Project extension approval and settings.</p>
+        <div id="project-extension-settings">No project extension found.</div>
       </section>
       <section id="settings-panel-runtime" class="settings-panel" data-category="runtime" role="tabpanel" aria-labelledby="settings-category-runtime" tabindex="0" hidden>
         <h2 id="runtime-title">Runtime</h2>

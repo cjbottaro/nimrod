@@ -171,9 +171,15 @@ const sessionContextMenu = installSessionContextMenu();
 const tabs = navigation.open();
 const projectExtensions = installProjectExtensions(window, {
   context: () => ({ project: workspace }),
-  sessions: key => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => ({
-    id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id, metadata: extensionMetadata(tab, key),
+  sessions: (key, legacyPrefix) => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => ({
+    id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id, metadata: extensionMetadata(tab, key, legacyPrefix),
   })),
+  readSettings: id => extensionSettings(id),
+  saveSettings: async (id, values) => {
+    const key = extensionSettingsKey(id);
+    await preferences.saveStateIfChanged(key, values);
+    localState.set(key, values);
+  },
   metadata: (key, id, value) => {
     const tab = tabs.find(row => row.id === id);
     if (!tab) return;
@@ -181,11 +187,12 @@ const projectExtensions = installProjectExtensions(window, {
     if (tab.lifecycle.key) save(extensionStateKey(key, tab.lifecycle.key), value ?? null);
   },
   input: (title, value, id) => dialogs.input(title, value, id, 'Save', true),
-  confirm: name => dialogs.confirm('Enable project extension?', `${name} runs trusted JavaScript inside the Nimrod project window. Review .nimrod/extension.json and .nimrod/extension.js before enabling.`, undefined, 'Enable extension'),
+  confirm: (name, executable) => dialogs.confirm('Enable project extension?', `${name} runs trusted JavaScript inside the Nimrod project window.${executable ? ` It can run ${executable} with arguments under your user account.` : ''} Review .nimrod/extension.json and .nimrod/extension.js before enabling.`, undefined, 'Enable extension'),
   paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
   changed: () => {
     for (const tab of tabs) paintTabExtensionIndicators(tab);
     settingsSurface.reloadExtensionKeybindings(!!projectExtensions.key());
+    renderExtensionSettings();
   },
   error: message => message ? notices.report({ id: 'project-extension', operation: 'Project extension', message }) : notices.resolve('project-extension'),
 });
@@ -575,19 +582,56 @@ function reloadControl(): void {
   button.title = active?.integration.reload.reason() ?? 'Reload session — no open session';
   customizationDialog.refresh();
 }
+function extensionSettingsKey(id: string): string { return `nimrod.extension-settings.v1:${JSON.stringify([workspace, id])}`; }
+function extensionSettings(id: string): Record<string, string> {
+  const values = stored(extensionSettingsKey(id));
+  return values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, string> : {};
+}
 function extensionStateKey(key: string, session: string): string {
-  // Data compatibility only: reuse the old storage key without running any built-in PR behavior.
-  if (key === 'github-pull-request') return `nimrod.pull-request.v1:${JSON.stringify([workspace, session])}`;
   return `nimrod.extension-metadata.v1:${JSON.stringify([workspace, key, session])}`;
 }
-function extensionMetadata(tab: Tab, key: string): string | undefined {
+function extensionMetadata(tab: Tab, key: string, legacyPrefix?: string): string | undefined {
   if (tab.extensionMetadata?.has(key)) return tab.extensionMetadata.get(key);
-  const value = tab.lifecycle.key ? stored(extensionStateKey(key, tab.lifecycle.key)) : undefined;
+  const session = tab.lifecycle.key;
+  if (!session) return undefined;
+  const stateKey = extensionStateKey(key, session);
+  let value = stored(stateKey);
+  if (value === undefined && legacyPrefix) {
+    const legacy = stored(legacyPrefix + JSON.stringify([workspace, session]));
+    if (typeof legacy === 'string' && legacy.length <= 512) {
+      value = legacy;
+      save(stateKey, legacy);
+    }
+  }
   return typeof value === 'string' && value.length <= 512 ? value : undefined;
 }
 function paintTabExtensionIndicators(tab: Tab): void {
   const key = projectExtensions.key();
   paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id, key ? extensionMetadata(tab, key) : undefined));
+}
+function renderExtensionSettings(): void {
+  const container = required('project-extension-settings');
+  const found = projectExtensions.discovery;
+  if (!found) { container.textContent = 'No project extension found.'; return; }
+  const heading = document.createElement('h3'); heading.textContent = found.manifest.name;
+  const state = document.createElement('p'); state.className = 'settings-hint';
+  state.textContent = `.nimrod/extension.js · ${found.trusted ? 'Enabled' : 'Not approved'}`;
+  const toggle = button(found.trusted ? 'Disable extension' : 'Enable extension…', () => { void projectExtensions.trust(!found.trusted); });
+  const group = document.createElement('div'); group.className = 'settings-group';
+  const values = projectExtensions.settings();
+  for (const field of found.manifest.settings) {
+    const row = document.createElement('div'); row.className = 'settings-row';
+    const label = document.createElement('label'), input = document.createElement('input'), hint = document.createElement('p');
+    input.id = `project-extension-setting-${field.id}`; label.htmlFor = input.id; label.textContent = field.label;
+    input.value = values[field.id] ?? ''; input.maxLength = 1024; input.spellcheck = false;
+    hint.className = 'settings-hint settings-row-note'; hint.id = input.id + '-hint'; hint.textContent = field.description;
+    input.setAttribute('aria-describedby', hint.id);
+    const slot = document.createElement('div'); slot.className = 'settings-field'; slot.append(input);
+    input.addEventListener('change', () => { void projectExtensions.configure(field.id, input.value).then(() => notices.resolve('extension-setting:' + field.id), error => notices.report({ id: 'extension-setting:' + field.id, operation: 'Save extension setting', message: String(error) })); });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); input.blur(); } });
+    row.append(label, slot, hint); group.append(row);
+  }
+  container.replaceChildren(heading, state, toggle, group);
 }
 function layoutKey(): string { return `nimrod.tabs.v1:${workspace}`; }
 function recencyKey(): string { return `nimrod.recency.v1:${workspace}`; }
