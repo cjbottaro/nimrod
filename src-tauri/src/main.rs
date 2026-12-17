@@ -34,7 +34,6 @@ mod session_catalog;
 mod session_deletion;
 mod session_files;
 mod session_menu;
-mod pull_requests;
 mod project_extensions;
 #[cfg(test)]
 mod session_smoke;
@@ -644,7 +643,6 @@ fn main() {
             workspace_windows::open_project_directory,
             native_menu::take_project_picker_request,
             session_menu::popup_session_menu,
-            pull_requests::pull_request_statuses,
             project_extensions::discover_project_extension,
             project_extensions::trust_project_extension,
             project_extensions::run_project_extension,

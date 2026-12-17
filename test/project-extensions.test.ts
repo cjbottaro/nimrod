@@ -5,6 +5,7 @@ import { ACTIONS, readKeyOverrides, registerExtensionAction } from '../src/keybi
 import { paintExtensionIndicators } from '../src/project-extensions';
 
 test('extension shortcut overrides survive registry release', () => {
+  assert.ok(!ACTIONS.some(action => ['Link pull request…', 'Refresh PR status'].includes(action.label)));
   const id = 'extension-team-pr:link';
   const unregister = registerExtensionAction({ id, label: 'Link pull request…', context: 'session', defaults: [] });
   try {

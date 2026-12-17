@@ -18,9 +18,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Explicitly approved project extensions can contribute session actions, keybindings and Session sidebar indicators. The built-in GitHub PR workflow remains a fallback when no approved extension owns PR links.
-
-- Link GitHub pull requests to sessions and see status in the Session sidebar with GitHub’s icons and colors and a separate review-attention dot. Status refreshes periodically, when the agent goes idle, and on demand. Set a default GitHub repository globally or per project to link by PR number.
+- Explicitly approved project extensions can contribute session actions, keybindings and Session sidebar indicators. PR linking and review status are extension features, not built-in Nimrod actions. Existing links remain available to a compatible PR extension.
 
 - Personal card plugins can render Pi custom messages in live and saved conversations. The optional [Pi subagent notification plugin](docs/pi-subagents-plugin.md) uses the tool card’s summary layout and status dot, with a regular-weight task title, a muted Subagent label and metadata separated by evenly spaced dots, and one disclosure for the inset Markdown result and raw details.
 
@@ -176,8 +174,6 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
-
-- **Link pull request…** closes the command palette before opening its input dialog, so saving or canceling no longer returns to the palette.
 
 - Antigravity questions and Claude Code multi-select and MCP form questions now show choices directly, with dedicated answer fields and footer actions instead of a command filter. Escape preserves edits for **Answer question**. Claude Code mixed single- and multi-select batches advance without racing dialog close.
 

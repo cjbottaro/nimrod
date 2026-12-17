@@ -18,8 +18,6 @@ pub struct SessionMenuOptions {
     rename_enabled: bool,
     rename_visible: bool,
     notes_enabled: Option<bool>,
-    link_pr_enabled: Option<bool>,
-    refresh_pr_enabled: Option<bool>,
     extensions: Option<Vec<ExtensionItem>>,
     delete_visible: bool,
     delete_label: String,
@@ -110,20 +108,6 @@ pub fn popup_session_menu(
             )?;
             menu.append(&notes)?;
         }
-        for (action, label, enabled) in [
-            ("linkPr", "Link pull request…", options.link_pr_enabled),
-            ("refreshPr", "Refresh PR status", options.refresh_pr_enabled),
-        ] {
-            if let Some(enabled) = enabled {
-                menu.append(&MenuItem::with_id(
-                    &window,
-                    item_id(window.label(), &request, action),
-                    label,
-                    enabled,
-                    None::<&str>,
-                )?)?;
-            }
-        }
         for (index, item) in options
             .extensions
             .as_deref()
@@ -160,16 +144,7 @@ pub fn popup_session_menu(
 
 fn decode(id: &str) -> Option<[String; 3]> {
     let parts: [String; 3] = serde_json::from_str(id.strip_prefix(PREFIX)?).ok()?;
-    if ![
-        "pin",
-        "close",
-        "delete",
-        "rename",
-        "notes",
-        "linkPr",
-        "refreshPr",
-    ]
-    .contains(&parts[2].as_str())
+    if !["pin", "close", "delete", "rename", "notes"].contains(&parts[2].as_str())
         && !parts[2]
             .strip_prefix("ext-")
             .is_some_and(|index| index.len() == 1 && matches!(index.as_bytes()[0], b'0'..=b'7'))

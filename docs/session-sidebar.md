@@ -57,15 +57,9 @@ After Close or successful deletion of the selected session, selection prefers th
 
 Accessible labels distinguish compaction and lifecycle states. Reduced-motion preferences disable spinners/pulsing dots.
 
-## Pull request status
+## Extension indicators
 
-This section describes the built-in workflow. An approved [project extension](project-extensions.md) can replace its actions and indicators for your project.
-
-Choose **Link pull request…** in a session-row context menu, or in the command palette for the selected session. Paste a GitHub.com pull request URL, or enter a number if you've set a [default repository](settings.md#interaction). The dialog previews the resolved repository and number before saving. To unlink, reopen the dialog and save an empty field. Links on saved sessions survive Close and Resume; links on temporary sessions last only while open.
-
-The icon on the right matches GitHub: green for open, gray for draft, purple for merged, and red for closed without merging. An amber dot marks a review request, a head change since your last submitted review, or feedback on your own PR. Hover for the specific reason. This icon is separate from the session indicator. A head change does not mean someone requested a re-review. Nimrod cannot see reviews that weren't submitted to GitHub.
-
-Nimrod uses the GitHub CLI (`gh`) signed in to GitHub.com with access to the repository. Open linked sessions refresh every three minutes, including disconnected rows, and after a connected session goes idle. Use **Refresh PR status** to check immediately. A failure keeps the last known status and reports the failed refresh in the icon tooltip. No GitHub writes are performed.
+An approved [project extension](project-extensions.md) can contribute indicators and actions to session rows. These are separate from session activity and do not change sidebar order or unread counts.
 
 ## Resize
 

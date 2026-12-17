@@ -32,16 +32,15 @@ export interface PreferencesHost {
   migrate(text: string, entries: Record<string, unknown>): Promise<PreferencesSnapshot>;
   listen(receive: (snapshot: PreferencesSnapshot) => void): Promise<() => void>;
 }
-import { DEFAULT_REPO_SETTING, repositoryUrl } from './pull-requests';
 
 const TRANSCRIPT_LOGS_SETTING = 'diagnostics.transcriptLogs';
 const DIAGNOSTIC_LOGS_SETTING = 'diagnostics.diagnosticLogs';
 // Read compatibility only; an explicit save replaces this key in the same JSONC edit.
 const LEGACY_TRANSCRIPT_LOGS_SETTING = 'diagnostics.toolCapture';
 
-export const PROJECT_SETTING_KEYS = ['appearance.theme', 'runtime.piPath', 'runtime.nodePath', 'runtime.copilotPath', 'runtime.codexPath', 'runtime.claudePath', AUTOCOMPLETE_ACCEPT_SETTING, DEFAULT_HARNESS_SETTING, DEFAULT_REPO_SETTING] as const;
+export const PROJECT_SETTING_KEYS = ['appearance.theme', 'runtime.piPath', 'runtime.nodePath', 'runtime.copilotPath', 'runtime.codexPath', 'runtime.claudePath', AUTOCOMPLETE_ACCEPT_SETTING, DEFAULT_HARNESS_SETTING] as const;
 // Retain these old project-file entries without applying or migrating them.
-const LEGACY_PROJECT_SETTING_KEYS = ['appearance.zoom', 'appearance.autoFollowAfterSending'];
+const LEGACY_PROJECT_SETTING_KEYS = ['appearance.zoom', 'appearance.autoFollowAfterSending', 'github.defaultRepository'];
 export type ProjectSettingKey = typeof PROJECT_SETTING_KEYS[number];
 
 export function parseProjectSettings(text: string, global: Record<string, unknown>): Record<string, unknown> {
@@ -58,7 +57,6 @@ export function parseSettings(text: string): Record<string, unknown> {
   const errors: ParseError[] = [];
   const settings = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length || !settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Settings must be a valid JSON/JSONC object.');
-  if (settings[DEFAULT_REPO_SETTING] !== undefined) repositoryUrl(settings[DEFAULT_REPO_SETTING]);
   if (settings['notifications.enabled'] !== undefined && typeof settings['notifications.enabled'] !== 'boolean') throw new Error('notifications.enabled must be a boolean.');
   if (settings['diagnostics.performance'] !== undefined && typeof settings['diagnostics.performance'] !== 'boolean') throw new Error('diagnostics.performance must be a boolean.');
   for (const key of [TRANSCRIPT_LOGS_SETTING, LEGACY_TRANSCRIPT_LOGS_SETTING, DIAGNOSTIC_LOGS_SETTING]) {
@@ -286,8 +284,6 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     savePerformance(enabled: boolean) { return patch({ 'diagnostics.performance': enabled }, false); },
     notificationsEnabled() { return globalSettings['notifications.enabled'] !== false; },
     saveNotifications(enabled: boolean) { return patch({ 'notifications.enabled': enabled }, false); },
-    defaultRepository(): string | undefined { return settings[DEFAULT_REPO_SETTING] === undefined ? undefined : repositoryUrl(settings[DEFAULT_REPO_SETTING]); },
-    saveDefaultRepository(value: string) { return patch({ [DEFAULT_REPO_SETTING]: value.trim() ? repositoryUrl(value) : undefined }); },
     defaultHarness(): string { return readDefaultHarness(settings); },
     saveDefaultHarness(id: string) { return patch({ [DEFAULT_HARNESS_SETTING]: id }); },
     autocompleteAccept(): AutocompleteAccept { return readAutocompleteAccept(settings); },

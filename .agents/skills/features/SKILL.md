@@ -84,7 +84,6 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Required Rename session action, native naming APIs and target-bound errors | [Session naming](references/session-naming.md) | [Rename a session](../../../docs/sessions.md#rename-a-session) |
 | Shared session-list/status contract and Pi/Copilot saved-history discovery | [Session history](references/session-history.md) | [Sessions](../../../docs/sessions.md#switch-or-resume), [Copilot history](../../../docs/copilot.md#history-close-and-delete) |
 | All/Unread/Working membership, indicators, recency and [sidebar scroll intent](references/sidebar-attention.md#sidebar-scroll-intent) | [Sidebar views](references/sidebar-attention.md) | [Session sidebar](../../../docs/session-sidebar.md) |
-| Session PR links, status refresh and repository defaults | [PR indicator](references/sidebar-attention.md#pull-request-indicator) | [Pull request status](../../../docs/session-sidebar.md#pull-request-status) |
 | Shared sidebar resize mechanics | [Sidebar resizing](references/sidebar-resize.md) | [Resize](../../../docs/session-sidebar.md#resize) |
 | Shared deletion coordinator/review, Pi/Codex tree deletion, Copilot deletion and recovery | [Session deletion](references/session-deletion.md) | [Deletion](../../../docs/sessions.md#delete-session-tree), [Copilot deletion](../../../docs/copilot.md#history-close-and-delete) |
 | CLI forwarding and native instance ownership | [Single instance](references/single-instance.md) | [Terminal launches](../../../docs/projects.md#terminal-launches) |

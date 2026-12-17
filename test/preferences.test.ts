@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { editSettings, installPreferences, legacyPreferences, parseSettings } from '../src/preferences';
+import { editSettings, installPreferences, legacyPreferences, parseProjectSettings, parseSettings } from '../src/preferences';
 import { importTheme } from '../src/themes/theme';
 import { MemoryPreferences } from './preferences-fixture';
 import { DEFAULT_TYPOGRAPHY, TYPOGRAPHY_KEYS } from '../src/typography';
@@ -366,6 +366,10 @@ test('performance diagnostics default off, preserve JSONC and synchronize only v
     assert.throws(() => parseSettings('{"diagnostics.performance":null}'));
     f.host.external('{}'); assert.equal(p.performanceEnabled(), false);
   } finally { p.dispose(); f.dom.window.close(); }
+});
+
+test('retired GitHub repository setting does not invalidate existing project preferences', () => {
+  assert.deepEqual(parseProjectSettings('{"github.defaultRepository":"https://github.com/acme/repo","sessions.defaultHarness":"pi"}', {}), { 'sessions.defaultHarness': 'pi' });
 });
 
 test('legacy migration excludes drafts and never deletes their recovery sources', () => {

@@ -10,4 +10,4 @@ Nimrod can run one explicitly approved project extension per project. Extensions
 
 If you change either file, use **Reload customizations** and approve the new version. Opening a project that contains extension files does not approve them. Extension actions aren't exposed by the `nimrod --action` CLI.
 
-A PR extension can replace **Link pull request…** and **Refresh PR status** for its project. Existing links and the default GitHub repository carry over. When the extension is disabled, the built-in PR workflow is available again.
+PR linking and status are available only through an approved extension that provides them. A compatible PR extension can reuse existing links. Configure any repository defaults in the extension, not in Nimrod Settings.

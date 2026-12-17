@@ -44,8 +44,6 @@ const BUILTIN_ACTIONS = [
   { id: 'enable-project-extension', label: 'Enable project extension…', scope: 'project', context: 'project', defaults: [] },
   { id: 'disable-project-extension', label: 'Disable project extension', scope: 'project', context: 'project', defaults: [] },
   { id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', scope: 'project', context: 'project', defaults: [] },
-  { id: 'link-pull-request', label: 'Link pull request…', scope: 'project', context: 'session', defaults: [] },
-  { id: 'refresh-pull-request', label: 'Refresh PR status', scope: 'project', context: 'session', defaults: [] },
   { id: 'rename', label: 'Rename session…', scope: 'project', context: 'session', defaults: ['primary+shift+r'] },
   { id: 'session-notes', label: 'Session notes…', scope: 'project', context: 'session', defaults: [] },
   { id: 'reload', label: 'Reload session', scope: 'project', context: 'session', defaults: ['primary+r'] },

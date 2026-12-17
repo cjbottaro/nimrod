@@ -305,11 +305,6 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
             );
         }
     }
-    if let Some(value) = object.get("github.defaultRepository") {
-        if !value.as_str().is_some_and(crate::pull_requests::valid_repository) {
-            return Err("github.defaultRepository must be a GitHub.com repository URL".into());
-        }
-    }
     if let Some(value) = object.get("sessions.defaultHarness") {
         let valid = value
             .as_str()

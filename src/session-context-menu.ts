@@ -12,8 +12,6 @@ export interface SessionMenuTarget {
   pin: SessionMenuAction;
   rename: SessionMenuAction;
   notes?: SessionMenuAction;
-  linkPr?: SessionMenuAction;
-  refreshPr?: SessionMenuAction;
   extensions?: readonly SessionMenuAction[];
   close: SessionMenuAction;
   delete: SessionMenuAction;
@@ -32,8 +30,8 @@ export function installSessionContextMenu() {
     if (disposed || !current || event.payload.request !== current.request) return;
     const key = event.payload.action;
     const index = /^ext-([0-7])$/.exec(key);
-    const builtin = key as 'pin' | 'close' | 'delete' | 'rename' | 'notes' | 'linkPr' | 'refreshPr';
-    if (!index && !['pin', 'close', 'delete', 'rename', 'notes', 'linkPr', 'refreshPr'].includes(builtin)) return;
+    const builtin = key as 'pin' | 'close' | 'delete' | 'rename' | 'notes';
+    if (!index && !['pin', 'close', 'delete', 'rename', 'notes'].includes(builtin)) return;
     target = undefined; // A popup can accept at most one action.
     const action = index ? current.value.extensions?.[Number(index[1])] : current.value[builtin];
     if (!current.value.valid() || !action?.enabled || action.visible === false) return;
@@ -57,7 +55,6 @@ export function installSessionContextMenu() {
           renameVisible: next.rename.visible !== false, renameEnabled: next.rename.enabled, closeEnabled: next.close.enabled,
           deleteVisible: next.delete.visible !== false, deleteLabel: next.delete.label, deleteEnabled: next.delete.enabled,
           ...(next.notes ? { notesEnabled: next.notes.enabled } : {}),
-          linkPrEnabled: next.linkPr?.enabled, refreshPrEnabled: next.refreshPr?.enabled,
           extensions: next.extensions?.map(action => ({ label: action.label, enabled: action.enabled })),
           x: position.x, y: position.y,
         } });

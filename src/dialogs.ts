@@ -17,7 +17,7 @@ export class Dialogs {
     if (this.dialog.open && (!owner || this.activeOwner === owner)) closeModal(this.dialog, 'cancel');
   }
 
-  private show(title: string, options?: string[], prefill?: string, message?: string, owner?: string, action = 'Confirm', selectPrefill = false, inspect?: (value: string) => { text: string; valid: boolean }): Promise<string | undefined> {
+  private show(title: string, options?: string[], prefill?: string, message?: string, owner?: string, action = 'Confirm', selectPrefill = false): Promise<string | undefined> {
     const generation = this.generation;
     const ownerGeneration = owner ? this.owners.get(owner) : undefined;
     const result = this.queue.then(() => new Promise<string | undefined>(resolve => {
@@ -35,15 +35,6 @@ export class Dialogs {
       const confirm = this.dialog.querySelector<HTMLButtonElement>('button[value="ok"]')!;
       labelDialogAction(cancel, 'Cancel', message !== undefined ? 'Escape' : undefined);
       labelDialogAction(confirm, action, message !== undefined ? 'Enter' : undefined);
-      const describe = () => {
-        if (!inspect) return;
-        const result = inspect(this.inputNode.value);
-        document.querySelector('#host-dialog-description')!.textContent = result.text;
-        confirm.disabled = !result.valid;
-        this.inputNode.setAttribute('aria-describedby', 'host-dialog-description');
-      };
-      describe();
-      this.inputNode.addEventListener('input', describe);
       const view = this.dialog.ownerDocument.defaultView!;
       let resizeFrame: number | undefined;
       const scheduleResize = () => {
@@ -70,9 +61,6 @@ export class Dialogs {
       this.dialog.addEventListener('close', () => {
         this.dialog.removeEventListener('keydown', onKey);
         this.inputNode.removeEventListener('input', scheduleResize);
-        this.inputNode.removeEventListener('input', describe);
-        this.inputNode.removeAttribute('aria-describedby');
-        confirm.disabled = false;
         view.removeEventListener('resize', scheduleResize);
         if (resizeFrame !== undefined) view.cancelAnimationFrame(resizeFrame);
         resolve(this.dialog.returnValue !== 'ok' ? undefined : options ? this.select.value : message !== undefined ? 'confirmed' : this.inputNode.value);
@@ -92,8 +80,5 @@ export class Dialogs {
   }
   choose(title: string, options: string[], owner?: string): Promise<string | undefined> { return this.show(title, options, undefined, undefined, owner); }
   input(title: string, prefill?: string, owner?: string, action = 'Confirm', selectPrefill = false): Promise<string | undefined> { return this.show(title, undefined, prefill, undefined, owner, action, selectPrefill); }
-  inspectedInput(title: string, prefill: string, owner: string, action: string, inspect: (value: string) => { text: string; valid: boolean }) {
-    return this.show(title, undefined, prefill, undefined, owner, action, true, inspect);
-  }
   async confirm(title: string, message: string, owner?: string, action = 'Confirm'): Promise<boolean> { return (await this.show(title, undefined, undefined, message, owner, action)) !== undefined; }
 }

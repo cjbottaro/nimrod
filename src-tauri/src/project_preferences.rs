@@ -17,7 +17,6 @@ pub const KEYS: &[&str] = &[
     "runtime.claudePath",
     "interaction.autocompleteAccept",
     "sessions.defaultHarness",
-    "github.defaultRepository",
 ];
 
 #[derive(Clone, Default, PartialEq)]
@@ -46,7 +45,11 @@ fn path(cwd: &Path) -> PathBuf {
 
 // Earlier Nimrod versions allowed these as overrides. Preserve their source
 // bytes/comments, but never apply them or copy them into global preferences.
-const LEGACY_KEYS: &[&str] = &["appearance.zoom", "appearance.autoFollowAfterSending"];
+const LEGACY_KEYS: &[&str] = &[
+    "appearance.zoom",
+    "appearance.autoFollowAfterSending",
+    "github.defaultRepository",
+];
 
 fn overrides(text: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let project = crate::preferences::jsonc(text)?;
@@ -330,16 +333,14 @@ mod tests {
             invalid.project_text.as_deref(),
             Some("{\"appearance.theme\":\"tokyo-night\"}")
         );
-        assert!(
-            projects
-                .update(
-                    dir.path(),
-                    &global,
-                    invalid.project_text.as_deref().unwrap(),
-                    "{}"
-                )
-                .is_err()
-        );
+        assert!(projects
+            .update(
+                dir.path(),
+                &global,
+                invalid.project_text.as_deref().unwrap(),
+                "{}"
+            )
+            .is_err());
         assert_eq!(std::fs::read_to_string(path(dir.path())).unwrap(), "broken");
         std::fs::remove_file(path(dir.path())).unwrap();
         let deleted = projects.snapshot(global, Some(dir.path()));
@@ -369,11 +370,9 @@ mod tests {
         projects
             .update(dir.path(), &global, selected, "{}")
             .unwrap();
-        assert!(
-            projects
-                .snapshot(global, Some(dir.path()))
-                .project_error
-                .is_none()
-        );
+        assert!(projects
+            .snapshot(global, Some(dir.path()))
+            .project_error
+            .is_none());
     }
 }

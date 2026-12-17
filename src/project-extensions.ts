@@ -21,7 +21,7 @@ function resultRows(value: unknown): RowResult[] {
 }
 
 export function installProjectExtensions(window: Window, host: {
-  context(): { project: string | undefined; defaultRepository?: string };
+  context(): { project: string | undefined };
   sessions(key: string): ExtensionSession[];
   metadata(key: string, id: string, value?: string): void;
   input(title: string, value: string, id: string): Promise<string | undefined>;
