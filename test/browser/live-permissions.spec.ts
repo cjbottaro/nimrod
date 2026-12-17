@@ -37,6 +37,7 @@ for (const entry of ['composer', 'palette']) test(`live permission change via ${
       await prompt.fill('Keep newer draft');
       await page.keyboard.press('Meta+Shift+P');
       await page.locator('#palette-input').fill('Set permissions'); await page.locator('#palette-input').press('Enter');
+      await expect(picker.locator('#palette-title')).toHaveText('Copilot /permissions');
       const allowAll = picker.locator('[role="option"][data-key="allow-all"]');
       await expect(allowAll.locator('.palette-item-label')).toHaveText('allow-all');
       await expect(allowAll.locator('.palette-item-description')).toHaveText('Auto-approve all permission requests');

@@ -10,10 +10,14 @@ test('global opt-in captures only the project and preserves reading, draft and d
     const prompt = page.locator(visible('prompt'));
     const viewport = page.locator(visible('transcript-viewport'));
     await prompt.fill('Private draft: never record this text');
-    const card = page.locator('.session-view:not([hidden]) details.tool-card').first();
-    await card.locator('summary').first().click();
-    const open = await card.evaluate(node => (node as HTMLDetailsElement).open);
-    await viewport.evaluate(node => { node.scrollTop = 0; });
+    const activity = page.locator(visible('messages')).locator('details.transcript-activity').first();
+    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+    await expect(activity).toHaveAttribute('open', '');
+    const card = activity.locator('details.tool-card').first();
+    await card.locator(':scope > summary').click();
+    await expect(card).toHaveAttribute('open', '');
+    await viewport.hover({ position: { x: 8, y: 30 } });
+    await page.mouse.wheel(0, -10000);
     await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBe(0);
     const viewId = await page.locator('.session-view:not([hidden])').getAttribute('id');
     const starts = fixture.calls.filter(c => c.command === 'start_pi').length;
@@ -33,6 +37,7 @@ test('global opt-in captures only the project and preserves reading, draft and d
     await settingsPage.locator('#settings-back').click();
     await page.bringToFront();
     await expect(prompt).toBeFocused();
+    await expect(page.locator('#performance-mode')).toBeChecked();
     // Local fixture packet exercises the ordered event-to-shell probes without a prompt.
     await page.evaluate(() => {
       const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
@@ -43,6 +48,7 @@ test('global opt-in captures only the project and preserves reading, draft and d
       await page.locator('#palette-input').fill('Capture performance report');
       await page.locator('#palette-input').press('Enter');
       await expect(page.locator('#command-palette')).not.toBeVisible();
+      await expect(prompt).toBeFocused();
     }
     await capture();
     await expect(prompt).toBeFocused();
@@ -61,7 +67,8 @@ test('global opt-in captures only the project and preserves reading, draft and d
     expect(fixture.calls.filter(call => call.command === 'plugin:clipboard-manager|write_text').at(-1)?.args.text).toBe('/fixture/.local/state/nimrod/performance-captures/2026-10-14_12-00-00.000Z.json');
     await expect(prompt).toHaveValue('Private draft: never record this text'); await expect(prompt).toBeFocused();
     expect(await page.locator('.session-view:not([hidden])').getAttribute('id')).toBe(viewId);
-    expect(await card.evaluate(node => (node as HTMLDetailsElement).open)).toBe(open);
+    await expect(activity).toHaveAttribute('open', '');
+    await expect(card).toHaveAttribute('open', '');
     expect(await viewport.evaluate(node => node.scrollTop)).toBe(0);
     expect(fixture.calls.filter(c => c.command === 'start_pi').length).toBe(starts);
     expect(fixture.calls.filter(c => c.command === 'write_pi' && (c.args.message as { type?: string })?.type === 'prompt').length).toBe(sends);
@@ -81,6 +88,7 @@ test('global opt-in captures only the project and preserves reading, draft and d
     await reopened.locator('#settings-category-diagnostics').click();
     await chooseSetting(reopened, 'performance-mode', 'off');
     await expect(reopened.locator('#performance-mode')).toBeEnabled();
+    await expect(page.locator('#performance-mode')).not.toBeChecked();
     await expect(page.locator('#application-notices')).not.toContainText('Capturing five more seconds');
     await reopened.locator('#settings-back').click();
     await expect(prompt).toHaveValue('Private draft: never record this text');

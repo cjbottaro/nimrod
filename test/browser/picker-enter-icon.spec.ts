@@ -5,7 +5,7 @@ for (const zoom of [1, 1.25, 1.5]) test(`session picker Enter hints stay aligned
   // Compare settled rectangles, not separate frames of the modal's scale-in.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const catalog = ['First', 'Second'].map((name, index) => ({
-    path: `/fixture/${index}.jsonl`, sessionId: String(index), name: name + ' conversation '.repeat(30),
+    path: `/fixture/${index}.jsonl`, sessionId: String(index), name: `${name} alignment specimen ${'conversation '.repeat(30)}`,
     preview: '', modified: 100, lastUserMessageAt: 100,
   }));
   const demo = await demoFixture(page, {}, catalog);
@@ -17,7 +17,14 @@ for (const zoom of [1, 1.25, 1.5]) test(`session picker Enter hints stay aligned
       await page.keyboard.press(primary + '+Shift+P');
       await page.locator('#palette-input').fill(command);
       await page.locator('#palette-input').press('Enter');
-      await expect(page.locator('#palette-list .picker-enter-hint').first()).toBeAttached();
+      if (command === 'Resume session' || command === 'Delete sessions') {
+        // History publishes incrementally across harnesses. Isolate the two
+        // geometry fixtures before comparing rows across a selection change.
+        await page.locator('#palette-input').fill('alignment specimen');
+        await expect(page.locator('#palette-list .picker-enter-hint')).toHaveCount(catalog.length);
+      } else {
+        await expect(page.locator('#palette-list .picker-enter-hint').first()).toBeAttached();
+      }
     };
     const geometry = () => page.locator('#palette-list [aria-selected=true]').evaluate(row => {
       const icon = row.querySelector('.picker-enter-hint')!, label = row.querySelector('.palette-item-label')!;

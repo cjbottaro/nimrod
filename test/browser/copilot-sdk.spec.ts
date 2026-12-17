@@ -179,6 +179,11 @@ test('busy SDK configuration updates one queued transcript row and applies at id
     await prompt.fill('Second fixture turn'); await prompt.press('Enter');
     await permission.getByRole('option', { name: 'Allow once', exact: true }).click();
     await expect(page.locator(visible('send'))).toHaveAttribute('aria-label', 'Stop Copilot');
+    // Wait for the permission dialog and the send's deferred scroll to settle
+    // before simulating a reader leaving the bottom.
+    await expect(permission).toBeHidden();
+    await expect(page.locator(visible('messages'))).toContainText('Second fixture turn');
+    await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);
     await page.locator(visible('transcript-viewport')).hover({ position: { x: 20, y: 30 } });
     await page.mouse.wheel(0, -200);
     await expect.poll(async () => (await demo.metrics()).gap).toBeGreaterThan(100);

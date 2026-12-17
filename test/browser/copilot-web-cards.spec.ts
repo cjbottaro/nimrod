@@ -7,7 +7,10 @@ test('offline Copilot web cards render cited answers, partial fetches and URL pe
   const state = { [`nimrod.tabs.v1:${process.cwd()}`]: { tabs: [{ kind: 'copilot-sdk', sessionId: 'fixture-sdk', name: 'Copilot web' }] } };
   const demo = await demoFixture(page, state);
   try {
-    await page.locator('#open-sessions .session-row').filter({ hasText: 'Copilot web' }).click();
+    await page.locator('#open-sessions .session-row').filter({
+      has: page.locator('.session-row-harness', { hasText: /^Copilot$/ }),
+    }).click();
+    await expect(page.locator(visible('messages'))).toContainText('Saved SDK answer');
     await expect(page.locator(visible('send'))).toBeEnabled();
     const connection = demo.calls.find(call => call.command === 'write_copilot' && (call.args.message as { method?: string }).method === 'connect')!;
     const token = connection.args.token as string;
@@ -24,7 +27,15 @@ test('offline Copilot web cards render cited answers, partial fetches and URL pe
     await expect(search.locator('.tool-card-title')).toHaveText('Web search');
     await expect(search.locator('.tool-card-preview')).toHaveText(String(searchExample.start.data.arguments.query));
     await expect(fetch.locator('.tool-card-preview')).toHaveText('docs.github.com/en/copilot/concepts/agents/about-copilot-cli');
-    for (const card of [search, fetch]) await card.locator(':scope > summary').click();
+    const activity = page.locator('details.transcript-activity').filter({ has: search });
+    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
+    await expect(activity).toHaveAttribute('open', '');
+    for (const card of [search, fetch]) {
+      await card.locator(':scope > summary').click();
+      await expect(card).toHaveAttribute('open', '');
+    }
+    await expect(search.locator('[data-output-kind="web-sources"]')).toBeVisible();
+    await expect(fetch.locator('[data-output-kind="fetch-partial"]')).toBeVisible();
     await expect(search.locator('[data-output-kind="web-sources"] li')).toHaveCount(3);
     await expect(search.locator('[data-output-kind="web-sources"] li').first()).toContainText('docs.github.com');
     await expect(search.locator('.card-plugin-body [data-output-kind="result"]')).not.toContainText('†source');

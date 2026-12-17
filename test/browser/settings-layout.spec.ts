@@ -56,12 +56,15 @@ for (const width of [1440, 800, 480]) {
       await settingsPage.locator('#settings-category-keybindings').focus(); await settingsPage.keyboard.press('Home');
       await expect(settingsPage.locator('#settings-category-appearance')).toBeFocused();
       await settingsPage.keyboard.press('ArrowUp'); await expect(settingsPage.locator('#settings-panel-runtime')).toBeVisible();
-      // The fixture closes this native-window substitute during keydown;
-      // WebKit may reject the remaining keyup after the page is already gone.
-      await settingsPage.keyboard.press('Escape').catch(error => {
-        if (!settingsPage.isClosed() || !/Page closed|Target .*closed/.test(String(error))) throw error;
-      });
-      await expect.poll(() => settingsPage.isClosed()).toBe(true);
+      // Escape closes the native-window substitute on keydown. WebKit's
+      // protocol can report closure before Playwright delivers the close event.
+      await Promise.all([
+        settingsPage.waitForEvent('close'),
+        settingsPage.keyboard.down('Escape').catch(error => {
+          if (!/Protocol error \(Input\.dispatchKeyEvent\): Page closed|Target page, context or browser has been closed/.test(String(error))) throw error;
+        }),
+      ]);
+      expect(settingsPage.isClosed()).toBe(true);
       expect(fixture.errors).toEqual([]);
     } finally { await fixture.close(); }
   });

@@ -49,25 +49,34 @@ for (const follow of [false, true]) test(`typography reflow retains tool inspect
   try {
     await fixture.turn(1); await fixture.turn(2);
     const token = [...fixture.children.keys()][0];
-    await page.evaluate(token => {
+    const emit = (values: object[]) => page.evaluate(({ token, values }) => {
       const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
-      const emit = (value: object) => channels[token].onmessage({ kind: 'rpc', value });
-      emit({ type: 'agent_start' });
-      emit({ type: 'tool_execution_start', toolCallId: 'typography-output', toolName: 'bash', args: { command: 'fixture' } });
-      emit({ type: 'tool_execution_update', toolCallId: 'typography-output', partialResult: { content: [{ type: 'text', text: Array.from({ length: 80 }, (_, i) => `Output line ${i}`).join('\n') }] } });
-    }, token);
+      for (const value of values) channels[token].onmessage({ kind: 'rpc', value });
+    }, { token, values });
+    await emit([
+      { type: 'agent_start' },
+      { type: 'tool_execution_start', toolCallId: 'typography-output', toolName: 'bash', args: { command: 'fixture' } },
+    ]);
     const card = page.locator('details[data-detail-key="tool:typography-output"]');
-    await expect(card).toBeVisible();
-    await card.evaluate(node => { (node as HTMLDetailsElement).open = true; });
-    await card.locator('.tool-output-streaming').evaluate(output => {
+    await card.locator(':scope > summary').click();
+    await expect(card).toHaveAttribute('open', '');
+    await emit([{ type: 'tool_execution_update', toolCallId: 'typography-output',
+      partialResult: { content: [{ type: 'text', text: Array.from({ length: 80 }, (_, i) => `Output line ${i}`).join('\n') }] } }]);
+    const output = card.locator('.card-plugin-body .tool-output-streaming');
+    await expect(output).toBeVisible();
+    await expect(output).toContainText('Output line 79');
+    // Start inspection after the initial live-output bottom alignment.
+    await expect.poll(() => output.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(2);
+    await output.evaluate(output => {
       output.scrollTop = 47;
       Object.assign(window, { typographyRetained: { card: output.closest('details'), output, top: output.scrollTop } });
     });
-    await page.locator(visible('transcript-viewport')).hover();
+    await page.locator(visible('transcript-viewport')).hover({ position: { x: 8, y: 30 } });
     await page.mouse.wheel(0, follow ? 10000 : -10000);
     if (follow) await expect.poll(async () => (await fixture.metrics()).gap).toBeLessThanOrEqual(2);
     else await expect.poll(async () => (await fixture.metrics()).gap).toBeGreaterThan(100);
     const top = (await fixture.metrics()).top;
+    expect(await output.evaluate(node => node.scrollTop)).toBe(47);
     await page.locator(visible('prompt')).fill('Retained draft');
     await fixture.editPreferences('{"appearance.conversationFontSize":22,"appearance.monospaceFontSize":18}');
     await expect(page.locator(visible('prompt'))).toHaveCSS('font-size', '22px');

@@ -76,9 +76,10 @@ test('recent-project rows show dot/name/muted parent/Enter inline without a fold
     await expect(page.locator(visible('prompt'))).toHaveValue('Untouched draft');
     await page.keyboard.press('Meta+Shift+O');
     await page.locator('#palette-input').fill('/work/nimrod');
+    await expect(page.locator('#palette-list [role=option][aria-selected=true]')).toHaveText(/nimrod/);
     await page.locator('#palette-input').press('Enter');
     await expect(page.locator('#command-palette')).not.toBeVisible();
-    expect(f.calls.filter(c => c.command === 'open_project_directory')).toHaveLength(1);
+    await expect.poll(() => f.calls.filter(c => c.command === 'open_project_directory').length).toBe(1);
     expect(f.calls.filter(c => c.command === 'plugin:dialog|open')).toHaveLength(0);
     expect(f.calls.filter(c => c.command === 'start_pi')).toHaveLength(1);
     expect(f.errors).toEqual([]);

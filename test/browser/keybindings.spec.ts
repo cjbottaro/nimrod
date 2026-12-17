@@ -15,6 +15,7 @@ test('session shortcut defaults open Switch, Resume and New named directly witho
     await page.locator('#palette-input').press('Enter'); await expect(page.locator('#command-palette')).not.toBeVisible();
     await expect(prompt).toHaveValue('Keep this draft'); await expect(prompt).toBeFocused();
     await page.keyboard.press(primary + '+K'); await expect(page.locator('#palette-title')).toHaveText('Resume session');
+    await expect(page.locator('#palette-input')).toBeFocused();
     await expect.poll(() => demo.calls.filter(call => call.command === 'list_workspace_sessions').length).toBe(1);
     await page.keyboard.press('Escape');
     await expect(page.locator('#command-palette')).not.toBeVisible();
@@ -97,7 +98,9 @@ test('keybinding recording, reassignment, unbinding and reset preserve the offli
     const primary = await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform)) ? 'Meta' : 'Control';
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Preserve this unsent draft');
-    const tool = page.locator('.session-view:not([hidden]) .tool-card').first();
+    const activity = page.locator('.session-view:not([hidden]) .transcript-activity').first();
+    await activity.locator(':scope > summary').click();
+    const tool = activity.locator('.tool-card').first();
     await tool.locator('summary').first().click();
     const panel = await page.locator('.session-view').getAttribute('id');
     const starts = demo.calls.filter(call => call.command === 'start_pi').length;

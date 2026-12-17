@@ -80,7 +80,11 @@ test('Delete sessions returns from Cancel, Escape and Delete, retains search/foc
     const prompt = page.locator(visible('prompt')); await prompt.fill('Keep my draft'); await prompt.focus();
     await page.keyboard.press('Meta+Shift+Backspace');
     await expect(page.locator('#palette-title')).toHaveText('Delete sessions');
-    await page.locator('#palette-input').fill('Old'); await page.keyboard.press('ArrowDown');
+    await page.locator('#palette-input').fill('Old');
+    const historyList = page.locator('#palette-list');
+    const historyReady = () => expect(historyList).toHaveAttribute('aria-busy', 'false');
+    await expect(historyList.getByRole('option')).toHaveCount(2);
+    await page.keyboard.press('ArrowDown');
     await page.evaluate(() => Object.assign(window, { retainedDeletePicker: { rows: [...document.querySelectorAll('#palette-list [role="option"]')], input: document.querySelector('#palette-input') } }));
     await page.keyboard.press('Enter');
     await expect(page.locator('#deletion-review')).toBeVisible(); await expect(page.locator('#command-palette')).toBeVisible();
@@ -91,8 +95,11 @@ test('Delete sessions returns from Cancel, Escape and Delete, retains search/foc
       const retained = (window as unknown as { retainedDeletePicker: { rows: Element[]; input: Element } }).retainedDeletePicker;
       return retained.input === document.querySelector('#palette-input') && retained.rows.every(row => row.isConnected);
     })).toBe(true);
+    await historyReady();
     await page.keyboard.press('Enter'); await expect(page.locator('#deletion-confirm')).toBeFocused(); await page.keyboard.press('Escape');
-    await expect(page.locator('#palette-input')).toBeFocused(); await expect(page.locator('#palette-list')).toContainText('Old two');
+    await expect(page.locator('#palette-input')).toBeFocused(); await expect(historyList).toContainText('Old two');
+    // Native focus can return before the retained picker's operation unlocks.
+    await historyReady();
     await page.keyboard.press('Enter'); await expect(page.locator('#deletion-confirm')).toBeFocused(); await page.keyboard.press('Enter');
     await expect(page.locator('#palette-input')).toBeFocused(); await expect(page.locator('#palette-list [role="option"]')).toHaveCount(1);
     await expect(page.locator('#palette-list [aria-selected="true"]')).toContainText('Old one');
