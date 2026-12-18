@@ -52,6 +52,12 @@ Source implementation adds the session-scoped action/modal, installed authoring 
 
 No tests, live model requests, user customization edits, app builds or app launches were performed. Native macOS/Linux focus/accessibility, packaged reference resolution and installed-harness acceptance remain pending; mocks/jsdom are not native acceptance. Mandatory post-merge `mise run check` passed on primary `main` (TypeScript with the harness-boundary gate and Rust compilation). This is compile evidence only. See [request contract](customize-nimrod.md).
 
+## macOS Quit and Git fsmonitor
+
+User observation on macOS 27.3, Apple Git 2.54.0, Nimrod `530bfd0` (Solid SDK): after ⌘Q the app disappeared from normal LaunchServices lookup and no `nimrod` process remained. Restarting the Dock didn't clear “Running in Background”. The previous app resource coalitions had no outstanding tasks. A subsequent targeted LaunchServices query showed five PIDs in **related** coalitions from older launches. All were detached `git fsmonitor--daemon` processes; their IPC sockets mapped to five linked worktrees of the same monorepo. Its shared local Git config enabled `core.fsmonitor`, `core.untrackedCache` and `feature.manyFiles`. The user stopped those five monitors via Git and confirmed the Dock icon disappeared. This does not identify which harness or tool originally ran Git, or establish a Solid regression.
+
+[Follow-up and diagnostic commands](macos-quit-fsmonitor.md). No automatic fix implemented. For any proposed policy, reproduce with a disposable repository and multiple linked worktrees, including a pre-existing external monitor and two windows sharing a root. Verify ordinary Git performance remains available, external monitors survive, and Quit remains bounded if a worktree disappears or Git hangs. Validate the Dock result on macOS, not just with process fixtures.
+
 ## CLI customization reload
 
 Source implementation adds an allowlisted pre-runtime CLI client, separate per-user request/reply socket, existing-project/readiness routing, window-bound results and cleanup, and actual template/card outcomes from the shared reload. Authored, unrun fixtures cover exact argument forwarding on macOS/Linux, parser rejection/canonicalization, private endpoint ownership, bounded/lost replies, exact/ambiguous targets, wrong-window and expired completion, partial diagnostics, loader result identity and real-shell coalesced receipts without harness traffic.
