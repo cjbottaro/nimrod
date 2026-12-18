@@ -17,7 +17,7 @@ Local Send recency and sidebar reveal feedback within the sending row's pin grou
 ## Regression risks and maintenance guardrails
 
 - Keep the Pi-specific `shellPresentationChanged` predicate in `src/pi/integration.ts` separate from the cross-harness checks in `src/main.ts`, `src/app/project-session.ts` and `src/open-session.tsx`. The previous presentation cannot tell you if command eligibility changed.
-- Extend `test/extension-scale.test.ts` for new inventory/link fields. Do not trust author object identity, skip validation, drop arbitrary item data, or let a loading-state change trigger history discovery.
+- Extend `test/extension-scale.test.ts` for new inventory/link fields. Include a live status patch followed by an equivalent poll: it must not rescan row geometry. `test/extension-presentation.test.ts` checks that retained items do not reread earlier collection views during turnover. Do not trust author object identity, skip validation, drop arbitrary item data, or let a loading-state change trigger history discovery.
 
 - **Likely erosion:** new row metadata omitted from a presentation signature produces stale rows; volatile token-level metadata included in it defeats no-op detection. New filters/actions can also add dependencies that a list invalidation check misses.
 - **Reuse the boundary:** extend shared row presentation and navigation/attention projections, not a parallel sidebar state machine. A sidebar no-op must never short-circuit transcript/status updates, persistence or notifications elsewhere in `changed`.

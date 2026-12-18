@@ -116,6 +116,7 @@ function mountCommandMenu(input: HTMLTextAreaElement, list: HTMLElement) {
 export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLElement, onInsert: (text: string) => void, resolve: (raw: unknown) => SlashCommand[] = slashCommands, acceptWith: () => AutocompleteAccept = () => DEFAULT_AUTOCOMPLETE_ACCEPT) {
   let commands = resolve(undefined);
   let catalogRevision: number | undefined;
+  let ownerGeneration: number | undefined;
   let pendingCatalog: CommandCatalog | undefined;
   let matches: SlashCommand[] = [];
   let argumentCommand: SlashCommand | undefined;
@@ -140,6 +141,14 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
 
   const menu = mountCommandMenu(input, list);
   function close(): void { open = false; menu.hide(); inline.hide(); }
+  function clearSelection(): void {
+    if (matches.length) matches = [];
+    previousQuery = undefined;
+    argumentSelected = false;
+    argumentCommand = undefined;
+    if (valueChoices.length) valueChoices = [];
+    selected = 0;
+  }
   function draw(): void {
     open = true;
     if (argumentCommand) {
@@ -170,7 +179,7 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
     valueChoices = [];
     // An exact command can show its hint without requiring a trailing space.
     const args = /^\/([^\s/]+)(?:([ \t])([\s\S]*))?$/.exec(input.value);
-    if (query === undefined && !args) { close(); return; }
+    if (query === undefined && !args) { clearSelection(); close(); return; }
     // Only expand the latest revision when a focused slash query can use it.
     if (pendingCatalog) {
       commands = commandSuggestions(pendingCatalog.commands);
@@ -191,18 +200,19 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
       }
       query = argumentQuery.toLowerCase();
     }
-    if (query === undefined) { close(); return; }
+    if (query === undefined) { clearSelection(); close(); return; }
     const context = argumentCommand ? `${argumentPrefix}${valueStage ? 'value' : 'argument'} ${query}` : query;
     const previous = context === previousQuery ? matches[selected]?.name : undefined;
-    if (context !== previousQuery) argumentSelected = false;
     previousQuery = context;
     // Inline suffixes must be literal prefix completions, not fuzzy rewrites.
     matches = argumentCommand
       ? (valueStage ? valueChoices : argumentCommand.input?.choices ?? []).filter(choice => choice.name.toLowerCase().startsWith(query!))
         .map(choice => ({ ...choice, source: argumentCommand!.source }))
       : matchSlashCommands(commands, query);
+    const retained = previous === undefined ? -1 : matches.findIndex(command => command.name === previous);
+    // A fallback highlight is not an arrow choice, even for an unchanged query.
+    if (retained < 0) argumentSelected = false;
     if (!matches.length && !(argumentCommand && (valueStage ? argumentCommand.input?.valueHint : argumentCommand.input?.hint) && !argumentQuery)) { close(); return; }
-    const retained = matches.findIndex(command => command.name === previous);
     selected = retained >= 0 ? retained : Math.max(0, matches.findIndex(command => command.name.toLowerCase() === query));
     draw();
   }
@@ -269,7 +279,9 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
     },
     // Only the mounted session port calls this path; its revision spans owner replacement.
     setCatalog(catalog: CommandCatalog | undefined) {
-      if (disposed || catalog?.revision === catalogRevision) return;
+      if (disposed || (catalog?.revision === catalogRevision && catalog?.ownerGeneration === ownerGeneration)) return;
+      if (!catalog?.commands.length || catalog.ownerGeneration !== ownerGeneration) clearSelection();
+      ownerGeneration = catalog?.ownerGeneration;
       catalogRevision = catalog?.revision;
       pendingCatalog = catalog;
       commands = [];

@@ -42,6 +42,33 @@ test('view data is copied, bounded per item and across the collection, and prese
   collection.dispose();
 });
 
+test('retained item bindings do not consult the collection they mounted with', t => {
+  const dom = new JSDOM('<nav><button role="tab">All</button></nav><main></main>');
+  const doc = dom.window.document;
+  const sidebar = installExtensionSidebar(doc.querySelector('nav')!, doc.querySelector('main')!, {
+    nativeTab: () => doc.querySelector('button')!, currentSession: () => undefined, links: () => [],
+    async open() {}, link() {}, navigation() {}, error: assert.fail,
+  });
+  t.after(() => { sidebar.dispose(); dom.window.close(); });
+  let generation = 0, staleReads = 0;
+  const Item = () => doc.createElement('span');
+  function publish() {
+    const revision = ++generation;
+    const item = { id: 'stable', title: 'Task ' + revision, detail: '', group: 'Open', sessionName: 'Task' };
+    sidebar.sync([{ id: 'tasks', label: 'Tasks', loading: false, scope: 'activation',
+      items: [item, { ...item, id: 'rotating-' + revision }],
+      views: { get Item() { if (revision !== generation) staleReads++; return Item; } },
+    }]);
+  }
+  publish();
+  doc.getElementById('sidebar-extension-tasks')!.click();
+  const retained = doc.querySelector('.extension-parent')!;
+  for (let i = 0; i < 10; i++) publish();
+  assert.equal(doc.querySelector('.extension-parent'), retained);
+  assert.equal(retained.getAttribute('aria-label'), 'Task 11 · Open');
+  assert.equal(staleReads, 0);
+});
+
 test('collection updates retain group controls, disclosure, focus and linked rows without discovery on loading', async t => {
   const dom = new JSDOM('<nav><button role="tab">All</button></nav><main></main>');
   const doc = dom.window.document, native = doc.querySelector('button')!, sessions = doc.querySelector('main')!;

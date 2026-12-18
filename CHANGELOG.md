@@ -182,6 +182,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- With **Tab or Enter** autocomplete, Enter no longer accepts a replacement argument just because you selected an earlier choice before a catalog refresh or reconnect.
+
 - Closing a temporary session releases its unsent image storage, including when an image is still being prepared. Status area controls, usage actions and queue Restore buttons now respond when mounted into another document.
 
 - Preserve the Session sidebar’s reading position and focus when updates arrive together. The command palette now scrolls to the selected result after the new rows appear, including when a pending decision opens.

@@ -20,9 +20,17 @@ interface SidebarHost {
   error(message: string): void;
 }
 
+// Keep placement and identity independent of live title/status updates. The
+// target is the host's current object, not the detached comparison snapshot.
+function linkPlacement(link: LinkedSession) {
+  const { id, item, lastUsed, pinned, entry: { key, open, reference } } = link;
+  return { id, item, lastUsed, pinned, key, open, reference: reference && { ...reference }, target: link };
+}
+type LinkPlacement = ReturnType<typeof linkPlacement>;
+
 interface LinkedRow {
   item: SidebarItem;
-  link: LinkedSession;
+  placement: LinkPlacement;
   entry: SessionListEntry;
 }
 
@@ -33,10 +41,15 @@ function sameReference(a: SessionListEntry['reference'], b: SessionListEntry['re
     : 'kind' in b && a.kind === b.kind);
 }
 
-function sameEntry(a: SessionListEntry, b: SessionListEntry): boolean {
-  return a.key === b.key && a.title === b.title && a.harnessLabel === b.harnessLabel
-    && Object.is(a.timestamp, b.timestamp) && a.open === b.open && a.status === b.status
-    && a.keywords === b.keywords && sameReference(a.reference, b.reference);
+function samePlacement(last: LinkPlacement, link: LinkedSession): boolean {
+  return last.id === link.id && last.item === link.item && Object.is(last.lastUsed, link.lastUsed)
+    && last.pinned === link.pinned && last.key === link.entry.key && last.open === link.entry.open
+    && sameReference(last.reference, link.entry.reference);
+}
+
+function samePresentation(a: SessionListEntry, b: SessionListEntry): boolean {
+  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.open === b.open
+    && Object.is(a.timestamp, b.timestamp) && a.status === b.status && a.keywords === b.keywords;
 }
 
 /** The collection owns browsing state, never agent/session lifetime. */
@@ -185,8 +198,10 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     heading.append(parent, add, badges); root.append(heading, branch);
     const [expanded, setExpanded] = createSignal<boolean>();
     const linked = createMemo(() => expanded() !== undefined);
-    const collection = view()!;
-    mountSlot(parent, collection.scope, { item: { title, detail }, error: reportViewError }, collection.views?.Item, {
+    // A retained row must not keep its mount-time inventory alive.
+    const { scope, views } = view()!;
+    const Item = views?.Item;
+    mountSlot(parent, scope, { item: { title, detail }, error: reportViewError }, Item, {
       get item() { return item(); },
       get group() { return group(); },
       get expanded() { return expanded(); },
@@ -199,7 +214,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       const label = data.title + (description ? ' · ' + description : '');
       const tooltip = label + (linked() ? '' : ' · Choose a harness…');
       if (parent.title !== tooltip) parent.title = tooltip;
-      if (collection.views?.Item && parent.getAttribute('aria-label') !== label) parent.setAttribute('aria-label', label);
+      if (Item && parent.getAttribute('aria-label') !== label) parent.setAttribute('aria-label', label);
       const addLabel = 'New linked session… · ' + data.title;
       if (add.title !== addLabel) {
         add.title = addLabel;
@@ -263,19 +278,19 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       if (currentSession(id)) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
     });
-    button.onclick = () => { void choose(button, data().item, data().link); };
+    button.onclick = () => { void choose(button, data().item, data().placement.target); };
     onCleanup(() => { button.onclick = null; button.remove(); });
     return {
       row: button, rowTime: content.rowTime,
       get entry() { return data().entry; },
-      update(entry: SessionListEntry) { setData(value => ({ ...value, entry })); },
+      update(entry: SessionListEntry) { setData(value => ({ ...value, entry: { ...entry } })); },
     };
   }
 
   const reconcileItems = keyedRows(mountItem), reconcileChildren = keyedRows(mountChild);
   let rows = new Map<string, ReturnType<typeof mountItem>>();
   let children = new Map<string, ReturnType<typeof mountChild>>();
-  let previousLinks: LinkedSession[] = [];
+  let previousLinks: LinkPlacement[] = [];
   const [layout, setLayout] = createSignal<() => void>();
   createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision], ([id, filter, inventory, , owner], previous) => {
     const switched = id !== previous?.[0] || owner !== previous?.[4];
@@ -295,27 +310,26 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       // Compare only links for this group, in source order (ties are stable).
       const relevant = currentLinks.filter(link => rows.has(link.item));
       if (relevant.length === previousLinks.length && relevant.every((link, index) => {
-        const last = previousLinks[index], row = children.get(link.id);
-        return link.id === last.id && link.item === last.item && Object.is(link.lastUsed, last.lastUsed)
-          && link.pinned === last.pinned && sameEntry(last.entry, link.entry)
-          && !!row && (row.entry === last.entry || sameEntry(row.entry, link.entry));
-      })) { mark(); return; }
+        const row = children.get(link.id);
+        return row && samePlacement(previousLinks[index], link) && samePresentation(row.entry, link.entry);
+      })) {
+        // Refresh click targets without republishing equivalent presentation.
+        relevant.forEach((link, index) => { previousLinks[index].target = link; });
+        mark();
+        return;
+      }
     }
     disclosureChanged = false;
     const visible = filter ? inventory.filter(item => item.group === filter) : inventory;
-    const ids = new Set(visible.map(item => item.id));
-    // Capture comparison values separately: the host may reuse a mutable
-    // record, but activation still receives its actual linked target.
-    const relevant = currentLinks.filter(link => ids.has(link.item));
-    previousLinks = relevant.map(link => ({ ...link,
-      entry: { ...link.entry, reference: link.entry.reference && { ...link.entry.reference } },
-    }));
+    const byId = new Map(visible.map(item => [item.id, item]));
+    const relevant = currentLinks.filter(link => byId.has(link.item));
+    previousLinks = relevant.map(linkPlacement);
     const tree = collectionTree(visible, relevant);
     const restore = reset ? undefined : captureSidebarScroll(scroller, [...rows.values()].map(row => row.root));
     const focus = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : undefined;
     const links = new Map<string, LinkedRow>();
-    for (const { item, children } of tree) {
-      for (const link of children) links.set(link.id, { item, link, entry: link.entry });
+    for (const placement of previousLinks) {
+      links.set(placement.id, { item: byId.get(placement.item)!, placement, entry: { ...placement.target.entry } });
     }
     rows = reconcileItems(new Map(tree.map(({ item }) => [item.id, item])));
     // Key children independently of parents so reassociation moves the native

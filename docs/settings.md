@@ -101,7 +101,9 @@ argument completions, across harnesses:
   partial match or arrow-selected suggestion is showing.
 - **Tab or Enter:** Enter also accepts partial or arrow-selected suggestions.
   Fully typed command names/arguments still submit directly, without adding a
-  redundant space. Tab remains available.
+  redundant space. If a refresh removes your arrow-selected choice or the
+  session reconnects, the replacement suggestion isn't treated as your choice.
+  Tab remains available.
 
 This preference supports global defaults and project overrides. Changes apply
 immediately to already-open suggestions without altering the draft. Palette and

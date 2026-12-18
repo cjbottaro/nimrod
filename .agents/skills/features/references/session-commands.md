@@ -28,7 +28,10 @@ Do not satisfy the port with a success-shaped no-op.
   change when metadata changes; aliases are expanded only for suggestions.
   `bindSessionCommands` translates concrete revisions to a session-port revision
   that also changes on owner replacement, even when the new owner starts at
-  the same number. `setCatalog` keeps only the latest pending revision and
+  the same number. Bound catalogs also carry an `ownerGeneration` that changes
+  only at owner boundaries, so completion can distinguish reconnects from
+  ordinary metadata revisions without retaining the controller.
+  `setCatalog` keeps only the latest pending revision and
   expands it when a focused, editable slash query needs it. Clear suggestions
   on reset, disconnect and unavailable state. The legacy raw `setCommands`
   fallback has no revision contract. A suggestion never authorizes dispatch.

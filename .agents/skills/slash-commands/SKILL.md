@@ -67,7 +67,9 @@ Use an explicit rejecting empty-catalog implementation when unsupported.
 Keep invocable metadata immutable per revision. Publish a new revision for
 changes to aliases, choices, hints or availability. Reconnect-safe autocomplete
 uses the session port revision, not a global counter or per-token serialization.
-Keep live invocation validation independent of the suggestion cache.
+Keep arrow selection only for a surviving choice on the same connection;
+a fallback candidate must not inherit it. Keep live invocation validation
+independent of the suggestion cache.
 
 ## Non-negotiable ownership
 

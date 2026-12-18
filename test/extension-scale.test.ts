@@ -320,6 +320,19 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.ok(doc.activeElement === focused);
   assert.equal(opened.length, 0);
 
+  // A live publication already painted Working. The next poll returns new
+  // host objects, but neither placement nor the displayed fields changed.
+  links = links.map<LinkedSession>(link => ({ ...link, entry: link.id === focusId
+    ? { ...link.entry, status: 'working' } : { ...link.entry } }));
+  await collection.refresh();
+  assert.equal(linkReads, 6);
+  assert.equal(listReads, 6);
+  assert.equal(geometry.reads, layoutReads, 'a live status change does not invalidate the next equivalent refresh');
+  assert.equal(changes().length, 0);
+  assert.equal(indicator.getAttribute('data-state'), 'working');
+  assert.equal(scroller.scrollTop, anchoredScroll);
+  assert.ok(doc.activeElement === focused);
+
   // Explicit activation is the only point where the host can resume a saved
   // session; even here the fixture hands back only the captured local identity.
   closed.click();
@@ -329,7 +342,7 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.equal(pending.item.id, itemId(64));
   assert.match(pending.item.title, /\(updated\)/);
   assert.equal(pending.target?.entry.open, false);
-  assert.equal(pending.target, savedLink, 'activation targets the latest saved link');
+  assert.equal(pending.target, links.find(link => link.id === savedLink.id), 'activation targets the latest saved link even after a no-op refresh');
   assert.equal(closed.getAttribute('aria-busy'), 'true');
   assert.equal(pending.current(), true);
   disconnectMeasurements();
@@ -347,7 +360,7 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.equal(opened.length, 1, 'retired session controls no longer dispatch');
   rejectOpen(new Error('Late resume error'));
   await Promise.resolve();
-  assert.equal(linkReads, 5);
+  assert.equal(linkReads, 6);
   assert.deepEqual(errors, [], 'late action errors are ignored after retirement');
   assert.deepEqual(nativeCalls, [], 'local associations require neither native IPC nor history discovery');
   assert.deepEqual(destinations, []);

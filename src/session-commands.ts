@@ -12,7 +12,12 @@ export interface SlashCommand {
     valueChoices?: Record<string, { name: string; description: string }[]>;
   };
 }
-export interface CommandCatalog { readonly revision: number; readonly commands: readonly SlashCommand[]; }
+export interface CommandCatalog {
+  readonly revision: number;
+  readonly commands: readonly SlashCommand[];
+  /** Bound ports distinguish reconnection from an ordinary metadata refresh. */
+  readonly ownerGeneration?: number;
+}
 export type SkillPreviewOutcome = 'completed' | 'cancelled' | 'failed' | 'unknown' | 'not-applied';
 export interface CommandInvocation {
   readonly id: string;
@@ -79,10 +84,14 @@ export function bindSessionCommands(read: () => SessionCommands | undefined, ava
       const owner = read(), catalog = owner?.catalog();
       // Concrete revisions can repeat after reconnect. Publish a port-local
       // revision without re-comparing metadata the concrete owner already cached.
-      if (owner !== catalogOwner?.deref() || catalog?.revision !== ownerRevision) {
-        catalogOwner = owner && new WeakRef(owner);
+      const replaced = owner ? owner !== catalogOwner?.deref() : !!catalogOwner;
+      if (replaced || catalog?.revision !== ownerRevision) {
+        if (replaced) catalogOwner = owner && new WeakRef(owner);
         ownerRevision = catalog?.revision;
-        snapshot = { revision: snapshot.revision + 1, commands: catalog?.commands ?? emptyCatalog.commands };
+        snapshot = {
+          revision: snapshot.revision + 1, commands: catalog?.commands ?? emptyCatalog.commands,
+          ownerGeneration: (snapshot.ownerGeneration ?? 0) + (replaced ? 1 : 0),
+        };
       }
       return snapshot;
     },

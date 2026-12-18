@@ -86,8 +86,10 @@ original spelling and first whitespace delimiter on insertion.
   complete partial/explicitly selected candidates. In the latter mode exact typed
   names/arguments submit directly without adding a space, and an exact match
   wins over a longer candidate unless explicitly arrow-selected. Tab always
-  accepts the selected completion. Empty arguments without arrow selection and
-  optional hint-only skills can submit bare. Modified keys, selection/mid-draft
+  accepts the selected completion. Keep arrow intent only for a surviving
+  candidate in the same query and command owner. Losing that candidate, resetting
+  or disconnecting clears the selection; a fallback highlight is not a choice.
+  Empty arguments without arrow selection and optional hint-only skills can submit bare. Modified keys, selection/mid-draft
   editing and IME never accept ghosts. Escape dismisses until the draft changes.
   Palette/modal acceptance and normal Enter/Shift+Enter delivery are unchanged.
 - [Preferences](preferences.md#project-layering) owns the global/project JSONC
