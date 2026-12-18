@@ -8,6 +8,7 @@ import { installApplicationNotices } from './application-notices';
 import { installPreferences, type ProjectSettingKey } from './preferences';
 import { installSettings, installRuntimeSettings, type RuntimeField } from './settings';
 import { installSettingsNavigation } from './settings-navigation';
+import { mountSettingsPresentation, type SettingsFile } from './settings-presentation';
 import { installSidebarResize } from './sidebar-resize';
 import { installKeybindingEditor } from './keybinding-editor';
 import { isMac } from './keybindings';
@@ -63,33 +64,65 @@ function mountSettingsSurface(
     if (message) notices.report({ id, operation, message }); else notices.resolve(id);
   };
   const persistenceError = feedback('settings-storage', 'Save Settings layout');
-  const settings = installSettings(window, required<HTMLDialogElement>('settings-page'), openButton ?? required<HTMLButtonElement>('open-settings'), required<HTMLButtonElement>('settings-back'), false, {
+  const openGlobal = () => { void invoke('open_global_settings').catch(error => feedback('open-settings', 'Open Settings')(String(error))); };
+  const page = required<HTMLDialogElement>('settings-page');
+  const settings = installSettings(window, page, openButton ?? required<HTMLButtonElement>('open-settings'), required<HTMLButtonElement>('settings-back'), false, {
     canOpen: () => global || !!preferences.projectPath,
-    unavailable: () => { void invoke('open_global_settings').catch(error => feedback('open-settings', 'Open Settings')(String(error))); },
+    unavailable: openGlobal,
     closeWindow: global ? () => { void getCurrentWindow().close().catch(error => feedback('close-settings', 'Close Settings')(String(error))); } : undefined,
   });
   onCleanup(() => settings.dispose());
-  const keybindingEditor = installKeybindingEditor(window, required('settings-page').querySelector<HTMLElement>('.settings-content')!, {
+  const keybindingEditor = installKeybindingEditor(window, page.querySelector<HTMLElement>('.settings-content')!, {
     read: () => preferences.keybindings(),
     save: (id, bindings, reassign) => preferences.saveKeybinding(id, bindings, reassign, isMac(window)),
     resetAll: global ? () => preferences.resetKeybindings() : undefined,
     error: feedback('keybindings', 'Edit keybindings'),
   }, global ? undefined : action => action.id.startsWith('extension-'));
   onCleanup(() => keybindingEditor.dispose());
-  if (!global) {
-    for (const category of ['notifications', 'diagnostics', 'keybindings']) required('settings-category-' + category).hidden = true;
-    required('settings-translucency').hidden = true;
-    required('settings-zoom').hidden = true;
-    required('settings-typography').hidden = true;
-    required('settings-send-auto-follow').hidden = true;
-    required('settings-modal-animation').hidden = true;
+  const [copyStatus, setCopyStatus] = createSignal('');
+  let copyRevision = 0;
+  async function copyPath(file: SettingsFile) {
+    const value = file === 'project-settings' ? preferences.projectPath : file === 'global-settings' ? preferences.paths.settings : preferences.paths.state;
+    if (unloading || !value) return;
+    const revision = ++copyRevision;
+    const report = feedback('settings-file-copy', 'Copy settings path');
+    setCopyStatus('');
+    try {
+      await writeText(value);
+      if (unloading || revision !== copyRevision) return;
+      const label = file === 'state' ? 'app-managed state' : file.replace('-', ' ');
+      setCopyStatus(`Copied ${label} path.`);
+      report();
+    } catch (error) {
+      if (!unloading && revision === copyRevision) report(String(error));
+    }
   }
-  required('settings-category-extensions').hidden = global;
-  required('card-plugin-status').hidden = !global;
-  required('settings-project-inheritance').hidden = global;
-  required('settings-project-file').hidden = global;
-  required('settings-state-file').hidden = !global;
-  const settingsNavigation = installSettingsNavigation(required<HTMLDialogElement>('settings-page'));
+  const sources = {
+    'theme-picker': 'appearance.theme',
+    'autocomplete-accept': 'interaction.autocompleteAccept',
+    'default-harness': 'sessions.defaultHarness',
+  } satisfies Record<string, ProjectSettingKey>;
+  mountSettingsPresentation(page, global, {
+    projectPath: preference(() => preferences.projectPath),
+    paths: preference(() => preferences.paths),
+    copyStatus, copyPath, openGlobal,
+    provenance: global ? [] : Object.entries(sources).map(([id, key]) => ({
+      id, overridden: preference(() => preferences.isOverridden(key)),
+      async remove() {
+        const report = feedback('settings-reset', 'Remove override');
+        try {
+          await preferences.useGlobal(key);
+          if (unloading) return false;
+          report();
+          return true;
+        } catch (error) {
+          if (!unloading) report(String(error));
+          return false;
+        }
+      },
+    })),
+  });
+  const settingsNavigation = installSettingsNavigation(page);
   onCleanup(() => settingsNavigation.dispose());
   const typography = installTypography(document.documentElement, {
     read: () => preferences.typography(),
@@ -109,16 +142,10 @@ function mountSettingsSurface(
   }, {
     widthProperty: '--settings-sidebar-width', minWidth: 160, maxWidth: 360,
     defaultWidth: () => 220, maxAvailableWidth: available => Math.min(available * .45, Math.max(0, available - 240)),
-    active: () => settings.isOpen, allowedDialog: required<HTMLDialogElement>('settings-page'),
+    active: () => settings.isOpen, allowedDialog: page,
   });
   onCleanup(() => settingsSidebarResize.dispose());
   const runtimeKeys: Record<RuntimeField, ProjectSettingKey> = { pi: 'runtime.piPath', node: 'runtime.nodePath', copilot: 'runtime.copilotPath', codex: 'runtime.codexPath', claude: 'runtime.claudePath' };
-  required('runtime-inheritance-hint').hidden = global;
-  if (!global) for (const id of ['pi-path', 'node-path', 'copilot-path', 'codex-path', 'claude-path']) {
-    const field = required<HTMLInputElement>(id);
-    field.required = false;
-    field.setAttribute('aria-describedby', 'runtime-inheritance-hint');
-  }
   const [runtimeDefaults, setRuntimeDefaults] = createSignal<{ pi: string; node: string }>();
   const runtime = installRuntimeSettings({
     form: required<HTMLFormElement>('runtime-settings'), fields: required<HTMLFieldSetElement>('runtime-fields'),
@@ -160,8 +187,6 @@ function mountSettingsSurface(
     },
   });
   onCleanup(() => themes.dispose());
-  if (!global) required('theme-library-actions').hidden = true;
-  if (!global) required('theme-hint').hidden = true;
   const appearance = installNativeWindowAppearance({
     read: () => preferences.windowAppearance(),
     save: patch => preferences.saveWindowAppearance(patch),
@@ -198,86 +223,59 @@ function mountSettingsSurface(
     }, { signal });
     return enabled;
   }
-  const transcriptLogPicker = required<HTMLInputElement>('transcript-logs-mode');
-  const transcriptLogStatus = required('transcript-logs-status');
-  const [transcriptLogPath, setTranscriptLogPath] = createSignal('');
-  const [transcriptLogFailure, setTranscriptLogFailure] = createSignal('');
-  const [transcriptLogLoss, setTranscriptLogLoss] = createSignal('');
-  const transcriptLog = createTranscriptLog({
-    write: (lines, captureId) => invoke('append_transcript_logs', { lines, captureId }),
-    failure: message => {
-      if (unloading) return;
-      setTranscriptLogFailure(message);
-      notices.report({ id: 'transcript-logs', operation: 'Record transcript debug logs', message });
-    },
-    recovered: () => { if (unloading) return; batch(() => { setTranscriptLogFailure(''); setTranscriptLogLoss(''); }); notices.resolve('transcript-logs'); notices.resolve('transcript-log-loss'); },
-    dropped: count => {
-      if (unloading) return;
-      setTranscriptLogLoss(`Transcript logging dropped ${count} diagnostic records. Capture is incomplete; session processing is unaffected.`);
-      notices.report({ id: 'transcript-log-loss', operation: 'Transcript debug logs', severity: 'warning', message: transcriptLogLoss() });
-    },
-  });
-  let unlistenLogErrors: UnlistenFn | undefined;
-  onCleanup(() => { transcriptLog.dispose(); unlistenLogErrors?.(); });
-  void listen<{ captureId: string; message: string }>('transcript-log-error', event => {
-    if (!unloading) transcriptLog.writeFailed(event.payload.captureId, event.payload.message);
-  }).then(unlisten => {
-    if (unloading) unlisten(); else unlistenLogErrors = unlisten;
-  }).catch(error => {
-    if (!unloading) notices.report({ id: 'transcript-log-monitor', operation: 'Monitor transcript logging', message: String(error) });
-  });
-  const transcriptLogEnabled = bindToggle(transcriptLogPicker, () => preferences.transcriptLogEnabled(), value => preferences.saveTranscriptLog(value),
-    'transcript-logs-settings', 'Save transcript debug logging setting');
-  createRenderEffect(on(transcriptLogEnabled, enabled => transcriptLog.setEnabled(enabled && !global)));
-  createRenderEffect(() => {
-    const enabled = transcriptLogEnabled();
-    transcriptLogStatus.textContent = transcriptLogFailure() || transcriptLogLoss() || `${enabled ? 'Transcript debug logging enabled for project windows.' : 'Transcript debug logging is off; existing logs are retained.'}${transcriptLogPath() ? ` Logs: ${transcriptLogPath()}` : ''}`;
-  });
-  void invoke<string>('transcript_logs_directory').then(path => {
-    if (!unloading) setTranscriptLogPath(path);
-  }).catch(error => {
-    if (!unloading) notices.report({ id: 'transcript-logs-path', operation: 'Locate transcript debug logs', message: String(error) });
-  });
-  const diagnosticLogPicker = required<HTMLInputElement>('diagnostic-logs-mode');
-  const diagnosticLogStatus = required('diagnostic-logs-status');
-  const [diagnosticLogPath, setDiagnosticLogPath] = createSignal('');
-  const [diagnosticLogFailure, setDiagnosticLogFailure] = createSignal('');
-  const [diagnosticLogLoss, setDiagnosticLogLoss] = createSignal('');
-  const diagnosticLog = createDiagnosticLog({
-    write: (lines, captureId) => invoke('append_diagnostic_logs', { lines, captureId }),
-    failure: message => {
-      if (unloading) return;
-      setDiagnosticLogFailure(message);
-      notices.report({ id: 'diagnostic-logs', operation: 'Record diagnostic logs', message });
-    },
-    recovered: () => { if (unloading) return; batch(() => { setDiagnosticLogFailure(''); setDiagnosticLogLoss(''); }); notices.resolve('diagnostic-logs'); notices.resolve('diagnostic-log-loss'); },
-    dropped: count => {
-      if (unloading) return;
-      setDiagnosticLogLoss(`Diagnostic logging dropped ${count} records. Capture is incomplete; session processing is unaffected.`);
-      notices.report({ id: 'diagnostic-log-loss', operation: 'Diagnostic logs', severity: 'warning', message: diagnosticLogLoss() });
-    },
-  });
-  let unlistenDiagnosticErrors: UnlistenFn | undefined;
-  onCleanup(() => { diagnosticLog.dispose(); unlistenDiagnosticErrors?.(); });
-  void listen<{ captureId: string; message: string }>('diagnostic-log-error', event => {
-    if (!unloading) diagnosticLog.writeFailed(event.payload.captureId, event.payload.message);
-  }).then(unlisten => {
-    if (unloading) unlisten(); else unlistenDiagnosticErrors = unlisten;
-  }).catch(error => {
-    if (!unloading) notices.report({ id: 'diagnostic-log-monitor', operation: 'Monitor diagnostic logging', message: String(error) });
-  });
-  const diagnosticLogEnabled = bindToggle(diagnosticLogPicker, () => preferences.diagnosticLogEnabled(), value => preferences.saveDiagnosticLog(value),
-    'diagnostic-logs-settings', 'Save diagnostic logging setting');
-  createRenderEffect(on(diagnosticLogEnabled, enabled => diagnosticLog.setEnabled(enabled && !global)));
-  createRenderEffect(() => {
-    const enabled = diagnosticLogEnabled();
-    diagnosticLogStatus.textContent = diagnosticLogFailure() || diagnosticLogLoss() || `${enabled ? 'Diagnostic logging enabled for project windows. Resume or Reload to capture a complete connection.' : 'Diagnostic logging is off; existing logs are retained.'}${diagnosticLogPath() ? ` Logs: ${diagnosticLogPath()}` : ''}`;
-  });
-  void invoke<string>('diagnostic_logs_directory').then(path => {
-    if (!unloading) setDiagnosticLogPath(path);
-  }).catch(error => {
-    if (!unloading) notices.report({ id: 'diagnostic-logs-path', operation: 'Locate diagnostic logs', message: String(error) });
-  });
+  function bindLog(kind: 'transcript' | 'diagnostic', read: () => boolean, save: (value: boolean) => Promise<void>) {
+    const transcript = kind === 'transcript';
+    const name = transcript ? 'Transcript debug' : 'Diagnostic';
+    const id = `${kind}-logs`;
+    const [path, setPath] = createSignal('');
+    const [failure, setFailure] = createSignal('');
+    const [loss, setLoss] = createSignal('');
+    const log = (transcript ? createTranscriptLog : createDiagnosticLog)({
+      write: (lines, captureId) => invoke(`append_${kind}_logs`, { lines, captureId }),
+      failure: message => {
+        if (unloading) return;
+        setFailure(message);
+        notices.report({ id, operation: `Record ${name.toLowerCase()} logs`, message });
+      },
+      recovered: () => {
+        if (unloading) return;
+        batch(() => { setFailure(''); setLoss(''); });
+        notices.resolve(id); notices.resolve(`${kind}-log-loss`);
+      },
+      dropped: count => {
+        if (unloading) return;
+        const message = `${transcript ? 'Transcript' : 'Diagnostic'} logging dropped ${count} ${transcript ? 'diagnostic records' : 'records'}. Capture is incomplete; session processing is unaffected.`;
+        setLoss(message);
+        notices.report({ id: `${kind}-log-loss`, operation: `${name} logs`, severity: 'warning', message });
+      },
+    });
+    let unlisten: UnlistenFn | undefined;
+    onCleanup(() => { log.dispose(); unlisten?.(); });
+    void listen<{ captureId: string; message: string }>(`${kind}-log-error`, ({ payload }) => {
+      if (!unloading) log.writeFailed(payload.captureId, payload.message);
+    }).then(stop => {
+      if (unloading) stop(); else unlisten = stop;
+    }).catch(error => {
+      if (!unloading) notices.report({ id: `${kind}-log-monitor`, operation: `Monitor ${kind} logging`, message: String(error) });
+    });
+    const enabled = bindToggle(required<HTMLInputElement>(id + '-mode'), read, save,
+      id + '-settings', `Save ${name.toLowerCase()} logging setting`);
+    createRenderEffect(on(enabled, value => log.setEnabled(value && !global)));
+    const status = required(id + '-status');
+    createRenderEffect(() => {
+      const current = enabled() ? `${name} logging enabled for project windows.${transcript ? '' : ' Resume or Reload to capture a complete connection.'}`
+        : `${name} logging is off; existing logs are retained.`;
+      status.textContent = failure() || loss() || current + (path() ? ` Logs: ${path()}` : '');
+    });
+    void invoke<string>(`${kind}_logs_directory`).then(value => {
+      if (!unloading) setPath(value);
+    }).catch(error => {
+      if (!unloading) notices.report({ id: id + '-path', operation: `Locate ${name.toLowerCase()} logs`, message: String(error) });
+    });
+    return log;
+  }
+  const transcriptLog = bindLog('transcript', () => preferences.transcriptLogEnabled(), value => preferences.saveTranscriptLog(value));
+  const diagnosticLog = bindLog('diagnostic', () => preferences.diagnosticLogEnabled(), value => preferences.saveDiagnosticLog(value));
   const performanceDiagnostics = installPerformanceDiagnostics(window, () => ({
     userAgent: navigator.userAgent.slice(0, 512), fieldSizing: window.CSS?.supports('field-sizing', 'content') ?? false,
     zoom: Number(preferences.zoom()), devicePixelRatio: window.devicePixelRatio, hardwareConcurrency: navigator.hardwareConcurrency || 0,
@@ -530,103 +528,6 @@ function mountSettingsSurface(
 
   onCleanup(() => choiceControls?.dispose());
 
-  if (!global) {
-    const controls: [ProjectSettingKey, string][] = [
-      ['appearance.theme', 'theme-picker'],
-      ['interaction.autocompleteAccept', 'autocomplete-accept'],
-      ['sessions.defaultHarness', 'default-harness'],
-    ];
-    for (const [key, id] of controls) {
-      const row = document.createElement('div'); row.className = 'settings-source';
-      const status = document.createElement('span'); status.id = id + '-source';
-      const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'settings-reset secondary utility-button'; reset.textContent = 'Remove override';
-      reset.id = id + '-reset';
-      reset.setAttribute('aria-label', 'Remove override for ' + (document.querySelector('label[for="' + id + '"]')?.textContent ?? id));
-      const control = required(id);
-      const description = control.getAttribute('aria-describedby');
-      control.setAttribute('aria-describedby', [description, status.id].filter(Boolean).join(' '));
-      const setting = required(id).closest<HTMLElement>('.settings-row')!;
-      setting.classList.add('settings-column-row', 'settings-provenance-row');
-      const field = setting.querySelector<HTMLElement>('.settings-field')!;
-      let actions = setting.querySelector<HTMLElement>('.settings-control-actions');
-      if (!actions) {
-        actions = document.createElement('div'); actions.className = 'settings-control-actions';
-      }
-      row.append(status); actions.append(reset);
-      field.after(row); row.after(actions);
-      const overridden = preference(() => preferences.isOverridden(key));
-      const [resetting, setResetting] = createSignal(false);
-      createRenderEffect(() => {
-        status.textContent = overridden() ? 'Project override' : 'Inherited';
-        status.dataset.source = overridden() ? 'project' : 'inherited';
-        reset.hidden = !overridden();
-      });
-      createRenderEffect(() => { reset.disabled = resetting(); });
-      onCleanup(() => {
-        row.remove(); reset.remove();
-        if (description === null) control.removeAttribute('aria-describedby');
-        else control.setAttribute('aria-describedby', description);
-      });
-      reset.addEventListener('click', () => {
-        const restoreFocus = document.activeElement === reset;
-        setResetting(true);
-        void preferences.useGlobal(key).then(() => {
-          if (unloading) return;
-          const nested = [...document.querySelectorAll('dialog[open], #dialog.open')].some(dialog => dialog !== required('settings-page'));
-          if (restoreFocus && settings.isOpen && !nested && !required(id).closest<HTMLElement>('.settings-panel')?.hidden && (document.activeElement === reset || document.activeElement === document.body)) required(id).focus({ preventScroll: true });
-          feedback('settings-reset', 'Remove override')();
-        }).catch(error => { if (!unloading) feedback('settings-reset', 'Remove override')(String(error)); }).finally(() => setResetting(false));
-      }, { signal });
-    }
-  }
-  const projectPath = preference(() => preferences.projectPath);
-  createRenderEffect(() => {
-    const project = projectPath()?.replace(/[\\/]\.nimrod[\\/]settings\.json$/, '');
-    required('settings-title').textContent = global ? 'Settings' : 'Project settings' + (project ? ' — ' + project.split(/[\\/]/).pop() : '');
-    required('settings-scope-description').textContent = global
-      ? 'Global defaults for all projects. Project overrides take precedence.'
-      : 'Changes here apply only to this project directory and override Global Settings.';
-    required('settings-scope-description').title = project ?? '';
-    required('settings-title').title = project ?? 'Global Settings';
-    required('project-settings-file-path').title = preferences.projectPath ?? '';
-    required('copy-project-settings-path').title = preferences.projectPath ?? '';
-  });
-  const paths = preference(() => preferences.paths);
-  createRenderEffect(() => {
-    required('settings-file-path').textContent = paths().settings;
-    required('state-file-path').textContent = paths().state;
-  });
-  let copyRevision = 0;
-  [
-    { id: 'copy-project-settings-path', path: () => preferences.projectPath ?? '', label: 'project settings' },
-    { id: 'copy-global-settings-path', path: () => preferences.paths.settings, label: 'global settings' },
-    { id: 'copy-state-path', path: () => preferences.paths.state, label: 'app-managed state' },
-  ].forEach(({ id, path, label }) => {
-    const button = required<HTMLButtonElement>(id);
-    const copy = () => {
-      const value = path();
-      if (unloading || !value) return;
-      const revision = ++copyRevision;
-      required('settings-file-copy-status').textContent = '';
-      void writeText(value).then(() => {
-        if (unloading || revision !== copyRevision) return;
-        required('settings-file-copy-status').textContent = `Copied ${label} path.`;
-        feedback('settings-file-copy', 'Copy settings path')();
-      }).catch(error => {
-        if (!unloading && revision === copyRevision) feedback('settings-file-copy', 'Copy settings path')(String(error));
-      });
-    };
-    button.addEventListener('click', copy, { signal });
-  });
-  required('settings-global-link').hidden = global;
-  required('settings-global-link').addEventListener('click', () => {
-    void invoke('open_global_settings').catch(error => feedback('open-settings', 'Open Settings')(String(error)));
-  }, { signal });
-  if (global) {
-    required('settings-back').textContent = 'Close'; required('settings-back').title = 'Close · Escape';
-    required('performance-capture').hidden = true;
-    required('performance-capture').nextElementSibling!.textContent = 'Capture a project window through its command palette → Capture performance report.';
-  }
   watch(() => preferences.readState(settingsSidebarWidthKey), () => settingsSidebarResize.reload());
   watch(() => {
     const defaults = runtimeDefaults();
