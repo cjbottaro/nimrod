@@ -102,6 +102,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Claude Code now updates changed Transcript rows while streaming instead of revisiting the full history on every paint. The Composer reuses unchanged slash suggestions, and Session sidebar collections skip layout when refreshed items and links are unchanged.
+
 - Opening **Select theme** or importing a theme no longer parses the complete bundled catalog. Preview remains immediate.
 
 - Keep keyboard focus on an MCP action while its status updates, returning to the filter if the action disappears. Pending decision buttons become available again after a blocking dialog closes.

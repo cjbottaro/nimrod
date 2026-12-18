@@ -48,6 +48,13 @@ legacy source snapshots are retained rather than silently removed.
 
 ## Generating the runtime catalog
 
+Cargo independently derives a sorted Rust slice of exact IDs in
+`OUT_DIR/catalog_theme_ids.rs`. `src-tauri/build.rs` tracks the snapshot,
+skips unrelated JSON fields and rejects malformed or duplicate IDs. Native
+preferences include only this generated table, not the entire catalog. Tests
+read the checked-in snapshot to check parity and reject near misses. No extra
+manual generation, network request or separately maintained ID list.
+
 `npm run themes:generate` reads only the checked-in snapshot, uses the same
 `importTheme` validation and mapping as standalone imports, and emits metadata
 and lazy palette factories into ignored `src/themes/.vite/catalog.ts`. It
@@ -170,9 +177,7 @@ font/layout import or Highlight.js replacement.
 - Legacy snapshots and publisher variants may duplicate names/palettes; retained
   for ID compatibility and transparency, author subtitle disambiguates. A future
   dedup UX is separate work. Current renderer only broad syntax, not extension CSS.
-- Catalog grew to ~10.9 MB resolved JSON. Rust settings validator caches exact ID
-  set via `OnceLock` rather than reparsing catalog on every selection/snapshot.
-  Registry/assets are consumed only during explicit maintenance, never runtime.
+- Registry/assets are consumed only during explicit maintenance, never runtime.
 
 ## Tests and remaining acceptance
 

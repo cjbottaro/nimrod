@@ -64,6 +64,10 @@ composers use that port for catalog, validation, invocation and cancellation;
 compatibility path, not a way to bypass the required product-session port.
 Extract shared UI/queue mechanics, not a universal native result protocol.
 Use an explicit rejecting empty-catalog implementation when unsupported.
+Keep invocable metadata immutable per revision. Publish a new revision for
+changes to aliases, choices, hints or availability. Reconnect-safe autocomplete
+uses the session port revision, not a global counter or per-token serialization.
+Keep live invocation validation independent of the suggestion cache.
 
 ## Non-negotiable ownership
 

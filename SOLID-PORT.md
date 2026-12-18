@@ -4,6 +4,11 @@
 
 User approved the next pass. Baseline `bbdadd8` includes the post-Phase-4 image lifetime and adopted-control fixes. Work in `.worktrees/solid-phase5` on `perf/solid-phase5`. Keep separate checkpoints for Claude incremental delivery, command metadata caching, change-driven sidebar projection, equivalent extension layout, compact native theme IDs and the extension reload investigation. Use the authorized offline gates and comparison protocol; no live services, user-session changes, app build, launch, cleanup or push.
 
+### Phase 5 checkpoints
+
+- `958b944a` native theme IDs; `d9239dc1` Claude incremental publication; `402c1a5f` slash suggestion revisions; `333fddd5` narrow row projections; `91bc58f4` equivalent tree invalidation; `c6747120` module retention probe.
+- [Evidence and limitations](.agents/skills/features/references/verification.md#phase-5-targeted-performance). Claude streaming, status-only publications, unchanged collection refresh and command suggestion expansion have deterministic work guards. No change to shared service lifetimes, SDK approval or module-loading policy. The engine can retain imported code beyond cache eviction; distinguish that from a retained activation.
+
 ## Phase 4 — architectural simplification
 
 User approved the next pass after Phase 3.1. Worktree `.worktrees/solid-phase4`, branch `refactor/solid-phase4` from `6317a3d`. Keep the baseline checkout, untracked review and installed extensions untouched. No build, launch, push or cleanup. Do not mix in Phase 5 harness, catalog, geometry or streaming optimizations.

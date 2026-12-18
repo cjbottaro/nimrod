@@ -6,6 +6,16 @@ Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.m
 
 Solid stabilization worktree (macOS): `mise run test` passed the documentation and TypeScript gates, 1,969 JS/TS tests (3 skipped), Rust formatting, Clippy and 256 Rust tests (2 ignored). The final runs of WebKit shards 1–8 passed all 209 cases with tracing off. Re-ran the first and last shards after correcting first-paint scroll timing. These are offline fixtures, not a packaged build or native acceptance.
 
+### Phase 5 targeted performance
+
+[Measurement instructions](../../performance-optimizations/references/phase5.md). Baseline `bbdadd88` includes the image-lifetime and adopted-control fixes. No live model calls, native user sessions, installed extensions or app builds were used.
+
+- Claude adapter + mounted jsdom: median elapsed time for 32 one-delta paints after warmup (five batches) was **12.2 → 10.5 ms** with 20 saved rows and **263.4 → 7.6 ms** with 500. The consumer read full history 64 → 0 times in the final batch at both sizes. These fixture-specific CPU-path timings do not include a native SDK process or WebKit layout. The 4,097-row fixture separately checks lazy past snapshots, stable status/control identity and settlement. Full-vs-incremental fixtures cover revision loss, nested updates, subagents and synchronous hidden reveal.
+- Typed slash metadata: unchanged active publications did not re-expand aliases, hidden revisions collapsed to one expansion at use, and the typed completion fixture observed no serialization. Validation still used the latest concrete owner and reset/reconnect removed stale choices. Legacy raw compatibility is not revisioned.
+- A four-session Pi shell fixture drove 100 status-only updates through the shell without sidebar DOM mutations or panel geometry reads; the next Working transition reconciled immediately. The 2,000-item/160-link equivalent extension refresh went from 2,001 to **zero** row geometry reads and retained zero list mutations. The sparse reorder still produced 12 records. A successful equivalent list still checks changed saved links.
+- Cargo generated a 25,149-byte Rust source table from the 10,914,995-byte theme snapshot. Native parity and rejection fixtures check exact IDs. This is a source payload comparison, not a packaged app size measurement.
+- WebKit/CSP extension retention probe: the first three activations shared one factory. At 9, 17 and 25 distinct imports, those same counts of factory weak references remained live after GC requests. After removal, all 27 activations were disposed, no instance or negative-control weak reference remained live, and there were no active stylesheet nodes or outstanding Blob URLs. Eight cached factories are **not** a document memory bound. This test counts reachable functions, not retained bytes or native leakage.
+
 ### Phase 4 architectural simplification
 
 In the Phase 4 worktree, `mise run check` and `mise run test` passed: docs, dependency boundaries, TypeScript, 2,005 Node tests (3 skipped), Rust formatting, strict Clippy and 262 Rust tests (2 ignored). All 212 regular offline WebKit tests passed in eight shards. The harness boundary gate also covers nested `src/app/` coordinators. Shared rendering, navigation and action paths were exercised offline; no harness protocol changes or claims of native platform acceptance.

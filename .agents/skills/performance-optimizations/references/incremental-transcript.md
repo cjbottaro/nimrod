@@ -12,6 +12,8 @@ Full and dirty-row projection share `projectToolRow` in `tool-progress.ts`, incl
 
 The mounted view accepts only continuous revisions, accumulates dirty rows across all events before a paint, and patches those rows without reading/projecting/serializing history or walking the tool registry. Local optimistic/receipt/queue operations, structural/progress changes, history replacement, missing metadata, revision gaps and recovery retain full reconciliation. Full fallback can still serialize rows; the normal tool-output path cannot. Ordered semantic observation remains synchronous; incremental content-only updates skip full optimistic-turn observation because they cannot introduce user/queue entries.
 
+Claude now uses the same consumer contract with a [separate keyed publication implementation](../../features/references/claude-sdk.md#incremental-transcript-publication). It does not translate SDK events into Pi events.
+
 ## Output, isolation and surrounding work
 
 - Plain output appends to retained text nodes. Console control scanning/parsing consumes only the new suffix after append validation; ANSI appends retain existing style runs, while cursor overwrite/erase rebuilds affected lines.

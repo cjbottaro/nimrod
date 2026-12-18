@@ -32,9 +32,9 @@ Theme application changes palette CSS colors only. After CSS is complete, `apply
   reads fresh native state, retains concurrent imported additions and CAS writes
   without replay. Catalog selections do not add imports. `appearance.theme` is a
   stable `catalog-<source>-<theme>` ID; `appearance.importedThemes` stays independent.
-- `src-tauri/src/preferences.rs`: native selection validation reads IDs from the
-  same checked-in catalog via `include_str!`; reject unknown catalog IDs, don't
-  merely accept the prefix. No separately maintained list of catalog IDs.
+- `src-tauri/src/preferences.rs`: native selection validation binary-searches the
+  [generated ID table](theme-catalog.md#generating-the-runtime-catalog). Unknown IDs
+  are rejected; system, built-in and imported themes keep their own validation.
 - Nimrod/system stays default. Old built-ins retain existing IDs/appearance;
   imported and catalog themes explicitly select light/dark. Changes update only
   managed CSS variables and color scheme, never transcript DOM, draft/disclosure

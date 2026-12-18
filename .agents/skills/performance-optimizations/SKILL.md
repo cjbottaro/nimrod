@@ -17,18 +17,20 @@ Read the [features skill](../features/SKILL.md), [architecture](../features/refe
 4. [Incremental transcript and output updates](references/incremental-transcript.md) — indexed tools, explicit dirty rows, lazy authoritative fallback, append-only console/text DOM, immutable-input sharing and guarded surrounding UI; fixtures authored, not run.
 5. [Affected tool-output scroll work](references/tool-output-scroll-work.md) — targeted capture and one guarded deferred batch rather than registry-wide per-card callbacks; fixtures authored, not run.
 
+6. [Change-driven Session sidebar](references/change-driven-sidebar.md) — narrow open-row projections and equivalent collection refreshes.
+7. [Phase 5 hot paths](references/phase5.md) — Claude row deltas, revision-driven completion and native theme ID lookup.
+
 ## Measurement work
 
 1. [Opt-in local performance diagnostics](references/local-performance-diagnostics.md) — implemented instrumentation, **not itself a responsiveness optimization**; version-2 event-to-UI aggregates, appearance/build context, and [latest-report lookup](references/local-performance-diagnostics.md#report-lookup-and-maintenance-guardrails).
 
 2. [Solid frontend comparison](references/solid-comparison.md) — identical offline WebKit workloads across checkouts, plus a retained-card Node heap fixture and regression guardrails.
 
+3. [Claude streaming and extension reload probes](references/phase5.md#offline-measurement) — isolated long-history replay and WebKit module retention.
+
 ## Potential future optimizations
 
-The remaining two are **deferred**. Suggested order is subject to the next observed bottleneck, not a delivery commitment:
-
-1. [Make Session sidebar updates change-driven](references/change-driven-sidebar.md) — content-only streaming publications now skip unchanged shell work; broader sidebar projection/invalidation remains deferred.
-2. [Reduce large-history rendering and DOM cost](references/large-history-dom.md)
+1. [Reduce large-history rendering and DOM cost](references/large-history-dom.md) — deferred until measured behavior warrants additional complexity.
 
 Each optimization reference includes **Regression risks and maintenance guardrails**: likely ways to lose the benefit or break correctness, shared paths to reuse, and fixture-extension triggers. Deferred candidates describe proposed safeguards, not implemented protections. Each candidate also includes **why**, **potential benefits**, code anchors, an experiment outline, preservation constraints and validation targets. Existing observed improvement justified pausing additional work; a later mildly sluggish report suggests remaining scaling opportunities without invalidating the earlier result. [Native observations](../features/references/verification.md#performance-observation) owns the report comparisons and attribution limits.
 

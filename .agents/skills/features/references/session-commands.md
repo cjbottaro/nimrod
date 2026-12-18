@@ -26,6 +26,12 @@ Do not satisfy the port with a success-shaped no-op.
 
 - `catalog()` returns a cached `{revision, commands}` metadata snapshot. Revisions
   change when metadata changes; aliases are expanded only for suggestions.
+  `bindSessionCommands` translates concrete revisions to a session-port revision
+  that also changes on owner replacement, even when the new owner starts at
+  the same number. `setCatalog` keeps only the latest pending revision and
+  expands it when a focused, editable slash query needs it. Clear suggestions
+  on reset, disconnect and unavailable state. The legacy raw `setCommands`
+  fallback has no revision contract. A suggestion never authorizes dispatch.
   The concrete integration filters its upstream inventory to invocable skills
   and explicitly supported built-ins before publishing or dispatching. An
   unsupported command keeps the draft; there is no ordinary-prompt fallback.
