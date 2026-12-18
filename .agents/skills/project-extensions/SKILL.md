@@ -5,7 +5,7 @@ description: Author, expand, debug or review Nimrod extensions and the host API,
 
 # Nimrod extensions
 
-Read the [unified extension direction](../features/references/unified-extensions.md) for scope, bundled/default parity, the migration inventory and the planned offline skill CLI. The target is **one extension with multiple kinds of contribution**. This skill retains its existing repository path during migration.
+Read the [unified extension direction](../features/references/unified-extensions.md) for scope, bundled/default parity and compatibility policy. Nimrod uses **one extension with multiple kinds of contribution**.
 
 For version-matched authoring, read the [portable skill](authoring/SKILL.md) (`nimrod extension` when installed). This file owns repository implementation and review guidance. Use the portable references for v2 cards, layout, styling and themes. The older card-plugin and UI-template paths are compatibility readers, not the default for new packages. A harness-native extension or slash command is not a Nimrod extension.
 
