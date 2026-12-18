@@ -3,7 +3,7 @@ import { DEFAULT_AUTOCOMPLETE_ACCEPT, type AutocompleteAccept } from '../autocom
 import { matchSlashCommands } from "./slash-matching";
 import { installInlineCompletion } from './inline-completion';
 
-import type { SlashCommand } from '../session-commands';
+import { commandSuggestions, type CommandCatalog, type SlashCommand } from '../session-commands';
 export type { SlashCommand } from '../session-commands';
 
 export function slashCommands(raw: unknown): SlashCommand[] {
@@ -113,8 +113,10 @@ function mountCommandMenu(input: HTMLTextAreaElement, list: HTMLElement) {
 }
 
 /** Suggestions only insert text; execution remains the normal submission path. */
-export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLElement, onInsert: (text: string) => void, resolve: (raw: unknown) => SlashCommand[] = slashCommands, acceptWith: () => AutocompleteAccept = () => DEFAULT_AUTOCOMPLETE_ACCEPT): { setCommands(raw: unknown): void; refresh(): void; setActive(value: boolean): void; dispose(): void } {
+export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLElement, onInsert: (text: string) => void, resolve: (raw: unknown) => SlashCommand[] = slashCommands, acceptWith: () => AutocompleteAccept = () => DEFAULT_AUTOCOMPLETE_ACCEPT) {
   let commands = resolve(undefined);
+  let catalogRevision: number | undefined;
+  let pendingCatalog: CommandCatalog | undefined;
   let matches: SlashCommand[] = [];
   let argumentCommand: SlashCommand | undefined;
   let argumentPrefix = '';
@@ -168,6 +170,12 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
     valueChoices = [];
     // An exact command can show its hint without requiring a trailing space.
     const args = /^\/([^\s/]+)(?:([ \t])([\s\S]*))?$/.exec(input.value);
+    if (query === undefined && !args) { close(); return; }
+    // Only expand the latest revision when a focused slash query can use it.
+    if (pendingCatalog) {
+      commands = commandSuggestions(pendingCatalog.commands);
+      pendingCatalog = undefined;
+    }
     const command = args && commands.find(command => command.name.toLowerCase() === args[1].toLowerCase());
     if (command?.input) {
       argumentCommand = command;
@@ -253,13 +261,22 @@ export function installSlashCompletion(input: HTMLTextAreaElement, list: HTMLEle
   close();
   return {
     refresh,
-    setActive(value) { if (disposed) return; active = value; if (value) refresh(); else close(); },
+    setActive(value: boolean) { if (disposed) return; active = value; if (value) refresh(); else close(); },
     dispose() {
       if (disposed) return;
       disposed = true; active = false; open = false;
       listeners.abort(); menu.dispose(); inline.dispose();
     },
-    setCommands(raw) {
+    // Only the mounted session port calls this path; its revision spans owner replacement.
+    setCatalog(catalog: CommandCatalog | undefined) {
+      if (disposed || catalog?.revision === catalogRevision) return;
+      catalogRevision = catalog?.revision;
+      pendingCatalog = catalog;
+      commands = [];
+      refresh();
+    },
+    // Legacy standalone hosts supply raw command records with no revision contract.
+    setCommands(raw: unknown) {
       if (disposed) return;
       const next = resolve(raw);
       if (JSON.stringify(next) === JSON.stringify(commands)) return;

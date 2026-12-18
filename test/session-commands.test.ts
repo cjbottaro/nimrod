@@ -12,6 +12,37 @@ test('catalog revisions and alias completion preserve native metadata and litera
   assert.equal(catalog().revision, first.revision + 1);
   assert.deepEqual(parseCommand('/models one  literal\nmore '), { name: 'models', input: 'one  literal\nmore ' });
 });
+test('bound catalog uses concrete revisions without serializing and scopes them to the concrete owner', () => {
+  let serializations = 0;
+  const entry = (name: string) => ({
+    name, description: name, source: 'Agent' as const,
+    toJSON() { serializations++; return name; },
+  });
+  const first = [entry('first')], changed = [entry('changed')], replacement = [entry('replacement')];
+  let revision = 1, rows = first;
+  let owner: SessionCommands | undefined = {
+    ...unsupportedCommands('Fixture'), catalog: () => ({ revision, commands: rows }),
+  };
+  const port = bindSessionCommands(() => owner, () => !!owner);
+  const initial = port.catalog();
+  assert.equal(initial.commands, first);
+  for (let i = 0; i < 10; i++) assert.equal(port.catalog(), initial);
+  rows = changed; revision++;
+  const updated = port.catalog();
+  assert.equal(updated.commands, changed);
+  assert.equal(updated.revision, initial.revision + 1);
+  owner = { ...owner, catalog: () => ({ revision, commands: replacement }) };
+  const reconnected = port.catalog();
+  assert.equal(reconnected.commands, replacement);
+  assert.equal(reconnected.revision, updated.revision + 1, 'replacement can report the same concrete revision');
+  owner = undefined;
+  const disconnected = port.catalog();
+  assert.deepEqual(disconnected.commands, []);
+  assert.equal(disconnected.revision, reconnected.revision + 1);
+  assert.equal(port.catalog(), disconnected);
+  assert.equal(serializations, 0);
+});
+
 test('required facade captures one command owner and never replays across reconnect', async () => {
   let invoked = 0, settle!: () => void;
   const owner: SessionCommands = { ...unsupportedCommands(''), validate: () => undefined,

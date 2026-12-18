@@ -5,7 +5,7 @@ import { batch, createMemo, createRenderEffect, createRoot, createSignal, on, on
 import { mountAttachments } from './composer-attachments';
 import { bindConversationStatus } from './conversation-status';
 import { installSlashCompletion } from "./pi/slash-completion";
-import { commandSuggestions, findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
+import { findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
 
 import { createTranscriptRenderer } from './transcript-renderer';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
@@ -154,8 +154,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   if (isTemporaryRestore(bootstrapRestore)) composer = { ...composer, recovered: [], queue: { steering: [], followUp: [], authoritative: false } };
   prompt.value = composer.draft;
   sizeComposer();
-  const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"), text => updateComposer(updateDraft(composer, text)), host.commands ? () => commandSuggestions(host.commands!.catalog().commands) : host.interaction.commands, host.autocompleteAccept);
-  slashCompletion.setActive(active);
+  const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"),
+    text => updateComposer(updateDraft(composer, text)), host.commands ? () => [] : host.interaction.commands, host.autocompleteAccept);
+  if (host.commands) slashCompletion.setCatalog(host.commands.catalog());
+  else slashCompletion.refresh();
   onCleanup(releaseResources);
 
   // The native textarea remains the IME/selection owner. Draft keystrokes do
@@ -595,7 +597,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       pendingState = undefined;
       const disconnected = { sessionUnavailable: true };
       persistedState = data.composerState;
-      slashCompletion.setCommands([]);
+      if (host.commands) slashCompletion.setCatalog(undefined);
+      else slashCompletion.setCommands([]);
       batch(() => {
         setPreparing(0);
         setSnapshot(disconnected);
@@ -607,6 +610,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     if (data.type === "sessionDisconnected") {
       userTextLifetime = {};
+      if (host.commands) slashCompletion.setCatalog(undefined);
       steeringTranscript.disconnect();
       composerGeneration++; setPreparing(0);
       queueRender(latestState());
@@ -625,9 +629,9 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
         persistedState = { ...retained, restore: data.restore };
         persistComposer();
       }
-      if (host.commands) slashCompletion.setCommands(host.commands.catalog().commands);
-      else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
       const state = data.state || {};
+      if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : host.commands.catalog());
+      else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
       const incremental = data.transcript?.rows !== undefined && data.transcript.base === receivedRevision;
       receivedRevision = data.transcript?.revision;
       if (!incremental) steeringTranscript.snapshot(state.messages || [], state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);

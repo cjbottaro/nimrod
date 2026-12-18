@@ -24,7 +24,7 @@ export interface CommandInvocation {
  * Operations are connection-local and publish through the ordinary view snapshot.
  */
 export interface SessionCommands {
-  /** Commands this integration can invoke in this session, not the upstream inventory. */
+  /** Cached invocable metadata. Revisions track changes within this port's lifetime. */
   catalog(): CommandCatalog;
   validate(text: string): string | undefined;
   invoke(invocation: CommandInvocation): Promise<void>;
@@ -57,12 +57,14 @@ export function commandSuggestions(commands: readonly SlashCommand[]): SlashComm
   }
   return result;
 }
+const emptyCatalog: CommandCatalog = { revision: 0, commands: [] };
+
 /** Cache revisions by metadata, not mutable controller identity. */
 export function commandCatalog(read: () => readonly SlashCommand[]): () => CommandCatalog {
-  let signature = '', source: readonly SlashCommand[] | undefined, snapshot: CommandCatalog = { revision: 0, commands: [] };
+  let signature = '', source: readonly SlashCommand[] | undefined, snapshot = emptyCatalog;
   return () => {
     const commands = read(); if (commands === source) return snapshot;
-    source = commands; const next = JSON.stringify(commands);
+    source = commands; const next = commands.length ? JSON.stringify(commands) : '[]';
     if (next !== signature) { signature = next; snapshot = { revision: snapshot.revision + 1, commands }; }
     return snapshot;
   };
@@ -70,8 +72,20 @@ export function commandCatalog(read: () => readonly SlashCommand[]): () => Comma
 /** Reconnect-safe facade. Each invocation captures exactly one concrete owner. */
 export function bindSessionCommands(read: () => SessionCommands | undefined, available: () => boolean): SessionCommands {
   const unavailable = 'Connect this session before invoking commands. Your draft was kept.';
+  // An idle metadata cache must not keep a retired session controller alive.
+  let catalogOwner: WeakRef<SessionCommands> | undefined, ownerRevision: number | undefined, snapshot = emptyCatalog;
   return {
-    catalog: commandCatalog(() => read()?.catalog().commands ?? []),
+    catalog() {
+      const owner = read(), catalog = owner?.catalog();
+      // Concrete revisions can repeat after reconnect. Publish a port-local
+      // revision without re-comparing metadata the concrete owner already cached.
+      if (owner !== catalogOwner?.deref() || catalog?.revision !== ownerRevision) {
+        catalogOwner = owner && new WeakRef(owner);
+        ownerRevision = catalog?.revision;
+        snapshot = { revision: snapshot.revision + 1, commands: catalog?.commands ?? emptyCatalog.commands };
+      }
+      return snapshot;
+    },
     validate: text => { const owner = read(); return available() && owner ? owner.validate(text) : unavailable; },
     async invoke(invocation) {
       const owner = read();
@@ -84,7 +98,7 @@ export function bindSessionCommands(read: () => SessionCommands | undefined, ava
   };
 }
 export function unsupportedCommands(reason: string): SessionCommands {
-  return { catalog: () => ({ revision: 0, commands: [] }), validate: () => reason,
+  return { catalog: () => emptyCatalog, validate: () => reason,
     async invoke() { throw new Error(reason); }, operations: [], cancel() {} };
 }
 /** Only concrete adapters may classify ambiguous delivery or unsupported confirmation. */
