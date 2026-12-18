@@ -1,19 +1,20 @@
-import { createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+import { createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 
 export const TOOL_AUTO_DISCLOSURE_MS = 500;
 
 /**
  * A retained binding with a synchronous commit point. DOM plugin updates and
  * scroll snapshots must see the committed nodes immediately, even when called
- * inside a Solid batch. Pull the memo here instead of queueing a render effect.
+ * inside a Solid batch. Nothing subscribes to a binding; compare at the point
+ * of use rather than allocating another memo per field per mounted card.
+ * Pass a memo as read when the projection itself is expensive.
  */
 export function bindCardValue<T>(read: () => T, apply: (value: T) => void, equals: (a: T, b: T) => boolean = Object.is) {
-  const value = createMemo<T, undefined>(read, undefined, { equals });
   let initialized = false;
   let previous: T;
   return (force = false) => {
-    const next = untrack(value);
-    if (!force && initialized && Object.is(previous, next)) return;
+    const next = untrack(read);
+    if (!force && initialized && equals(previous, next)) return;
     untrack(() => apply(next));
     previous = next;
     initialized = true;

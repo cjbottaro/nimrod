@@ -21,6 +21,8 @@ Read the [features skill](../features/SKILL.md), [architecture](../features/refe
 
 1. [Opt-in local performance diagnostics](references/local-performance-diagnostics.md) — implemented instrumentation, **not itself a responsiveness optimization**; version-2 event-to-UI aggregates, appearance/build context, and [latest-report lookup](references/local-performance-diagnostics.md#report-lookup-and-maintenance-guardrails).
 
+2. [Solid frontend comparison](references/solid-comparison.md) — identical offline WebKit workloads across checkouts, plus a retained-card Node heap fixture and regression guardrails.
+
 ## Potential future optimizations
 
 The remaining two are **deferred**. Suggested order is subject to the next observed bottleneck, not a delivery commitment:

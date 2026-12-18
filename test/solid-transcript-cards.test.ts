@@ -56,6 +56,38 @@ test('batched mounted plugin updates see committed slots before returning; raw r
   } finally { disposeToolCard(details); dom.window.close(); }
 });
 
+test('synchronous card bindings skip unchanged fields and raw argument serialization on output updates', () => {
+  const dom = new JSDOM('<body></body>');
+  const doc = dom.window.document;
+  const card = doc.createElement('details');
+  let serializations = 0;
+  // Count only JSON formatting, not the plugin boundary's immutable snapshot.
+  const args = Object.defineProperty({ value: 'initial' }, 'toJSON', {
+    value() { serializations++; return { value: 'initial' }; },
+  });
+  const first: ToolCardData = { name: 'fixture', toolStatus: 'running', arguments: args };
+  try {
+    renderToolCard(doc, first, card, { id: 'fixture.bindings', supports: () => true, mount: () => ({
+      update: () => ({ title: 'Fixture', diffStats: { added: 1, removed: 0 }, sections: [] }),
+      dispose() {},
+    }) });
+    const input = card.querySelector('.tool-raw-inputs pre')!;
+    assert.match(input.textContent!, /initial/);
+    assert.equal(serializations, 1);
+    const observer = new dom.window.MutationObserver(() => {});
+    observer.observe(card.querySelector('summary')!, { childList: true, attributes: true, subtree: true });
+    batch(() => {
+      updateToolCard(doc, card, { ...first, executionOutput: 'first' });
+      updateToolCard(doc, card, { ...first, executionOutput: 'second' });
+      assert.equal(serializations, 1);
+      assert.equal(observer.takeRecords().length, 0);
+      updateToolCard(doc, card, { ...first, arguments: { value: 'changed' } });
+      assert.match(input.textContent!, /changed/);
+    });
+    observer.disconnect();
+  } finally { disposeToolCard(card); dom.window.close(); }
+});
+
 test('pure presentation keeps keyed sections and members through streaming and metadata changes', () => {
   const dom = new JSDOM('<body></body>');
   const doc = dom.window.document;

@@ -35,12 +35,12 @@ export async function chooseSetting(page: Page, id: string, value: string) {
 // Only the compiled bytes are shared. Every fixture gets its own page, state,
 // transports and project. Avoid recompiling TSX and serializing the entire app
 // into a Playwright evaluation on each test and nested Settings window.
-let shellBytes: Promise<Map<string, Uint8Array>> | undefined;
+const shellBytes = new Map<string, ReturnType<typeof bundleShell>>();
 const assets = 'https://nimrod.test/fixture/';
-function bundleShell() {
+function bundleShell(root: string) {
   // Keep dynamically imported features (especially Mermaid) off the startup
   // path just as the production ESM build does. Serve only the local output.
-  return build({ entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
+  return build({ absWorkingDir: root, entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
     platform: 'browser', write: false, outdir: 'fixture', minifyWhitespace: true,
     loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
@@ -71,12 +71,16 @@ async function loadShell(target: Page, url: string, files: Map<string, Uint8Arra
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const started = performance.now();
-  const files = await (shellBytes ??= bundleShell());
+  // Cross-revision benchmarks share the same transport, inputs and bundler.
+  // Only HTML, styles and frontend source come from the selected checkout.
+  const root = path.resolve(fixtureOptions?.frontendRoot ?? '.');
+  if (!shellBytes.has(root)) shellBytes.set(root, bundleShell(root));
+  const files = await shellBytes.get(root)!;
   const bundled = performance.now();
-  const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(p, 'utf8')).join('\n');
-  let html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
+  const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(path.join(root, p), 'utf8')).join('\n');
+  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
   if (fixtureOptions?.enforceCsp) {
     const policy = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).app.security.csp as string;
     html = html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);

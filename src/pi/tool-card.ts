@@ -60,14 +60,16 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     let input: HTMLDetailsElement | undefined;
     let inputSummary: HTMLElement | undefined;
     let inputOutput: HTMLElement | undefined;
-    const showInput = bindCardValue(() => {
+    // Output-only publications must not reserialize unchanged arguments.
+    const inputValue = createMemo(() => {
       const value = args(), field = inputField(), requestedLabel = inputLabel();
       if (value === undefined || value === '') return undefined;
       const record = value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
       const source = field && record && Object.keys(record).length === 1 && Object.hasOwn(record, field) && typeof record[field] === 'string'
         ? record[field] as string : undefined;
       return { label: source === undefined ? 'Raw inputs' : requestedLabel || 'Raw inputs', text: source ?? stringify(value) };
-    }, value => {
+    });
+    const showInput = bindCardValue(inputValue, value => {
       if (!value) { input?.remove(); input = undefined; inputSummary = inputOutput = undefined; return; }
       if (!input) {
         input = document.createElement('details'); input.className = 'tool-raw-inputs';
@@ -133,12 +135,10 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     return { dispose, update: (next: ToolCardBlock) => untrack(() => {
       setBlock(next);
       const phaseLabel = status();
-      const label = `${name()} (${phaseLabel})`;
-      if (summary.getAttribute('aria-label') !== label) summary.setAttribute('aria-label', label);
       showIndicator(); showInterruption(); syncInput();
       controller.update(next, { streaming: busy() });
-      const description = content.getAttribute('aria-label');
-      if (description) summary.setAttribute('aria-label', `${description} (${phaseLabel})`);
+      const label = `${content.getAttribute('aria-label') || name()} (${phaseLabel})`;
+      if (summary.getAttribute('aria-label') !== label) summary.setAttribute('aria-label', label);
       const raw = [...Array.from(body.querySelectorAll<HTMLElement>('.tool-section')), ...Array.from(rawOutputs.values(), value => value.section)]
         .filter(section => ['execution', 'result'].includes(section.dataset.outputKind || ''));
       associateOutputViewport(details, raw.find(section => section.querySelector('.tool-output-streaming'))?.querySelector<HTMLElement>('.tool-output') || raw[0]?.querySelector<HTMLElement>('.tool-output') || body.querySelector<HTMLElement>('.tool-output') || undefined);

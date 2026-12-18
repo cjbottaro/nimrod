@@ -1,5 +1,21 @@
 # Solid port — working log
 
+## Phase 3 — stabilization and local integration
+
+User requested Phase 3 and then a local merge into main, superseding the historical merge hold below. No build, launch, cleanup or push. Implement on `stabilize/solid-phase3` in the existing SDK task worktree, from `530bfd0` with the `rewrite/solid` documentation follow-up `b227b8f` included. Preserve the untracked review in the primary checkout. Keep the larger architecture refactor and harness optimizations separate.
+
+Plan: compare identical offline workloads to vanilla `504cd60` and Phase 1 `3eba62b`; fix batched Session sidebar and command palette layout; eliminate catalog-wide first-use theme parsing; guard extension refresh work. Validate before integration and rerun the mandatory check on main. No live harness traffic.
+
+Checkpoints:
+- Implemented post-commit list geometry for the Session sidebar and palette, plus guards for same-order visibility changes, explicit reveal priority, coalescing, stale pages and decision-driven draws. The focused WebKit case checks the first **intersecting** anchor, not a different fully visible sibling beyond the pin divider.
+- Replaced per-window normalization of all 267 theme sources with offline generation (10.9 MB snapshot → 535 KB module). Browsing uses metadata only. Equivalent extension inventory refresh: 0 list mutations. Added independent linked item/open projections; initialize selection before mounting to avoid a second computation.
+- Ran five rotated WebKit trials per revision with 30 sessions. First theme selection went from 90 ms (Phase 1) to 17 ms, matching vanilla. The jsdom benchmark found ~5 MiB more retained per 1,000 mounted cards on Solid. Removed per-field memo bookkeeping at explicit synchronous commit points, retaining memoization for input formatting; rerun reduced that gap to ~1.8 MiB. Guard unchanged accessible labels and raw arguments. See the [benchmark protocol](.agents/skills/performance-optimizations/references/solid-comparison.md).
+- Both the Phase 1 and SDK builds have since been exercised by the user. The Multiverse v2 consumer was installed with user approval outside this repository. No new app build or live session activity during this stabilization pass.
+
+## Historical Phase 1 and Phase 2 notes
+
+The holds, checkout locations and build instructions below record earlier handoffs, not current instructions.
+
 **Integration branch:** `rewrite/solid` forked at `504cd60`, now checked out in the primary checkout for the user's Phase 1 build at `3eba62b`.
 **Stabilization branch:** `fix/solid-webkit` in `.worktrees/solid`, branched from `dc9113f`. Fast-forwarded into Phase 1; leave the build checkout stable. Do not merge to main, push, clean up, build, publish or launch. User coordinates the build. Preserve unrelated work. Update this log at each substantive checkpoint, including evidence and blockers. On resumption read this, AGENTS.md and relevant project skills, inspect git status and prior local commits first.
 
