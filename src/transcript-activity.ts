@@ -111,7 +111,7 @@ export class TranscriptActivity {
       const live = running > 0 || (busy && group === this.tail && (group.live || this.freshTail));
       const calls = group.members.size - reasoning;
       const label = [
-        reasoning ? 'Activity' : '', calls ? `${calls} tool ${calls === 1 ? 'call' : 'calls'}` : '',
+        'Activity', calls ? `${calls} tool ${calls === 1 ? 'call' : 'calls'}` : '',
         reasoning ? `${reasoning} reasoning ${reasoning === 1 ? 'step' : 'steps'}` : [...names].join(', '),
         failed ? `${failed} failed` : '', stopped ? `${stopped} stopped` : '',
       ].filter(Boolean).join(' · ');

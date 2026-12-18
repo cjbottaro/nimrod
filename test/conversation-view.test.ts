@@ -176,13 +176,13 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     const summary = group.querySelector('summary')!;
     const indicator = summary.querySelector('.tool-card-spinner');
     assert.ok(indicator);
-    assert.equal(summary.textContent, '2 tool calls · Read, Bash');
-    assert.equal(summary.getAttribute('aria-label'), '2 tool calls · Read, Bash · 2 running');
+    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash');
+    assert.equal(summary.getAttribute('aria-label'), 'Activity · 2 tool calls · Read, Bash · 2 running');
     const finished = [{ ...read, toolStatus: 'result' as const }, { ...bash, content: [{ ...bash.content[0], toolStatus: 'result' as const, isError: true }] }];
     f.snapshot({ busy: true, messages: finished });
     assert.equal(group.open, true, 'the gap after a result is not a group boundary');
     assert.equal(summary.querySelector('.tool-card-spinner'), indicator);
-    assert.equal(summary.textContent, '2 tool calls · Read, Bash · 1 failed');
+    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash · 1 failed');
     assert.match(summary.getAttribute('aria-label')!, /Working$/);
     f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
       { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
@@ -263,8 +263,8 @@ test('tool activity lists every distinct tool name in first-seen order', () => {
       key: `call-${index}`, role: 'tool', toolCallId: `call-${index}`, toolName, toolStatus: 'result',
     })) });
     const summary = f.win.document.querySelector('.transcript-activity > summary')!;
-    assert.equal(summary.textContent, '5 tool calls · view, rg, bash, apply_patch');
-    assert.equal(summary.getAttribute('aria-label'), '5 tool calls · view, rg, bash, apply_patch · Completed');
+    assert.equal(summary.textContent, 'Activity · 5 tool calls · view, rg, bash, apply_patch');
+    assert.equal(summary.getAttribute('aria-label'), 'Activity · 5 tool calls · view, rg, bash, apply_patch · Completed');
   } finally { f.dom.window.close(); }
 });
 

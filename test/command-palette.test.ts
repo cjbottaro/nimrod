@@ -852,6 +852,29 @@ test('combined named creation preserves text while choosing a harness and settle
   } finally { f.dispose(); }
 });
 
+test('linked creation preserves an edited name across harness choices and settles on accept or cancel', async () => {
+  const f = fixture();
+  try {
+    const choices = { harnesses: [{ id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }], current: 'pi',
+      initialName: 'Work on item', title: 'New linked session', unnamedHarnesses: new Set(['acp']) };
+    const created: string[] = [];
+    const run = (name: string, id: string) => { created.push(`${id}:${name}`); };
+    const accepted = f.palette.namedSession(run, choices);
+    assert.equal(f.input.value, choices.initialName);
+    assert.deepEqual([f.input.selectionStart, f.input.selectionEnd], [0, choices.initialName.length]);
+    f.query('Address feedback');
+    f.key('ArrowDown'); assert.equal(f.input.readOnly, true);
+    assert.match(f.status()!, /creates without a name/);
+    f.key('ArrowUp'); assert.equal(f.input.readOnly, false);
+    assert.equal(f.input.value, 'Address feedback');
+    f.key('Enter'); await accepted;
+    assert.deepEqual(created, ['pi:Address feedback']);
+    const cancelled = f.palette.namedSession(run, choices);
+    f.key('Escape'); await cancelled;
+    assert.deepEqual(created, ['pi:Address feedback']);
+  } finally { f.dispose(); }
+});
+
 test('named harness list supports focus, wrapping arrows and Enter without changing the name', async () => {
   const f = fixture();
   try {

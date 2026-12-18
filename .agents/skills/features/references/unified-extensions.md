@@ -28,6 +28,10 @@ The items below describe the starting inventory. Package discovery, activation, 
 
 The [manifest reference](../../project-extensions/authoring/references/manifest.md) records the current declarations, precedence and duplicate policy. The inventory above is not validation evidence.
 
+## Open design: extension-owned dialogs
+
+Custom workflow presentation should be an extension contribution, not a feature-specific host dialog. For linked creation, explore an optional extension-provided Solid view using public modal and harness-picker primitives, plus a narrow item-scoped create-and-link capability. The host should still own focus, cancellation, capability validation, and native session creation; the extension should own fields, copy, defaults, and layout. Keep the existing generic form as a fallback. This contribution and capability are not available today.
+
 ## One offline authoring skill
 
 The CLI is a read-only way to access the **same maintained files**, not a documentation generator. This is separate from [running a reload action](cli-actions.md).

@@ -77,7 +77,7 @@ Mounted IDs are unique per session; anchors above are semantic template names wi
 
 - **Turn** — visible user/assistant entry. Assistant turn includes reasoning/tools/text; not necessarily one RPC turn interval.
 - **Question/answer card** — read-only Copilot question/result or Codex async-answer message in the transcript: a speech-bubble icon, question and inset reply with an accent line. Disclosure reveals options/raw details. Distinct from the interactive **Question picker** and custom-answer modal.
-- **Activity** — transcript disclosure of consecutive reasoning and tool cards. A singleton has no group disclosure. [Transcript activity](../features/references/transcript-cards.md#transcript-activity) owns the behavior.
+- **Activity card** — transcript disclosure labeled **Activity** that groups consecutive reasoning and/or tool cards. A singleton has no group disclosure. [Activity cards](../features/references/transcript-cards.md#activity-cards) owns the behavior.
 - **Reasoning card** — disclosure for thinking supplied by the harness.
 - **Tool card** — invocation and output. Its **summary row** contains a **disclosure arrow**, **input preview** and state indicator; the **expanded body** contains details, **raw inputs** and an independently scrolling **output viewport**.
 - **Code block** — formatted source with language label and Pop out/Copy controls.

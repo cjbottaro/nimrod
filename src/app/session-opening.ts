@@ -64,18 +64,20 @@ export function sessionOpening(scope: ProjectWindow, harnesses: HarnessRegistry,
     return requestCreation(mode, false, copyDraft);
   }
 
-  async function createLinked(link: ItemLink, item: { title: string; sessionName?: string }) {
+  async function createLinked(link: ItemLink, item: { title: string; sessionName: string }) {
     const choices = creationChoices(harnesses.projects, 'saved');
     if (!choices.length) throw new Error('No harness is ready to create a saved session.');
     const preferred = host.defaultHarness();
-    const request = host.palette().startSelection('New linked session', () => {}, undefined, true);
-    if (!request) return;
     const { notice } = creationDefault(harnesses.projects, preferred, 'saved');
-    const choice = await request.chooseItems(choices.map(({ id, label }) => ({ id, label })), preferred, notice || item.title, 'selection');
-    request.finish();
-    const project = choices.find(option => option.id === choice);
-    if (!project || !link.current()) return;
-    await newHarnessSession(project, 'saved', undefined, project.creation.named ? item.sessionName : undefined, link);
+    const unnamedHarnesses = new Set(choices.filter(project => !project.creation.named).map(project => project.id));
+    await host.palette().namedSession((name, id) => {
+      const project = choices.find(option => option.id === id);
+      if (!project || !link.current()) return;
+      return newHarnessSession(project, 'saved', undefined, unnamedHarnesses.has(id) ? undefined : name, link);
+    }, {
+      harnesses: choices, current: preferred, title: 'New linked session', initialName: item.sessionName,
+      notice: [item.title, notice].filter(Boolean).join('\n'), unnamedHarnesses,
+    });
   }
 
   async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'temporary' = project.creation.defaultMode, copyDraft?: string, initialName?: string, link?: ItemLink): Promise<void> {
