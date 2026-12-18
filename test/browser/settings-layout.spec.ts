@@ -100,7 +100,12 @@ test('Settings shares zoom-aware resize mechanics with independent persisted wid
     await settingsPage.locator('.keybinding-row[data-action="sidebar"]').getByRole('button', { name: /^Add/ }).click();
     await globalHandle.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })));
     expect(fixture.state()[widthKey]).toBe(null);
-    await settingsPage.keyboard.press('Escape'); await expect(settingsPage.locator('#settings-page')).toBeVisible();
+    await settingsPage.keyboard.press('Escape');
+    // Settings stays visible behind the recorder. Its asynchronous close
+    // restores search focus; only then can the resizer own the next key.
+    await expect(settingsPage.locator('#keybinding-recorder')).toBeHidden();
+    await expect(settingsPage.locator('#keybinding-search')).toBeFocused();
+    await expect(settingsPage.locator('#settings-page')).toBeVisible();
     await globalHandle.focus(); await globalHandle.press('ArrowRight'); await expect.poll(() => fixture.state()[widthKey]).toBe(230);
     await expect.poll(() => sidebarWidth(page)).toBe(230);
     await settingsPage.locator('#settings-back').click(); await page.bringToFront();
