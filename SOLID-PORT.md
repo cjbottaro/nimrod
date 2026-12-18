@@ -9,6 +9,10 @@ User approved the next pass. Baseline `bbdadd8` includes the post-Phase-4 image 
 - `958b944a` native theme IDs; `d9239dc1` Claude incremental publication; `402c1a5f` slash suggestion revisions; `333fddd5` narrow row projections; `91bc58f4` equivalent tree invalidation; `c6747120` module retention probe.
 - [Evidence and limitations](.agents/skills/features/references/verification.md#phase-5-targeted-performance). Claude streaming, status-only publications, unchanged collection refresh and command suggestion expansion have deterministic work guards. No change to shared service lifetimes, SDK approval or module-loading policy. The engine can retain imported code beyond cache eviction; distinguish that from a retained activation.
 
+### Phase 5 handoff
+
+Worktree gates, 212 regular WebKit cases including a focused retry, the reload probe and ten comparison trials passed. The shared WebKit wall-clock measurements were too variable for a latency verdict. Retain the deterministic work guards and repeat comparisons on an idle machine before broad performance claims. The edited-extension probe established module retention, not a byte budget or a reason to change SDK isolation. Keep this work local; user handles builds and native acceptance.
+
 ## Phase 4 — architectural simplification
 
 User approved the next pass after Phase 3.1. Worktree `.worktrees/solid-phase4`, branch `refactor/solid-phase4` from `6317a3d`. Keep the baseline checkout, untracked review and installed extensions untouched. No build, launch, push or cleanup. Do not mix in Phase 5 harness, catalog, geometry or streaming optimizations.
