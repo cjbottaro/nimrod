@@ -141,6 +141,7 @@ test('approved Solid SDK snapshots compose the sidebar under CSP and retire on r
     expect(starts()).toBe(before);
     await page.locator('button.extension-add').click();
     await picker.getByRole('option', { name: /^Pi\b/ }).click();
+    await picker.getByRole('button', { name: 'Create', exact: true }).click();
     await expect.poll(starts).toBe(before + 1);
     await expect(linked).toHaveAttribute('aria-current', 'true');
     const liveName = linked.getByTestId('sdk-session-name');

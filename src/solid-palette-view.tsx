@@ -11,6 +11,7 @@ interface Page extends PalettePage {
   loading?: boolean;
   preview?: boolean;
   tracksSelection?: boolean;
+  unnamedHarnesses?: ReadonlySet<string>;
 }
 
 export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRanking | undefined,
@@ -67,7 +68,11 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
       .rank(filtered, { query: text, usage: ranking?.usage() ?? [] })) : filtered;
   });
   const active = createMemo(() => matches()[selected()]);
-  function validName(value: string): boolean { return !!value.trim() && !/[\r\n\0]/.test(value) && !!active(); }
+  const unnamed = createMemo(() => {
+    const harness = active();
+    return !!harness && page()?.unnamedHarnesses?.has(harness.id) === true;
+  });
+  function validName(value: string): boolean { return !!active() && (unnamed() || !!value.trim() && !/[\r\n\0]/.test(value)); }
 
   function filterItems(values: PaletteItem[], query = input.value): PaletteItem[] {
     const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -168,7 +173,7 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
     let message: string;
     if (current.mode === 'name') {
       const harness = active();
-      message = [notice, harness ? `Harness: ${harness.label} · ↑/↓ to choose · Enter to create · Esc to cancel` : 'No harnesses support named sessions.'].filter(Boolean).join('\n');
+      message = [notice, harness ? `Harness: ${harness.label}${unnamed() ? ' (creates without a name)' : ''} · ↑/↓ to choose · Enter to create · Esc to cancel` : 'No harnesses support named sessions.'].filter(Boolean).join('\n');
     } else {
       const noun = current.mode === 'commands' ? 'commands' : current.mode === 'sessions' ? 'sessions' : current.mode === 'projects' ? 'projects' : current.mode === 'inspection' ? 'servers' : current.mode === 'browse' ? 'notes' : 'options';
       message = loading ? `Loading ${noun}…` : notice || (count ? `${count} ${noun}` : current.items.length || current.mode === 'commands' ? `No matching ${noun}.` : current.mode === 'sessions' ? 'No sessions yet.' : current.mode === 'projects' ? 'No recent projects. Use Open project… (Cmd/Ctrl+O by default) to open a folder.' : 'No options available.');
@@ -176,6 +181,7 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
     if (status.textContent !== message) status.textContent = message;
   });
   createRenderEffect(() => {
+    input.readOnly = naming() && unnamed();
     if (naming()) create.disabled = !validName(query());
     if (mode() === 'browse') {
       const loading = page()?.loading, item = active();

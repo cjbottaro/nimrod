@@ -26,6 +26,10 @@ Every customizable built-in presentation must be a bundled contribution using th
 
 Manifest spelling, exact override precedence, migration compatibility and the cutover sequence are not settled APIs. The inventory above is a source audit, not evidence that any migration has shipped.
 
+## Open design: extension-owned dialogs
+
+Custom workflow presentation should be an extension contribution, not a feature-specific host dialog. For linked creation, explore an optional extension-provided Solid view using public modal and harness-picker primitives, plus a narrow item-scoped create-and-link capability. The host should still own focus, cancellation, capability validation, and native session creation; the extension should own fields, copy, defaults, and layout. Keep the existing generic form as a fallback. This contribution and capability are not available today.
+
 ## One offline authoring skill
 
 The intended CLI is a read-only way to access the **same maintained files**, not a documentation generator. This is separate from [running a reload action](cli-actions.md).

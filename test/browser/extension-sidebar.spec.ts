@@ -42,15 +42,24 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     expect(starts()).toHaveLength(before);
     await parents.click();
     await expect(page.locator('#palette-title')).toHaveText('New linked session');
+    const name = page.getByRole('textbox', { name: 'Session name' });
+    await expect(name).toHaveValue('Work on A');
+    await expect(name).toBeFocused();
+    expect(await name.evaluate(node => {
+      const input = node as HTMLInputElement;
+      return [input.selectionStart, input.selectionEnd];
+    })).toEqual([0, 'Work on A'.length]);
     await expect(page.locator('#palette-list [data-key=pi]')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await expect(page.locator('#command-palette')).toBeHidden();
     expect(starts()).toHaveLength(before);
     await parents.click();
-    await page.locator('#palette-list [data-key=pi]').click();
+    await name.fill('Address feedback');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
     const children = page.locator('.extension-children .session-row');
     await expect(children).toHaveCount(1);
     await expect(children.first()).toHaveAttribute('aria-current', 'true');
+    await expect(children.first()).toContainText('Address feedback');
     await expect.poll(() => starts().length).toBe(before + 1);
     await parents.click();
     await expect(children.first()).toBeHidden();
@@ -59,6 +68,8 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     await expect(page.locator('.extension-add')).not.toHaveAttribute('aria-busy', 'true');
     await page.locator('.extension-add').click();
     await page.locator('#palette-list [data-key=copilot-sdk]').click();
+    await expect(children).toHaveCount(1);
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(children).toHaveCount(2);
     await expect(children.first()).toContainText('Copilot');
     await expect(page.locator('.extension-children')).toHaveCSS('border-inline-start-width', '0px');

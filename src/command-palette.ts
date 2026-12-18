@@ -101,7 +101,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   let interactionOpen = false;
   let resolveChoice: ((value: string | undefined) => void) | undefined;
   let retryAction: (() => void) | undefined;
-  let createNamed: ((name: string, harness: string) => void | Promise<void>) | undefined;
+  let createNamed: { run(name: string, harness: string): Promise<void>; cancel(): void } | undefined;
   let composing = false;
   let closing = false;
   let closeFinished: Promise<void> | undefined;
@@ -154,6 +154,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
 
   function cancelChoice(): void { const resolve = resolveChoice; resolveChoice = undefined; resolve?.(undefined); }
   function invalidatePage(): number {
+    const naming = createNamed; createNamed = undefined; naming?.cancel();
     const request = ++generation;
     const dismiss = dismissInspection; dismissInspection = undefined;
     dismiss?.();
@@ -162,7 +163,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   function invalidateInteraction(accepted: boolean): void {
     bufferedHistory = undefined;
     endRetained(); endPreview(accepted);
-    cancelChoice(); createNamed = undefined; retryAction = undefined; invalidatePage();
+    cancelChoice(); retryAction = undefined; invalidatePage();
     historyRequest?.abort(); historyRequest = undefined;
   }
   function finishInteraction(keepMarkup = false): void {
@@ -214,7 +215,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     historyRequest?.abort(); historyRequest = undefined;
     endRetained(); endPreview();
     deletionControls(false);
-    cancelChoice(); createNamed = undefined; invalidatePage();
+    cancelChoice(); invalidatePage();
     title.textContent = 'Commands'; input.placeholder = 'Type a command…'; input.setAttribute('aria-label', 'Search commands');
     input.value = commandQuery; back.hidden = true; retry.hidden = true; retryAction = undefined;
     view.draw({ mode: 'commands', generation, items: options.commands() }, false, null);
@@ -226,7 +227,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     endRetained(); endPreview();
     deletionControls(false);
     if (mode() === 'commands') commandQuery = input.value;
-    cancelChoice(); createNamed = undefined; title.textContent = heading; input.placeholder = placeholder;
+    cancelChoice(); title.textContent = heading; input.placeholder = placeholder;
     input.setAttribute('aria-label', kind === 'sessions' ? 'Search project sessions' : heading);
     back.hidden = false; retry.hidden = !onRetry; retryAction = onRetry;
     retry.textContent = kind === 'sessions' ? 'Refresh' : 'Retry';
@@ -380,24 +381,33 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
       cancel() { if (current()) closeInteraction(); },
     };
   }
-  function namedSession(onCreate: (name: string, harness: string) => void | Promise<void>, choices: { harnesses: readonly { id: string; label: string }[]; current: string; notice?: string }): void {
+  function namedSession(onCreate: (name: string, harness: string) => void | Promise<void>, choices: { harnesses: readonly { id: string; label: string }[]; current: string; notice?: string; title?: string; initialName?: string; unnamedHarnesses?: ReadonlySet<string> }): Promise<void> | undefined {
     if (anotherDialog()) return;
     if (!dialog.open && !open()) return;
     historyRequest?.abort(); historyRequest = undefined;
     deletionControls(false);
     if (mode() === 'commands') commandQuery = input.value;
-    endRetained(); endPreview(); cancelChoice(); invalidatePage(); createNamed = onCreate; composing = false;
-    title.textContent = 'New named session'; input.placeholder = 'Session name…'; input.setAttribute('aria-label', 'Session name');
-    input.value = ''; back.hidden = true; retry.hidden = true; retryAction = undefined;
+    endRetained(); endPreview(); cancelChoice(); invalidatePage(); composing = false;
+    const settled = new Promise<void>(resolve => {
+      createNamed = {
+        async run(name, harness) { try { await onCreate(name, harness); } finally { resolve(); } },
+        cancel: () => resolve(),
+      };
+    });
+    title.textContent = choices.title ?? 'New named session'; input.placeholder = 'Session name…'; input.setAttribute('aria-label', 'Session name');
+    input.value = choices.initialName ?? ''; back.hidden = true; retry.hidden = true; retryAction = undefined;
     const items = choices.harnesses.map(harness => ({ ...harness, run() {} }));
-    view.draw({ mode: 'name', generation, items, notice: choices.notice, tracksSelection: true }, false, choices.current);
+    view.draw({ mode: 'name', generation, items, notice: choices.notice, tracksSelection: true, unnamedHarnesses: choices.unnamedHarnesses }, false, choices.current);
     input.focus();
+    if (choices.initialName) input.select();
+    return settled;
   }
   function submitName(): void {
     if (!dialog.open || mode() !== 'name' || !createNamed || composing || !validName(input.value) || anotherDialog()) return;
     const action = createNamed, name = input.value.trim(), harness = active()!.id;
-    // Use the same post-close action boundary as selection, not a prompt.
-    closeInteraction(() => action(name, harness));
+    // Acceptance owns settlement through creation; invalidation only cancels an unaccepted form.
+    createNamed = undefined;
+    closeInteraction(() => action.run(name, harness));
   }
   function open(parent?: HTMLDialogElement): boolean {
     if (disposed || closing || !options.canOpen() || [...doc.querySelectorAll('dialog[open]')].some(node => node !== parent)) return false;
@@ -516,7 +526,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     if (disposed) return;
     disposed = true; resolveClose?.(); resolveClose = undefined; closeFinished = undefined;
     historyRequest?.abort(); bufferedHistory = undefined; endRetained(); endPreview();
-    cancelChoice(); createNamed = undefined; invalidatePage(); retirePageView();
+    cancelChoice(); invalidatePage(); retirePageView();
     controller.abort(); disposeView();
   } };
 }

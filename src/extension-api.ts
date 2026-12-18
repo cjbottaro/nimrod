@@ -40,6 +40,7 @@ export interface SidebarItem {
   group: string;
   /** Unix milliseconds. Unlinked items sort newest first; undated items retain list order. */
   createdAt?: number;
+  /** Editable initial name in the linked-session form for harnesses that support naming. */
   sessionName: string;
   /** Collection-only label when a linked title exactly matches sessionName. */
   sessionLabel?: string;
