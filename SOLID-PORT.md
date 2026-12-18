@@ -1,5 +1,11 @@
 # Solid port — working log
 
+## Phase 4 — architectural simplification
+
+User approved the next pass after Phase 3.1. Worktree `.worktrees/solid-phase4`, branch `refactor/solid-phase4` from `6317a3d`. Keep the baseline checkout, untracked review and installed extensions untouched. No build, launch, push or cleanup. Do not mix in Phase 5 harness, catalog, geometry or streaming optimizations.
+
+Use the [authoring conventions](.agents/skills/features/references/solid-frontend.md): TSX for ordinary UI, one owner per fact, direct accessors instead of mirrored publications, synchronous functions for one-shot derivation, explicit native/retained boundaries. Checkpoint the planner, ordinary controls, notices/dialogs, Status area, Settings, session rows, palette and orchestration separately. Compare against the [Phase 3.1 baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline).
+
 ## Phase 3.1 — comparison coverage
 
 The [revised WebKit baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline) separates replacement, plain append and ANSI append workloads, verifies every streamed session after timing and uses the portable palette shortcut in the sidebar regression. No application changes. Keep equivalent-refresh geometry scans and a compact native theme ID manifest on the Phase 5 backlog, separate from architectural simplification.
