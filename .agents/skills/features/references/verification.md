@@ -6,6 +6,30 @@ Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.m
 
 Solid stabilization worktree (macOS): `mise run test` passed the documentation and TypeScript gates, 1,969 JS/TS tests (3 skipped), Rust formatting, Clippy and 256 Rust tests (2 ignored). The final runs of WebKit shards 1–8 passed all 209 cases with tracing off. Re-ran the first and last shards after correcting first-paint scroll timing. These are offline fixtures, not a packaged build or native acceptance.
 
+### Phase 3 stabilization
+
+The macOS task worktree passed `mise run check` and `mise run test`: documentation and boundary checks, 2,000 Node passes / 3 skips, formatting, strict Clippy and 262 Rust passes / 2 ignored. All 212 regular WebKit cases passed across eight shards (33/21/27/28/25/28/28/22). The new sidebar WebKit case uses the host's Solid batch, not a timer, and checks same-order filtering, pin/unpin anchoring, focus, return to All and Send. Palette fixtures cover an enclosing batch, retained decisions, interactive preview and superseded/disposed layouts. The shared presentation path covers Pi, Copilot, Claude, Codex and Antigravity without changing native decision or session semantics.
+
+[Offline comparison protocol](../../performance-optimizations/references/solid-comparison.md), five rotated trials per checkout (15/15), 30 open offline sessions. Columns are vanilla, host port and stabilized host + SDK. Times in ms, medians across trials. Paired times are median / within-trial p95 (12 switches, so its p95 is the maximum). These WebKit timings include mock transport and scheduling, not native launch or physical display latency.
+
+| Workload | `504cd60` | `3eba62b` | `97e7108` |
+| --- | ---: | ---: | ---: |
+| Navigation to enabled Composer | 469 | 389 | 264 |
+| First Select theme through layout | 17 | 90 | 18 |
+| Append 380 messages after initial 20 | 101 | 81 | 80 |
+| Typing with text updates | 6 / 8 | 6 / 7 | 6 / 8 |
+| Typing with streaming tool output | 8 / 15 | 8 / 15 | 8 / 15 |
+| Switching including catch-up | 26 / 74 | 22 / 71 | 22 / 72 |
+| Typing + active and 28 background streams | 6 / 7 | 6 / 8 | 6 / 7 |
+| 2,000-item neighbor swap, elapsed | 79 | 38 | 36 |
+| Same swap, scroller mutation records | 14,011 | 8,005 | 5 |
+
+Hidden Transcript mutations were zero in every trial. Individual concurrent typing p95s ranged from 7–11 ms on the candidate, 7–8 ms on vanilla. No systematic latency regression in these workloads; the sample doesn't rule out rare stalls or establish other harnesses' native performance.
+
+Node 26.13.1 / jsdom, nine post-warmup samples of 1,000 collapsed Pi bash cards per checkout. The SDK initially retained 140,068 KiB versus vanilla's 134,994 KiB. Comparing cheap binding values at commit time instead of giving every field a memo reduced this to 136,862 KiB (+1.4% vs vanilla); median mount 237 vs 298 ms, disposal 29 vs 27 ms. Median post-disposal delta was below 10 KiB on both, not proof of zero leaks. Keep the argument formatting memo: the output update fixture asserts one serialization and zero unchanged summary mutations.
+
+The 2,000-item jsdom sparse refresh produced 12 mutation records (5 attributes), an equivalent fresh inventory 0 (2,001 row geometry reads), and a single status change 3. Status alone did not rerun custom linked item, open or selected prop computations. The catalog tests compare normalized palettes for all 267 entries, guard first preview and import-name lookup, and do not rely on wall-clock limits.
+
 ## Offline test gate
 
 On macOS, the full pre-merge `mise run test` gate passed before the Claude compatibility overhaul was integrated: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.

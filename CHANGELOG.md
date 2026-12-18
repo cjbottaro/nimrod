@@ -102,6 +102,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Opening **Select theme** or importing a theme no longer parses the complete bundled catalog. Preview remains immediate.
+
 - Keep keyboard focus on an MCP action while its status updates, returning to the filter if the action disappears. Pending decision buttons become available again after a blocking dialog closes.
 
 - Group consecutive reasoning and tool cards into a single transcript disclosure, leaving progress updates and responses visible. Expanding it reveals cards in their original order; the collapsed summary keeps failed or stopped calls visible. Tool-only groups still list distinct tool names.
@@ -177,6 +179,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
+
+- Preserve the Session sidebar’s reading position and focus when updates arrive together. The command palette now scrolls to the selected result after the new rows appear, including when a pending decision opens.
 
 - A picker shortcut immediately after closing the command palette no longer gets lost. **Set permissions…** opens the advertised permission choices, and canceling queued configuration returns focus to the prompt.
 - Keep the reading position if you scroll a tool’s output before its first automatic scroll finishes. Align theme descriptions with their titles during live preview.

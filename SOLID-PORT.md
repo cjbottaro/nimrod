@@ -9,8 +9,14 @@ Plan: compare identical offline workloads to vanilla `504cd60` and Phase 1 `3eba
 Checkpoints:
 - Implemented post-commit list geometry for the Session sidebar and palette, plus guards for same-order visibility changes, explicit reveal priority, coalescing, stale pages and decision-driven draws. The focused WebKit case checks the first **intersecting** anchor, not a different fully visible sibling beyond the pin divider.
 - Replaced per-window normalization of all 267 theme sources with offline generation (10.9 MB snapshot → 535 KB module). Browsing uses metadata only. Equivalent extension inventory refresh: 0 list mutations. Added independent linked item/open projections; initialize selection before mounting to avoid a second computation.
-- Ran five rotated WebKit trials per revision with 30 sessions. First theme selection went from 90 ms (Phase 1) to 17 ms, matching vanilla. The jsdom benchmark found ~5 MiB more retained per 1,000 mounted cards on Solid. Removed per-field memo bookkeeping at explicit synchronous commit points, retaining memoization for input formatting; rerun reduced that gap to ~1.8 MiB. Guard unchanged accessible labels and raw arguments. See the [benchmark protocol](.agents/skills/performance-optimizations/references/solid-comparison.md).
+- Ran five rotated WebKit trials per revision with 30 sessions. Final first theme selection took 18 ms versus 90 ms (Phase 1) and 17 ms (vanilla). The jsdom benchmark found ~5 MiB more retained per 1,000 mounted cards on Solid. Removed per-field memo bookkeeping at explicit synchronous commit points, retaining memoization for input formatting; rerun reduced that gap to ~1.8 MiB. Guard unchanged accessible labels and raw arguments. See the [benchmark protocol](.agents/skills/performance-optimizations/references/solid-comparison.md).
 - Both the Phase 1 and SDK builds have since been exercised by the user. The Multiverse v2 consumer was installed with user approval outside this repository. No new app build or live session activity during this stabilization pass.
+
+Integration gate passed in the task checkout: `mise run check`, `mise run test`, all eight WebKit shards and the final rotated comparison (including simultaneous typing and background streams). [Evidence and limitations](.agents/skills/features/references/verification.md#phase-3-stabilization). The temporary rewrite-only hold is retired for local integration. Run the required post-merge check from main; do not build or publish.
+
+Remaining work after integration, on separate branches:
+- Architecture: simplify mirrored presentation state and component lifetimes, favor declarative TSX for ordinary controls, extract orchestration and reassess the synchronous transcript planner. Preserve retained DOM, IME, focus and exact streaming.
+- Performance: use comparative fixtures to prioritize Claude incremental publication, slash catalog revision gating, narrower host row invalidation, and measuring repeated extension reloads. Do not infer native heap behavior from jsdom or treat a bounded factory cache as unloading imported ESM.
 
 ## Historical Phase 1 and Phase 2 notes
 
