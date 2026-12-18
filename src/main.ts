@@ -41,7 +41,7 @@ import { CardPluginCatalog, type PersonalBundles } from './pi/card-plugins/catal
 import { installCardPluginLoading } from './card-plugin-loading';
 import { installNativePreferences } from './native-preferences';
 import { installSettingsSurface } from './settings-surface';
-import { AttachmentStore } from './attachment-store';
+import { AttachmentStore, temporaryAttachmentStore } from './attachment-store';
 import { readClipboardImage } from './clipboard-image';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { createThemeSelection } from './themes/selection';
@@ -49,7 +49,6 @@ import { settingsChoicePage } from './settings-choice-controls';
 import { measureWork } from './performance-diagnostics';
 import { SessionDrafts } from './session-drafts';
 import { NativeDrafts } from './native-drafts';
-import { referencedAttachments } from './image-attachments';
 import { restoreComposerState } from './pi/webview-state';
 import { Dialogs } from './dialogs';
 import { COMMAND_USAGE_KEY, readCommandUsage } from './command-ranking';
@@ -656,14 +655,8 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   tab.failed = blocked(tab);
   root.addEventListener('focusin', event => { if (event.target instanceof HTMLElement) tab.focus = event.target; });
   tab.drafts.select(integration.lifecycle.draftScope ?? (integration.drafts.durability === 'memory' ? `temporary:${workspace}:${id}` : `unassigned:${id}`), copyDraft);
-  const ephemeralImages = new Set<string>();
-  let imagesDisposed = false;
-  function releaseTemporaryImages(): void {
-    if (tab.integration.drafts.durability !== 'memory') return;
-    const retained = referencedAttachments(tab.drafts.read());
-    for (const id of ephemeralImages) if (!retained.has(id)) { temporaryImages.delete(id); ephemeralImages.delete(id); }
-  }
-  root.addEventListener('nimrod-dispose-images', () => { imagesDisposed = true; for (const id of ephemeralImages) temporaryImages.delete(id); });
+  const temporary = integration.drafts.durability === 'memory' ? temporaryAttachmentStore(temporaryImages) : undefined;
+  const images = temporary ?? attachmentStore;
   function guardCardAction(): void {
     if (!ready || !workspace || presentation.current !== tab || !tabs.includes(tab) || tab.closing || tab.reloading || tab.deleting || document.querySelector('dialog[open]')) throw new Error('Card action is no longer available');
   }
@@ -697,28 +690,16 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     },
     attachments: {
       readClipboard: readClipboardImage,
-      put: async (blob, name) => {
-        if (integration.drafts.durability !== 'memory') return attachmentStore.put(blob, name);
-        const { validateImageDimensions } = await import('./image-attachments');
-        await validateImageDimensions(blob);
-        if (imagesDisposed) throw new Error('Temporary session closed while preparing image.');
-        const image = { id: crypto.randomUUID(), name: name.slice(0, 200), mimeType: blob.type, size: blob.size };
-        if ([...temporaryImages.values()].reduce((sum, item) => sum + item.size, 0) + blob.size > 128 * 1024 * 1024) throw new Error('Temporary image storage is full (128 MiB). Close unused temporary sessions.');
-        temporaryImages.set(image.id, blob); ephemeralImages.add(image.id); return image;
-      },
-      get: async image => {
-        if (integration.drafts.durability !== 'memory') return attachmentStore.get(image);
-        const blob = temporaryImages.get(image.id);
-        if (!blob) throw new Error('Temporary image draft is missing.');
-        return blob;
-      },
+      put: (blob, name) => images.put(blob, name),
+      get: image => images.get(image),
+      dispose: temporary?.dispose,
     },
     getState: () => tab.drafts.read(),
     setState: value => {
       const previous = tab.drafts.read() as { draft?: string; recovered?: unknown; attachments?: unknown } | undefined;
       try { tab.drafts.write(value); } catch (e) { persistenceError(e); }
       const next = value as typeof previous;
-      releaseTemporaryImages();
+      temporary?.retainDraft(tab.drafts.read());
       // Best-effort durability of cleared drafts, not a gate on prompt dispatch.
       if (tab.integration.drafts.durability !== 'memory' && (previous?.recovered !== next?.recovered || previous?.attachments !== next?.attachments || (previous?.draft && !next?.draft))) void nativeDrafts?.flush().catch(draftPersistenceError);
     },
@@ -945,7 +926,6 @@ function releaseTabView(tab: Tab): void {
 function disposeTab(tab: Tab): void {
   if (!tabs.includes(tab)) return;
   tab.closing = true;
-  tab.root.dispatchEvent(new Event('nimrod-dispose-images'));
   extensions.closed(tab, 'deleted');
   navigation.remove(tab);
   if (active === tab) active = undefined;

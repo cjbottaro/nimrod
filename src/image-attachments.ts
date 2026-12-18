@@ -13,6 +13,8 @@ export interface AttachmentHost {
   put(blob: Blob, name: string): Promise<ImageAttachment>;
   get(image: ImageAttachment): Promise<Blob>;
   readClipboard?(): Promise<Blob | undefined>;
+  /** Release session-local bytes on view retirement, never on hide or reset. */
+  dispose?(): void;
 }
 
 export function isAttachment(value: unknown): value is ImageAttachment {

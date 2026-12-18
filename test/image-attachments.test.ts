@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { temporaryAttachmentStore } from '../src/attachment-store';
 import { DEFAULT_IMAGE_INPUT, pastedImageBudget } from '../src/session-message-input';
 import { attachmentArray, fitPastedImage, referencedAttachments, validateImageBlob, validateImageContents, validateAttachments, MAX_IMAGE_BYTES, type ImageAttachment } from '../src/image-attachments';
 import { clearDraft, initialComposerState } from '../src/pi/composer-state';
@@ -28,6 +29,41 @@ test('paste uses the remaining bounded draft budget and keeps fitting bytes inta
   assert.equal(await fitPastedImage(blob, 10), blob);
   await assert.rejects(fitPastedImage(blob, 1), /without losing animation/);
   await assert.rejects(fitPastedImage(blob, 0), /No image space remains/);
+});
+
+test('temporary attachment retirement releases only its own bytes and preserves a started Send read', async () => {
+  const images = new Map<string, Blob>();
+  const blob = new Blob(['abc'], { type: 'image/png' });
+  const sibling = temporaryAttachmentStore(images, async () => {});
+  const kept = await sibling.put(blob, 'sibling');
+  for (let i = 0; i < 3; i++) {
+    const store = temporaryAttachmentStore(images, async () => {});
+    const sent = await store.put(blob, 'sent');
+    const draft = await store.put(blob, 'unsent');
+    const reading = store.get(sent);
+    store.retainDraft({ attachments: [draft] });
+    assert.equal(images.has(sent.id), false);
+    assert.ok(images.has(draft.id));
+    store.dispose();
+    assert.equal(await reading, blob);
+    assert.deepEqual([...images.keys()], [kept.id]);
+    await assert.rejects(store.get(draft), /missing/);
+  }
+  assert.equal(await sibling.get(kept), blob);
+  sibling.dispose();
+  assert.equal(images.size, 0);
+});
+
+test('a paste still decoding when its temporary session closes cannot register a late blob', async () => {
+  const images = new Map<string, Blob>();
+  let finish!: () => void;
+  const decoding = new Promise<void>(resolve => { finish = resolve; });
+  const store = temporaryAttachmentStore(images, () => decoding);
+  const pending = store.put(new Blob(['abc'], { type: 'image/png' }), 'late');
+  store.dispose();
+  finish();
+  await assert.rejects(pending, /session closed/);
+  assert.equal(images.size, 0);
 });
 
 test('image-only sends clear editable attachments without changing a captured payload', () => {

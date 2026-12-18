@@ -141,6 +141,8 @@ Concrete mappings:
 
 Each projection is constructed per owning session/view. Publications remain synchronous and ordered on the existing conversation channel; no second event bus, subscription lifetime, controller or persistence is introduced. Producers retain the entire snapshot and child arrays on content-only updates, and rebuild only changed contributions. Pi's projector accepts only Status-area inputs and never reads transcript history. Capability changes must invalidate their affected surfaces, including hidden-session catch-up.
 
+Status area click delegation in `src/conversation-view.ts` uses the nearest button within the listening container. A Solid template adopted from another document retains its original JavaScript realm; don't gate these actions on `instanceof` the destination window's Element. `test/conversation-solid.test.ts` exercises control, metric and queue Restore clicks across documents.
+
 Main activity (`busy`/`status`), connection availability and the composer-owned queue/recovery remain on their existing conversation state. The Status area reads real queue presentation only when supported; local recovered messages remain available independently of harness queue support. No queue semantics move into the generic interface.
 
 Actions still dispatch opaque control IDs through the originating mounted view's session-bound `selectControl` path. Concrete session pickers retain their existing validation, authoritative configuration reconciliation and error handling. Snapshot publication/receipt is not an async operation acknowledgement and authorizes no prompt, navigation, focus, draft mutation or replay. Control nodes remain keyed and retained across disabling/removal/reappearance; layout and scroll owners are unchanged.

@@ -30,7 +30,7 @@ export function mountConversationView(host: ConversationViewHost, root: HTMLElem
 function createConversationView(host: ConversationViewHost, root: HTMLElement | Document, disposeRoot: () => void): ConversationView {
   const document = root.ownerDocument ?? (root as Document);
   const window = document.defaultView!;
-  const { AbortController, Element, HTMLElement } = window;
+  const { AbortController, HTMLElement } = window;
   let active = true;
   let disposed = false;
   function dispose(): void {
@@ -41,6 +41,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   let userTextLifetime: object = {};
   const listeners = new AbortController();
   onCleanup(() => listeners.abort());
+  onCleanup(() => host.attachments?.dispose?.());
   const messages = required("messages");
   const transcriptViewport = required("transcript-viewport");
   // One sticky stack keeps multiple queued turns from covering one another.
@@ -488,14 +489,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     else submit();
   }, { signal: listeners.signal });
-  controlsNode.addEventListener('click', event => {
-    const node = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-control-id]') : undefined;
-    if (node && !node.disabled && !node.hidden && active && !disposed) post('selectControl', { id: node.dataset.controlId });
-  }, { signal: listeners.signal });
-  sessionMetrics.addEventListener('click', event => {
-    const node = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-control-id]') : undefined;
-    if (node && !node.disabled && active && !disposed) post('selectControl', { id: node.dataset.controlId });
-  }, { signal: listeners.signal });
+  // Adopted Solid nodes retain their original realm, so instanceof can reject a live button.
+  function statusButton(event: Event): HTMLButtonElement | undefined {
+    if (!active || disposed) return;
+    const target = event.target as Element | null;
+    const button = target?.closest?.('button');
+    if (button && !button.disabled && !button.hidden && (event.currentTarget as HTMLElement).contains(button)) return button;
+  }
+  function selectControl(event: Event): void {
+    const id = statusButton(event)?.dataset.controlId;
+    if (id) post('selectControl', { id });
+  }
+  controlsNode.addEventListener('click', selectControl, { signal: listeners.signal });
+  sessionMetrics.addEventListener('click', selectControl, { signal: listeners.signal });
   function reportImagePasteError(message: string): void {
     if (host.reportNotice) host.reportNotice({ id: `paste-image:${++errorNoticeSequence}`, operation: 'Paste image', message });
     else updateComposer({ ...composer, lastError: message });
@@ -549,8 +555,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     else update();
   }, { signal: listeners.signal });
   queueActivity.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-recovery-id]") : undefined;
-    const id = target?.dataset.recoveryId;
+    const id = statusButton(event)?.dataset.recoveryId;
     if (id) updateComposer(restoreRecoveredQueueItem(composer, id));
   }, { signal: listeners.signal });
   prompt.addEventListener("keydown", (event) => {

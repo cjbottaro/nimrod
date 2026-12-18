@@ -1,9 +1,44 @@
-import { isAttachment, validateImageBlob, validateImageDimensions, type ImageAttachment } from './image-attachments';
+import { isAttachment, referencedAttachments, validateImageBlob, validateImageDimensions, type ImageAttachment } from './image-attachments';
 import { invoke } from '@tauri-apps/api/core';
 
 const MAX_STORE_BYTES = 128 * 1024 * 1024;
 const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 interface StoredImage { id: string; bytes: ArrayBuffer; mimeType: string; created: number; }
+
+/** One temporary session owns its IDs, while all sessions share the window's byte limit. */
+export function temporaryAttachmentStore(images: Map<string, Blob>, validate = validateImageDimensions) {
+  const owned = new Set<string>();
+  let disposed = false;
+  return {
+    async put(blob: Blob, name: string): Promise<ImageAttachment> {
+      await validate(blob);
+      if (disposed) throw new Error('Temporary session closed while preparing image.');
+      let bytes = blob.size;
+      for (const image of images.values()) bytes += image.size;
+      if (bytes > MAX_STORE_BYTES) throw new Error('Temporary image storage is full (128 MiB). Close unused temporary sessions.');
+      const id = crypto.randomUUID();
+      images.set(id, blob);
+      owned.add(id);
+      return { id, name: name.slice(0, 200), mimeType: blob.type, size: blob.size };
+    },
+    async get(image: ImageAttachment): Promise<Blob> {
+      // Capture synchronously: Send clears the draft before awaiting the read.
+      const blob = owned.has(image.id) && images.get(image.id);
+      if (!blob) throw new Error('Temporary image draft is missing.');
+      return blob;
+    },
+    retainDraft(draft: unknown) {
+      if (!owned.size) return;
+      const retained = referencedAttachments(draft);
+      for (const id of owned) if (!retained.has(id)) { images.delete(id); owned.delete(id); }
+    },
+    dispose() {
+      disposed = true;
+      for (const id of owned) images.delete(id);
+      owned.clear();
+    },
+  };
+}
 
 /** IndexedDB transactions serialize quota checks across windows. Never store image bytes in localStorage. */
 export class AttachmentStore {
