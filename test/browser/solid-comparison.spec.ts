@@ -85,20 +85,13 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         emit({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 0 } });
         await frame();
         field.focus();
-        const input: number[] = [], textFrames: number[] = [], toolFrames: number[] = [];
-        const source = 'Offline tool output.\n'.repeat(3000);
-        for (const frames of [textFrames, toolFrames]) {
-          if (frames === toolFrames) {
-            emit({ type: 'tool_execution_start', toolCallId: 'bench', toolName: 'bash', args: { command: 'offline' } });
-            await frame();
-            const card = history.querySelector<HTMLDetailsElement>('details[data-detail-key="tool:bench"]')!;
-            if (!card.open) card.querySelector('summary')!.click();
-            field.focus();
-          }
-          for (let i = 0; i < 36; i++) {
+        const input: number[] = [];
+        const steps = 36;
+        const measure = async (update: (i: number) => void) => {
+          const frames: number[] = [];
+          for (let i = 0; i < steps; i++) {
             const start = performance.now();
-            if (frames === textFrames) emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: ' sample-' + i } });
-            else emit({ type: 'tool_execution_update', toolCallId: 'bench', partialResult: { content: [{ type: 'text', text: source + 'tool-' + i }] } });
+            update(i);
             const typing = performance.now();
             field.value += 'x';
             field.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'x', inputType: 'insertText' }));
@@ -107,19 +100,71 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
             void history.offsetHeight;
             frames.push(performance.now() - start);
           }
-        }
-        if (!history.textContent?.includes('sample-35') || !history.textContent.includes('tool-35') ||
-          field.value.length !== 72 || document.activeElement !== field) throw new Error('Stream or typing did not complete');
-        return { historyMs, input, textFrames, toolFrames };
+          if (document.activeElement !== field || field.value !== 'x'.repeat(input.length)) throw new Error('Typing interrupted');
+          return frames;
+        };
+        const textFrames = await measure(i => emit({ type: 'message_update',
+          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: ' sample-' + i } }));
+        if (!history.textContent?.includes('sample-' + (steps - 1))) throw new Error('Text stream incomplete');
+
+        emit({ type: 'tool_execution_start', toolCallId: 'bench', toolName: 'bash', args: { command: 'offline' } });
+        await frame();
+        const card = history.querySelector<HTMLDetailsElement>('details[data-detail-key="tool:bench"]')!;
+        if (!card.open) card.querySelector('summary')!.click();
+        field.focus();
+        const source = 'Offline tool output.\n'.repeat(3000);
+        const publish = (text: string) => emit({ type: 'tool_execution_update', toolCallId: 'bench',
+          partialResult: { content: [{ type: 'text', text }] } });
+        const output = () => card.querySelector<HTMLElement>('.card-plugin-body .tool-output')!;
+        // Keep the original replacement series. Each suffix overwrites the preceding counter.
+        const toolFrames = await measure(i => publish(source + 'tool-' + i));
+        const replacement = source + 'tool-' + (steps - 1);
+        if (output().textContent !== replacement) throw new Error('Replacement output incomplete');
+
+        const append = async (ansi: boolean) => {
+          const style = (text: string) => ansi ? '\x1b[32m' + text + '\x1b[0m' : text;
+          // Seed outside the timer so even the first measured update is an
+          // append. Each snapshot retains all previous bytes, including SGR.
+          let snapshot = style(source);
+          publish(snapshot);
+          await frame();
+          const pre = output();
+          void pre.offsetHeight;
+          const prefix = ansi ? pre.querySelector('.console-output-line span') : pre.firstChild;
+          if (!prefix || pre.textContent !== source) throw new Error('Missing append prefix');
+          const lines = Array.from({ length: steps }, (_, i) => 'additional output ' + i + '\n');
+          const frames = await measure(i => {
+            snapshot += style(lines[i]);
+            publish(snapshot);
+          });
+          if (!card.isConnected || output() !== pre || !pre.contains(prefix) || pre.textContent !== source + lines.join(''))
+            throw new Error((ansi ? 'ANSI' : 'Plain') + ' append lost its prefix or output');
+          if (ansi && ![...pre.querySelectorAll<HTMLElement>('.console-output-line span')].some(
+            span => span.style.color && span.textContent === lines.at(-1)!.trim()))
+            throw new Error('Missing appended ANSI styling');
+          return frames;
+        };
+        const plainFrames = await append(false);
+        const ansiFrames = await append(true);
+        // Don't charge the teardown of styled lines to the next session switch.
+        publish(replacement);
+        await frame();
+        return { historyMs, input, textFrames, toolFrames, plainFrames, ansiFrames };
       }, token);
 
+      const live: { token: string; panel: string }[] = [];
       for (let i = 1; i < sessions; i++) {
         await page.keyboard.press('ControlOrMeta+Shift+P');
         await page.locator('#palette-input').fill('New temporary session');
         await page.locator('#palette-input').press('Enter');
         await expect(page.locator('.session-view')).toHaveCount(i + 1);
         await expect(page.locator(visible('send'))).toBeEnabled();
+        // Pair each newly connected channel with its panel before recency changes.
+        const panel = await page.locator('.session-view:not([hidden])').evaluate(node => node.id);
+        live.push({ token: [...demo.children.keys()].at(-1)!, panel });
       }
+      expect(new Set([first, ...live.map(s => s.panel)]).size).toBe(sessions);
+      expect(new Set([token, ...live.map(s => s.token)]).size).toBe(sessions);
       const background = await page.evaluate(async ({ token, first }) => {
         const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
         const history = document.getElementById(first!)!.querySelector('[data-pi-id="messages"]')!;
@@ -153,12 +198,16 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
 
       // Keep the long history mounted and stream simultaneously into every
       // other session, including the one currently accepting input.
-      const live = [...demo.children.keys()].filter(id => id !== token);
-      expect(live).toHaveLength(sessions - 1);
+      expect(demo.children.size).toBe(sessions);
       const concurrent = await page.evaluate(async live => {
         const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
+        const steps = 36;
+        const streams = live.map(({ token, panel }, index) => ({
+          channel: channels[token], panel: document.getElementById(panel)!,
+          deltas: Array.from({ length: steps }, (_, i) => ' concurrent-' + index + '-' + i),
+        }));
         const broadcast = (value: object) => {
-          for (const id of live) channels[id].onmessage({ kind: 'rpc', value });
+          for (const { channel } of streams) channel.onmessage({ kind: 'rpc', value });
         };
         const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         const active = document.querySelector('.session-view:not([hidden])')!;
@@ -174,18 +223,43 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         await frame();
         prompt.focus();
         const latency: number[] = [];
-        for (let i = 0; i < 36; i++) {
+        for (let i = 0; i < steps; i++) {
           const start = performance.now();
           prompt.value += 'y';
           prompt.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'y', inputType: 'insertText' }));
-          broadcast({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: ' concurrent-' + i } });
+          for (const { channel, deltas } of streams) channel.onmessage({ kind: 'rpc', value: {
+            type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: deltas[i] },
+          } });
           await frame();
           void messages.offsetHeight;
           latency.push(performance.now() - start);
         }
+        mutations += observer.takeRecords().length;
         observer.disconnect();
-        if (!messages.textContent?.includes('concurrent-35') || prompt.value !== 'y'.repeat(36) ||
-          document.activeElement !== prompt) throw new Error('Concurrent stream or typing did not complete');
+        if (prompt.value !== 'y'.repeat(steps) || document.activeElement !== prompt) throw new Error('Concurrent typing interrupted');
+
+        // Stop timing and observing mutations before activating hidden panels.
+        // Unique sequences catch dropped, reordered or misrouted work.
+        const rowFor = (panel: Element) => document.querySelector<HTMLElement>(
+          '#open-sessions .session-row[aria-controls="' + panel.id + '"]')!;
+        const verify = ({ panel, deltas }: typeof streams[number]) => {
+          const response = panel.querySelectorAll('[data-pi-id="messages"] .assistant .markdown');
+          if (panel.hidden || rowFor(panel).getAttribute('aria-current') !== 'true' ||
+            response.length !== 1 || response[0].textContent?.trim() !== deltas.join('').trim())
+            throw new Error('Incomplete or misrouted concurrent stream in ' + panel.id);
+        };
+        const foreground = streams.find(stream => stream.panel === active);
+        if (!foreground) throw new Error('No stream for active session');
+        verify(foreground);
+        for (const stream of streams) {
+          if (stream === foreground) continue;
+          rowFor(stream.panel).click();
+          await frame();
+          verify(stream);
+        }
+        rowFor(active).click();
+        await frame();
+        verify(foreground);
         return { latency, hidden: hidden.length, mutations };
       }, live);
       expect(concurrent.hidden).toBe(sessions - 1);
@@ -211,7 +285,8 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
       expect(demo.errors).toEqual([]);
       console.log('NIMROD_RESULT ' + JSON.stringify({ frontendRoot, round, sessions, ready, theme,
         history: stream.historyMs, input: summary(stream.input), text: summary(stream.textFrames),
-        tool: summary(stream.toolFrames), hidden: background.dispatch, concurrent: summary(concurrent.latency), switches: summary(background.switches), collection }));
+        tool: summary(stream.toolFrames), toolAppend: summary(stream.plainFrames), toolAnsiAppend: summary(stream.ansiFrames),
+        hidden: background.dispatch, concurrent: summary(concurrent.latency), switches: summary(background.switches), collection }));
     } finally { await demo.close(); }
   });
 }

@@ -25,7 +25,7 @@ test('batched Session sidebar updates restore the committed anchor and focus bef
     expect(filtered).toEqual({ hidden: true, focus: 'sidebar-working' });
     await page.locator('#sidebar-all').click();
     for (let i = 0; i < 6; i++) {
-      await page.keyboard.press('Meta+Shift+P');
+      await page.keyboard.press('ControlOrMeta+Shift+P');
       await page.locator('#palette-input').fill('new temporary session');
       await page.locator('#palette-input').press('Enter');
       await expect(page.locator('#open-sessions .session-row')).toHaveCount(i + 2);

@@ -30,6 +30,19 @@ Node 26.13.1 / jsdom, nine post-warmup samples of 1,000 collapsed Pi bash cards 
 
 The 2,000-item jsdom sparse refresh produced 12 mutation records (5 attributes), an equivalent fresh inventory 0 (2,001 row geometry reads), and a single status change 3. Status alone did not rerun custom linked item, open or selected prop computations. The catalog tests compare normalized palettes for all 267 entries, guard first preview and import-name lookup, and do not rely on wall-clock limits.
 
+### Phase 3.1 streaming baseline
+
+The earlier Phase 3 tool number measures replacement output, not cumulative appends. With the [expanded comparison](../../performance-optimizations/references/solid-comparison.md), all 10 offline WebKit trials passed (five alternating rounds per frontend, 30 sessions). The portable sidebar batch fixture also passed on macOS. No production change. Times are median / median of within-trial p95 in ms from dispatch through the next animation callback and layout read, not native input-to-screen latency.
+
+| Typing workload | Vanilla `504cd60` | Stabilized Solid `d045dc8` |
+| --- | ---: | ---: |
+| Replacement tool output | 8 / 15 | 8 / 16 |
+| Cumulative plain output | 7 / 8 | 7 / 8 |
+| Cumulative ANSI output | 24 / 26 | 24 / 25 |
+| Active + 28 background streams | 6 / 7 | 6 / 7 |
+
+The higher ANSI cost appears on both revisions. Every run preserved the plain text node and initial ANSI style span, rendered the full expected output, and produced zero hidden Transcript mutations. After timing, all 28 background sessions were activated and matched their own complete 36-delta responses. Keep this workload for Phase 4 comparisons; do not compare the new pooled input metric directly to the shorter Phase 3 protocol.
+
 ## Offline test gate
 
 On macOS, the full pre-merge `mise run test` gate passed before the Claude compatibility overhaul was integrated: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.

@@ -1,5 +1,9 @@
 # Solid port — working log
 
+## Phase 3.1 — comparison coverage
+
+The [revised WebKit baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline) separates replacement, plain append and ANSI append workloads, verifies every streamed session after timing and uses the portable palette shortcut in the sidebar regression. No application changes. Keep equivalent-refresh geometry scans and a compact native theme ID manifest on the Phase 5 backlog, separate from architectural simplification.
+
 ## Phase 3 — stabilization and local integration
 
 User requested Phase 3 and then a local merge into main, superseding the historical merge hold below. No build, launch, cleanup or push. Implement on `stabilize/solid-phase3` in the existing SDK task worktree, from `530bfd0` with the `rewrite/solid` documentation follow-up `b227b8f` included. Preserve the untracked review in the primary checkout. Keep the larger architecture refactor and harness optimizations separate.
