@@ -58,6 +58,22 @@ test('the bundled templates mount owned components and patch public bindings wit
   } finally { f.close(); }
 });
 
+test('native null template fields use bundled defaults at startup and on reload', async () => {
+  const absent = { layout: null, layoutCss: null, projectBar: null, projectBarCss: null };
+  const f = await fixture(absent);
+  try {
+    assert.deepEqual(f.notices, []);
+    const style = f.document.querySelector('style[data-nimrod-ui-templates]')!;
+    const defaults = style.textContent;
+    f.ui.reload({ ...absent, projectBar: customBar, projectBarCss: 'nav { gap:8px; }' });
+    assert.equal(f.ui.actions.settings.textContent, 'Preferences');
+    assert.notEqual(style.textContent, defaults);
+    f.ui.reload(absent);
+    assert.equal(style.textContent, defaults);
+    assert.equal(f.document.getElementById('session-sidebar'), f.sidebar);
+  } finally { f.close(); }
+});
+
 test('a genuinely different custom layout/bar uses the same API and can omit actions', async () => {
   const f = await fixture({ layout: rightLayout, layoutCss: '.custom-layout { display:grid; height:100%; grid-template-rows:minmax(0,1fr) 48px; }', projectBar: customBar, projectBarCss: 'nav { display:flex; gap:8px; }' });
   try {

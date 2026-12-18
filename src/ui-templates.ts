@@ -15,10 +15,11 @@ const defaultLayout = prepareExtensionLayout('layout', defaults.layout);
 const defaultProjectBar = prepareExtensionLayout('projectBar', defaults.projectBar);
 
 export interface UiTemplateFiles {
-  layout?: string;
-  layoutCss?: string;
-  projectBar?: string;
-  projectBarCss?: string;
+  // Native Option<String> fields serialize missing files as null.
+  layout?: string | null;
+  layoutCss?: string | null;
+  projectBar?: string | null;
+  projectBarCss?: string | null;
 }
 export const bundledUiTemplates = { layout: defaultLayout, layoutCss: defaultLayoutCss, projectBar: defaultProjectBar, projectBarCss: defaultProjectBarCss };
 const bundledLayoutStyles = scopeExtensionCss(defaultLayoutCss, 'workspace');
@@ -57,9 +58,9 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
   const choose = <T>(name: string, custom: () => T, fallback: () => T): T => {
     try { return custom(); } catch (error) { report(`${name}: ${String(error)}. Using the bundled default. Fix the files and run Reload customizations.`); return fallback(); }
   };
-  const layout = choose('Layout template', () => ({ ...prepareLayout(document, files.layout ?? defaultLayout), css: files.layoutCss === undefined ? bundledLayoutStyles : scopedCss(document, files.layoutCss, '#workspace-shell') }),
+  const layout = choose('Layout template', () => ({ ...prepareLayout(document, files.layout ?? defaultLayout), css: files.layoutCss == null ? bundledLayoutStyles : scopedCss(document, files.layoutCss, '#workspace-shell') }),
     () => ({ ...prepareLayout(document, defaultLayout), css: bundledLayoutStyles }));
-  const bar = choose('Project bar template', () => ({ ...prepareProjectBar(document, files.projectBar ?? defaultProjectBar), css: files.projectBarCss === undefined ? bundledBarStyles : scopedCss(document, files.projectBarCss, '#workspace-bar') }),
+  const bar = choose('Project bar template', () => ({ ...prepareProjectBar(document, files.projectBar ?? defaultProjectBar), css: files.projectBarCss == null ? bundledBarStyles : scopedCss(document, files.projectBarCss, '#workspace-bar') }),
     () => ({ ...prepareProjectBar(document, defaultProjectBar), css: bundledBarStyles }));
   const host = document.getElementById('workspace-shell');
   const sidebar = document.getElementById('session-sidebar'), resizer = document.getElementById('sidebar-resizer'), content = document.getElementById('workspace-content');
@@ -101,8 +102,8 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
       // Unlike cold start, a failed reload retains the complete last usable UI.
       const nextLayout = prepareLayout(document, next.layout ?? defaultLayout);
       const nextBar = prepareProjectBar(document, next.projectBar ?? defaultProjectBar);
-      const layoutCss = next.layoutCss === undefined ? bundledLayoutStyles : scopedCss(document, next.layoutCss, '#workspace-shell');
-      const barCss = next.projectBarCss === undefined ? bundledBarStyles : scopedCss(document, next.projectBarCss, '#workspace-bar');
+      const layoutCss = next.layoutCss == null ? bundledLayoutStyles : scopedCss(document, next.layoutCss, '#workspace-shell');
+      const barCss = next.projectBarCss == null ? bundledBarStyles : scopedCss(document, next.projectBarCss, '#workspace-bar');
       const css = `${layoutCss}\n${barCss}`;
       const focused = document.activeElement as HTMLElement | null;
       const input = focused && (focused.tagName === 'TEXTAREA' || focused.tagName === 'INPUT') ? focused as HTMLInputElement | HTMLTextAreaElement : undefined;

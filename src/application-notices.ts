@@ -227,7 +227,19 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
       // dialog's normal opening/restoration target.
       if (isHtmlElement(selected) && node.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
     };
-    const position = () => appendRetainingFocus(owner(), strip);
+    const position = () => {
+      const parent = owner();
+      appendRetainingFocus(parent, strip);
+      if (session || typeof strip.showPopover !== 'function') return;
+      // Keep native modal focus/inertness by staying inside the dialog in the
+      // DOM, but paint in the top layer outside its transform/clip/opacity.
+      if (parent !== document.body && !strip.hidden) {
+        if (strip.matches(':popover-open')) return;
+        strip.setAttribute('popover', 'manual');
+        try { strip.showPopover(); return; } catch { /* retain the dialog portal */ }
+      }
+      if (strip.hasAttribute('popover')) strip.removeAttribute('popover');
+    };
     if (!session) createRenderEffect(() => {
       dialogActivity.revision();
       position(); scheduleMeasure();

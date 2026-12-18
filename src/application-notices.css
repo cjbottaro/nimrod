@@ -8,6 +8,7 @@ body:has(> #workspace-shell) > #application-notice-slot { display:none; }
 #workspace-shell #workspace-layout { margin-top:var(--application-notice-height); }
 #application-notices, .session-notices { box-sizing:border-box; max-height:min(25dvh,180px); display:flex; flex-direction:column; gap:8px; overflow:hidden; color:var(--vscode-foreground); font:12px var(--vscode-font-family, sans-serif); }
 #application-notices { position:fixed; inset:48px 0 auto; z-index:100; width:100%; padding:6px 20px; background:var(--vscode-editorWidget-background); border-bottom:1px solid color-mix(in srgb, var(--vscode-descriptionForeground) 20%, transparent); }
+#application-notices[popover] { margin:0; border-top:0; border-inline:0; }
 .session-view:has(> .session-notices:not([hidden])) { grid-template-rows:auto minmax(0,1fr) auto; }
 .session-notices { --notice-line-height:24px; margin:12px 20px; }
 .session-notices:has(.notice-pending:not(:empty)) { max-height:min(35dvh,260px); }

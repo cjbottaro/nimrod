@@ -207,8 +207,28 @@ test('window strip keeps its position and remains actionable through Settings an
     const globalPosition = await globalStrip.boundingBox();
     await settingsPage.locator('.keybinding-row[data-action="sidebar"]').getByRole('button', { name: /^Add/ }).click();
     await expect(settingsPage.locator('#keybinding-recorder > #application-notices')).toBeVisible();
-    // The native dialog's temporary entrance transform is not its resting geometry.
-    await expect.poll(async () => Math.abs((await globalStrip.boundingBox())!.y - globalPosition!.y)).toBeLessThanOrEqual(1);
+    // Hold the panel in a transformed/clipped entrance frame so checking the
+    // notice cannot accidentally pass by sampling only after motion settles.
+    const elevated = await globalStrip.evaluate(strip => {
+      const dialog = strip.parentElement!;
+      const frame = dialog.animate(
+        [{ transform: 'translateY(60px) scale(.98)', clipPath: 'inset(5px)' },
+         { transform: 'translateY(60px) scale(.98)', clipPath: 'inset(5px)' }],
+        { duration: 1000, fill: 'both' },
+      );
+      frame.pause(); frame.currentTime = 500;
+      try {
+        const { x, y, width, height } = strip.getBoundingClientRect();
+        return { y, hit: strip.contains(document.elementFromPoint(x + width / 2, y + height / 2)) };
+      } finally { frame.cancel(); }
+    });
+    expect(Math.abs(elevated.y - globalPosition!.y)).toBeLessThanOrEqual(1);
+    expect(elevated.hit).toBe(true);
+    await settingsPage.keyboard.press('Escape');
+    await expect(settingsPage.locator('#settings-page > #application-notices')).toBeVisible();
+    expect(Math.abs((await globalStrip.boundingBox())!.y - globalPosition!.y)).toBeLessThanOrEqual(1);
+    await settingsPage.locator('.keybinding-row[data-action="sidebar"]').getByRole('button', { name: /^Add/ }).click();
+    await expect(settingsPage.locator('#keybinding-recorder > #application-notices')).toBeVisible();
     await settingsPage.getByRole('button', { name: 'Dismiss Read global settings', exact: true }).click();
     await expect(globalStrip).toBeHidden(); await expect(settingsPage.locator('#keybinding-recorder')).toBeVisible();
     await expect(settingsPage.locator('#keybinding-record')).toBeFocused();
