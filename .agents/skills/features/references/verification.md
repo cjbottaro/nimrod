@@ -6,6 +6,27 @@ Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.m
 
 Solid stabilization worktree (macOS): `mise run test` passed the documentation and TypeScript gates, 1,969 JS/TS tests (3 skipped), Rust formatting, Clippy and 256 Rust tests (2 ignored). The final runs of WebKit shards 1–8 passed all 209 cases with tracing off. Re-ran the first and last shards after correcting first-paint scroll timing. These are offline fixtures, not a packaged build or native acceptance.
 
+### Phase 4 architectural simplification
+
+In the Phase 4 worktree, `mise run check` and `mise run test` passed: docs, dependency boundaries, TypeScript, 2,005 Node tests (3 skipped), Rust formatting, strict Clippy and 262 Rust tests (2 ignored). All 212 regular offline WebKit tests passed in eight shards. The harness boundary gate also covers nested `src/app/` coordinators. Shared rendering, navigation and action paths were exercised offline; no harness protocol changes or claims of native platform acceptance.
+
+[Cross-checkout comparison](../../performance-optimizations/references/solid-comparison.md): 10/10 offline WebKit trials, five alternating rounds per frontend, 30 sessions, using the strengthened visibility and synchronous catch-up checks from `207a27c`. Median across trials in ms, pairs are median / within-trial p95. These are fixture dispatch-to-frame/layout samples, not physical display latency.
+
+| Workload | Phase 3.1 `6317a3d` | Phase 4 `99297bd` |
+| --- | ---: | ---: |
+| Navigation to enabled Composer | 285 | 279 |
+| First Select theme | 18 | 19 |
+| Append 380 messages | 82 | 83 |
+| Typing with text updates | 6 / 7 | 6 / 7 |
+| Replacement output | 9 / 15 | 9 / 17 |
+| Plain append | 8 / 13 | 8 / 9 |
+| ANSI append | 24 / 25 | 24 / 26 |
+| Typing with active + 28 background streams | 6 / 7 | 6 / 7 |
+| Session switching | 23 / 72 | 23 / 72 |
+| 2,000-item reorder | 37 | 37 |
+
+Both revisions recorded five scroller mutations on reorder, zero hidden Transcript mutations and complete catch-up. Tool medians held; replacement p95 ranged from 12–19 ms on the baseline and 16–18 ms on Phase 4. Do not infer a systematic tail change from five overlapping trials. No new native heap or packaged startup measurement.
+
 ### Phase 3 stabilization
 
 The macOS task worktree passed `mise run check` and `mise run test`: documentation and boundary checks, 2,000 Node passes / 3 skips, formatting, strict Clippy and 262 Rust passes / 2 ignored. All 212 regular WebKit cases passed across eight shards (33/21/27/28/25/28/28/22). The new sidebar WebKit case uses the host's Solid batch, not a timer, and checks same-order filtering, pin/unpin anchoring, focus, return to All and Send. Palette fixtures cover an enclosing batch, retained decisions, interactive preview and superseded/disposed layouts. The shared presentation path covers Pi, Copilot, Claude, Codex and Antigravity without changing native decision or session semantics.

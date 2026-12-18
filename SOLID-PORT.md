@@ -13,6 +13,10 @@ Use the [authoring conventions](.agents/skills/features/references/solid-fronten
 - `552f4b5` palette interaction and presentation. The retained decision test caught layout running before a nested option list mounted. Layout and active-descendant effects now belong to the page generation and follow its row bindings.
 - `d3da90d` project/session coordinators and boundary gate; `99297bd` retained rendering and media separated from delivery, attachment view and primary button simplification. No shared harness protocol, controller API or external SDK change.
 
+### Phase 4 handoff
+
+All worktree gates and the [strengthened comparison](.agents/skills/features/references/verification.md#phase-4-architectural-simplification) passed. The split is about ownership, not net line reduction: relative to `207a27c`, the four large controllers went from 4,836 to 3,009 lines, but production sources grew by 430 lines overall, primarily from typed project coordinators. Review the extracted ports as well as the shorter entry points. No Phase 5 work, app build or launch. For native acceptance, try a pending decision while streaming, image draft removal, Settings composition, linked rows, an inspected tool and switching back to a hidden session.
+
 ## Phase 3.1 — comparison coverage
 
 The [revised WebKit baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline) separates replacement, plain append and ANSI append workloads, verifies every streamed session after timing and uses the portable palette shortcut in the sidebar regression. No application changes. Keep equivalent-refresh geometry scans and a compact native theme ID manifest on the Phase 5 backlog, separate from architectural simplification.
