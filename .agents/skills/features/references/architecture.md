@@ -14,6 +14,7 @@ Pi is primary; curated integrations are bespoke-first: Pi native RPC and the pin
 | --- | --- | --- |
 | Solid frontend | Reactive roots, component lifetimes, render timing and retained DOM boundaries | [Solid frontend](solid-frontend.md) |
 | Project shell (`src/main.ts`) | Mounted session views and effect coordination | [Projects/sessions](projects-and-sessions.md) |
+| Project extensions | Approval, activation, versioned SDK, optional Solid views inside host-owned sidebar controls | [Project extensions](project-extensions.md) |
 | User-initiated customization requests | Installation-aware authoring brief, normal message delivery and user-turn disclosure | [Customize Nimrod](customize-nimrod.md) |
 | Declarative workspace shell / Project bar | Shared default/custom layout slots, live presentation bindings and existing action components | [UI templates](ui-templates.md), [customization direction](../../ui-customization/SKILL.md) |
 | Navigation/connection | Shared projections, activation and connection deferral | [Session navigation](session-navigation.md) |

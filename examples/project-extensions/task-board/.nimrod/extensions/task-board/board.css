@@ -1,0 +1,13 @@
+.task-board-toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 2px 4px;
+}
+
+.task-board-focus {
+  color: var(--vscode-textLink-foreground);
+}
+
+.task-board-session {
+  flex: 1;
+}

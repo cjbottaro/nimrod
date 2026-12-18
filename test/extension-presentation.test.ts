@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import type { ExtensionCollection } from '../src/extension-collection';
+import { extensionCollection, type ExtensionCollection } from '../src/extension-collection';
 import type { ExtensionHost } from '../src/extension-activation';
 import { disposeExtensionIndicators, paintExtensionIndicators } from '../src/extension-indicators';
 import { disposeExtensionSettings, renderExtensionSettings, type SettingsEntry } from '../src/extension-settings';
 import { installExtensionSidebar } from '../src/extension-sidebar';
 import type { LinkedSession } from '../src/extension-tree';
+
+test('view data is copied, bounded per item and across the collection, and preserves last good results', async () => {
+  const item = { id: 'item', title: 'Item', detail: '', group: 'Tasks', sessionName: 'Work', data: { estimate: 'short' } };
+  let items = [item];
+  const collection = extensionCollection('board', 'Board', () => Promise.resolve(items), () => {});
+  await collection.refresh();
+  const first = collection.state.items;
+  item.data.estimate = 'x'.repeat(8192);
+  assert.equal(first[0].data?.estimate, 'short');
+  await collection.refresh();
+  assert.match(collection.state.error!, /too large/);
+  assert.equal(collection.state.items, first);
+  item.data.estimate = 'x'.repeat(8000);
+  items = Array.from({ length: 132 }, (_, i) => ({ ...item, id: String(i) }));
+  await collection.refresh();
+  assert.match(collection.state.error!, /too large/);
+  assert.equal(collection.state.items, first);
+  items = [item];
+  await collection.refresh();
+  assert.equal(collection.state.error, undefined);
+  assert.equal(collection.state.items[0].data?.estimate, item.data.estimate);
+  collection.dispose();
+});
 
 test('collection updates retain group controls, disclosure, focus and linked rows without discovery on loading', async t => {
   const dom = new JSDOM('<nav><button role="tab">All</button></nav><main></main>');

@@ -60,8 +60,19 @@ export function createExtensionLoader(compile = transform, load = importFactory)
     cached.delete(fingerprint);
     cached.set(fingerprint, { snapshot, factory });
     if (cached.size > 8) cached.delete(cached.keys().next().value!);
-    const exports = factory.instantiate(imports);
-    return { module: exports.default ?? exports as ExtensionModule, css: factory.css };
+    // Source modules may register Solid resources before activate() is called.
+    // Never attach those to the caller's owner or to the cached factory.
+    return solid.createRoot(dispose => {
+      signal.addEventListener('abort', dispose, { once: true });
+      try {
+        const exports = factory.instantiate(imports);
+        return { module: exports.default ?? exports as ExtensionModule, css: factory.css };
+      } catch (error) {
+        signal.removeEventListener('abort', dispose);
+        dispose();
+        throw error;
+      }
+    }, null);
   };
 }
 

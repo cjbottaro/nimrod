@@ -54,6 +54,9 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     await expect.poll(() => starts().length).toBe(before + 1);
     await parents.click();
     await expect(children.first()).toBeHidden();
+    // The row is published optimistically, before the named Pi handshake
+    // settles. Wait for the same + action to be available for a second launch.
+    await expect(page.locator('.extension-add')).not.toHaveAttribute('aria-busy', 'true');
     await page.locator('.extension-add').click();
     await page.locator('#palette-list [data-key=copilot-sdk]').click();
     await expect(children).toHaveCount(2);

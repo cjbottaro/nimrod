@@ -1,6 +1,34 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Discovery } from '../../src/extension-activation';
 import { demoFixture } from './demo-fixture';
+
+test('the shipped Task Board example updates keyed content without launching a session', async ({ page }) => {
+  const root = 'examples/project-extensions/task-board/.nimrod/extensions/task-board/';
+  const read = (file: string) => readFileSync(root + file, 'utf8');
+  const board: Discovery = {
+    manifest: JSON.parse(read('extension.json')), trusted: true, fingerprint: 'board', slot: 'task-board',
+    files: Object.fromEntries(['extension.tsx', 'tasks.ts', 'board.css'].map(name => [name, read(name)])),
+  };
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { extensions: [board], enforceCsp: true });
+  try {
+    await page.getByRole('tab', { name: 'Task Board (1)' }).click();
+    const starts = () => demo.calls.filter(call => call.command === 'start_pi').length;
+    const before = starts();
+    const scope = page.getByRole('button', { name: /^Define the scope/ });
+    await expect(scope).toContainText('15 min');
+    await expect(scope).toContainText('In focus');
+    const original = await scope.elementHandle();
+    await page.getByRole('button', { name: 'Focus next task' }).click();
+    await expect(page.getByRole('button', { name: /^Set review criteria/ })).toContainText('In focus');
+    await expect(scope).not.toContainText('In focus');
+    await page.getByRole('button', { name: 'Refresh board' }).click();
+    await expect(scope).toContainText('15 min');
+    expect(await scope.evaluate((row, old) => row === old, original)).toBe(true);
+    expect(starts()).toBe(before);
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
 
 async function runPaletteCommand(page: Page, command: string) {
   await page.keyboard.press('ControlOrMeta+Shift+P');

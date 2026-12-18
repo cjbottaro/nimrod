@@ -1,0 +1,3 @@
+{
+  "extends": "../../../../../../src-tauri/resources/extension-sdk/tsconfig.json"
+}

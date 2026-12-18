@@ -20,7 +20,7 @@ Nimrod uses one Solid client runtime for host presentation. Native services, ses
 | `src/pi/card-presentation-view.ts`, `src/pi/dom-card-renderer.ts`, `src/transcript-activity.ts`, `src/operation-card.ts` | Host-side card chrome, grouped activity and retained output. Preserve synchronous [card plugin](card-plugins.md) lifecycle, raw recovery, exact output and output inspection. Mixed DOM plugins can edit helper output; do not append to a transformed baseline. |
 | `src/command-palette.ts`, `src/solid-palette-row.ts`, `src/retained-decision.ts`, `src/application-notices.ts` | Page-scoped keyed choices, retained decision state, session-local notice actions and window-level strip. Re-evaluate modal barriers without changing ownership, settling a request, stealing focus or re-announcing unchanged notices. |
 | `src/settings-surface.ts`, `src/global-settings.ts`, `src/popout-presentation.ts` | Shared Settings projections and project-local dirty buffers; dedicated auxiliary windows own their native lifetimes. Global Settings never mounts the project application. Pop-out source and trim state do not depend on a live session. |
-| `src/extension-sidebar.ts`, `src/extension-rows.ts`, `src/extension-settings.ts` | [Project extensions](project-extensions.md) still supply v1 data and callbacks, not renderer code. Activation-local keys and captured session identities must survive refresh. |
+| `src/extension-sidebar.ts`, `src/extension-rows.ts`, `src/extension-settings.ts` | [Project extensions](project-extensions.md) supply data and callbacks; v2 may also supply Solid content through `src/extension-ui.ts` using the same runtime. Activation-local keys and captured session identities must survive refresh. |
 
 ## Validation
 

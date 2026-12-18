@@ -1,18 +1,18 @@
 # Project extensions
 
-A project can have up to eight independently approved extensions. They can add project and session actions, grouped sidebar collections, session-row indicators and project-specific settings. For rendering transcript content use [card plugins](card-plugins.md) instead.
+A project can have up to eight independently approved extensions. They can add project and session actions, grouped sidebar collections, session-row indicators and project-specific settings. Version 2 also supports optional Solid views inside an extension collection. For rendering transcript content use [card plugins](card-plugins.md) instead.
 
 ## Install and manage
 
-1. Put each extension in its own folder in the **exact project directory**:
-   `.nimrod/extensions/<id>/extension.json` and `.nimrod/extensions/<id>/extension.js`. The folder must match the manifest ID. Nimrod does not search parent directories.
-2. Review both files. Extensions run as **trusted JavaScript in the project window**, not in a sandbox. Only these two files are fingerprinted. A configured executable runs under your account.
+1. Put each extension in `.nimrod/extensions/<id>/` in the **exact project directory**. The folder must match the ID in `extension.json`. Nimrod does not search parent directories. For v1, include `extension.js`; for v2, include the manifest's `entry` and its local source files.
+2. Review the extension before enabling it. Extensions run as **trusted JavaScript in the project window**, not in a sandbox. A configured executable runs under your account. Nimrod does not compile or execute unapproved source during discovery.
 3. Open the project or run **Reload customizations**. In **Project settings → Extensions**, enable the extensions you want, review the confirmation and configure their fields. The palette's **Enable project extension…** and **Disable project extension** open the list when there are multiple candidates.
-4. After changing either file reload again and approve the new version. An activation error is distinct from an unapproved extension. Reload after correcting the problem. Reload waits for activation but not background refreshes; see [CLI results](cli-actions.md).
+4. Approval is local to the project directory, extension ID and fingerprint. V1 fingerprints `extension.json` and `extension.js`; v2 fingerprints `extension.json` and the paths and contents of **all** scripts and styles in the [source snapshot](#version-2-source-packages), even files the entry doesn't import. After changing fingerprinted files, reload and approve again. Nimrod checks the fingerprint at approval and again before launching a declared subprocess. An activation error is distinct from an unapproved extension. Reload after correcting the problem. Reload waits for activation but not background refreshes; see [CLI results](cli-actions.md).
 
 Use **Edit project extension keybindings…** for active actions. Assignments are shared across projects by extension and action ID, persist while disabled, and can be reset individually. Global Settings' Reset all still clears all shortcuts. Extension actions aren't exposed by the CLI.
 
-For an example, open [the session label project](../examples/project-extensions/session-label/.nimrod/extensions/session-label-example/extension.json) by choosing its `session-label` directory. Enable **Session label example** and use **Set session label…** in the session-row context menu. Submit an empty value to clear it.
+- **V1:** Open the [`session-label` example project](../examples/project-extensions/session-label/.nimrod/extensions/session-label-example/extension.json). Enable **Session label example** and use **Set session label…** in the session-row context menu. Submit an empty value to clear it.
+- **V2:** Open the [`task-board` example project](../examples/project-extensions/task-board/README.md). Enable **Task Board** and select its sidebar view. Browse the board and move the focus marker without a harness connection or external service.
 
 ## Sidebar collections
 
@@ -28,7 +28,11 @@ An item disappearing from the collection never closes or deletes its conversatio
 
 ## Authoring
 
-The [public TypeScript definitions](../src/extension-api.ts) and [sample module](../examples/project-extensions/session-label/.nimrod/extensions/session-label-example/extension.js) describe the contract. Bundle TypeScript externally into one self-contained ES module. The manifest is UTF-8 JSON (8 KiB maximum); the JavaScript entry is limited to 32 KiB. Manifest IDs, action IDs, setting IDs, process names and executable names use 1–40 lowercase ASCII letters, digits or hyphens. Item IDs follow separate rules. The manifest name is limited to 100 UTF-8 bytes. Unknown top-level fields are rejected.
+Both manifest versions use the same [activation, actions, settings, collection, and process API](#api-notes). The manifest is UTF-8 JSON (8 KiB maximum). Manifest IDs, action IDs, setting IDs, process names and executable names use 1–40 lowercase ASCII letters, digits or hyphens. Item IDs follow separate rules. The manifest name is limited to 100 UTF-8 bytes. Unknown top-level fields are rejected.
+
+### Version 1: Single JavaScript module
+
+Use `"version": 1` with no `entry` field and export `activate()` from `extension.js`. The file must be a self-contained UTF-8 ES module (32 KiB maximum). If authoring in TypeScript or using dependencies, bundle them outside Nimrod first. V1 has no SDK runtime imports, Solid views or host compilation. Existing v1 extensions do not need to migrate.
 
 ```json
 {
@@ -59,6 +63,66 @@ export function activate({ project, signal }) {
 }
 ```
 
+### Version 2: Source packages
+
+Use `"version": 2` and set `entry` to the relative path of a `.js`, `.ts`, `.jsx` or `.tsx` module, for example:
+
+```json
+{
+  "version": 2,
+  "id": "board",
+  "name": "Board",
+  "entry": "extension.ts",
+  "sidebar": { "label": "Board" }
+}
+```
+
+Export `activate()` by name or default-export an object with `activate`, optionally passing the object to `defineExtension` for contextual typing. A v2 extension can be plain JS or TS, with no UI imports. For example, save this as `extension.ts` for the manifest above:
+
+```ts
+import { defineExtension } from '@nimrod/sdk';
+
+export default defineExtension({
+  activate() {
+    return {
+      list: () => [{
+        id: 'plan', title: 'Plan the work', detail: 'Define the scope',
+        group: 'Planning', sessionName: 'Plan the work',
+      }],
+    };
+  },
+});
+```
+
+After approval, Nimrod compiles the reachable modules offline in a web worker using its bundled compiler. Activation and rendering run in the project window, not in the worker. Compiled output can be reused for the same snapshot in that window; activation still creates a fresh instance. No extension build step, package install, or project Node process is needed at runtime. Compilation strips types; it does not type-check your code.
+
+- Use static relative ES module imports within the package. Extensionless paths can resolve script files or directory `index` modules. Import CSS by its explicit `.css` path as a side effect (`import './board.css'`). CSS has no exported values. Absolute and URL imports, npm dependencies, CommonJS, circular imports, dynamic `import()`, `import.meta`, top-level `await` and import attributes are unsupported.
+- Nimrod provides `@nimrod/sdk`, `@nimrod/ui`, `solid-js`, `solid-js/store` and `solid-js/web`. `@nimrod/sdk` exports `defineExtension`, `sdkVersion` and the public [capability types](../src/extension-api.ts); it has no UI runtime dependency. `@nimrod/ui` provides the [view components and prop types](../src/extension-ui-api.ts). Views use the window's existing Solid runtime. Use the SDK, not host source imports, direct IPC, or private state.
+- The source snapshot contains regular UTF-8 `.js`, `.jsx`, `.ts`, `.tsx` and `.css` files; `.d.ts` files, other files such as `tsconfig.json`, and the contents of dot-directories and `node_modules` are not included. Keep package paths free of symlinks and case collisions. Use ASCII letters, digits, dots, underscores and hyphens for path components (no trailing dots). `entry` may begin with `./` but otherwise cannot contain `.` or `..` path segments. Limits are 128 source files, 256 KiB per file, 1 MiB of source total, 512 bytes per relative path, 12 directory levels and 2,048 directory entries scanned.
+
+#### Editor and type-checking setup
+
+Extend the SDK kit's `tsconfig.json` from a `tsconfig.json` in your extension folder. Use a path relative to that file or an absolute path. The kit resolves the SDK and Solid declarations locally, configures Solid JSX and limits the default source glob to the extending project. Use TypeScript 5.9 (matching Nimrod's tooling) or newer. For JS, add `// @ts-check` or enable `checkJs` if desired. The config is for development only; Nimrod does not read it when loading extensions.
+
+- **Packaged app:** the kit is at `resources/customization/extension-sdk/` relative to the app's resource directory. On macOS at the default install location, use `/Applications/Nimrod.app/Contents/Resources/resources/customization/extension-sdk/tsconfig.json`.
+- **Source checkout:** with Nimrod's development dependencies already installed, `npm run prepare:extension-sdk` generates the kit at `src-tauri/resources/extension-sdk/`. The [Task Board example config](../examples/project-extensions/task-board/.nimrod/extensions/task-board/tsconfig.json) extends that location. You can run your editor's TypeScript service or `tsc --project /path/to/extension/tsconfig.json` without emitting a bundle.
+
+### Reactive collection views (v2)
+
+If the manifest declares `sidebar` and the instance implements `list(api)`, the instance may also return `ui: { Toolbar, Item, Session }`. Each slot is optional; Nimrod renders the default for an omitted slot. Rendering errors caught in a custom slot are reported and the slot falls back to default content.
+
+| Slot | Live props | Public components for the slot |
+| --- | --- | --- |
+| `Toolbar` | `loading`, `error`, `count`, `attention` for the entire collection | `RefreshButton` uses `sidebar.refreshAction`; `ActionButton action="local-id"` uses another declared project action. Both use the same dispatch and eligibility as the command palette. If you supply a toolbar and declare a refresh action, include `RefreshButton` to keep the refresh control. |
+| `Item` | `item`, active `group` (empty string for All), `expanded` (`undefined` for unlinked items) | `ItemTitle`, `ItemDetail` display the host's live item fields. |
+| `Session` | Parent `item`, `open` sidebar membership and `selected` state | `SessionStatus`, `SessionName`, `SessionHarness`, `SessionAge` bind live host fields, including name and relative age changes without rerunning `list()`. Use each field at most once per row. |
+
+Use `Row`, `Column`, `Spacer` and `Badge` to compose any of the slots. Access props reactively (`props.item.title` in JSX, rather than destructuring at mount time). Return a fresh collection snapshot from `list()` when data changes, but preserve item IDs so mounted rows retain their identity. Optional `item.data` carries a read-only JSON object for views, limited to 8,192 serialized characters per item and 1,048,576 across the collection. It is not session metadata and never forms a link.
+
+`Item` and `Session` supply **presentational content inside host buttons**. Do not create nested buttons, links, inputs or focus targets, intercept row navigation, or render your own session controls there. Nimrod owns the outer controls, keyboard and focus behavior, disclosure, **+**, the Harness picker, and switching or resuming the exact linked session. Keep side effects in action handlers rather than reactive renders; release any view-local resources with Solid's `onCleanup` because a slot can unmount while its extension stays active. These slots do not customize the Project bar, native session rows, settings panels or transcript cards. The SDK does not expose raw session controllers, prompt submission, transcript access or general project storage.
+
+Imported styles are scoped to descendants of your mounted views and removed when the extension retires. Target your own classes and inherit [theme](themes.md) colors. Use flat rules, optionally grouped by `@media` or `@supports`; nested selectors, other at-rules, CSS `@import`, URLs and resource functions are unsupported. Load multiple stylesheets through separate side-effect imports in your scripts. Scoping is for presentation, not a security boundary.
+
 ### Collection refresh example
 
 To add a collection to the labels example above, include this field in the manifest:
@@ -81,7 +145,7 @@ list(api) {
 
 ### API notes
 
-- **Activation:** return an instance or a promise of one. Use the activation signal for subscriptions and an optional synchronous `dispose()` for cleanup. The host aborts before disposal on disable, reload or window close. Async activation has a 15-second deadline; other async calls have 90 seconds. Synchronous JavaScript still runs on the UI thread. Throw to report a failure.
+- **Activation:** `activate({ project, signal })` receives the canonical project directory and the activation signal. Return an instance or a promise of one. Keep mutable state in the activation; use the signal for subscriptions and an optional synchronous `dispose()` for cleanup. The host aborts before disposal on disable, reload or window close. Async activation has a 15-second deadline; other async calls have 90 seconds. The deadlines cannot preempt synchronous JavaScript on the UI thread. Throw to report a failure.
 - **Actions:** up to eight, each with a matching `actions[id]({ session, input }, api)` function. Declare `id`, `label`, `detail` and optional `scope` (`session` by default, or `project`). Labels and dialog titles are limited to 100 UTF-8 bytes, details to 240. Project actions receive no session and cannot set metadata. Session actions can set `requiresMetadata` or `rowMenu` to true. A string `input` requests a host dialog; cancellation skips the handler. Return nothing, request refresh, or set a session's `metadata` to a string, JSON object (8,192 serialized characters maximum), or null to remove. Metadata changes trigger refresh. A session action returning `{ refresh: true }` targets that session; a project action returning it targets all observed sessions and the collection. Metadata is local to the project, extension and saved session. Temporary sessions keep it in memory only.
 - **Observation:** the default is `"all"`; `"linked"` observes only sessions with this extension's metadata. Session snapshots contain an opaque runtime ID, title, harness ID and optional metadata. Do not persist runtime IDs. Refresh runs after startup restoration, activation, settings changes and on newly observed sessions. Set `refreshSeconds` (15–3600) or `refreshOnSettlement: true` for additional triggers. Batches have at most 24 sessions. Return a row for each requested ID; use an empty indicators array for no decoration or add an error to explain unavailable/stale status.
 - **Sidebar collections:** declare `"sidebar": {"label":"Inbox"}` (label up to 40 UTF-8 bytes), optionally add [a refresh action](#collection-refresh-example), and implement `list(api)` returning up to 2,000 [SidebarItem](../src/extension-api.ts) entries. Supply a stable unique string `id` (up to 512 characters), `group`, `title`, `sessionName` (each nonblank, up to 256 characters), `detail` (up to 512 characters), optional `attention`, `indicators` and `createdAt` (Unix milliseconds). An optional `sessionLabel` (nonblank, up to 256 characters) replaces the visible child title only if it exactly matches `sessionName`. Custom titles, the main session list and saved history are unchanged. Groups become subtabs in first-seen order. Ties and undated items retain list order. Every new linked session uses the same item ID as this extension’s string session metadata. Return that same string from manual linking actions to reuse the association. The host never infers links by matching titles. Collection discovery runs even with no sessions, on activation, timer ticks, project-action refresh, settings changes and observed settlement when enabled. Failed refreshes retain the previous list with a diagnostic. The observation filter applies to row updates, events and settlement triggers, not the initial or scheduled project scan.

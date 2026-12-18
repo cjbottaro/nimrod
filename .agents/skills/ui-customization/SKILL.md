@@ -25,6 +25,8 @@ The [Solid frontend](../features/references/solid-frontend.md) binds public pres
 
 ## Initial customization scope
 
+For extension-owned collections, use the [project extension SDK](../project-extensions/SKILL.md). Its optional Solid content slots are not new template syntax or a way to replace native session controls.
+
 The initial scope is workspace layout and Project bar templates. The layout places the Project bar, Session sidebar, resize handle and conversation-content container. Transcript, Status area and Composer remain owned by the per-session mounted view. Layout CSS may visually arrange its existing components using the documented styling hooks; independent slots or replacement belong to a separate expansion of the template contract.
 
 Explicit **Reload customizations** refreshes layout/Project bar authoring and the card-plugin catalog without restarting agents; retain the mounted behavior components and reject invalid reloads before changing the current UI.

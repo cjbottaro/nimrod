@@ -215,8 +215,7 @@ async fn v2_approval_and_process_validation_cover_the_entire_tree() {
 
 #[test]
 fn v2_fingerprint_frames_manifest_paths_and_content() {
-    let files =
-        modules::Files::from([("z.js".into(), "z".into()), ("a.ts".into(), "é".into())]);
+    let files = modules::Files::from([("z.js".into(), "z".into()), ("a.ts".into(), "é".into())]);
     let mut expected = Sha256::new();
     expected.update(b"\0nimrod.project-extension.v2\0");
     for value in ["{}", "a.ts", "é", "z.js", "z"] {
@@ -235,10 +234,20 @@ fn v2_validates_entry_and_shared_manifest_fields_without_affecting_siblings() {
     let root = temp.path().canonicalize().unwrap();
     install(&root, "legacy", serde_json::json!({}));
     let dir = install_v2(&root);
-    for name in ["extension.ts", "extension.jsx", "extension.tsx", "style.css"] {
+    for name in [
+        "extension.ts",
+        "extension.jsx",
+        "extension.tsx",
+        "style.css",
+    ] {
         fs::write(dir.join(name), "module").unwrap();
     }
-    for name in ["extension.js", "extension.ts", "extension.jsx", "extension.tsx"] {
+    for name in [
+        "extension.js",
+        "extension.ts",
+        "extension.jsx",
+        "extension.tsx",
+    ] {
         install(
             &root,
             "example",
