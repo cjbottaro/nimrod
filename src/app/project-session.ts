@@ -45,28 +45,45 @@ export function blocked(tab: Tab): boolean { return tab.project.saved.blocked(ta
 export function locked(tab: Tab): boolean { return tab.project.saved.locked(tab.lifecycle.key); }
 
 export function needsAttention(tab: Tab): boolean { return !!tab.inputCount || tab.unread || tab.failed; }
+function mayWork(tab: Tab): boolean {
+  return !tab.starting && !tab.closing && !tab.reloading && !tab.deleting && !tab.ended && !tab.inputCount;
+}
 export function isWorking(tab: Tab): boolean {
-  const state = tab.integration.conversation.state;
-  return !tab.starting && !tab.closing && !tab.reloading && !tab.deleting && !tab.ended && !tab.inputCount &&
-    !!state && !state.sessionUnavailable && tab.integration.presentation.snapshot().working;
+  return mayWork(tab) && tab.lifecycle.connection === 'connected' && tab.integration.presentation.snapshot().working;
 }
 export function isConnected(tab: Tab): boolean {
   return tab.lifecycle.connection === 'connected' &&
     !tab.closing && !tab.reloading && !tab.deleting && !blocked(tab);
 }
 
-function status(tab: Tab) {
-  const state = tab.integration.conversation.state, projection = tab.integration.presentation.snapshot();
-  // A preview lock is not activity; show Deleting only after confirmation.
-  return sessionStatus({ ...tab, deleting: tab.deletionExecuting, blocked: blocked(tab),
-    inactive: tab.ended || !state || state.sessionUnavailable, compacting: projection.compacting,
-    busy: projection.working, pending: projection.pending });
+/** One harness projection per publication. Connection and activity already
+ * have narrow owners; don't construct a conversation snapshot just for a row. */
+export function rowPresentation(tab: Tab) {
+  const projection = tab.integration.presentation.snapshot();
+  const connected = tab.lifecycle.connection === 'connected';
+  const recovery = blocked(tab);
+  const status = sessionStatus({
+    // A preview lock is not activity; show Deleting only after confirmation.
+    deleting: tab.deletionExecuting, blocked: recovery, reloading: tab.reloading,
+    closing: tab.closing, starting: tab.starting, inputCount: tab.inputCount,
+    failed: tab.failed, unread: tab.unread, inactive: tab.ended || !connected,
+    compacting: projection.compacting, busy: projection.working, pending: projection.pending,
+  });
+  return {
+    projection, status, working: mayWork(tab) && connected && projection.working,
+    connected: connected && !tab.closing && !tab.reloading && !tab.deleting && !recovery,
+  };
 }
-export function sessionRow(tab: Tab): SessionListEntry {
+
+/** Only history and linked rows need a serialized saved identity. */
+export function openEntry(tab: Tab, { projection, status }: ReturnType<typeof rowPresentation>): SessionListEntry {
   const reference = tab.lifecycle.identity;
   return {
     key: reference ? savedSessionKey(reference) : tab.id,
-    title: tab.title, harnessLabel: tab.integration.presentation.snapshot().harnessLabel,
-    timestamp: tab.lastUsed || undefined, open: true, status: status(tab), reference,
+    title: tab.title, harnessLabel: projection.harnessLabel,
+    timestamp: tab.lastUsed || undefined, open: true, status, reference,
   };
+}
+export function sessionRow(tab: Tab): SessionListEntry {
+  return openEntry(tab, rowPresentation(tab));
 }

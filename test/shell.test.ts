@@ -5027,6 +5027,40 @@ test('project shell boots without Pi and Settings holds layered preferences, not
   } finally { f.dom.window.close(); }
 });
 
+test('foreground and background status-only publications skip Session sidebar writes and geometry', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project' });
+  try {
+    const channels = [];
+    for (let i = 0; i < 4; i++) {
+      f.element<HTMLButtonElement>(i ? 'sidebar-new' : 'start-pi').click();
+      await f.tick(); await f.tick();
+      channels.push(f.captureChannel());
+    }
+    assert.equal(f.rows().length, 4);
+    const panel = f.element('sidebar-session-panel');
+    let reads = 0;
+    const bounds = panel.getBoundingClientRect.bind(panel);
+    panel.getBoundingClientRect = () => { reads++; return bounds(); };
+    let mutations = 0;
+    const observer = new f.win.MutationObserver(batch => mutations += batch.length);
+    observer.observe(panel, { subtree: true, attributes: true, childList: true, characterData: true });
+    for (const view of f.win.document.querySelectorAll('.session-view'))
+      observer.observe(view, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    // This reaches the shell even when Pi's content-only guard is enabled.
+    for (let i = 0; i < 25; i++) for (const channel of channels)
+      channel.onmessage({ kind: 'rpc', value: { type: 'extension_ui_request', method: 'setStatus', id: 'progress',
+        statusKey: 'note', statusText: 'Reading fixture ' + i } });
+    await f.tick(); await f.tick();
+    assert.match(f.element('extension-activity').textContent!, /Reading fixture 24/);
+    assert.equal(mutations + observer.takeRecords().length, 0);
+    assert.equal(reads, 0);
+    channels[0].onmessage({ kind: 'rpc', value: { type: 'agent_start' } });
+    assert.ok(reads > 0, 'a new Working member immediately reconciles the list');
+    assert.equal(f.element('sidebar-working-count').textContent, '1');
+    observer.disconnect();
+  } finally { f.win.close(); }
+});
+
 test('tool output chunks leave unchanged sidebar, status rows and bookkeeping alone', async () => {
   const f = await fixture();
   try {

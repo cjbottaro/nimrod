@@ -11,7 +11,7 @@ import { sessionDeletion } from './app/session-deletion';
 import type { SessionDeletionTarget } from './session-deletion-operation';
 import { mcpAction } from './mcp-inspector';
 import { savedSessionKey } from './session-list';
-import { blocked, locked, isConnected, isWorking, needsAttention, sessionRow, type ProjectWindow, type Tab, type WindowNotices } from './app/project-session';
+import { blocked, locked, isConnected, isWorking, needsAttention, openEntry, rowPresentation, sessionRow, type ProjectWindow, type Tab, type WindowNotices } from './app/project-session';
 import { projectState, sessionBookkeeping } from './app/project-state';
 import { extensionHost } from './app/extension-host';
 import { projectPicker } from './app/project-picker';
@@ -359,8 +359,8 @@ function touchTab(tab: Tab): void {
   }
   persistTabs();
 }
-function canPin(tab: Tab): boolean {
-  return ready && !unloading && extensions.has(tab) && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab);
+function canPin(tab: Tab, lock = locked(tab)): boolean {
+  return ready && !unloading && extensions.has(tab) && !tab.closing && !tab.reloading && !tab.deleting && !lock;
 }
 function canClose(tab: Tab): boolean {
   return canPin(tab) && !tab.starting;
@@ -778,17 +778,17 @@ function publishAllRows(): void {
 }
 function updateTab(tab: Tab, reconcile = true): void {
   measureWork(settingsSurface.performanceProbe, 'sidebar-row-update', () => {
-    updateTabPresentation(tab);
+    const { working } = updateTabPresentation(tab);
     const previous = tab.membership;
-    const unread = needsAttention(tab), working = isWorking(tab);
+    const unread = needsAttention(tab);
     if (previous && previous.unread === unread && previous.working === working && previous.pinned === tab.pinned) return;
     tab.membership = { unread, working, pinned: tab.pinned };
     if (reconcile) renderSidebar();
   }, presentation.current === tab);
 }
-function updateTabPresentation(tab: Tab): void {
-  const entry = sessionRow(tab);
-  const mcp = isConnected(tab) ? tab.integration.mcp : undefined;
+function updateTabPresentation(tab: Tab) {
+  const row = rowPresentation(tab);
+  const mcp = row.connected ? tab.integration.mcp : undefined;
   const count = mcp?.count, preventMcp = locked(tab);
   const inactive = tab.closing || tab.reloading || tab.deleting;
   const guards = tab.noticeGuards;
@@ -796,15 +796,19 @@ function updateTabPresentation(tab: Tab): void {
     tab.noticeGuards = { inactive, ended: tab.ended, locked: preventMcp };
     tab.notices.refreshActionEligibility();
   }
-  tab.sidebar.patch({
-    title: entry.title, harnessLabel: entry.harnessLabel, status: entry.status, timestamp: entry.timestamp,
-    busy: tab.integration.conversation.state?.busy === true, disabled: !ready,
-    preventPin: !canPin(tab), preventClose: !canClose(tab), pinned: tab.pinned, preventMcp,
+  const preventPin = !canPin(tab, preventMcp);
+  const changed = tab.sidebar.patch({
+    title: tab.title, harnessLabel: row.projection.harnessLabel, status: row.status, timestamp: tab.lastUsed || undefined,
+    busy: row.projection.busy, disabled: !ready,
+    preventPin, preventClose: preventPin || tab.starting, pinned: tab.pinned, preventMcp,
     mcpLabel: count ? `${count} MCP ${count === 1 ? 'server' : 'servers'}` : '',
   });
-  extensionSidebar.update(tab.id, entry);
+  if (changed) extensionSidebar.update(tab.id, openEntry(tab, row));
+  // Lifecycle controls, MCP ownership and filter membership are independent
+  // of the visible row. A no-op patch cannot suppress their invalidation.
   if (presentation.current === tab && !preventMcp) mcp?.prime();
-  presentation.refresh(tab);
+  presentation.refresh(tab, row.projection);
+  return row;
 }
 function showNotice(tab: Tab, text: string, retry = false, details?: string): void {
   tab.notice.hidden = true; tab.notice.replaceChildren();

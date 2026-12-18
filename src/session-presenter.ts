@@ -1,4 +1,4 @@
-import type { HarnessSession } from './harness-contract';
+import type { HarnessSession, SessionPresentation } from './harness-contract';
 
 /** Mounted presentation only: navigation selection and connection policy stay in the shell. */
 export interface PresentedSession {
@@ -14,10 +14,12 @@ export interface PresentedSession {
   integration: Pick<HarnessSession, 'interactions' | 'presentation'>;
 }
 
+interface Identity { present: boolean; title: string; badge: string; badgeTitle: string; harness: string }
+
 interface SessionPresenterOptions<T> {
   sessions(): readonly T[];
   conversation: HTMLElement;
-  identityChanged(identity: { present: boolean; title: string; badge: string; badgeTitle: string; harness: string }): void;
+  identityChanged(identity: Identity): void;
   emptyFocus(): HTMLElement;
   switched(): void;
   controlsChanged(): void;
@@ -26,6 +28,7 @@ interface SessionPresenterOptions<T> {
 /** Sole owner of the presented pointer and its dependent shell/view DOM. */
 export class SessionPresenter<T extends PresentedSession> {
   #current: T | undefined;
+  #identity?: Identity;
   constructor(private readonly options: SessionPresenterOptions<T>) {}
   get current(): T | undefined { return this.#current; }
 
@@ -70,9 +73,9 @@ export class SessionPresenter<T extends PresentedSession> {
   }
 
   /** Lifecycle/content updates don't constitute selection or reactivate mounted views. */
-  refresh(session: T): void {
+  refresh(session: T, projection?: SessionPresentation): void {
     this.refreshRow(session);
-    if (session === this.#current) this.refreshIdentity();
+    if (session === this.#current) this.refreshIdentity(projection);
   }
 
   /** Deactivate before disposal, without choosing a replacement or changing navigation. */
@@ -81,15 +84,22 @@ export class SessionPresenter<T extends PresentedSession> {
   }
 
   private refreshRow(session: T): void {
-    session.root.inert = session.closing || session.reloading || session.deleting || session !== this.#current;
-    session.row.setAttribute('aria-current', String(session === this.#current));
+    const selected = session === this.#current;
+    const inert = session.closing || session.reloading || session.deleting || !selected;
+    if (session.root.inert !== inert) session.root.inert = inert;
+    if (session.row.getAttribute('aria-current') !== String(selected)) session.row.setAttribute('aria-current', String(selected));
   }
 
-  private refreshIdentity(): void {
-    const session = this.#current, title = session?.title || '';
-    const projection = session?.integration.presentation.snapshot();
-    this.options.identityChanged({ present: !!session, title, badge: projection?.badge ?? '',
-      badgeTitle: projection?.badgeTitle ?? '', harness: projection?.harnessLabel ?? '' });
+  private refreshIdentity(projection = this.#current?.integration.presentation.snapshot()): void {
+    const present = !!this.#current, title = this.#current?.title ?? '';
+    const badge = projection?.badge ?? '', badgeTitle = projection?.badgeTitle ?? '', harness = projection?.harnessLabel ?? '';
+    const previous = this.#identity;
+    if (!previous || previous.present !== present || previous.title !== title || previous.badge !== badge
+      || previous.badgeTitle !== badgeTitle || previous.harness !== harness) {
+      this.#identity = { present, title, badge, badgeTitle, harness };
+      this.options.identityChanged(this.#identity);
+    }
+    // Reload/delete eligibility can change independently of the identity.
     this.options.controlsChanged();
   }
 }

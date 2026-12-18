@@ -1,5 +1,5 @@
 import { createMemo, createRenderEffect, createRoot, onCleanup } from 'solid-js';
-import { createStore } from 'solid-js/store';
+import { createStore, unwrap } from 'solid-js/store';
 import type { SessionListEntry } from './session-list';
 import { mountSessionRow, sessionListLabel, updateSessionRowTime } from './session-sidebar';
 import { disposeExtensionIndicators } from './extension-indicators';
@@ -31,7 +31,7 @@ interface RowActions {
  * Only presentation scalars enter the store, never the harness or transcript. */
 export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string, actions: RowActions) {
   return createRoot(dispose => {
-    const [state, patch] = createStore<RowState>({ title: '', harnessLabel: '', timestamp: 0,
+    const [state, setState] = createStore<RowState>({ title: '', harnessLabel: '', timestamp: 0,
       status: 'inactive', pinned: false, disabled: true, preventPin: true, preventClose: true,
       mcpLabel: '', preventMcp: true, busy: false });
     const name = createMemo(() => sessionListLabel(state));
@@ -62,6 +62,17 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
       disabled={state.preventMcp} title={mcpTitle} onClick={actions.inspect}>{state.mcpLabel}</button> as HTMLButtonElement;
     root.querySelector('[data-pi-id="status-controls"]')!.before(mcp);
     onCleanup(() => { disposeExtensionIndicators(extensionIndicator); mcp.remove(); });
+    // Compare to the store itself, not a second cached snapshot. Only the
+    // four shared fields also invalidate a linked-session view.
+    function patch(next: RowState): boolean {
+      const current = unwrap(state);
+      const content = next.title !== current.title || next.harnessLabel !== current.harnessLabel
+        || next.timestamp !== current.timestamp || next.status !== current.status;
+      if (content || next.pinned !== current.pinned || next.disabled !== current.disabled
+        || next.busy !== current.busy || next.preventPin !== current.preventPin || next.preventClose !== current.preventClose
+        || next.preventMcp !== current.preventMcp || next.mcpLabel !== current.mcpLabel) setState(next);
+      return content;
+    }
     return { row, rowNode, extensionIndicator, dispose, patch,
       time(timestamp: number) { updateSessionRowTime(content.rowTime, timestamp); } };
   });
