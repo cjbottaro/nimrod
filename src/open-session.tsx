@@ -42,7 +42,7 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
       if ('clientX' in event && (event.clientX || event.clientY)) actions.menu({ x: event.clientX, y: event.clientY });
       else { const rect = row.getBoundingClientRect(); actions.menu({ x: rect.left, y: rect.bottom }); }
     }
-    const rowNode = <div class="open-session" classList={{ pinned: state.pinned }}
+    const rowNode = root.ownerDocument.adoptNode(<div class="open-session" classList={{ pinned: state.pinned }}
       onMouseDown={event => { if (event.button === 2 || event.button === 0 && event.ctrlKey && actions.mac) event.preventDefault(); }}
       onContextMenu={menu} onKeyDown={event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') menu(event); }}>
       <button ref={row} type="button" class="session-row" id={`session-${id}`} aria-controls={root.id}
@@ -53,7 +53,7 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-4 1-3 5v4l-8-8h4l5-3zM9 15l-6 6"/></svg>
       </button>
       <button type="button" class="session-close" onClick={actions.close} aria-label={`Close ${name()}`} disabled={state.preventClose}>×</button>
-    </div> as HTMLDivElement;
+    </div> as HTMLDivElement);
     const content = mountSessionRow(row, `session-time-${id}`, () => state, { pinned: () => state.pinned });
     root.setAttribute('aria-labelledby', row.id);
     row.setAttribute('aria-describedby', `${content.rowTime.id} ${content.rowHarness.id} ${extensionIndicator.id}`);

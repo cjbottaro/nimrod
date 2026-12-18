@@ -1,6 +1,7 @@
 import { createMemo, createRenderEffect, type Accessor } from 'solid-js';
 import { lastUsed } from './session-recency';
 import type { SessionListEntry, SessionStatus } from './session-list';
+import { arrangeSessionRow, sessionRowFields } from './session-row';
 
 const statusPresentation: Record<SessionStatus, { label: string; mark: string }> = {
   closed: { label: 'Closed', mark: '—' },
@@ -71,39 +72,16 @@ export interface SessionRowContent {
   rowTime: HTMLTimeElement;
   rowHarness: HTMLElement;
 }
-/** Shared lifecycle and identity presentation for sidebar rows and session pickers. */
-function createSessionRowContent(row: HTMLElement, timeId: string, { compact, compose }: RowOptions): SessionRowContent {
-  const doc = row.ownerDocument;
-  row.classList.add('session-row');
-  const rowLabel = doc.createElement('span'); rowLabel.className = 'session-row-label';
-  const rowTime = doc.createElement('time'), rowHarness = doc.createElement('span');
-  rowTime.id = timeId; rowHarness.id = `${timeId}-harness`; rowHarness.className = 'session-row-harness';
-  row.setAttribute('aria-describedby', `${timeId} ${rowHarness.id}`);
-  if (compact) rowTime.dataset.relative = 'true';
-  const rowIndicator = doc.createElement('span'); rowIndicator.className = 'session-indicator'; rowIndicator.setAttribute('aria-hidden', 'true');
-  const content = { row, rowLabel, rowIndicator, rowTime, rowHarness };
-  const arrange = (status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) => {
-    const text = doc.createElement('span'); text.className = 'session-row-text';
-    const heading = doc.createElement('span'); heading.className = 'session-row-heading';
-    heading.append(name);
-    const secondary = doc.createElement('small');
-    if (compact) secondary.append(harness, age);
-    else secondary.append(age, ' · ', harness);
-    text.append(heading, secondary);
-    return [status, text];
-  };
-  if (compose) compose(content, arrange);
-  else row.append(...arrange(rowIndicator, rowLabel, rowHarness, rowTime));
-  return content;
-}
 
 export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, now = Date.now()): void {
   const used = lastUsed(timestamp);
   const label = time.dataset.relative ? (used ? relativeAge(used, now) : '—') : sessionTime(used, now);
   if (time.textContent !== label) time.textContent = label;
-  const datetime = used ? new Date(used).toISOString() : '';
-  if (datetime && time.getAttribute('datetime') !== datetime) time.setAttribute('datetime', datetime);
-  else if (!datetime) time.removeAttribute('datetime');
+  const datetime = used ? new Date(used).toISOString() : null;
+  if (time.getAttribute('datetime') !== datetime) {
+    if (datetime === null) time.removeAttribute('datetime');
+    else time.setAttribute('datetime', datetime);
+  }
 }
 
 type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'status' | 'timestamp'>;
@@ -115,30 +93,36 @@ interface RowOptions {
   membership?: Accessor<boolean>;
 }
 
-/** Shared Solid row content. The caller's keyed owner owns these effects and
- * the surrounding button/listbox semantics; focus and keyboard policy stay there.
- * A new immutable snapshot is not a reason to format the date or rebuild labels. */
-export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor<RowSnapshot>, options: RowOptions = {}) {
-  const content = createSessionRowContent(row, timeId, options);
-  const title = createMemo(() => read().title);
-  const display = createMemo(() => options.label?.() ?? title());
-  const harness = createMemo(() => read().harnessLabel);
-  const status = createMemo(() => statusPresentation[read().status]);
+/** Keep the caller's native row and keyed owner. Only its shared contents are
+ * rendered here; extension slots can arrange the same live nodes themselves. */
+export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor<RowSnapshot>, options: RowOptions = {}): SessionRowContent {
+  const doc = row.ownerDocument, compact = options.compact ?? false;
+  const display = createMemo(() => options.label?.() ?? read().title);
+  const status = createMemo(() => read().status);
+  // Formatting age on unrelated snapshots would also advance it ahead of the minute refresh.
   const timestamp = createMemo(() => read().timestamp);
-  const accessible = createMemo(() => {
-    const actual = sessionListLabel({ title: title(), harnessLabel: harness() });
-    const name = display() === title() ? actual : display() + ' · ' + actual;
-    return `${name} — ${status().label}${options.membership?.() ? ' — Open' : ''}${options.pinned?.() ? ' — Pinned' : ''}`;
-  });
-  createRenderEffect(() => { content.rowLabel.textContent = display(); });
-  createRenderEffect(() => { content.rowHarness.textContent = harness(); });
+  const content = { row, ...sessionRowFields(doc, timeId, compact, {
+    label: display,
+    harness: () => read().harnessLabel,
+    status,
+    mark: () => statusPresentation[status()].mark,
+  }) };
+  if (!row.classList.contains('session-row')) row.classList.add('session-row');
+  row.setAttribute('aria-describedby', `${timeId} ${content.rowHarness.id}`);
+  const arrange = (indicator: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) =>
+    arrangeSessionRow(doc, compact, indicator, name, harness, age);
+  if (options.compose) options.compose(content, arrange);
+  else row.append(...arrange(content.rowIndicator, content.rowLabel, content.rowHarness, content.rowTime));
+
   createRenderEffect(() => updateSessionRowTime(content.rowTime, timestamp()));
   createRenderEffect(() => {
-    const phase = read().status;
-    if (content.rowIndicator.dataset.state !== phase) content.rowIndicator.dataset.state = phase;
+    const { title, harnessLabel } = read();
+    const actual = sessionListLabel({ title, harnessLabel });
+    const label = display();
+    const name = label === title ? actual : label + ' · ' + actual;
+    const accessible = `${name} — ${statusPresentation[status()].label}${options.membership?.() ? ' — Open' : ''}${options.pinned?.() ? ' — Pinned' : ''}`;
+    if (row.getAttribute('aria-label') !== accessible) row.setAttribute('aria-label', accessible);
   });
-  createRenderEffect(() => { content.rowIndicator.textContent = status().mark; });
-  createRenderEffect(() => row.setAttribute('aria-label', accessible()));
   return content;
 }
 
