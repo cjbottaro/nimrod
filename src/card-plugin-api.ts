@@ -97,6 +97,8 @@ export interface CardPluginContext {
   markdown(source: string): HTMLElement;
   renderPresentation(presentation: CardPresentation): void;
   registerOutput(key: string, element: HTMLElement): () => void;
+  /** Mount a preview of the current harness-reported image, if any. Takes no path. */
+  toolImagePreview?(): { update(): CardPresentation | undefined; dispose(): void };
   /** Synchronous mutation wrapper; captures scroll intent before later layout changes. */
   mutate(change: () => void): void;
   /** Managed handlers may be async; their rejected promises are contained by the host. */
@@ -112,7 +114,9 @@ export interface CardPlugin<Data = ToolCardData> {
   readonly id: string;
   /** Normalized tool names, not ACP categories. Personal tool plugins need tools and/or kinds. */
   readonly tools?: readonly string[];
-  /** ACP categories (execute, edit, etc.), independent of the optional native tool name. */
+  /** Explicit fallback for the named targets, below name/kind matches. */
+  readonly allTools?: true;
+  /** Categories (execute, edit, etc.), independent of the optional native tool name. */
   readonly kinds?: readonly string[];
   /** Omitted targets preserve legacy Pi-only matching. An ACP target may name an exact negotiated agent. */
   readonly targets?: readonly CardPluginTarget[];

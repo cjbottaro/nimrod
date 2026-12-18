@@ -1,15 +1,14 @@
-import { normalizedToolName, rawToolPresentation, type CardPlugin, type CardSection, type ToolCardData } from '../../extension-cards';
-import type { CardRenderer } from '../card-renderer';
-import { fileInputPreview } from './tool-input';
+import { normalizedToolName, rawToolPresentation, type CardPlugin, type CardSection, type ToolCardData } from '@nimrod/cards';
+import { fileInputPreview } from '@nimrod/cards';
 import { editDiff } from './edit-diff';
 
 /** Requested substitutions, not a claim about file contents or successful application. */
-export const editPreviewRenderer: CardRenderer<ToolCardData> = {
+export const editPreviewRenderer = {
   id: 'nimrod.edit-preview', supports: () => true,
   mount() {
     let cached: { oldText: string; newText: string; diff: ReturnType<typeof editDiff> }[] = [];
     return {
-      update(data) {
+      update(data: Readonly<ToolCardData>) {
         const presentation = { ...rawToolPresentation(data), preview: fileInputPreview(data.arguments, data.toolStatus !== undefined) };
         const args = data.arguments;
         if (!args || typeof args !== 'object' || Array.isArray(args)) { cached = []; return presentation; }

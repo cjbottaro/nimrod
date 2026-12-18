@@ -22,16 +22,18 @@ export function validateExtensionCards(cards: unknown): asserts cards is readonl
         card.matches !== undefined && typeof card.matches !== 'function') throw new Error(`Invalid callbacks for ${card.id}`);
     const targets = pluginTargets(card.targets);
     if ('kind' in card) {
-      if (!['reasoning', 'parallel'].includes(card.kind) || 'customTypes' in card || 'tools' in card || 'kinds' in card)
+      if (!['reasoning', 'parallel'].includes(card.kind) || 'customTypes' in card || 'tools' in card || 'kinds' in card || 'allTools' in card)
         throw new Error(`Invalid card kind or conflicting selectors for ${card.id}`);
     } else if ('customTypes' in card) {
-      if ('tools' in card || 'kinds' in card) throw new Error('Custom message cards cannot select tools');
+      if ('tools' in card || 'kinds' in card || 'allTools' in card) throw new Error('Custom message cards cannot select tools');
       selectors(card.customTypes, /^[^\s\u0000-\u001f\u007f]{1,128}$/, 'custom message types');
     } else {
       const kinds = pluginKinds(card.kinds);
       if (kinds.length && !targets.some(target => target.backend !== 'pi'))
         throw new Error('Tool kinds require an explicitly targeted non-legacy integration');
-      if (!kinds.length || card.tools !== undefined) selectors(card.tools, /^[a-z0-9_-]+$/, 'tool names');
+      if (card.allTools !== undefined && (card.allTools !== true || !card.targets || card.tools !== undefined || kinds.length))
+        throw new Error('All-tools fallback requires explicit targets and no other selectors');
+      if ((!kinds.length && !card.allTools) || card.tools !== undefined) selectors(card.tools, /^[a-z0-9_-]+$/, 'tool names');
     }
   }
 }
@@ -112,7 +114,7 @@ class Activation {
       } else if ('customTypes' in card) {
         this.custom.push({ ...bind<CustomMessageCardData>(card, scope, this.revoke), customTypes: [...card.customTypes] });
       } else {
-        this.tools.push({ ...bind<ToolCardData>(card, scope, this.revoke), tools: card.tools && [...card.tools], kinds: pluginKinds(card.kinds) });
+        this.tools.push({ ...bind<ToolCardData>(card, scope, this.revoke), tools: card.tools && [...card.tools], kinds: pluginKinds(card.kinds), allTools: card.allTools });
       }
     }
   }
@@ -164,8 +166,8 @@ export class ExtensionCardRegistry implements TranscriptCardRenderers {
     if (!this.groups.length) return;
     const name = normalizedToolName(data.name);
     return this.selectFor<ToolCardData, CardPlugin>(data, data.source, group => group.tools, plugin =>
-      plugin.tools?.includes(name) ? 2 :
-        data.source && data.source.backend !== 'pi' && plugin.kinds?.includes(data.kind || 'other') ? 1 : 0);
+      plugin.tools?.includes(name) ? 3 :
+        data.source && data.source.backend !== 'pi' && plugin.kinds?.includes(data.kind || 'other') ? 2 : plugin.allTools ? 1 : 0);
   }
 
   selectCustomMessage(data: Readonly<CustomMessageCardData>): CustomMessageCardPlugin | undefined {

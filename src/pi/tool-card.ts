@@ -1,6 +1,7 @@
 import { batch, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import { selectHarnessCard } from '../card-renderers';
 import { type CardRenderer } from './card-renderer';
+import { observedToolImage } from '../tool-image-source';
 import { DomCardController, presentationPlugin, type DomCardRenderer, type CardDomHost } from './dom-card-renderer';
 import { associateOutputViewport, bindCardValue, createCardSummary, createCardSummaryRow, setCardSummaryLabel, updateCardIndicator } from './card-shell';
 import { renderLiteralOutput } from './literal-output';
@@ -91,7 +92,7 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     let recovery: HTMLDetailsElement | undefined;
     const rawOutputs = new Map<string, { section: HTMLElement; output: HTMLElement }>();
     const plugin = 'apiVersion' in renderer ? renderer : presentationPlugin(renderer);
-    const controller = new DomCardController(plugin, content, body, rawToolPresentation, { ...host, afterUpdate: syncRawRecovery });
+    const controller = new DomCardController(plugin, content, body, rawToolPresentation, { ...host, toolImagePath: observedToolImage, afterUpdate: syncRawRecovery });
     onCleanup(() => { controller.dispose(); associateOutputViewport(details); });
 
     function syncRawRecovery() {

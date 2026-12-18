@@ -1,4 +1,4 @@
-import { defineToolPlugin, rawToolPresentation } from '../../extension-cards';
+import { defineToolPlugin, rawToolPresentation } from '@nimrod/cards';
 
 /** Composition (children/progress) belongs to core; the plugin owns parent content. */
 export default defineToolPlugin('nimrod.codemode', ['codemode'], data => ({

@@ -1,10 +1,9 @@
-import type { ReasoningCardPlugin } from '../../card-plugin-api';
-import type { CardRenderer } from '../card-renderer';
+import type { CardPresentation, ReasoningCardPlugin } from '@nimrod/cards';
 
-export const defaultReasoningRenderer: CardRenderer<string> = {
-  id: 'nimrod.reasoning', supports: data => !!data.trim(),
+export const defaultReasoningRenderer = {
+  id: 'nimrod.reasoning', supports: (data: string) => !!data.trim(),
   mount: () => ({
-    update: thinking => ({ title: 'Reasoning', preview: thinking.split(/\r?\n/).find(line => line.trim())?.trim() || '',
+    update: (thinking: string): CardPresentation => ({ title: 'Reasoning', preview: thinking.split(/\r?\n/).find(line => line.trim())?.trim() || '',
       sections: [{ key: 'reasoning', label: 'Reasoning', text: thinking, format: 'markdown' }] }),
     dispose() {},
   }),
@@ -12,7 +11,7 @@ export const defaultReasoningRenderer: CardRenderer<string> = {
 
 /** Actual mounted plugin; the pure presentation helper above supports declaration fixtures. */
 export const reasoningDomRenderer: ReasoningCardPlugin = {
-  kind: 'reasoning',
+  kind: 'reasoning', targets: ['pi', 'copilot-sdk', 'claude-code', 'codex', 'antigravity', 'acp'].map(backend => ({ backend })),
   apiVersion: 2, id: 'nimrod.reasoning', supports: text => !!text.trim(),
   mount(context) {
     const title = context.document.createElement('span'); title.className = 'tool-card-title'; title.textContent = 'Reasoning';

@@ -1,5 +1,5 @@
 import { argumentRecord, firstString, fieldCountPreview, rawToolPresentation, defineToolPlugin, shellPresentation,
-  type CardPresentation, type ToolCardData } from '../../extension-cards';
+  type CardPresentation, type ToolCardData } from '@nimrod/cards';
 
 export function bashInputPreview(args: unknown, complete = true): string | undefined {
   return firstString(argumentRecord(args), ['command', 'cmd', 'script']) || fieldCountPreview(args, complete);

@@ -1,8 +1,7 @@
 import { batch, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
-import type { CardPluginContext, ToolCardData } from '../card-plugin-api';
-import { webUrl } from '../card-plugin-ui';
-import { isRecord } from '../json-rpc-connection';
-import { bindCardValue } from '../pi/card-shell';
+import { argumentRecord, bindCardValue, webUrl, type CardPluginContext, type ToolCardData } from '@nimrod/cards';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && argumentRecord(value) !== undefined;
 
 interface Result {
   url: string;

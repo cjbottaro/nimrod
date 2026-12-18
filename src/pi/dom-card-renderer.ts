@@ -1,3 +1,5 @@
+import { toolImagePreview } from '../tool-image-preview';
+import type { ToolCardData } from '../card-plugin-api';
 import { mountCardPresentation } from './card-presentation-view';
 import { definePresentationPlugin, isPresentationPlugin, constrainWebLinks } from '../card-plugin-ui';
 import { isSafeLink } from './safe-markdown';
@@ -11,6 +13,7 @@ import type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstan
 export type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export interface CardDomHost {
   projectDirectory?: string;
+  toolImagePath?: (data: Readonly<ToolCardData>) => string | undefined;
   markdown?: (source: string) => HTMLElement;
   code?: (source: string, language?: string) => HTMLElement;
   copy?: (text: string) => Promise<void>;
@@ -76,6 +79,17 @@ export class DomCardController<Data> {
       code: (source, language = '') => this.host.code?.(source, language) ?? this.literal(source),
       renderPresentation: value => { if (this.alive()) this.renderPresentation(validatePresentation(value)); },
       markdown: source => this.host.markdown?.(source) ?? this.literal(source),
+      toolImagePreview: host.toolImagePath && (() => {
+        const preview = toolImagePreview(this.context);
+        let disposed = false;
+        const dispose = () => { disposed = true; this.cleanups.delete(dispose); preview.dispose(); };
+        this.cleanups.add(dispose);
+        return {
+          update: () => !disposed && this.alive() && this.data !== undefined
+            ? preview.update(host.toolImagePath!(this.data as Readonly<ToolCardData>)) : undefined,
+          dispose,
+        };
+      }),
       registerOutput: (key, element) => {
         if (!this.alive()) return () => {};
         if (!key || !this.body.contains(element)) throw new Error('Output viewport must belong to the plugin body');

@@ -19,6 +19,9 @@ registerHooks({
     return { format: 'module', source: compileSolid(fileURLToPath(url)), shortCircuit: true };
   },
   resolve(specifier, context, next) {
+    if (specifier === '@nimrod/cards' || specifier === '@nimrod/layout') {
+      return next(new URL(`extension-${specifier.slice(8)}.tsx`, source).href, context);
+    }
     if (specifier !== 'solid-js' && !specifier.startsWith('solid-js/')) return next(specifier, context);
     return next(specifier, { ...context, conditions: [...context.conditions, 'browser'] });
   },

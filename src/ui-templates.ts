@@ -1,5 +1,6 @@
 import { createRenderEffect, createRoot, createSignal } from 'solid-js';
 import { createStore } from 'solid-js/store';
+import { scopeExtensionCss } from './extension-styles';
 import { activate as activateDefaults } from './ui-templates/defaults';
 import { initialValues, prepareExtensionLayout, prepareLayout, prepareProjectBar, type ProjectBarAction, type ProjectBarValues } from './ui-templates/prepare';
 import defaultLayoutCss from './ui-templates/layout.css?raw';
@@ -20,6 +21,8 @@ export interface UiTemplateFiles {
   projectBarCss?: string;
 }
 export const bundledUiTemplates = { layout: defaultLayout, layoutCss: defaultLayoutCss, projectBar: defaultProjectBar, projectBarCss: defaultProjectBarCss };
+const bundledLayoutStyles = scopeExtensionCss(defaultLayoutCss, 'workspace');
+const bundledBarStyles = scopeExtensionCss(defaultProjectBarCss, 'workspace');
 
 /** CSSOM scopes each selector (including comma lists), preserving media/supports rules.
  * CSS is trusted local presentation, not a sandbox. No imports, resources or global rules.
@@ -54,10 +57,10 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
   const choose = <T>(name: string, custom: () => T, fallback: () => T): T => {
     try { return custom(); } catch (error) { report(`${name}: ${String(error)}. Using the bundled default. Fix the files and run Reload customizations.`); return fallback(); }
   };
-  const layout = choose('Layout template', () => ({ ...prepareLayout(document, files.layout ?? defaultLayout), css: scopedCss(document, files.layoutCss ?? defaultLayoutCss, '#workspace-shell') }),
-    () => ({ ...prepareLayout(document, defaultLayout), css: scopedCss(document, defaultLayoutCss, '#workspace-shell') }));
-  const bar = choose('Project bar template', () => ({ ...prepareProjectBar(document, files.projectBar ?? defaultProjectBar), css: scopedCss(document, files.projectBarCss ?? defaultProjectBarCss, '#workspace-bar') }),
-    () => ({ ...prepareProjectBar(document, defaultProjectBar), css: scopedCss(document, defaultProjectBarCss, '#workspace-bar') }));
+  const layout = choose('Layout template', () => ({ ...prepareLayout(document, files.layout ?? defaultLayout), css: files.layoutCss === undefined ? bundledLayoutStyles : scopedCss(document, files.layoutCss, '#workspace-shell') }),
+    () => ({ ...prepareLayout(document, defaultLayout), css: bundledLayoutStyles }));
+  const bar = choose('Project bar template', () => ({ ...prepareProjectBar(document, files.projectBar ?? defaultProjectBar), css: files.projectBarCss === undefined ? bundledBarStyles : scopedCss(document, files.projectBarCss, '#workspace-bar') }),
+    () => ({ ...prepareProjectBar(document, defaultProjectBar), css: bundledBarStyles }));
   const host = document.getElementById('workspace-shell');
   const sidebar = document.getElementById('session-sidebar'), resizer = document.getElementById('sidebar-resizer'), content = document.getElementById('workspace-content');
   if (!host || !sidebar || !resizer || !content) throw new Error('Missing Nimrod workspace mount points');
@@ -98,7 +101,9 @@ export function installUiTemplates(document: Document, files: UiTemplateFiles = 
       // Unlike cold start, a failed reload retains the complete last usable UI.
       const nextLayout = prepareLayout(document, next.layout ?? defaultLayout);
       const nextBar = prepareProjectBar(document, next.projectBar ?? defaultProjectBar);
-      const css = `${scopedCss(document, next.layoutCss ?? defaultLayoutCss, '#workspace-shell')}\n${scopedCss(document, next.projectBarCss ?? defaultProjectBarCss, '#workspace-bar')}`;
+      const layoutCss = next.layoutCss === undefined ? bundledLayoutStyles : scopedCss(document, next.layoutCss, '#workspace-shell');
+      const barCss = next.projectBarCss === undefined ? bundledBarStyles : scopedCss(document, next.projectBarCss, '#workspace-bar');
+      const css = `${layoutCss}\n${barCss}`;
       const focused = document.activeElement as HTMLElement | null;
       const input = focused && (focused.tagName === 'TEXTAREA' || focused.tagName === 'INPUT') ? focused as HTMLInputElement | HTMLTextAreaElement : undefined;
       const selection = input ? { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection } : undefined;

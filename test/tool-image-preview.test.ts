@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { antigravityImagePath } from '../src/antigravity/card-plugins';
-import { codexImagePath } from '../src/codex/card-plugins';
+import { antigravityImagePath, codexImagePath } from '../src/tool-image-source';
 import { definePresentationPlugin, rawToolPresentation } from '../src/card-plugin-ui';
 import { createToolDetails } from '../src/pi/card-shell';
 import { disposeToolCard, renderToolCard, updateToolCard } from '../src/pi/tool-card';

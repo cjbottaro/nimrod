@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createSignal, onCleanup } from 'solid-js';
@@ -69,6 +70,74 @@ test('approved snapshots reach window presentation through the external compiler
   await manager.toggle(manager.available(false)[0]);
   assert.notEqual(catalog.select({ name: 'bash' } as Parameters<typeof catalog.select>[0]).id, 'custom.bash');
   assert.equal(manager.presentation().length, 1);
+});
+
+test('bundled presentations load as a normal package with only their reserved card IDs replaced', async t => {
+  const { window } = new JSDOM();
+  const root = new URL('../src/', import.meta.url);
+  const local = [
+    'pi/card-plugins/bash.ts', 'pi/card-plugins/reasoning.ts', 'claude/card-plugins.ts',
+    'codex/card-plugins.ts', 'codex/web-search-card.ts', 'copilot/card-plugins.ts',
+    'copilot/patch-card.ts', 'copilot/tool-result.ts', 'acp/card-plugins.ts', 'antigravity/card-plugins.ts',
+    'ui-templates/defaults.tsx', 'ui-templates/layout.css', 'ui-templates/project-bar.css',
+  ];
+  const files = Object.fromEntries(local.map(path => [
+    path, readFileSync(new URL(path, root), 'utf8').replaceAll("'nimrod.", "'fixture.").replaceAll('`nimrod.', '`fixture.'),
+  ]));
+  files['palette.theme.json'] = readFileSync(new URL('themes/dracula.json', root), 'utf8');
+  files['activate.ts'] = `
+    import bash from './pi/card-plugins/bash';
+    import { reasoningDomRenderer } from './pi/card-plugins/reasoning';
+    import { bash as claudeBash, fileEdit } from './claude/card-plugins';
+    import { codexToolPlugin, codexWebSearchPlugin } from './codex/card-plugins';
+    import { copilotToolPlugin, copilotShellPlugin, copilotReadPlugin, copilotSearchPlugin, copilotFetchPlugin } from './copilot/card-plugins';
+    import { acpToolPlugin } from './acp/card-plugins';
+    import { antigravityToolPlugin } from './antigravity/card-plugins';
+    import { activate as layout } from './ui-templates/defaults';
+    export const activate = () => ({ ...layout(), cards: [bash, reasoningDomRenderer, claudeBash, fileEdit,
+      codexToolPlugin, codexWebSearchPlugin, copilotToolPlugin, copilotShellPlugin, copilotReadPlugin,
+      copilotSearchPlugin, copilotFetchPlugin, acpToolPlugin, antigravityToolPlugin] });
+  `;
+  let code = '';
+  t.mock.method(URL, 'createObjectURL', () => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  const loadPackage = createExtensionLoader(async (path, sources) => {
+    const compiled = compileExtension(path, sources);
+    code = compiled.code;
+    return compiled;
+  });
+  const found: Discovery = {
+    slot: 'fixture', fingerprint: 'bundle-copy', trusted: true, files,
+    manifest: { version: 2, id: 'fixture', name: 'Bundle copy', entry: 'activate.ts',
+      contributes: { cards: true, layout: true, projectBar: true,
+        styles: ['ui-templates/layout.css', 'ui-templates/project-bar.css'], themes: ['palette.theme.json'] } },
+  };
+  const host: ExtensionHost = {
+    project: () => '/fixture', sessions: () => [], session: () => undefined,
+    readSettings: () => ({}), saveSettings: async () => {}, metadata() {},
+    input: async () => undefined, cancel() {}, confirm: async () => true, paint() {}, changed() {}, feedback() {},
+  };
+  const backend: ExtensionBackend = {
+    discover: async () => ({ entries: [found], errors: [] }), trust: async () => {},
+    load: async () => assert.fail('Unexpected v1 loader'), loadPackage,
+    start: async () => {}, stop: async () => {}, exec: async () => ({ stdout: '', code: 0 }),
+  };
+  const active = activation(window as unknown as Window, host, backend, found);
+  const catalog = new CardPluginCatalog();
+  t.after(() => { catalog.dispose(); active.dispose(); window.close(); });
+  await active.start();
+  const bundle = active.presentation!;
+  assert.match(bundle.layout!, /default-workspace/);
+  assert.match(bundle.projectBar!, /data-nimrod-action="settings"/);
+  assert.match(bundle.css!, /data-extension-scope="workspace"/);
+  assert.equal(bundle.themes?.[0].name, 'Dracula');
+  catalog.setExtensions([bundle.cards!]);
+  for (const [source, name, id] of [
+    ['pi', 'bash', 'fixture.bash'], ['claude-code', 'bash', 'claude.bash'],
+    ['copilot-sdk', 'unrecognized', 'fixture.copilot.tool'], ['codex', 'webSearch', 'fixture.codex.web-search'],
+    ['antigravity', 'read_file', 'fixture.antigravity.tool'], ['acp', 'custom', 'fixture.acp.tool'],
+  ]) assert.equal(catalog.select({ source: { backend: source }, name }).id, id);
+  assert.equal(catalog.selectReasoning('Reasoning', { backend: 'codex' }).id, 'fixture.reasoning');
 });
 
 const entry = 'extension.ts';

@@ -1,5 +1,5 @@
 // Bundled contribution. Installed extensions import these same components from @nimrod/layout.
-import { Action, Group, SidebarLayout, Slot, Value } from '../extension-layout';
+import { Action, Group, SidebarLayout, Slot, Value } from '@nimrod/layout';
 
 export function activate() {
   return { layout, projectBar };

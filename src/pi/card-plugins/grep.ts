@@ -1,5 +1,5 @@
-import { defineToolPlugin, rawToolPresentation, type CardPresentation, type ToolCardData } from '../../extension-cards';
-import { searchInputPreview } from './tool-input';
+import { defineToolPlugin, rawToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
+import { searchInputPreview } from '@nimrod/cards';
 
 export const grepInputPreview = searchInputPreview;
 

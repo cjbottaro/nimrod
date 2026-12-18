@@ -4,7 +4,8 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"], "strict": true,
     "esModuleInterop": true, "skipLibCheck": true, "noEmit": true, "resolveJsonModule": true,
     "jsx": "preserve", "jsxImportSource": "solid-js",
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "paths": { "@nimrod/cards": ["./src/extension-cards.tsx"], "@nimrod/layout": ["./src/extension-layout.tsx"] }
   },
   "include": ["vite.config.ts", "src", "test", "examples/card-plugins", "plugins"]
 }

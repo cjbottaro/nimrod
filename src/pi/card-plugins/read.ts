@@ -1,5 +1,5 @@
-import { defineToolPlugin, argumentRecord, fieldCountPreview, rawToolPresentation, type CardPresentation, type ToolCardData } from '../../extension-cards';
-import { filePath } from './tool-input';
+import { defineToolPlugin, argumentRecord, fieldCountPreview, rawToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
+import { filePath } from '@nimrod/cards';
 
 export function readInputPreview(args: unknown, complete = true): string | undefined {
   const record = argumentRecord(args);

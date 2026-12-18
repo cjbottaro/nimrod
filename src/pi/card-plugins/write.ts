@@ -1,5 +1,5 @@
-import { defineToolPlugin, argumentRecord, rawToolPresentation, type CardPresentation, type ToolCardData } from '../../extension-cards';
-import { fileInputPreview } from './tool-input';
+import { defineToolPlugin, argumentRecord, rawToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
+import { fileInputPreview } from '@nimrod/cards';
 
 export const writeInputPreview = fileInputPreview;
 

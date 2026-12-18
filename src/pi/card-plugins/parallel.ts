@@ -1,12 +1,10 @@
-import type { ParallelCardPlugin } from '../../card-plugin-api';
-import type { CardRenderer } from '../card-renderer';
-import type { ParallelToolCluster } from '../tool-progress';
+import type { CardPresentation, ParallelCardData, ParallelCardPlugin } from '@nimrod/cards';
 import { toolInputPreview } from './input-preview';
 
-export const defaultParallelRenderer: CardRenderer<ParallelToolCluster> = {
+export const defaultParallelRenderer = {
   id: 'nimrod.parallel', supports: () => true,
   mount: () => ({
-    update: cluster => ({ title: 'Parallel tools', sections: [],
+    update: (cluster: ParallelCardData): CardPresentation => ({ title: 'Parallel tools', sections: [],
       members: [...cluster.tools].sort((a, b) => (a.status === 'running' ? 1 : 0) - (b.status === 'running' ? 1 : 0))
         .map(tool => ({ key: tool.id, title: tool.name, preview: toolInputPreview(tool.name, tool.arguments) || '' })),
     }),
@@ -15,7 +13,7 @@ export const defaultParallelRenderer: CardRenderer<ParallelToolCluster> = {
 };
 
 export const parallelDomRenderer: ParallelCardPlugin = {
-  kind: 'parallel',
+  kind: 'parallel', targets: ['pi', 'copilot-sdk', 'claude-code', 'codex', 'antigravity', 'acp'].map(backend => ({ backend })),
   apiVersion: 2, id: 'nimrod.parallel', supports: () => true,
   mount(context) {
     const doc = context.document;
