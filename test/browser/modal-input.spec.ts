@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { demoFixture, visible } from './demo-fixture';
 
 for (const fallback of [false, true]) {
@@ -17,7 +18,7 @@ for (const fallback of [false, true]) {
             : value === undefined ? supports(property) : supports(property, value);
         });
       }
-      const bundle = await build({ entryPoints: ['src/dialogs.ts'], bundle: true, format: 'iife', globalName: 'TestDialogs', write: false });
+      const bundle = await build({ plugins: [solidTransform], entryPoints: ['src/dialogs.ts'], bundle: true, format: 'iife', globalName: 'TestDialogs', write: false });
       await page.addScriptTag({ content: bundle.outputFiles![0].text + `
         window.modalInputs = new TestDialogs.Dialogs();
         window.openAnswer = (prefill = '') => {

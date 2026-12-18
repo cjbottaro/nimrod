@@ -9,6 +9,8 @@ import { bundledToolRenderer } from '../src/pi/card-plugins/registry';
 import { projectToolTimeline } from '../src/pi/tool-progress';
 import { applyTypography, DEFAULT_TYPOGRAPHY } from '../src/typography';
 
+const piBundle = await rendererBundle();
+
 function fixture(options: { messageInput?: import('../src/session-message-input').SessionMessageInput; sendAutoFollow?: import('../src/pi/view-host').ViewHost['sendAutoFollow']; performance?: import('../src/pi/view-host').ViewHost['performance']; reportNotice?: import('../src/pi/view-host').ViewHost['reportNotice']; resolveNotice?: import('../src/pi/view-host').ViewHost['resolveNotice']; images?: boolean; clipboard?: boolean; missing?: boolean; imageGate?: Promise<void>; releaseOnClear?: boolean; cardRenderer?: import('../src/pi/view-host').ViewHost['cardRenderer']; cardActions?: import('../src/pi/view-host').ViewHost['cardActions'] } = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
@@ -30,7 +32,7 @@ function fixture(options: { messageInput?: import('../src/session-message-input'
   const sent: Record<string, unknown>[] = [];
   let receive: (message: unknown) => void = () => {};
   Object.assign(win, { testHost: { messageInput: options.messageInput, sendAutoFollow: options.sendAutoFollow, performance: options.performance, reportNotice: options.reportNotice, resolveNotice: options.resolveNotice, promptSubmitted: () => { submittedPrompts++; }, attachments, cardRenderer: options.cardRenderer, cardActions: options.cardActions, getState: () => undefined, setState: (state: unknown) => { persisted = state; if (options.releaseOnClear) { const images = (state as { attachments?: { id: string }[] }).attachments ?? []; for (const id of blobs.keys()) if (!images.some(image => image.id === id)) blobs.delete(id); } }, postMessage: (message: Record<string, unknown>) => sent.push(message), onMessage: (listener: typeof receive) => { receive = listener; } } });
-  win.eval(rendererBundle() + '\nwindow.testView = PiView.mountPiView(window.testHost);');
+  win.eval(piBundle + '\nwindow.testView = PiView.mountPiView(window.testHost);');
   const flush = () => { while (frames.size) { const [id, frame] = frames.entries().next().value!; frames.delete(id); frame(0); } };
   const view = (win as unknown as { testView: import('../src/pi/webview-client').PiView }).testView;
   const snapshot = (state: Record<string, unknown>) => { receive({ type: 'snapshot', state }); flush(); };

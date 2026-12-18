@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { readFileSync } from 'node:fs';
 
 // Isolated shared-picker fixture: no application, harness process or user history.
@@ -9,7 +10,7 @@ for (const outcome of ['cancel', 'delete'] as const) test(`incremental history k
   const css = ['src/theme.css', 'src/workspace.css', 'src/modal.css'].map(path => readFileSync(path, 'utf8')).join('\n');
   const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '');
   await page.setContent(html.replace('</head>', `<style>${css}</style></head>`));
-  const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
+  const bundle = await build({ plugins: [solidTransform], stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
     import { installCommandPalette } from './src/command-palette';
     const dialog = document.querySelector('#command-palette');
     const review = document.querySelector('#deletion-review');

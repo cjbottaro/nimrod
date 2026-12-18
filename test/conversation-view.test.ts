@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { buildSync } from 'esbuild';
+import { build } from 'esbuild';
+import { solidTransform } from './solid-transform';
 import { webviewHtml } from './view-fixture';
 import { createPiViewProjection, piInteraction, piSessionActions } from '../src/pi/view-policy';
 import { acpInteraction, acpSessionActions } from '../src/acp/view-policy';
@@ -68,6 +69,9 @@ test('session action contributions expose only the owning integration operations
   assert.deepEqual(acpSessionActions(undefined), []);
 });
 
+const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
+  bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
+
 function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted'> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
@@ -83,7 +87,6 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
     onMessage: listener => { receive = listener; },
   };
   Object.assign(win, { testHost: host });
-  const bundle = buildSync({ entryPoints: ['src/conversation-view.ts'], bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false }).outputFiles[0].text;
   win.eval(bundle + '\nwindow.testView = Conversation.mountConversationView(window.testHost);');
   const flush = () => { while (frames.size) { const [id, callback] = frames.entries().next().value!; frames.delete(id); callback(0); } };
   const snapshot = (state: ConversationViewState) => { receive({ type: 'snapshot', state }); flush(); };

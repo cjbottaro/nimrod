@@ -11,6 +11,8 @@ import { installThemes } from '../src/themes/picker';
 import { appliedTheme, subscribeAppliedTheme } from '../src/themes/applied-theme';
 import { webviewHtml, rendererBundle } from './view-fixture';
 
+const piBundle = await rendererBundle();
+
 const minimal = { name: 'Sample', colors: { 'editor.background': '#112233', 'editor.foreground': '#eeddcc' } };
 const parse = (value: unknown, filename = 'theme.json') => importTheme(JSON.stringify(value), filename, 'import-test');
 
@@ -430,7 +432,7 @@ test('theme changes preserve live transcript DOM, spinners, disclosure, drafts a
   let receive: (message: unknown) => void = () => {};
   Object.assign(win, { testHost: { getState: () => undefined, setState: () => {}, postMessage: () => {}, onMessage: (listener: typeof receive) => { receive = listener; } } });
   try {
-    win.eval(rendererBundle() + '\nPiView.mountPiView(window.testHost);');
+    win.eval(piBundle + '\nPiView.mountPiView(window.testHost);');
     receive({ type: 'snapshot', state: { busy: true, messages: [{ key: 'a', role: 'assistant', content: [{ type: 'toolCall', id: 'tool', name: 'bash', arguments: {}, toolStatus: 'running', executionOutput: 'test output' }] }] } });
     while (frames.length) frames.shift()!(0);
     const tool = win.document.querySelector<HTMLDetailsElement>('.tool-card')!, spinner = tool.querySelector('.tool-card-spinner');

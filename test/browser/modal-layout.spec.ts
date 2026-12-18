@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import type { Page } from '@playwright/test';
 
 async function mountAuxiliaryShells(page: Page) {
@@ -10,7 +11,7 @@ async function mountAuxiliaryShells(page: Page) {
     ['src/pi/resume-modal.ts', 'TestResume', 'TestResume.createResumeModal(() => {}, () => {});'],
     ['src/keybinding-editor.ts', 'TestKeys', "TestKeys.installKeybindingEditor(window, document.querySelector('.settings-content'), { read: () => ({}), save: async () => {}, resetAll: async () => {} });"],
   ]) {
-    const bundle = await build({ entryPoints: [entry], bundle: true, format: 'iife', globalName: name, write: false });
+    const bundle = await build({ plugins: [solidTransform], entryPoints: [entry], bundle: true, format: 'iife', globalName: name, write: false });
     await page.addScriptTag({ content: bundle.outputFiles![0].text + '\n' + mount });
   }
 }
