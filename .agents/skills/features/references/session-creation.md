@@ -19,7 +19,7 @@
 ## Code and fixtures
 
 - `src/session-creation.ts`: preference validation and identity-independent capability/availability/default resolution.
-- `src/main.ts`: shared action/button/shortcut creation routing and launch revalidation; ordinary command details identify the effective harness.
+- `src/app/session-opening.ts`: shared action/button/shortcut creation routing and launch revalidation; ordinary command details identify the effective harness.
 - `src/command-palette.ts`: combined named form and selection guidance; mounted fields retain their local values.
 - `src/settings-surface.ts`, `settings-choice-controls.ts`: registered harness choices in both Settings scopes without runtime probing; normal provenance/reset and JSONC error routing.
 - `src/preferences.ts`, `src-tauri/src/preferences.rs`, `project_preferences.rs`: mirrored validation and project allowlisting.

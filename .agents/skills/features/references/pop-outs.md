@@ -42,9 +42,9 @@ Every capture is an immutable session note. Captures deduplicate per session/con
 | --- | --- |
 | `src/pi/safe-markdown.ts` | Sanitized Markdown/highlighting; code-block actions; `renderCode` |
 | `src/pi/code-actions.ts` | SVG icons and timed copy success/failure feedback |
-| `src/conversation-view.ts` | Retained response action and delegated transcript Copy/Pop out clicks; source extraction |
+| `src/transcript-media.ts` | Retained response action and delegated transcript Copy/Pop out clicks; source extraction |
 | `src/response-markdown.ts`, `src/popout-trim.ts` | GFM block ranges, original source offsets, live trim controls and serialized commit |
-| `src/main.ts` | Session ownership/selection, native bridge, first-save promotion and errors |
+| `src/main.ts`, `src/app/reference-windows.ts` | Session ownership/selection, native bridge, first-save promotion and errors |
 | `src/session-popouts.ts` | Serialized/coalesced sync/open queue and stale-open guards |
 | `src/command-palette.ts`, `src/session-context-menu.ts` | Session-scoped searchable browser with open/delete actions; native row-menu entry |
 | `src/popout.ts` | Dedicated window boot, clipboard, links, appearance, close shortcut, teardown |

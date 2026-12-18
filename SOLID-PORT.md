@@ -6,6 +6,13 @@ User approved the next pass after Phase 3.1. Worktree `.worktrees/solid-phase4`,
 
 Use the [authoring conventions](.agents/skills/features/references/solid-frontend.md): TSX for ordinary UI, one owner per fact, direct accessors instead of mirrored publications, synchronous functions for one-shot derivation, explicit native/retained boundaries. Checkpoint the planner, ordinary controls, notices/dialogs, Status area, Settings, session rows, palette and orchestration separately. Compare against the [Phase 3.1 baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline).
 
+### Phase 4 checkpoints
+
+- `41b13f1` conventions; `b057dea` direct and bundled TSX fixtures; `3d10e50` one-shot Transcript paint plan. Integrated the newer benchmark requirements at `207a27c` (visible tool output and synchronous catch-up).
+- `9b9453c` shared rows; `2ca6060` notices and dialogs; `ad7a026` Status area; `bf3db2a` Settings. Use the actual host control where the template, browser editing or composition owns its identity.
+- `552f4b5` palette interaction and presentation. The retained decision test caught layout running before a nested option list mounted. Layout and active-descendant effects now belong to the page generation and follow its row bindings.
+- `d3da90d` project/session coordinators and boundary gate; `99297bd` retained rendering and media separated from delivery, attachment view and primary button simplification. No shared harness protocol, controller API or external SDK change.
+
 ## Phase 3.1 — comparison coverage
 
 The [revised WebKit baseline](.agents/skills/features/references/verification.md#phase-31-streaming-baseline) separates replacement, plain append and ANSI append workloads, verifies every streamed session after timing and uses the portable palette shortcut in the sidebar regression. No application changes. Keep equivalent-refresh geometry scans and a compact native theme ID manifest on the Phase 5 backlog, separate from architectural simplification.

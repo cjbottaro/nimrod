@@ -34,7 +34,7 @@ No new native report, controlled before/after comparison or packaged reveal-late
 
 ## Code and verification targets
 
-- `src/pi/webview-client.ts`: latest pending snapshot, active frame scheduling, guarded cancellation, synchronous reveal, output inspection and live recovery notices.
+- `src/conversation-view.ts`: latest pending snapshot, active frame scheduling, cancellation and live recovery notices. `src/transcript-renderer.ts` suspends output inspection and flushes queued work synchronously on reveal; `src/transcript-media.ts` defers hidden media layout.
 - `src/pi/tool-disclosure.ts`: paused qualifying delay/visible dwell, latest lifecycle on resume.
 - Existing shell reveal ordering and `TranscriptScroll` suspension remain the geometry/intent boundary; ordered Pi transport/reduction are unchanged.
 - `test/native-view.test.ts`: zero hidden render probes/scheduled frames under 100 snapshots, one synchronous catch-up, raced callbacks, independent outputs, reader/follow intent, hidden queue consumption and outcomes, retained plugins/local state, modal focus, notices and hidden reset/disposal.

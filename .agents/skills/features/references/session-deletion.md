@@ -91,7 +91,7 @@ Review a live descendants tree without launching Pi or activating the target, in
 | --- | --- |
 | `index.html`, `src/theme.css`, `src/workspace.css` | Trash icons, themed loading and scrollable nested-tree review |
 | `src/deletion-review.ts` | Safe iterative tree rendering, loading/cancellation, focus/IME guards, retained modal and disabled actions during execution, stopping/deleting progress |
-| `src/main.ts` | Saved-row eligibility, window-targeted event subscription, reports, renderer locks, reconciliation and recovery |
+| `src/main.ts`, `src/app/session-deletion.ts` | Saved-row eligibility, window-targeted event subscription, reports, renderer locks, reconciliation and recovery |
 | `src/session-deletion.ts` | Ordered frontend events, synchronous ownership acknowledgement without Pi RPC, progress, partial-result reconciliation and quarantine |
 | `src/session-deletion-operation.ts`, `src/session-deletion-coordinator.ts` | Shared operation/source/effect ports, pending/review/participant ownership and confirmed-success reconciliation |
 | `src/pi/session-deletion.ts`, `src/copilot/session-deletion.ts`, `src/codex/session-deletion.ts` | Concrete Pi, Copilot and Codex source implementations; shared consumer effects/review |

@@ -125,7 +125,7 @@ Local draft clearing, previews, Send recency/follow effects, uncertain-delivery 
 
 **Status: source-implemented; new/updated fixtures unrun.** This extraction preserves current visible behavior and layout; it does not establish SDK/native acceptance or add harness parity.
 
-The Status area consumes `StatusAreaSnapshot` (`src/status-area.ts`) through `ConversationViewState.statusArea`, not concrete harness state. It contains:
+The Status area consumes `StatusAreaSnapshot` (`src/status-area.ts`) through `ConversationViewState.statusArea`, not concrete harness state. `src/conversation-status.ts` supplies direct accessors to `src/status-area-view.tsx` in the conversation's existing owner; there is no intermediate render-and-republish step. It contains:
 
 - `capabilities`: optional metrics support with the integration's accessible label, and optional information/subagent/queue surfaces. Omitted/false means unsupported. Reported zero remains distinct from unknown. Concrete adapters may supply documented display-only seeds (see [Copilot usage](copilot-sdk.md#usage-metrics)); they must not turn those seeds into authoritative usage measurements, and tooltip detail must retain provenance. The renderer gates surfaces on capabilities even if a producer retains older data.
 - `controlsLabel` and keyed `controls`: control descriptors are themselves the support inventory, avoiding parallel model/thinking flags. Absent controls are unsupported; `disabled` controls are supported but temporarily unavailable. Values/titles remain integration-owned, without a universal model/effort enum.

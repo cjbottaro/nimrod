@@ -105,7 +105,7 @@ New sessions honor non-null Copilot model/effort preferences read through the SD
 
 - `src/session-configuration-set.ts`: independent owner composition, stable operation publications and key-bound cancellation; same consumer port, no new transport protocol.
 - `src/session-configuration.ts`: port, descriptors, capability/availability, choice provenance/dependencies, serialized latest-wins coordinator, disposal and local operations.
-- `src/configuration-picker.ts`, `src/main.ts`: one session-bound choice path, palette lifecycle and originating-owner revalidation. Picker completion means intent accepted; it does not await a later idle turn.
+- `src/configuration-picker.ts`, `src/app/session-actions.ts`: one session-bound choice path, palette lifecycle and originating-owner revalidation. Picker completion means intent accepted; it does not await a later idle turn.
 - `src/pi/session-configuration.ts`, `src/pi/model-thinking-controller.ts`, `src/pi/session.ts`: concrete Pi port, fresh scoped metadata, guarded direct mutation and acknowledged refresh.
 - `copilot/configuration.mjs`, `src/copilot/session-configuration.ts`, `src/copilot/session.ts`: concrete SDK defaults/snapshot reconciliation, live interface, target-model effort choices, readiness and authoritative native-event precedence.
 - `src/acp/session.ts`: retained internal ACP port and native option execution.

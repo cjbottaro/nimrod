@@ -17,7 +17,7 @@ Live background completion/input/failure triggers passive delivery; only an expl
 ## Code map
 
 - `src/pi/session.ts`: Pi-specific attention callback (`completed`, `input`, `failed`), live-run/outcome/latest-finalized-assistant-text tracking, input-dialog queue, disconnect deduplication.
-- `src/main.ts`: captures originating tab/token; lifecycle eligibility; notification-safe explicit name; Settings toggle; completion unread marker; window-targeted click listener with runtime ID/token revalidation and shared selected-session loading/reconnect.
+- `src/app/session-notifications.ts`, composed in `src/main.ts`: captures originating tab/token; lifecycle eligibility; notification-safe explicit name; Settings toggle; completion unread marker; window-targeted click listener with runtime ID/token revalidation and shared selected-session loading/reconnect.
 - `src/notifications.ts`: testable policy; initial native focus filter, optional permission preparation, final focus/lifecycle/preference/selection revalidation, latest-attempt status; bounded Markdown-to-plain-text response previews using marked/DOMPurify with all but line-break tags stripped.
 - `src/preferences.ts`, `src-tauri/src/preferences.rs`: validated boolean `notifications.enabled`, default true, existing JSONC/CAS writer and cross-window synchronization.
 - `index.html`: Settings → Notifications, Enabled checkbox, Send test notification and Refresh notification diagnostics buttons plus last-attempt/native-policy status. Errors also use the existing project error area.

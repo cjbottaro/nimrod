@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { mountConversationView, type ConversationViewMessage } from '../src/conversation-view';
 import { webviewHtml } from './view-fixture';
 
-test('retained conversation bindings isolate draft, dirty frames and attachment lifetimes without a global document', async () => {
+test('retained conversation bindings use the supplied document for draft, dirty frames and attachment lifetimes', async () => {
   const { window } = new JSDOM(webviewHtml(), { pretendToBeVisual: true });
   const { document } = window;
   let frameId = 0;
@@ -45,6 +45,9 @@ test('retained conversation bindings isolate draft, dirty frames and attachment 
     const remove = document.querySelector<HTMLButtonElement>('.composer-attachments button')!;
     const metric = document.querySelector<HTMLButtonElement>('#session-metrics button')!;
     const article = document.querySelector('article')!;
+    assert.notEqual(document, globalThis.document, 'the template document is not the mounted destination');
+    assert.equal(remove.ownerDocument, document);
+    assert.equal(metric.ownerDocument, document);
     field.value = 'editing'; field.dispatchEvent(new window.Event('input')); flush();
     metric.focus();
     const delta = (base: number, content: string) => receive({ type: 'snapshot', state: {

@@ -17,7 +17,9 @@ Preserve live follow versus older-history reading through incremental updates, c
 ## Code map
 
 - `src/pi/transcript-scroll.ts`: sole deferred transcript-follow owner; capture/request/flush, reader cancellation, resize recovery and active suspension.
-- `src/conversation-view.ts`: mounted renderer, snapshot/paint ordering, explicit reset, viewport observers and bottom-navigation bridge. `src/pi/webview-client.ts` is the Pi compatibility entry.
+- `src/transcript-paint.ts` builds one synchronous plan per paint. An empty delta is not a missing revision. Only fallback or structural placement may read authoritative history; `src/transcript-activity-model.ts` shares row classification with the retained activity renderer.
+- `src/transcript-renderer.ts` owns mounted rows, tool identity, placement, disclosure, per-output capture and recovery. Read geometry before the caller commits the painted snapshot; on reveal, flush while automatic scroll intent remains suspended. `src/transcript-media.ts` owns Markdown, inline previews, deferred media changes and code/link/response actions.
+- `src/conversation-view.ts`: ordered delivery, pending and painted snapshots, explicit reset, viewport observers and bottom-navigation bridge. `src/pi/webview-client.ts` is the Pi compatibility entry.
 - `src/pi/tool-card.ts`: independently scrolling per-card output; disclosure state.
 - `src/main.ts`: presented-session activation, modality, native zoom requests and notification navigation.
 - `src/pi/transcript.css`, `src/theme.css`, `src/workspace.css`: fluid surfaces, overflow and focus/layout styling.

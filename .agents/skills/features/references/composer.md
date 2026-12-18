@@ -23,7 +23,8 @@ Idle sends and busy Enter steering clear the editable draft immediately, indepen
 ## Code map
 
 - `src/composer-hints.ts`: harness-independent structured hint rendering, modifier feedback and event lifetime.
-- `src/pi/composer-dom.ts`: Pi keyboard delivery mapping and hint ordering.
+- `src/pi/composer-dom.ts`: Pi keyboard delivery mapping, hint ordering and changed-only projection onto the existing primary button. The conversation owns the single binding, not a detached root per button.
+- `src/composer-attachments.tsx`: each retained draft image owns a blob read and URL. Disposing it revokes the URL and fences late delivery; locking or preparing does not remount it.
 - `src/conversation-view.ts`: policy-driven keyboard submission, send-local image preparation, receipt-correlated operation-card outcomes, fallback notices and input lock. Pi compatibility entry: `src/pi/webview-client.ts`.
 - `src/pi/session.ts`: authoritative session-state gate and Pi prompt RPC.
 - `src/pi/steering-transcript.ts`: live pending-turn projection, queue reconciliation and user-turn key aliases.
@@ -52,7 +53,7 @@ session, connection, picker and catalog on acceptance. Staging uses the normal
 local draft update path; it performs no harness RPC, creates no Command card
 and has no Send recency or forced transcript navigation effect.
 
-`src/main.ts` supplies the catalog projection and session-bound palette action;
+`src/app/session-actions.ts` supplies the catalog projection and session-bound palette action;
 `ConversationView.stageSlashCommand` owns the draft edit. The shell fixture
 covers filtering to skills, cancellation, staging, existing-command rejection
 and no prompt dispatch.

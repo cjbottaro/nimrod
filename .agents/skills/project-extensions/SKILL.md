@@ -42,6 +42,7 @@ Project refresh updates the collection and observed rows; session refresh target
 
 ## Change and review checklist
 
+- The window integration lives in `src/app/extension-host.ts`; the SDK remains the consumer boundary. `src/settings-list.tsx` keys fields by the owning package fingerprint. Use the [host code map](../features/references/project-extensions.md) when tracing activation, settings or linked navigation.
 - Trace a new host capability through TypeScript types, Rust manifest deserialization/validation, activation and disposal, owning UI/state consumers and fixtures. Reuse the action registry, host dialogs, notices and harness-owned identity paths. Audit the supported harnesses without introducing harness-specific logic into the extension runtime.
 - Cover no sessions, multiple extensions, disable/reload during work, stale configuration or association, error recovery, and the actual entry point being changed. Use [fixture and acceptance guidance](../features/references/verification.md#project-extension-runtime); repository validation rules apply. Do not use live services or user sessions as test fixtures.
 - **Before finishing any extension-system change**, reconcile this skill, the [internal reference](../features/references/project-extensions.md), public types, author guide and relevant examples against the resulting code. Update affected owners in the same change. Keep verification evidence separate from the API contract.
