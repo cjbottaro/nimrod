@@ -165,8 +165,12 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const terms = query().toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
     const filter = group(), entries = items() ?? [];
     if (!terms.length && !filter) return entries;
-    return entries.filter(item => (!filter || item.group === filter) && terms.every(term =>
-      `${item.title} ${item.detail}`.toLocaleLowerCase().includes(term)));
+    return entries.filter(item => {
+      if (filter && item.group !== filter) return false;
+      if (!terms.length) return true;
+      const haystack = `${item.title} ${item.detail}`.toLocaleLowerCase();
+      return terms.every(term => haystack.includes(term));
+    });
   });
   // A broken Item can throw once for every row in a large inventory.
   let lastViewError: string | undefined;
@@ -240,16 +244,20 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       get group() { return group(); },
       get expanded() { return expanded(); },
     }, () => [ui.ItemTitle(), ui.ItemDetail()]);
+    const editable = createMemo(() => !!item().titleEdit && !!view()?.titleEditor);
+    const editing = createMemo(() => view()?.titleEditor?.busy(id) === true);
+    createRenderEffect(() => {
+      edit.hidden = !editable();
+      if (!editable()) return;
+      const data = item();
+      const label = data.titleEdit?.label ?? 'Edit item title';
+      edit.title = label;
+      edit.setAttribute('aria-label', label + ' · ' + data.title);
+      edit.setAttribute('aria-disabled', String(editing()));
+    });
     createRenderEffect(() => {
       const data = item();
       const description = [data.detail, !group() && data.group].filter(Boolean).join(' · ');
-      const editor = view()?.titleEditor;
-      edit.hidden = !editor || !data.titleEdit;
-      if (!edit.hidden) {
-        edit.title = data.titleEdit?.label ?? 'Edit item title';
-        edit.setAttribute('aria-label', edit.title + ' · ' + data.title);
-        edit.setAttribute('aria-disabled', String(!!editor?.busy(data.id)));
-      }
       if (title.textContent !== data.title) title.textContent = data.title;
       if (detail.textContent !== description) detail.textContent = description;
       const label = data.title + (description ? ' · ' + description : '');
@@ -395,6 +403,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       else scroller.scrollTop = searchChanged ? 0 : scroll.get(filter) ?? 0;
       if (focus && doc.activeElement !== focus) {
         if (focus.isConnected) focus.focus({ preventScroll: true });
+        else if (query().trim() && !search.hidden) search.focus({ preventScroll: true });
         else filters.focus();
       }
     });

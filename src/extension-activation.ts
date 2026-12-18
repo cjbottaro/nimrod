@@ -6,7 +6,7 @@ import { prepareExtensionThemes } from './themes/extension-themes';
 import { invoke } from '@tauri-apps/api/core';
 import { registerExtensionAction, type ExtensionActionId } from './keybindings';
 import type { ExtensionApi, ExtensionInstance, ExtensionModule, ExtensionManifest, ExtensionSession, Indicator, LifecycleEvent, Metadata, RowResult } from './extension-api';
-import { extensionCollection } from './extension-collection';
+import { extensionCollection, type ExtensionCollection } from './extension-collection';
 import { resultRows } from './extension-indicators';
 
 export interface Discovery { manifest: ExtensionManifest; scope?: 'project' | 'global'; slot: string; fingerprint: string; trusted: boolean; denied?: boolean; source?: string; files?: Record<string, string> }
@@ -351,7 +351,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
   }
   return { start, dispose, actions, event, get ready() { return ready; },
     get presentation() { return ready ? presentation : undefined; },
-    get collection() {
+    get collection(): ExtensionCollection | undefined {
       if (!ready || !collection) return;
       // Resolve against this activation, sharing palette/shortcut eligibility and dispatch.
       const projectActions = new Map(actions().map(action => [action.id.slice(action.id.indexOf(':') + 1), action]));
