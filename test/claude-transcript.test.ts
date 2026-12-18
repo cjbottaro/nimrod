@@ -116,3 +116,49 @@ test('saved task-origin input is not a user turn and its escaped report deduplic
   assert.equal(view.rows[0].toolGroup?.status, 'Completed');
   assert.equal(view.rows[0].toolGroup?.summary, undefined);
 });
+
+test('snapshot reads do not consume patches; structural doubt survives later writes to the same row', () => {
+  const view = new ClaudeTranscript();
+  const tool = { key: 'tool:t', role: 'tool', toolCallId: 't', toolName: 'Bash' };
+  view.put(tool);
+  assert.equal(view.takeChanges(), undefined);
+  view.put({ ...tool, toolArguments: 'one' });
+  const previous = view.snapshot;
+  const old = view.rows;
+  view.put({ ...tool, toolArguments: 'two' });
+  assert.equal(view.rows[0].toolArguments, 'two');
+  assert.deepEqual(view.takeChanges(), [view.rows[0]]);
+  assert.deepEqual(view.takeChanges(), []);
+  assert.equal(previous.messages, old);
+  assert.equal(old[0].toolArguments, 'one');
+  for (const transition of [
+    { toolCallId: 'replacement' }, { toolName: 'Agent' }, { toolGroup: {} },
+    { parentToolCallId: 'parent' }, { role: 'user' },
+  ]) {
+    view.put({ ...tool, ...transition });
+    view.put(tool);
+    assert.equal(view.takeChanges(), undefined);
+  }
+});
+
+test('patching and settling multiple active rows do not inspect unrelated saved rows', () => {
+  const view = new ClaudeTranscript();
+  let reads = 0;
+  for (let i = 0; i < 3000; i++) view.put({
+    key: 'old-' + i, role: 'assistant',
+    get streaming() { reads++; return false; },
+    get content(): never { throw new Error('read unchanged history'); },
+  });
+  view.put({ key: 'live', role: 'assistant', streaming: true, content: [{ type: 'text', text: 'start' }] });
+  view.put({ key: 'tool:t', role: 'tool', toolCallId: 't', toolName: 'Bash', toolStatus: 'running' });
+  assert.equal(view.takeChanges(), undefined);
+  reads = 0;
+  view.put({ key: 'live', role: 'assistant', streaming: true, content: [{ type: 'text', text: 'updated' }] });
+  view.finish();
+  const changed = view.takeChanges()!;
+  assert.equal(reads, 0);
+  assert.deepEqual(changed.map(r => r.key), ['live', 'tool:t']);
+  assert.equal(changed[0].streaming, false);
+  assert.equal(changed[1].uiPhase, 'stopped');
+  assert.deepEqual(changed, view.rows.slice(-2));
+});

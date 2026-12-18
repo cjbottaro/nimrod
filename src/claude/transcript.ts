@@ -1,4 +1,6 @@
 import { validImageContent } from '../image-attachments';
+import { transcriptActivityRowKind } from '../transcript-activity-model';
+import { ClaudeRows } from './rows';
 import type { ContentBlock, DisplayMessage } from '../conversation-model';
 
 type Block = {
@@ -74,6 +76,22 @@ function savedCommand(text: string): string | undefined {
   const command = /^<command-message>([\w.:-]+)<\/command-message>\n<command-name>\/\1<\/command-name>\n<command-args>([\s\S]*)<\/command-args>\s*$/.exec(text);
   return command ? `/${command[1]}${command[2] ? ' ' + command[2] : ''}` : undefined;
 }
+// User turns (including late skill bodies) may have optimistic aliases.
+// Child text goes in a different subagent slot from reasoning, even when
+// both are Activity boundaries. Only patch known, unchanged row shapes.
+function canPatch(before: DisplayMessage, after: DisplayMessage): boolean {
+  if (!after.key || before.role !== after.role || before.parentToolCallId !== after.parentToolCallId
+    || before.originLabel !== after.originLabel || before.toolCallId !== after.toolCallId
+    || before.toolName !== after.toolName || !!before.toolGroup !== !!after.toolGroup) return false;
+  if (after.role === 'assistant') {
+    if (!Array.isArray(before.content) || !Array.isArray(after.content)
+      || before.content.length !== 1 || after.content.length !== 1) return false;
+    const type = after.content[0].type;
+    if ((type !== 'text' && type !== 'thinking') || before.content[0].type !== type) return false;
+  } else if (after.role !== 'tool' || !after.toolCallId) return false;
+  return transcriptActivityRowKind(before) === transcriptActivityRowKind(after);
+}
+
 /** A message ID is not a row ID: completed blocks arrive in separate envelopes. */
 export class ClaudeTranscript {
   private streams = new Map<string, string>();
@@ -81,23 +99,41 @@ export class ClaudeTranscript {
   private next = new Map<string, number>();
   private childMessages = new Map<string, string>();
   private detached = new Set<string>();
-  private positions = new Map<string, number>();
+  private positions = new Map<string, { index: number; row: DisplayMessage }>();
+  private unsettled = new Set<string>();
+  private current = new ClaudeRows();
+  private tail: string | null = null;
+  // Undefined is sticky until publication: a later edit cannot undo the
+  // need to observe an insertion, alias or structural transition in order.
+  private dirty?: Map<string, DisplayMessage>;
   private taskOutcomes = new Map<string, ClaudeTaskNotification>();
   private childText = new Map<string, Set<string>>();
-  rows: DisplayMessage[] = [];
+  get snapshot() { return this.current; }
+  get rows() { return this.current.messages; }
+  get lastKey() { return this.tail; }
+
+  /** Only ordered publication consumes changes. Reading state never does. */
+  takeChanges(): DisplayMessage[] | undefined {
+    const rows = this.dirty && [...this.dirty.values()];
+    this.dirty = new Map();
+    return rows;
+  }
+
   put(row: DisplayMessage) {
-    const i = this.positions.get(row.key);
-    if (i === undefined) {
-      this.positions.set(row.key, this.rows.length);
-      this.rows = [...this.rows, row];
-    } else {
-      this.rows = this.rows.slice();
-      this.rows[i] = row;
+    const prior = this.positions.get(row.key);
+    const index = prior?.index ?? this.positions.size;
+    if (!prior) this.tail = row.key;
+    if (this.dirty) {
+      if (prior && canPatch(prior.row, row)) this.dirty.set(row.key, row);
+      else this.dirty = undefined;
     }
+    if (row.streaming || row.toolStatus === 'running' || row.skillBodyPending) this.unsettled.add(row.key);
+    else this.unsettled.delete(row.key);
+    this.positions.set(row.key, { index, row });
+    this.current = this.current.with(index, row);
   }
   private row(key: string) {
-    const index = this.positions.get(key);
-    return index === undefined ? undefined : this.rows[index];
+    return this.positions.get(key)?.row;
   }
   skillBody(key: string, content?: string) {
     const row = this.row(key);
@@ -302,13 +338,17 @@ export class ClaudeTranscript {
       const children = new Set(this.childMessages.values());
       for (const id of this.next.keys()) if (!children.has(id)) this.next.delete(id);
     }
-    this.rows = this.rows.map((row) =>
-      row.toolStatus === 'running' && (disconnected || (!this.detached.has(row.key) && !row.parentToolCallId))
-        ? { ...row, toolStatus: 'finished', uiPhase: 'stopped', resultOutput: 'No terminal tool result was reported.' }
-        : row.streaming && (disconnected || !row.parentToolCallId)
-          ? { ...row, streaming: false }
-          : disconnected && row.skillBodyPending ? { ...row, skillBodyPending: false } : row,
-    );
+    if (disconnected) this.dirty = undefined;
+    for (const key of this.unsettled) {
+      const row = this.row(key)!;
+      if (row.toolStatus === 'running' && (disconnected || (!this.detached.has(key) && !row.parentToolCallId))) {
+        this.put({ ...row, toolStatus: 'finished', uiPhase: 'stopped', resultOutput: 'No terminal tool result was reported.' });
+      } else if (row.streaming && (disconnected || !row.parentToolCallId)) {
+        this.put({ ...row, streaming: false });
+      } else if (disconnected && row.skillBodyPending) {
+        this.put({ ...row, skillBodyPending: false });
+      }
+    }
     if (disconnected) this.detached.clear();
   }
 }
