@@ -12,7 +12,7 @@ export function resultRows(value: unknown): RowResult[] {
   });
 }
 
-function webLink(href?: string): string | undefined {
+export function webIndicatorLink(href?: string): string | undefined {
   if (typeof href !== 'string' || href.length > 4096) return;
   try {
     const url = new URL(href);
@@ -28,6 +28,16 @@ const glyphs = {
   sync: 'M13.7 8.7A5.75 5.75 0 1 1 12.6 4.6 M12.8 1.5V5H9.3',
   status: 'M8 8h.01',
 } as const;
+export function updateIndicatorGlyph(path: SVGPathElement, item: Readonly<Indicator>) {
+  path.setAttribute('d', item.path || glyphs[item.icon]);
+  if (item.path) {
+    for (const attr of ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']) path.removeAttribute(attr);
+  } else {
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', item.icon === 'status' ? '4' : '2.3');
+    path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+  }
+}
 interface Badge {
   item: Indicator;
   title: string;
@@ -58,14 +68,7 @@ function mountIndicators(node: HTMLElement) {
           element.setAttribute('href', href);
           element.setAttribute('aria-label', title);
         }
-        path.setAttribute('d', item.path || glyphs[item.icon]);
-        if (item.path) {
-          for (const attr of ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']) path.removeAttribute(attr);
-        } else {
-          path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
-          path.setAttribute('stroke-width', item.icon === 'status' ? '4' : '2.3');
-          path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
-        }
+        updateIndicatorGlyph(path, item);
       });
       onCleanup(() => { element.onclick = null; element.remove(); });
       return element;
@@ -87,7 +90,7 @@ function mountIndicators(node: HTMLElement) {
         node.setAttribute('aria-label', node.title);
         const next = new Map<string, Badge>();
         items.slice(0, 3).forEach((item, index) => {
-          const href = open && webLink(item.href);
+          const href = open && webIndicatorLink(item.href);
           next.set((href ? 'a' : 'span') + index, { item, href, title: [item.label, error].filter(Boolean).join(' · ') });
         });
         // The shell reads childElementCount for reserved width immediately,

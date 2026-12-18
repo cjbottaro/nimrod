@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.
+
 - Extension collections can opt into local search and optimistic item title editing, render icon-only refresh buttons, and show known model names in linked-session views.
 
 - Project extensions can now use TypeScript, relative imports, scoped CSS and Solid components for collection toolbars, items and linked sessions. Nimrod compiles approved source offline. Edit the extension and reload customizations without rebuilding Nimrod; changes to scripts or styles require fresh approval. Existing single-file JavaScript extensions still work.

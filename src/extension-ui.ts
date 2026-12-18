@@ -4,6 +4,7 @@ import { showCollectionProgress, type ExtensionCollection } from './extension-co
 import type { LayoutProps } from './extension-ui-api';
 import type { SessionRowContent } from './session-sidebar';
 import { collectionIcon } from './collection-icons';
+import { updateIndicatorGlyph } from './extension-indicators';
 
 // No window-global "current session". Every slot belongs to one keyed Solid
 // owner, even while another extension or a hidden session receives updates.
@@ -82,6 +83,18 @@ export const ui = Object.freeze({
   SessionName: field('session', 'rowLabel'),
   ItemTitle: field('item', 'title'),
   ItemDetail: field('item', 'detail'),
+  IndicatorGlyph(props) {
+    const { doc } = context();
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(ns, 'svg'), path = doc.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', '12'); svg.setAttribute('height', '12'); svg.append(path);
+    createRenderEffect(() => {
+      svg.setAttribute('class', props.class ?? '');
+      updateIndicatorGlyph(path, props.indicator);
+    });
+    return svg;
+  },
   ActionButton(props) {
     const slot = context();
     return actionButton(() => slot.toolbar?.()?.projectActions?.get(props.action), false, props);

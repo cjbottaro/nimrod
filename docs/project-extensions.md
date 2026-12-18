@@ -119,7 +119,15 @@ Extend the SDK kit's `tsconfig.json` from a `tsconfig.json` in your extension fo
 - **Packaged app:** the kit is at `resources/customization/extension-sdk/` relative to the app's resource directory. On macOS at the default install location, use `/Applications/Nimrod.app/Contents/Resources/resources/customization/extension-sdk/tsconfig.json`.
 - **Source checkout:** with Nimrod's development dependencies already installed, `npm run prepare:extension-sdk` generates the kit at `src-tauri/resources/extension-sdk/`. The [Task Board example config](../examples/project-extensions/task-board/.nimrod/extensions/task-board/tsconfig.json) extends that location. You can run your editor's TypeScript service or `tsc --project /path/to/extension/tsconfig.json` without emitting a bundle.
 
-### Reactive collection views (v2)
+### Whole collection views (v2)
+
+Return `ui.Collection` to render the entire selected collection panel. The extension owns the toolbar, search, group controls, row layout, disclosure, keyboard behavior and scroll. Nimrod owns the top-level sidebar tab, discovery, opaque item/session targeting and lifecycle. `Toolbar`, `Item`, and `Session` still work for existing packages and are used by the default panel if a custom collection cannot render.
+
+Read `props.rows` as a keyed list of stable row handles. Each row has a live `item` and a list of live `sessions` (name, harness, model, status, timestamp, open/selected state). Use the host’s order or organize them yourself. The handles don’t include saved references or native controllers. Views mount only while selected; keep anything that should survive view changes inside the extension activation, and release view resources on cleanup. `props.refreshing` distinguishes initial/manual refresh from quiet polling, `props.now` drives relative ages, and `props.reveal` identifies a newly linked session to reveal when visible.
+
+Call `createSession(itemId)` to open the existing create-and-link flow, `openSession(itemId, sessionId)` to switch/resume the exact child, `editTitle(itemId)` for editable titles, or `openIndicator(itemId, index)` to open the current indicator’s web link. These operations only apply to the currently mounted collection; rejected operations report through the host. Call `cancelNavigation()` when local browsing should invalidate a pending open. `RefreshButton` and `ActionButton` can be placed anywhere in `Collection`; `IndicatorGlyph` provides artwork only so the extension can place, label and style the control. Use separate interactive controls, accessible labels, and normal keyboard focus for your layout.
+
+### Reactive collection slots (v2)
 
 If the manifest declares `sidebar` and the instance implements `list(api)`, the instance may also return `ui: { Toolbar, Item, Session }`. Each slot is optional; Nimrod renders the default for an omitted slot. Rendering errors caught in a custom slot are reported and the slot falls back to default content.
 

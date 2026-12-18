@@ -10,6 +10,7 @@ import { captureSidebarScroll, revealSidebarRow } from './session-recency';
 import { mountSessionRow, updateSessionRowTime } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
 import { collectionIcon } from './collection-icons';
+import { mountCollectionView } from './extension-collection-view';
 
 interface SidebarHost {
   nativeTab(): HTMLElement;
@@ -64,6 +65,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   panel.className = 'extension-collection';
   panel.setAttribute('role', 'tabpanel'); panel.id = 'extension-collection'; panel.hidden = true;
   sessions.after(panel);
+  const defaultBody = doc.createElement('div'); defaultBody.className = 'extension-collection-body';
+  const customBody = doc.createElement('div'); customBody.className = 'extension-collection-body'; customBody.hidden = true;
+  panel.append(defaultBody, customBody);
   const toolbarLine = doc.createElement('div'); toolbarLine.className = 'extension-toolbar-line';
   const toolbar = doc.createElement('div'); toolbar.className = 'extension-toolbar';
   const search = doc.createElement('input'); search.type = 'search'; search.className = 'extension-search'; search.hidden = true;
@@ -74,7 +78,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   scroller.id = 'extension-collection-items'; scroller.setAttribute('role', 'tabpanel');
   const filters = collectionSubtabs(doc, scroller, selectGroup);
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const list = doc.createElement('div'); scroller.append(status, list); panel.append(toolbarLine, filters.bar, scroller);
+  const list = doc.createElement('div'); scroller.append(status, list); defaultBody.append(toolbarLine, filters.bar, scroller);
 
   const [collections, setCollections] = createSignal(new Map<string, ExtensionCollection>());
   const [selected, setSelected] = createSignal<string>();
@@ -98,6 +102,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   let request = 0, serial = 0, scheduled = false, disposed = false;
   let reveal: string | undefined, pending: HTMLButtonElement | undefined;
   let disclosureChanged = false;
+  let wholeReveal: { extension: string; item: string; session: string } | undefined;
 
   function mountTab(id: string, data: Accessor<ExtensionCollection>) {
     const tab = doc.createElement('button'); tab.type = 'button';
@@ -144,6 +149,34 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const loading = createMemo(() => !!view()?.loading);
   // Actions and loading can change without remounting toolbar-local state.
   const toolbarOwner = createMemo(() => view()?.scope ?? view()?.id);
+  const failed = new Set<string>();
+  const [failedOwner, setFailedOwner] = createSignal<string>();
+  const custom = createMemo(() => {
+    const owner = toolbarOwner(); failedOwner();
+    return owner && !failed.has(owner) ? view()?.views?.Collection : undefined;
+  });
+  let whole: ReturnType<typeof mountCollectionView> | undefined;
+  createRenderEffect(on([toolbarOwner, custom], ([owner, component]) => {
+    defaultBody.hidden = !!component; customBody.hidden = !component;
+    if (!component || !owner) return;
+    const id = selected()!;
+    let mounted = true;
+    onCleanup(() => { mounted = false; whole = undefined; customBody.replaceChildren(); });
+    const current = () => mounted && !disposed && selected() === id && toolbarOwner() === owner && !failed.has(owner);
+    whole = mountCollectionView(customBody, view()?.scope, component, {
+      collection: () => current() ? view() : undefined, linksRevision, selectedSession: session,
+      current,
+      links: () => host.links(id),
+      open: (item, target, current) => host.open(id, item, target, current),
+      link: host.link, error: host.error,
+      fallback() {
+        if (!mounted || failed.has(owner)) return;
+        failed.add(owner);
+        if (customBody.contains(doc.activeElement)) controls.get(id)?.focus({ preventScroll: true });
+        setFailedOwner(owner);
+      },
+    });
+  }));
   const searchable = createMemo(() => view()?.search ? view()?.label : undefined);
   createRenderEffect(() => {
     const label = searchable();
@@ -179,10 +212,10 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   function reportViewError(message: string) {
     if (lastViewError !== message) { lastViewError = message; host.error(message); }
   }
-  createRenderEffect(on(toolbarOwner, owner => {
+  createRenderEffect(on([toolbarOwner, custom], ([owner, component]) => {
     lastViewError = undefined;
     toolbar.replaceChildren();
-    if (!owner) return;
+    if (!owner || component) return;
     const data = view()!;
     mountSlot(toolbar, data.scope, { toolbar: view, error: host.error }, data.views?.Toolbar, {
       get loading() { return loading(); },
@@ -209,7 +242,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   });
 
   function cancel() {
-    request++; reveal = undefined; pending?.removeAttribute('aria-busy'); pending = undefined;
+    request++; reveal = undefined; wholeReveal = undefined; pending?.removeAttribute('aria-busy'); pending = undefined;
   }
   async function choose(button: HTMLButtonElement, item: SidebarItem, target?: LinkedSession) {
     const extension = selected();
@@ -346,8 +379,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   let children = new Map<string, ReturnType<typeof mountChild>>();
   let previousLinks: LinkPlacement[] = [];
   const [layout, setLayout] = createSignal<() => void>();
-  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision, query], ([id, filter, inventory, , owner, , text], previous) => {
-    const switched = id !== previous?.[0] || owner !== previous?.[4];
+  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision, query, custom], ([id, filter, inventory, , owner, , text, component], previous) => {
+    const switched = id !== previous?.[0] || owner !== previous?.[4] || component !== previous?.[7];
     if (switched) {
       // Item and session IDs are scoped to one collection. Group changes keep
       // overlapping rows mounted, but switching extensions must retire them.
@@ -355,7 +388,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       rows = reconcileItems(new Map());
       previousLinks = [];
     }
-    if (!id || !inventory) { setLayout(undefined); return; }
+    if (!id || !inventory || component) { setLayout(undefined); return; }
     const searchChanged = text !== previous?.[6];
     const reset = switched || filter !== previous?.[1] || searchChanged;
     const { collapsed, scroll } = state();
@@ -477,8 +510,11 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     linksChanged(created?: { extension: string; item: string; session: string }) {
       if (disposed || !selected()) return;
       if (created && created.extension === selected()) {
-        if (state().collapsed.delete(created.item)) disclosureChanged = true;
-        reveal = created.session;
+        if (whole) wholeReveal = created;
+        else {
+          if (state().collapsed.delete(created.item)) disclosureChanged = true;
+          reveal = created.session;
+        }
       }
       if (scheduled) return;
       scheduled = true;
@@ -486,16 +522,20 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
         scheduled = false;
         if (disposed || !selected()) return;
         invalidateLinks(n => n + 1);
+        const linked = wholeReveal; wholeReveal = undefined;
+        if (linked && selected() === linked.extension && host.currentSession() === linked.session) whole?.reveal(linked.item, linked.session);
         const target = reveal && children.get(reveal);
         if (target && reveal === host.currentSession()) revealSidebarRow(scroller, target.row);
         reveal = undefined;
       });
     },
     update(id: string, entry: SessionListEntry) {
+      whole?.update(id, entry);
       const child = children.get(id);
       if (child && !samePresentation(child.entry, entry)) child.update(entry);
     },
     refreshTimes() {
+      whole?.refreshTimes();
       for (const row of children.values()) updateSessionRowTime(row.rowTime, Date.parse(row.rowTime.dateTime));
     },
     sync(next: readonly ExtensionCollection[]) {
@@ -507,6 +547,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
         select();
         if (focus) host.nativeTab().focus({ preventScroll: true });
       }
+      for (const owner of failed) if (!next.some(data => (data.scope ?? data.id) === owner)) failed.delete(owner);
       setCollections(tabs);
     },
   };

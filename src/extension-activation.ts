@@ -183,7 +183,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           throw new Error('Missing action handler: ' + action.id);
       }
       if (instance.ui !== undefined && (manifest.version !== 2 || !collection || !instance.ui || Array.isArray(instance.ui) || typeof instance.ui !== 'object'
-        || Object.entries(instance.ui).some(([key, render]) => !['Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
+        || Object.entries(instance.ui).some(([key, render]) => !['Collection', 'Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
         throw new Error('UI requires a v2 sidebar and valid component slots');
       if (manifest.events?.length && typeof instance.onEvent !== 'function') throw new Error('Missing onEvent handler');
       if (instance.editItemTitle !== undefined && (!collection || typeof instance.editItemTitle !== 'function'))

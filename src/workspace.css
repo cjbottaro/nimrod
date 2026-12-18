@@ -28,7 +28,7 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #sidebar-views:has([id^=sidebar-extension-]) { flex-wrap:wrap; }
 #sidebar-views:has([id^=sidebar-extension-]) [role=tab] { flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:2px; }
 #sidebar-views .has-attention { color:var(--vscode-textLink-foreground); font-weight:600; }
-.extension-collection { display:flex; flex-direction:column; flex:1; min-height:0; }
+.extension-collection, .extension-collection-body { display:flex; flex-direction:column; flex:1; min-height:0; }
 .extension-toolbar-line { display:flex; flex:none; gap:5px; align-items:center; justify-content:flex-end; }
 .extension-toolbar-line[data-search] { margin:0 3px 4px; }
 .extension-search { flex:1; min-width:0; width:0; font-size:12px; padding:4px 6px; }
