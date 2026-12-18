@@ -12,7 +12,7 @@ Linux uses the command palette instead of a File/Edit/Window/Help menu bar. **Op
 
 ## Customizing Nimrod
 
-**Customize Nimrod…** asks a connected session's agent to customize the UI. Its modal keeps the Composer draft intact and includes inspectable guidance/reference paths from the installed app in one normal user message. It has no default shortcut; see [Customize Nimrod](customize-nimrod.md). Availability follows the session's normal sending rules, without automatically connecting or resuming it.
+**Customize Nimrod…** inserts the built-in `/nimrod-extension` skill before the active Composer draft and focuses it without sending. Press Enter to submit; a bare invocation asks the agent to clarify what to build. It has no default shortcut; see [Customize Nimrod](customize-nimrod.md).
 
 ## Harness-aware commands
 

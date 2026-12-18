@@ -10,7 +10,9 @@ import { antigravityAssistantImage } from '../src/antigravity/assistant-image';
 import { isStandaloneImageLink } from '../src/image-link';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
-import { customizationMessage } from '../src/customization-message';
+import { parseCustomizationMessage } from '../src/customization-message';
+import { unsupportedCommands } from '../src/session-commands';
+import { genericInteraction } from '../src/harness-defaults';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
 import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
 import { initialConversationState, messagesToDisplay, reduceRpcEvent } from '../src/pi/reducer';
@@ -72,7 +74,7 @@ test('session action contributions expose only the owning integration operations
 const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
   bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted'> = {}) {
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief'> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
@@ -488,47 +490,56 @@ test('Antigravity assistant artifact links retain a preview across streaming tex
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
-for (const interaction of [piInteraction, copilotInteraction(() => undefined), codexInteraction(() => undefined), acpInteraction('Unknown fixture', () => undefined)]) test(`${interaction.label} submits separate-input text through ordinary delivery without consuming the Composer`, () => {
+for (const interaction of [piInteraction, copilotInteraction(() => undefined), genericInteraction('Claude Code'),
+  codexInteraction(() => undefined), acpInteraction('Antigravity', () => undefined)]) test(`${interaction.label} stages and sends a built-in skill as one ordinary user turn`, () => {
   let submissions = 0;
-  const f = fixture(interaction, { promptSubmitted: () => { submissions++; } });
+  const f = fixture(interaction, {
+    commands: unsupportedCommands('No harness commands'), extensionSkillBrief: () => 'Read the bundled installed guide.',
+    promptSubmitted: () => { submissions++; },
+  });
   try {
     f.snapshot({ sessionUnavailable: false, messages: [] });
     const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
-    prompt.value = 'Existing draft'; prompt.dispatchEvent(new f.win.Event('input')); prompt.focus(); prompt.setSelectionRange(2, 5);
-    const text = customizationMessage('Read the bundled installed guide.', 'Move the bar.');
-    assert.equal(f.view.validateUserText(text), undefined);
-    f.view.submitUserText(text); f.flush();
-    const sent = f.sent.filter(message => message.type === 'prompt');
-    assert.equal(sent.length, 1); assert.equal(sent[0].text, text); assert.equal(submissions, 1);
-    assert.equal(prompt.value, 'Existing draft'); assert.equal(prompt.selectionStart, 2); assert.equal(prompt.selectionEnd, 5);
-    const details = f.win.document.querySelector<HTMLDetailsElement>('.customization-request details')!;
-    assert.ok(details); details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
+    const request = '  Move the bar.\nKeep this whitespace.  ';
+    prompt.value = request; prompt.dispatchEvent(new f.win.Event('input'));
+    assert.equal(f.view.stageSlashCommand('/nimrod-extension'), undefined);
+    assert.equal(f.view.stageSlashCommand('/nimrod-extension'), undefined);
+    assert.equal(prompt.value, '/nimrod-extension ' + request);
+    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); f.flush();
+    const [sent, extra] = f.sent.filter(message => message.type === 'prompt');
+    assert.equal(extra, undefined); assert.equal(submissions, 1);
+    const text = String(sent.text);
+    assert.deepEqual(parseCustomizationMessage(text), { instructions: 'Read the bundled installed guide.', request });
+    assert.equal(prompt.value, '');
+    const details = f.win.document.querySelector<HTMLDetailsElement>('.skill-invocation details')!;
+    assert.equal(details.querySelector('summary')?.textContent, '/nimrod-extension');
+    details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
     f.snapshot({ sessionUnavailable: false, messages: [{ key: 'native-user', role: 'user', content: text }] });
-    assert.equal(f.win.document.querySelector('.customization-request details'), details);
+    assert.equal(f.win.document.querySelector('.skill-invocation details'), details);
     assert.equal(details.open, true); assert.equal(f.win.document.querySelectorAll('article.user').length, 1);
-    assert.equal(prompt.value, 'Existing draft');
     const lifetime = f.view.userTextLifetime;
     f.receive({ type: 'sessionDisconnected' }); assert.notEqual(f.view.userTextLifetime, lifetime);
-    const disconnectedLifetime = f.view.userTextLifetime;
-    f.receive({ type: 'sessionReset' }); assert.notEqual(f.view.userTextLifetime, disconnectedLifetime);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
-test('separate-input submission preserves busy policy and never turns a slash command into an ordinary send', () => {
-  const f = fixture(copilotInteraction(() => 'Copilot is busy'));
-  try {
-    f.snapshot({ busy: true, sessionUnavailable: false, messages: [] });
-    assert.match(f.view.validateUserText('Request')!, /busy/);
-    assert.throws(() => f.view.submitUserText('Request'), /busy/);
-    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
-  } finally { f.view.dispose(); f.dom.window.close(); }
-  const pi = fixture(piInteraction);
-  try {
-    pi.snapshot({ busy: true, sessionUnavailable: false, messages: [] });
-    pi.view.submitUserText('Ordinary steering');
-    assert.equal(pi.sent.find(message => message.type === 'prompt')?.mode, 'steer');
-    assert.match(pi.view.validateUserText('/mcp')!, /MCP slash commands are unavailable/);
-  } finally { pi.view.dispose(); pi.dom.window.close(); }
+test('bare built-in skill asks for intent; a conflicting native alias keeps ownership', () => {
+  for (const collision of [false, true]) {
+    const commands = { ...unsupportedCommands('Fixture'), catalog: () => ({ revision: 1, commands: collision
+      ? [{ name: 'native-skill', aliases: ['nimrod-extension'], source: 'Skill' as const, description: 'Native skill' }] : [] }),
+      validate: () => undefined, invoke: async ({ text }: { text: string }) => { native.push(text); } };
+    const native: string[] = [];
+    const f = fixture(piInteraction, { commands, extensionSkillBrief: () => 'Ask for intent if blank.' });
+    try {
+      f.snapshot({ sessionUnavailable: false, messages: [] });
+      const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+      prompt.value = '/nimrod-extension'; prompt.dispatchEvent(new f.win.Event('input'));
+      prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const sent = f.sent.find(message => message.type === 'prompt');
+      if (collision) { assert.equal(sent, undefined); assert.deepEqual(native, ['/nimrod-extension']); }
+      else { assert.equal(parseCustomizationMessage(String(sent?.text))?.request, ''); assert.deepEqual(native, []); }
+    } finally { f.view.dispose(); f.dom.window.close(); }
+  }
 });
 
 test('registered slash consumer bypasses legacy policy and ordinary Send effects, retaining its card and newer draft', async () => {

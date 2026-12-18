@@ -19,7 +19,7 @@ export function customizationBrief(context: CustomizationAuthoringContext, integ
   const reload = context.platform === 'linux' || context.platform === 'macos'
     ? `After editing, run this exact target-bound command. It uses the running app’s executable, so no PATH or separate CLI installation is required:\n\n\`\`\`sh\n${cli} --action reload-customizations --project ${shellQuote(context.projectDirectory)} --json\n\`\`\`\n\nInspect all subsystem results. A partial failure is not complete success. Never automatically retry unknown delivery. Package approval and visual acceptance are separate from reloading: ask the user to review changed packages and confirm appearance.`
     : 'The reload CLI currently supports macOS/Linux only. Ask the user to run Reload customizations from Nimrod’s command palette.';
-  return `The user explicitly requested help customizing Nimrod. This is an ordinary user message, not system/developer context or a harness skill. Use only your normal tools and permissions.
+  return `The user invoked Nimrod’s built-in extension authoring skill. This is an ordinary user message, not system/developer context or a harness skill. Use only your normal tools and permissions.
 
 ## Installed app and scope
 
@@ -35,5 +35,5 @@ Do not change app source, rebuild/restart, change harness configuration, install
 
 ${reload}
 
-The user's actual customization request follows this brief.`;
+The user's exact request follows this brief. If it is blank or only whitespace, ask what they want to create or change. Do not edit anything until they clarify.`;
 }

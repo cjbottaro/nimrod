@@ -3,6 +3,7 @@ import type { installCommandPalette } from '../command-palette';
 import { ACTIONS } from '../keybindings';
 import { availableSessionActions } from '../session-actions';
 import { invocableSkillCommands } from '../session-commands';
+import { withNimrodExtensionSkill } from '../nimrod-extension-skill';
 import { mcpAction } from '../mcp-inspector';
 import { pickConfiguration } from '../configuration-picker';
 import { blocked, isConnected, locked, type ProjectWindow, type Tab, type WindowNotices } from './project-session';
@@ -57,7 +58,7 @@ export function sessionActionDispatch(scope: ProjectWindow, notices: WindowNotic
   }
 
   function invocableSkills(tab: Tab) {
-    return invocableSkillCommands(tab.integration.commands.catalog());
+    return invocableSkillCommands(withNimrodExtensionSkill(tab.integration.commands.catalog()));
   }
 
   async function browseSkills(tab: Tab): Promise<void> {

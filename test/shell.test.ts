@@ -4727,54 +4727,46 @@ test('welcome stays hidden until startup resolves and appears only without a wor
   }
 });
 
-test('Customize Nimrod sends one ordinary turn from an unrelated project without consuming the Composer', async () => {
+test('Customize Nimrod stages the skill in an unrelated project without sending', async () => {
   const f = await fixture(undefined, { windowWorkspace: "/unrelated/client's project" });
   const choose = async () => {
     f.openPalette();
     const query = f.element<HTMLInputElement>('palette-input'); query.value = 'Customize Nimrod'; query.dispatchEvent(new f.win.Event('input', { bubbles: true }));
     query.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick(); await f.tick();
   };
+  const prompts = () => f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt');
   try {
-    f.openPalette(); assert.equal(f.element('palette-list').querySelector('[data-key="customize-nimrod"]'), null);
-    f.element('palette-input').dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await f.tick();
     f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
-    const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.value = 'Keep existing draft'; prompt.dispatchEvent(new f.win.Event('input')); prompt.focus(); prompt.setSelectionRange(2, 6);
-    await choose();
-    const dialog = f.element<HTMLDialogElement>('customize-nimrod'), input = f.element<HTMLTextAreaElement>('customize-nimrod-input');
-    assert.equal(dialog.open, true); assert.equal(f.element<HTMLDetailsElement>('customize-nimrod-instructions').open, false);
-    const request = '  Move the Status area to the top.\nKeep this exact request.  ';
-    input.value = request; input.dispatchEvent(new f.win.Event('input'));
-    const before = f.calls.filter(call => call.command === 'start_pi' || call.command === 'stop_pi').length;
-    dialog.querySelector<HTMLButtonElement>('[value="send"]')!.click(); await f.tick(); await f.tick();
-    assert.equal(dialog.open, false); assert.equal(prompt.value, 'Keep existing draft'); assert.equal(prompt.selectionStart, 2); assert.equal(prompt.selectionEnd, 6);
-    const sent = f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt');
-    assert.equal(sent.length, 1);
-    const message = parseCustomizationMessage(String((sent[0].args.message as JsonRecord).message))!;
-    assert.equal(message.request, request); assert.match(message.instructions, /\/installed Nimrod\/resources\/customization\/docs\/ui-templates.md/);
-    assert.match(message.instructions, /\/user config\/nimrod\/ui/); assert.match(message.instructions, /client.*project/);
-    assert.ok(f.win.document.querySelector('.customization-request details'));
-    assert.equal(f.calls.filter(call => call.command === 'start_pi' || call.command === 'stop_pi').length, before);
-    assert.equal(f.calls.some(call => call.command === 'read_ui_templates' && call !== f.calls.find(item => item.command === 'read_ui_templates')), false, 'request submission does not automatically reload');
-    await choose(); f.element<HTMLTextAreaElement>('customize-nimrod-input').value = 'Cancel this';
-    dialog.querySelector<HTMLButtonElement>('[value="cancel"]')!.click(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt').length, 1);
-    assert.equal(prompt.value, 'Keep existing draft');
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    const request = '  Move the Status area.\nKeep this exact request.  ';
+    prompt.value = request; prompt.dispatchEvent(new f.win.Event('input'));
+    await choose(); await choose();
+    assert.equal(prompt.value, '/nimrod-extension ' + request);
+    assert.equal(f.win.document.activeElement, prompt);
+    assert.equal(prompts().length, 0);
+    assert.equal(f.win.document.querySelector('#customize-nimrod'), null);
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick(); await f.tick();
+    assert.equal(prompts().length, 1);
+    const message = parseCustomizationMessage(String((prompts()[0].args.message as JsonRecord).message))!;
+    assert.equal(message.request, request);
+    assert.match(message.instructions, /extension-skill\/SKILL.md/);
+    assert.match(message.instructions, /client.*project/);
+    assert.ok(f.win.document.querySelector('.skill-invocation details'));
   } finally { f.win.close(); }
 });
 
-test('Customize Nimrod retains unsent input across lost ownership and uses a configurable shortcut', async () => {
-  const f = await fixture(undefined, { windowWorkspace: '/outside/project' });
+test('Customize Nimrod shortcut stages a bare invocation and missing guidance keeps the draft', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/outside/project', authoringContextError: 'fixture unavailable' });
   try {
     f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
     f.preferences.external('{"keybindings":{"customize-nimrod":["primary+shift+y"]}}'); await f.tick();
-    f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'y', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); await f.tick(); await f.tick();
-    const dialog = f.element<HTMLDialogElement>('customize-nimrod'), input = f.element<HTMLTextAreaElement>('customize-nimrod-input');
-    input.value = 'Preserve unsent instructions'; input.dispatchEvent(new f.win.Event('input'));
-    const channel = f.captureChannel(); channel.onmessage({ kind: 'disconnected', message: 'Fixture connection closed' }); await f.tick();
-    assert.equal(dialog.open, true); assert.equal(input.value, 'Preserve unsent instructions');
-    const send = dialog.querySelector<HTMLButtonElement>('[value="send"]')!; assert.equal(send.disabled, true); send.click();
+    f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'y', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); await f.tick();
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    assert.equal(prompt.value, '/nimrod-extension ');
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
+    assert.equal(prompt.value, '/nimrod-extension ');
     assert.equal(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt').length, 0);
-    dialog.querySelector<HTMLButtonElement>('[value="cancel"]')!.click();
   } finally { f.win.close(); }
 });
 
@@ -5936,6 +5928,7 @@ test('the skills browser searches advertised skills and stages without sending o
     };
     prompt.focus(); set(prompt, '/'); prompt.setSelectionRange(1, 1); prompt.dispatchEvent(new f.win.Event('input'));
     assert.match(f.element('slash-suggestions').textContent!, /skill:review/);
+    assert.match(f.element('slash-suggestions').textContent!, /nimrod-extension/);
     assert.doesNotMatch(f.element('slash-suggestions').textContent!, /settings|old-template/);
     prompt.value = '/old-template'; prompt.dispatchEvent(new f.win.Event('input'));
     prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
@@ -5980,8 +5973,8 @@ test('Copilot native skills work in the shared browser and composer slash comple
     const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.focus(); set(prompt, 'this change');
     f.openPalette(); set(input, 'Browse skills'); key(input, 'Enter'); await f.tick();
     assert.equal(f.element('palette-title').textContent, 'Browse skills');
-    assert.deepEqual([...f.element('palette-list').querySelectorAll<HTMLElement>('[data-key]')].map(row => row.dataset.key), ['review-pr']);
-    key(input, 'Enter'); await f.tick();
+    assert.deepEqual([...f.element('palette-list').querySelectorAll<HTMLElement>('[data-key]')].map(row => row.dataset.key), ['nimrod-extension', 'review-pr']);
+    set(input, 'review-pr'); key(input, 'Enter'); await f.tick();
     assert.equal(String(prompt.value), '/review-pr this change');
     const commands = () => f.calls.filter(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'command');
     assert.equal(commands().length, 0);

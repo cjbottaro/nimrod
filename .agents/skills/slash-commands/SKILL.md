@@ -74,7 +74,7 @@ independent of the suggestion cache.
 ## Non-negotiable ownership
 
 Harness slash commands and Nimrod actions are separate entry points even when
-they have the same visible purpose.
+they have the same visible purpose. The [built-in `/nimrod-extension` skill](../features/references/customize-nimrod.md) is a Composer prompt expansion, not a harness command or a precedent for wrapping native commands. Native names and aliases keep ownership on collision.
 
 - Execute slash commands through the owning harness command interface.
 - Never replace `/model`, `/permissions`, `/mcp` or another harness command with

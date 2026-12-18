@@ -1,6 +1,5 @@
-import { installCustomizeNimrodDialog } from './customize-nimrod-dialog';
 import { customizationBrief, type CustomizationAuthoringContext } from './customization-brief';
-import { CUSTOMIZATION_PREFIX } from './customization-message';
+import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable } from './nimrod-extension-skill';
 import type { CustomizationReloadResult, CliCustomizationRequest } from './customization-reload';
 import { installUiTemplates, type UiTemplateFiles } from './ui-templates';
 import type { ExtensionPresentation } from './extension-activation';
@@ -156,7 +155,6 @@ const shell = mountWorkspaceShell({
 const conversation = required('conversation');
 const error = projectErrors, cwd = required<HTMLInputElement>('cwd');
 const dialogs = new Dialogs();
-const customizationDialog = installCustomizeNimrodDialog(window);
 const deletionReview = installDeletionReview(required<HTMLDialogElement>('deletion-review'), {
   canCover: other => other.id === 'command-palette' && palette.isDeleting,
 });
@@ -209,6 +207,7 @@ function applyUiTemplates(files = templateFiles, force = false): CustomizationRe
   } catch (error) { return reportUiTemplateFailure(error); }
 }
 let workspace: string | undefined;
+let extensionContext: { project: string; value?: CustomizationAuthoringContext; error?: string } | undefined;
 let homeDirectory: string | undefined;
 let sidebarVisible = stored('nimrod.sidebar.visible') !== false;
 let active: Tab | undefined;
@@ -347,7 +346,7 @@ window.addEventListener('unload', () => {
   notices.dispose();
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
-  pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose(); dialogs.dispose();
+  pluginLoading.dispose(); uiTemplates.dispose(); dialogs.dispose();
   extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
@@ -478,7 +477,6 @@ function reloadControl(): void {
     deleteTitle: `${operation?.label || 'Delete session…'}${unavailable ? ` — ${unavailable}` : ''}`,
     reloadTitle: active?.integration.reload.reason() ?? 'Reload session — no open session',
   });
-  customizationDialog.refresh();
 }
 function persistTabs(): void {
   measureWork(settingsSurface.performanceProbe, 'bookkeeping-prepare', () => bookkeeping.persist(tabs, active));
@@ -486,6 +484,7 @@ function persistTabs(): void {
 
 async function enterWorkspace(path: string): Promise<void> {
   workspace = path; cwd.value = path;
+  loadExtensionContext(path);
   await preferences.refresh();
   refreshShortcutHints();
   bookkeeping.loadRecency(key => harnesses.projects.some(project => project.saved.removed(key)));
@@ -568,7 +567,7 @@ const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(
     ...(tabs.length ? [{ id: 'switch-session', label: 'Switch session…', detail: 'All open sessions, regardless of sidebar view', next: true, run: () => palette.openSessions() }] : []),
     ...(active ? sessionCommands(active) : []),
     ...(active && canBrowseNotes(active) ? [{ id: 'session-notes', label: 'Session notes…', detail: 'Find, open or delete captures from this session', next: true, run: () => showSessionNotes(active) }] : []),
-    ...(active && !customizationAvailability(active) ? [{ id: 'customize-nimrod', label: 'Customize Nimrod…', detail: 'Ask this agent to customize Nimrod with included authoring instructions', run: () => requestCustomization(active) }] : []),
+    ...(active && !customizationAvailability(active) ? [{ id: 'customize-nimrod', label: 'Customize Nimrod…', detail: 'Insert /nimrod-extension into the Composer without sending', run: () => requestCustomization(active) }] : []),
     ...(active && reloadable(active) ? [
       { id: 'reload', label: 'Reload session', detail: active.integration.reload.detail, run: () => reloadSession(active!) },
     ] : []),
@@ -684,8 +683,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     lastUsed: lastUsed(used), root, notice, notices: sessionNotices, sidebar, row, rowNode, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
-    view: { userTextLifetime: {}, validateUserText: () => 'Session view is not ready', submitUserText() { throw new Error('Session view is not ready'); },
-      stageSlashCommand: () => 'Session view is not ready', setActive() {}, scrollToBottom() {}, dispose() {} } };
+    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
   catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
   tab.failed = blocked(tab);
@@ -701,6 +699,13 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     interaction: integration.conversation.interaction,
     messageInput: integration.conversation.messageInput,
     commands: integration.commands,
+    extensionSkillBrief: () => {
+      const context = extensionContext;
+      if (context?.project === workspace && context?.value)
+        return customizationBrief(context.value, { id: project.id, label: project.label });
+      if (workspace && (!context || context.project !== workspace || context.error)) loadExtensionContext(workspace);
+      throw new Error(context?.error ?? 'Nimrod extension guidance is loading. Try Send again; your draft was kept.');
+    },
     sendAutoFollow: () => preferences.sendAutoFollow(),
     autocompleteAccept: () => preferences.autocompleteAccept(),
     performance: settingsSurface.performanceProbe,
@@ -859,25 +864,24 @@ async function withTabDialog<T>(tab: Tab, action: (title: string) => Promise<T>,
   try { return await action(`${tab.title} — ${title}`); }
   finally { tab.inputCount--; if (tabs.includes(tab)) updateTab(tab); }
 }
+function loadExtensionContext(project: string): void {
+  const request: NonNullable<typeof extensionContext> = { project };
+  extensionContext = request;
+  void invoke<CustomizationAuthoringContext>('customization_authoring_context').then(context => {
+    if (context.projectDirectory !== project) throw new Error('Nimrod extension guidance belongs to a different project.');
+    request.value = context;
+  }).catch(error => { request.error = `Cannot load Nimrod extension guidance: ${String(error)}. Your draft was kept.`; });
+}
 function customizationAvailability(tab: Tab): string | undefined {
-  if (!ready || unloading || !workspace || presentation.current !== tab || !tabs.includes(tab) || !isConnected(tab) || locked(tab)) return 'This session is no longer available for customization requests.';
-  return tab.view.validateUserText(CUSTOMIZATION_PREFIX);
+  if (!ready || unloading || !workspace || presentation.current !== tab || !tabs.includes(tab) || !isConnected(tab) || locked(tab))
+    return 'This Composer is not available. Your draft was kept.';
+  if (!nimrodExtensionAvailable(tab.integration.commands.catalog()))
+    return 'This session already has a harness command named /nimrod-extension.';
 }
 function requestCustomization(tab: Tab): void {
-  const origin = workspace, token = tab.token, lifetime = tab.view.userTextLifetime;
-  const availability = () => tab.token !== token || tab.view.userTextLifetime !== lifetime || workspace !== origin
-    ? 'The session connection changed. Cancel and open Customize Nimrod again; nothing was sent.' : customizationAvailability(tab);
-  const report = (message: string) => { if (!unloading && tabs.includes(tab) && !tab.closing) notices.report({ id: `${tab.id}:customize:${++noticeSequence}`, owner: tab.id, operation: 'Customize Nimrod', message }); };
-  customizationDialog.open({
-    availability,
-    instructions: async () => {
-      const context = await invoke<CustomizationAuthoringContext>('customization_authoring_context');
-      if (context.projectDirectory !== origin) throw new Error('Customization guidance belongs to a different project. Nothing was sent.');
-      return customizationBrief(context, { id: tab.project.id, label: tab.project.label });
-    },
-    validate: text => availability() ?? tab.view.validateUserText(text),
-    submit: text => { const reason = availability(); if (reason) throw new Error(reason); tab.view.submitUserText(text); },
-    report,
+  const error = customizationAvailability(tab) ?? tab.view.stageSlashCommand(`/${NIMROD_EXTENSION_COMMAND}`);
+  if (error && !unloading && tabs.includes(tab) && !tab.closing) notices.report({
+    id: `${tab.id}:customize:${++noticeSequence}`, owner: tab.id, operation: 'Customize Nimrod', message: error,
   });
 }
 async function runProjectAction(id: `harness-${string}`): Promise<void> {

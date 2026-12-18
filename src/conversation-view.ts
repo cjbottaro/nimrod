@@ -6,6 +6,8 @@ import { mountAttachments } from './composer-attachments';
 import { bindConversationStatus } from './conversation-status';
 import { installSlashCompletion } from "./pi/slash-completion";
 import { findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
+import { nimrodExtensionMessage } from './customization-message';
+import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable, nimrodExtensionRequest, withNimrodExtensionSkill } from './nimrod-extension-skill';
 
 import { createTranscriptRenderer } from './transcript-renderer';
 import { clearDraft, ComposerState, recoverClearedQueue, restoreRecoveredQueueItem, SubmissionMode, updateDraft } from "./pi/composer-state";
@@ -17,7 +19,7 @@ import { SteeringTranscript } from "./pi/steering-transcript";
 import { clipboardImages, fitPastedImage, imageContent, validateAttachments } from './image-attachments';
 import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 
-import type { PreparedSubmission, ConversationViewHost, ConversationView, ConversationViewState as State, RenderMessage as DisplayMessage, ConversationViewMessage } from './conversation-view-host';
+import type { ConversationViewHost, ConversationView, ConversationViewState as State, RenderMessage as DisplayMessage, ConversationViewMessage } from './conversation-view-host';
 export type { ConversationView, ConversationViewHost, ConversationViewMessage } from './conversation-view-host';
 
 export function mountConversationView(host: ConversationViewHost, root: HTMLElement | Document = document): ConversationView {
@@ -156,7 +158,12 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   sizeComposer();
   const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"),
     text => updateComposer(updateDraft(composer, text)), host.commands ? () => [] : host.interaction.commands, host.autocompleteAccept);
-  if (host.commands) slashCompletion.setCatalog(host.commands.catalog());
+  const hasExtensionSkill = () => !!host.extensionSkillBrief && nimrodExtensionAvailable(host.commands?.catalog());
+  const composerCatalog = () => {
+    const catalog = host.commands?.catalog();
+    return catalog && host.extensionSkillBrief ? withNimrodExtensionSkill(catalog) : catalog;
+  };
+  if (host.commands) slashCompletion.setCatalog(composerCatalog());
   else slashCompletion.refresh();
   onCleanup(releaseResources);
 
@@ -382,26 +389,6 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     };
     try { void host.messageInput.submit(message).catch(failed); } catch (error) { failed(error); }
   }
-  function prepareUserText(text: string): { error: string } | { mode: SubmissionMode; submission: Extract<PreparedSubmission, { kind: 'request' }> } {
-    const state = latestState();
-    if (disposed || !active || deletionLocked || preparing() || state.sessionUnavailable || state.inputLocked) return { error: 'This session cannot accept a message right now.' } as const;
-    if (!text.trim()) return { error: 'A message is required.' } as const;
-    const mode = host.interaction.keyboardMode({ key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 }, state.busy === true);
-    if (!mode) return { error: 'This session cannot accept an ordinary message right now.' } as const;
-    const submission = host.interaction.prepare(text, state);
-    if (submission.kind === 'reject') return { error: submission.error } as const;
-    if (submission.kind !== 'request' || submission.message.type !== 'prompt') return { error: 'This action requires an ordinary text message, not a harness command.' } as const;
-    return { mode, submission };
-  }
-  function submitUserText(text: string): void {
-    const prepared = prepareUserText(text);
-    if ('error' in prepared) throw new Error(prepared.error);
-    const id = `submission-${Date.now()}-${++nextSubmissionId}`;
-    if (prepared.submission.preview) previewSubmission(id, text, prepared.mode);
-    submissionEffects(prepared.submission.navigate);
-    dispatchPrompt({ id, text, mode: prepared.mode });
-  }
-
   function blocksImageDelivery(mode: SubmissionMode, busy: boolean | undefined): boolean {
     return mode !== 'followUp' && (mode === 'steer' || busy === true)
       && host.messageInput.capabilities().imageSteering === false;
@@ -411,10 +398,11 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     if (deletionLocked || preparing()) return;
     if (composer.attachments?.length && blocksImageDelivery(mode, latestState().busy)) return;
     const text = composer.draft.trim();
-    if (composer.attachments?.length && text.startsWith('/')) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
+    const extensionRequest = hasExtensionSkill() ? nimrodExtensionRequest(composer.draft) : undefined;
+    if (composer.attachments?.length && text.startsWith('/') && extensionRequest === undefined) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
     try { validateImageSelection(composer.attachments ?? [], host.messageInput.capabilities()); }
     catch (error) { updateComposer({ ...composer, lastError: String(error) }); return; }
-    if (text.startsWith('/') && host.commands) {
+    if (text.startsWith('/') && host.commands && extensionRequest === undefined) {
       const submittedText = composer.draft.trimStart();
       const error = host.commands.validate(submittedText);
       if (error) { updateComposer({ ...composer, lastError: error }); return; }
@@ -440,11 +428,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       });
       return;
     }
-    const submission = host.interaction.prepare(text, paintedState());
+    let submittedText = composer.draft;
+    if (extensionRequest !== undefined) {
+      if (disposed || !active || paintedState().sessionUnavailable || paintedState().inputLocked) return;
+      try { submittedText = nimrodExtensionMessage(host.extensionSkillBrief!(), extensionRequest); }
+      catch (error) { updateComposer({ ...composer, lastError: error instanceof Error ? error.message : String(error) }); return; }
+    }
+    const submission = host.interaction.prepare(extensionRequest !== undefined ? submittedText : text, paintedState());
     if (submission.kind === 'reject') { updateComposer({ ...composer, lastError: submission.error }); return; }
     if (paintedState().sessionUnavailable || paintedState().inputLocked || (!text && !composer.attachments?.length)) return;
+    if (extensionRequest !== undefined && (submission.kind !== 'request' || submission.message.type !== 'prompt')) {
+      updateComposer({ ...composer, lastError: 'This session cannot accept an ordinary message right now. Your draft was kept.' }); return;
+    }
     const id = `submission-${Date.now()}-${++nextSubmissionId}`;
-    const submittedText = composer.draft;
     const generation = composerGeneration;
     // Start every image read before clearing the draft releases temporary storage.
     // These promises own the bytes locally; no submission state survives dispatch.
@@ -630,7 +626,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
         persistComposer();
       }
       const state = data.state || {};
-      if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : host.commands.catalog());
+      if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
       else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
       const incremental = data.transcript?.rows !== undefined && data.transcript.base === receivedRevision;
       receivedRevision = data.transcript?.revision;
@@ -689,14 +685,16 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   return {
     dispose,
     get userTextLifetime() { return userTextLifetime; },
-    validateUserText: text => { const prepared = prepareUserText(text); return 'error' in prepared ? prepared.error : undefined; },
-    submitUserText,
     stageSlashCommand(command) {
       if (disposed || !active || deletionLocked || prompt.readOnly || document.querySelector('dialog[open]'))
         return 'The composer is not available. Your draft was kept.';
-      if (preparing() || composer.attachments?.length) return 'Remove the images from your draft before inserting a skill.';
-      if (composer.draft.trimStart().startsWith('/')) return 'Finish or clear the slash command in your draft before inserting a skill.';
-      updateComposer(updateDraft(composer, `${command} ${composer.draft}`));
+      const extension = command === `/${NIMROD_EXTENSION_COMMAND}` && hasExtensionSkill();
+      if (preparing() || (!extension && composer.attachments?.length)) return 'Finish preparing or remove the images from your draft before inserting a skill.';
+      const alreadyStaged = extension && nimrodExtensionRequest(composer.draft) !== undefined;
+      if (!alreadyStaged) {
+        if (composer.draft.trimStart().startsWith('/')) return 'Finish or clear the slash command in your draft before inserting a skill.';
+        updateComposer(updateDraft(composer, `${command} ${composer.draft}`));
+      }
       prompt.setSelectionRange(prompt.value.length, prompt.value.length);
       prompt.focus({ preventScroll: true });
     },

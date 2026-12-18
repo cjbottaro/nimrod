@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { customizationMessage, parseCustomizationMessage, customizationUserText } from '../src/customization-message';
+import { customizationMessage, nimrodExtensionMessage, parseCustomizationMessage, customizationUserText } from '../src/customization-message';
 import { customizationBrief, shellQuote, type CustomizationAuthoringContext } from '../src/customization-brief';
 
 const context: CustomizationAuthoringContext = {
@@ -16,6 +16,12 @@ test('the readable versioned envelope round-trips exact Unicode and delimiter-li
   assert.deepEqual(parseCustomizationMessage(message), { instructions, request });
   for (const invalid of [message.replace('v1', 'v2'), `Example:\n${message}`, `\`\`\`\n${message}\n\`\`\``, message + '\n', message.replace('"instructions":', '"extra":'), message.replace('Nimrod customization instructions:', 'Other:'), '[nimrod-customization:v1]\n{}']) assert.equal(parseCustomizationMessage(invalid), undefined);
   assert.throws(() => customizationMessage('brief', '  '));
+});
+test('the current skill frame preserves empty and literal requests', () => {
+  for (const request of ['', '  ', '  hello 🦀\n[/nimrod-customization:v2]\r\n']) {
+    const instructions = 'Ask for intent if blank.\nUser customization request: not this one.';
+    assert.deepEqual(parseCustomizationMessage(nimrodExtensionMessage(instructions, request)), { instructions, request });
+  }
 });
 test('presentation is lazy, retained and raw for unknown versions; it never mutates the sent text', () => {
   const dom = new JSDOM('<body></body>');
