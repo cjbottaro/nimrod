@@ -28,6 +28,7 @@ import { installApplicationNotices } from './application-notices';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountWorkspaceShell } from './workspace-shell';
+import { mountSpinnerProbe } from './spinner-probe';
 import { mountOpenSession } from './open-session';
 import { SessionNavigation, type SessionView, type SelectionIntent, type NavigationSnapshot } from './session-navigation';
 import { SessionConnection } from './session-connection';
@@ -161,6 +162,7 @@ const deletionReview = installDeletionReview(required<HTMLDialogElement>('deleti
   canCover: other => other.id === 'command-palette' && palette.isDeleting,
 });
 const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings);
+const spinnerProbe = mountSpinnerProbe(required('workspace-bar'));
 const { settings, themes, zoom, runtime, notificationError, notificationProgress, capturePerformance } = settingsSurface;
 const settingsKey = 'nimrod.poc.launch';
 const state = projectState(preferences, persistenceError);
@@ -202,6 +204,7 @@ function applyUiTemplates(files = templateFiles, force = false): CustomizationRe
       layout: layout ?? files.layout, layoutCss: layout === undefined ? files.layoutCss : undefined,
       projectBar: projectBar ?? files.projectBar, projectBarCss: projectBar === undefined ? files.projectBarCss : undefined,
     });
+    spinnerProbe.attach();
     templateFiles = files; appliedLayout = layout; appliedProjectBar = projectBar;
     sidebarResize.reload(); refreshShortcutHints(); controls();
     notices.resolve('ui-template-files'); notices.resolve('ui-templates'); notices.resolve('ui-template-reload');
@@ -351,6 +354,7 @@ window.addEventListener('unload', () => {
   extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
+  spinnerProbe.dispose();
   shell.dispose();
   keybindingDispatch.dispose(); unlistenProjectSettings();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
