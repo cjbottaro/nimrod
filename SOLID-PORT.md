@@ -31,7 +31,22 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 - [x] Run authorized compile/offline/browser gates. Resolve failures; distinguish environment issues from regressions. Record commands/results here.
 - [ ] User build and native acceptance. Smoke: project startup/reload, existing extension, tabs/filters & linked sessions, rename, streaming & background catch-up, disclosure/selection/scroll, draft/IME, keyboard palette, decisions, Settings, pop-outs, Close and shutdown.
 
-## Phase 2 backlog (not started)
+## Phase 2 — active
+
+User confirmed the Phase 1 build is in use and explicitly authorized Phase 2. Work on `rewrite/solid-sdk` in `.worktrees/solid-sdk` from `3eba62b`; do not change the primary checkout, publish, merge, launch, or overwrite the active Multiverse install. Keep v1 consumers operational. The old "on hold" statements below are historical. The user-approved offline checks apply to this task branch.
+
+### Phase 2 checkpoints
+
+- [x] Isolate the Phase 1 build and pin the compiler dependencies.
+- [ ] v2 manifest, bounded source snapshot, approval and subprocess revalidation.
+- [ ] Lazy offline compiler and cache; shared host Solid, scoped CSS, typed SDK kit.
+- [ ] Live components and default dogfooding, identity, actions, error recovery and disposal.
+- [ ] Neutral example and separately staged Multiverse migration, docs/skills.
+- [ ] Offline gates, WebKit batches, 2,000-item stress fixture and handoff.
+
+Decisions: `@nimrod/sdk` stays independent of UI at runtime. Solid 1.x views use `@nimrod/ui`. Preserve outer keyboard/focus, row identity, navigation, session creation and linked history as host behavior. Start with toolbar, item and linked-session composition. Don't execute project source to discover it: hash a bounded package snapshot, compile only approved bytes. Compile in the browser from app-bundled Babel + Solid transforms, not a project Node process; avoid runtime package downloads and a second reactive runtime. Card plugins retain their existing compiler and rendering contract.
+
+### Original objectives
 
 - Specify versioned `@nimrod/sdk` vs `@nimrod/ui` contracts, extension surfaces, actions and reactive data ownership. Keep plain JS extensions trivial. TSX renderers are optional, not a second competing UI model. Expose no raw session controllers or direct IPC as public API.
 - Nimrod-managed TS/TSX/CSS and relative modules, SDK type discovery, shared Solid runtime and compiler ABI, fingerprint the actual dependency set and revalidate cached output. No per-plugin build setup. Evaluate current compiler/packaging and desktop platform constraints before implementation.

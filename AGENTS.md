@@ -1,6 +1,6 @@
 # Nimrod
 
-**Branch exception — `rewrite/solid` and `fix/solid-webkit`:** Read [the port ledger](SOLID-PORT.md) and inspect `git worktree list` before continuing. The primary checkout is reserved for the user’s build. Commit checkpoints locally in the task worktree. No automatic merge into main, cleanup, push, app build or launch. Hand off Phase 1 for the user's build before Phase 2. The user's worktree-only validation authorization and decisions are in the ledger.
+**Branch exception — `rewrite/solid`, `fix/solid-webkit` and `rewrite/solid-sdk`:** Read [the port ledger](SOLID-PORT.md) and inspect `git worktree list` before continuing. The primary checkout is reserved for the user’s build. Commit checkpoints locally in the task worktree. No automatic merge into main, cleanup, push, app build or launch. Hand off Phase 1 for the user's build before Phase 2. The user's worktree-only validation authorization and decisions are in the ledger.
 
 A dedicated cross-platform agent workspace, with bespoke harness integrations. Pi is the primary integration; Antigravity uses the reusable ACP layer without a generic profile UI; Copilot uses its bespoke SDK integration. Preserve bespoke harness semantics and concrete integration boundaries rather than inventing a universal harness protocol. See the [ACP feature reference](.agents/skills/features/references/acp-harnesses.md) for its task-worktree strategy and abandonment checkpoint.
 
