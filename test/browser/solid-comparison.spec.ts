@@ -115,11 +115,17 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         const source = 'Offline tool output.\n'.repeat(3000);
         const publish = (text: string) => emit({ type: 'tool_execution_update', toolCallId: 'bench',
           partialResult: { content: [{ type: 'text', text }] } });
-        const output = () => card.querySelector<HTMLElement>('.card-plugin-body .tool-output')!;
+        // Check layout outside the timed loops: hidden text can still pass a content assertion.
+        const visibleOutput = (workload: string) => {
+          const pre = card.querySelector<HTMLElement>('.card-plugin-body .tool-output');
+          if (!card.isConnected || !card.open || !pre || !pre.offsetHeight || !pre.clientWidth || getComputedStyle(pre).visibility !== 'visible')
+            throw new Error(workload + ' tool output is not visible');
+          return pre;
+        };
         // Keep the original replacement series. Each suffix overwrites the preceding counter.
         const toolFrames = await measure(i => publish(source + 'tool-' + i));
         const replacement = source + 'tool-' + (steps - 1);
-        if (output().textContent !== replacement) throw new Error('Replacement output incomplete');
+        if (visibleOutput('Replacement').textContent !== replacement) throw new Error('Replacement output incomplete');
 
         const append = async (ansi: boolean) => {
           const style = (text: string) => ansi ? '\x1b[32m' + text + '\x1b[0m' : text;
@@ -128,8 +134,8 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
           let snapshot = style(source);
           publish(snapshot);
           await frame();
-          const pre = output();
-          void pre.offsetHeight;
+          const workload = ansi ? 'ANSI append' : 'Plain append';
+          const pre = visibleOutput(workload);
           const prefix = ansi ? pre.querySelector('.console-output-line span') : pre.firstChild;
           if (!prefix || pre.textContent !== source) throw new Error('Missing append prefix');
           const lines = Array.from({ length: steps }, (_, i) => 'additional output ' + i + '\n');
@@ -137,8 +143,8 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
             snapshot += style(lines[i]);
             publish(snapshot);
           });
-          if (!card.isConnected || output() !== pre || !pre.contains(prefix) || pre.textContent !== source + lines.join(''))
-            throw new Error((ansi ? 'ANSI' : 'Plain') + ' append lost its prefix or output');
+          if (visibleOutput(workload) !== pre || !pre.contains(prefix) || pre.textContent !== source + lines.join(''))
+            throw new Error(workload + ' lost its prefix or output');
           if (ansi && ![...pre.querySelectorAll<HTMLElement>('.console-output-line span')].some(
             span => span.style.color && span.textContent === lines.at(-1)!.trim()))
             throw new Error('Missing appended ANSI styling');
@@ -188,6 +194,8 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
           row.click();
           void document.body.offsetHeight;
           switches.push(performance.now() - before);
+          if (i === 0 && history.querySelector('details[data-detail-key="tool:bench"] .card-plugin-body .tool-output')?.textContent !== 'hidden-199')
+            throw new Error('Tool output did not catch up synchronously on first activation');
           await frame();
           if (row.getAttribute('aria-current') !== 'true') throw new Error('Did not switch');
         }
@@ -251,15 +259,16 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         const foreground = streams.find(stream => stream.panel === active);
         if (!foreground) throw new Error('No stream for active session');
         verify(foreground);
-        for (const stream of streams) {
-          if (stream === foreground) continue;
+        const activateAndVerify = async (stream: typeof streams[number]) => {
           rowFor(stream.panel).click();
+          verify(stream); // Catch-up must finish before click returns, not on the next frame.
           await frame();
-          verify(stream);
+          verify(stream); // A queued paint must not undo the synchronous result.
+        };
+        for (const stream of streams) {
+          if (stream !== foreground) await activateAndVerify(stream);
         }
-        rowFor(active).click();
-        await frame();
-        verify(foreground);
+        await activateAndVerify(foreground);
         return { latency, hidden: hidden.length, mutations };
       }, live);
       expect(concurrent.hidden).toBe(sessions - 1);
