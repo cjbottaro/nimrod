@@ -2,9 +2,9 @@
 
 **Status: implemented maintenance tooling, not an app feature.** This is the canonical procedure and tool specification. Runtime implementation belongs in [Themes](themes.md); user usage is in the [theme guide](../../../../docs/themes.md).
 
-Theme discovery uses a checked-in VS Code theme catalog. **Normal development
-builds and app startup never fetch or regenerate it.** This is separate from
-building a development app for the `nimrod` CLI.
+The checked-in VS Code snapshot (`src/themes/catalog.json`) is the source of
+truth for native ID validation and offline runtime catalog generation. **Normal
+development builds and app startup never fetch or regenerate the snapshot.**
 
 ## Discovering Open VSX themes
 
@@ -45,6 +45,25 @@ legacy source snapshots are retained rather than silently removed.
    representative theme colors in the app before publishing a real release.
 4. Commit the manifest and generated files together when approved. Future normal
    builds use this snapshot without repeating collection.
+
+## Generating the runtime catalog
+
+`npm run themes:generate` reads only the checked-in snapshot, uses the same
+`importTheme` validation and mapping as standalone imports, and emits metadata
+and lazy palette factories into ignored `src/themes/.vite/catalog.ts`. It
+validates and renders the whole output before replacing it atomically; identical
+output is left in place. Do not commit the generated module. The raw snapshot
+and its licenses, extended token rules and semantic data are not bundled into
+the webview.
+
+The npm dev, build, typecheck and browser-test scripts run generation
+automatically; the normal Node suite gets it through typecheck. After
+installing dependencies, run `npm run themes:generate` before invoking direct
+Vite/TypeScript/Node/esbuild/Playwright commands (including
+`scripts/check-themes.mjs`) on a fresh checkout or after changing the snapshot
+or importer. There is no source-cache or network dependency for this step.
+
+## Reproducing the source snapshot offline
 
 No latest-branch fetching occurs implicitly: changing revisions is deliberate.
 To reproduce a bundle using only downloaded source files:

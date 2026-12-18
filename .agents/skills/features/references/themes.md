@@ -13,16 +13,20 @@ Theme application changes palette CSS colors only. After CSS is complete, `apply
 
 - [Text-selection contrast](#text-selection-contrast) is shared by every palette, independently of list-row selection; no theme-specific highlight overrides.
 
-- `src/themes/theme.ts`: bounded JSONC importer, hex allowlist, broad syntax
-  mapping, fallback derivation, imported-library validation and CSS-only application.
+- `src/themes/theme-import.ts`: bounded JSONC importer, hex allowlist and broad
+  syntax mapping, shared with the offline catalog generator. `theme.ts` owns
+  fallback derivation, imported-library validation and CSS-only application.
   `BUILTIN_THEME_IDS` preserves Nimrod/Dracula/Tokyo Night/Osaka Jade;
-  `CATALOG_THEME_IDS` comes directly from the generated catalog. No registry cycle. JSON imports explicitly declare `with { type: 'json' }` for the pinned Node ESM/Playwright loader as well as bundler execution.
+  catalog IDs come from the generated runtime catalog.
 - The importer/application allowlist includes all 16 `terminal.ansi*` standard/bright colors for [console-style tool output](transcript-cards.md#console-style-command-output). Missing terminal tokens use renderer fallbacks; managed-property cleanup removes prior-theme palette values on switching/reset without rebuilding console DOM.
 - The shared Markdown blockquote rule uses `--nimrod-blockquote-border`: keep an explicit `textBlockQuote.border` unless it equals the resolved assistant turn accent (`panel.border`), comparing hex colors including alpha rather than their spelling. Missing or matching quote colors use the resolved `descriptionForeground`. Theme previews and resets manage only the derived property for this presentation rule; source palette roles stay intact.
 - Filled-button readability is a shared presentation policy in `src/button-surfaces.ts`, documented in [Translucency](translucency.md#filled-control-contrast). It applies equally to Nimrod, built-ins, catalog and future imported palettes; no bespoke theme fixes. Stable opaque text and palette-derived fill floors replace foreground interpolation. Original palette tokens remain unchanged; unreadable/alpha button pairs receive derived control-specific repair.
 - `src/themes/applied-theme.ts`: root-local current snapshot and explicit subscriptions, published only after `applyTheme` finishes CSS application. Same-mode palette changes, previews and rollback reach the same presentation boundary; no persistent/global preview broadcast.
-- `src/themes/builtins.ts`: existing adaptations plus `CATALOG_THEMES`, indexed by ID without eager import. Each palette is parsed once on first use by the normal importer. `selectedTheme` is shared by Settings, project windows and
-  pop-outs. Catalog source metadata provides author text for picker search.
+- `src/themes/catalog.ts`: indexed ID/name/mode/author metadata. The Theme picker
+  and imported-name collision check read only metadata. A committed selection or
+  preview materializes that palette from its pre-normalized factory synchronously,
+  then reuses it. `src/themes/builtins.ts:selectedTheme` is shared by Settings,
+  project windows and pop-outs.
 - `src/themes/picker.ts`: Settings **Change theme…** action entry, saved-theme label, global-only import/removal buttons, collision-safe names (also against catalog names), stale-file guards and local preview/restore. Only imported copies can be removed.
 - `src/preferences.ts`: TS validation and JSONC synchronization. `selectTheme`
   reads fresh native state, retains concurrent imported additions and CAS writes
@@ -59,11 +63,12 @@ The near-opaque highlight protects selected-text contrast independently of windo
   contains 267 variants: 259 from 50 checksum-pinned Open VSX packages plus the
   original eight variants from five GitHub repos (stable old IDs retained).
   No claim of full Marketplace coverage. Source/license data and original resolved
-  token/semantic rules are retained for future renderer work.
-- Normal `mise run dev`, `mise run build`, `npm run build` and runtime startup do
-  **not** run collection. Bundled data works on a fresh offline first launch. No
-  Refresh/download controls, webview external request, native HTTP command or
-  application Reqwest dependency. Maintenance tool is a separate Rust crate.
+  token/semantic rules stay in this maintenance snapshot, not the webview bundle.
+- Normal dev/build tasks derive the [runtime catalog](theme-catalog.md#generating-the-runtime-catalog)
+  offline from that snapshot. Neither these tasks nor runtime startup run collection.
+  Bundled data works on a fresh offline first launch, with no Refresh/download
+  control or webview/native network path for collecting themes. The collector
+  is a separate Rust crate.
 - `src/themes/selection.ts:createThemeSelection` shares the **Select theme…** action between project and Global Settings bootstraps; Settings **Change theme…** invokes that same interaction. It combines Nimrod, existing built-ins, saved imports and
   catalog. `src/command-palette.ts:startPreviewSelection` shares normal lifecycle:
   arrow/filter/mouse movement previews the initiating window only; Enter/click
@@ -105,9 +110,10 @@ bundled dark snapshots, not Omarchy installation/desktop following.
 
 ## Tests and verification
 
-- `test/theme-catalog.test.ts`: checked-in resolved file shapes, TS importer parity,
-  pinned sources/licenses/digests, shared ID selection and no collector in normal
-  tasks/application native boundary.
+- `test/theme-catalog.test.ts`: deterministic offline generation, per-palette TS
+  importer parity, pinned provenance, shared ID selection and no collector in
+  normal tasks/application native boundary. `test/themes.test.ts` counts palette
+  reads on first picker open/preview and during name-colliding imports.
 - `tools/theme-bundler/src/lib.rs` tests: deterministic JSONC/include merge, external
   JSON/TextMate tokens, cycles/paths/bad colors/missing files/unpinned manifests,
   file limits and empty licenses. Tests use local fixtures, never upstream.

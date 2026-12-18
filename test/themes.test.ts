@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { applyTheme, COLOR_KEYS, importTheme, isColor, MAX_THEME_BYTES, readLibrary, themeProperties, type ThemeLibrary } from '../src/themes/theme';
-import { BUILTIN_THEMES, DRACULA, OSAKA_JADE, TOKYO_NIGHT, selectedTheme } from '../src/themes/builtins';
+import { applyTheme, COLOR_KEYS, importTheme, isColor, MAX_THEME_BYTES, readLibrary, themeProperties, type ColorTheme, type ThemeLibrary } from '../src/themes/theme';
+import { BUILTIN_THEMES, CATALOG_THEMES, DRACULA, OSAKA_JADE, TOKYO_NIGHT, selectedTheme } from '../src/themes/builtins';
+import { createThemeSelection } from '../src/themes/selection';
+import type { PaletteItem } from '../src/command-palette';
 import { BUILTIN_THEME_IDS } from '../src/themes/theme';
 import { installThemes } from '../src/themes/picker';
 import { appliedTheme, subscribeAppliedTheme } from '../src/themes/applied-theme';
@@ -276,6 +278,64 @@ for (const theme of [TOKYO_NIGHT, OSAKA_JADE]) {
     } finally { f.close(); }
   });
 }
+
+test('first theme picker uses metadata and resolves only the synchronously previewed palette', async t => {
+  const f = pickerFixture();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: f.document });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+    f.close();
+  });
+  const reads = CATALOG_THEMES.map(entry => t.mock.getter(entry, 'theme'));
+  const entry = CATALOG_THEMES.at(-1)!;
+  const root = f.document.documentElement;
+  let hover!: (item?: PaletteItem) => void, dismiss!: () => void;
+  let items: PaletteItem[] = [];
+  const selectTheme = t.mock.fn(async (_id: string, _theme?: ColorTheme) => {});
+  const pick = createThemeSelection({
+    startPreviewSelection(_heading, _retry, preview, cancel) {
+      hover = preview;
+      dismiss = cancel;
+      return {
+        show(page, currentId) {
+          assert.equal(currentId, 'nimrod');
+          items = page.items;
+          preview(items[0]); // Initial highlight: Nimrod, as committed.
+        },
+        error: assert.fail, isCurrent: () => true, cancel,
+      };
+    },
+  }, { theme: () => readLibrary(null), selectTheme }, f.picker);
+  const accessed = () => reads.flatMap((read, i) => read.mock.callCount() ? [CATALOG_THEMES[i].id] : []);
+
+  pick();
+  assert.equal(items.length, 1 + BUILTIN_THEMES.length + CATALOG_THEMES.length);
+  assert.deepEqual(accessed(), []);
+  const item = items.find(row => row.id === entry.id)!;
+  assert.equal(item.label, entry.name);
+  assert.equal(item.detail, `VS Code · ${entry.mode} · ${entry.author}`);
+  hover(item);
+  assert.deepEqual(accessed(), [entry.id]);
+  assert.equal(root.dataset.theme, entry.id);
+  assert.equal(root.style.colorScheme, entry.mode);
+  dismiss();
+  assert.equal(root.dataset.theme, 'nimrod');
+  await item.run();
+  assert.deepEqual(selectTheme.mock.calls.map(call => call.arguments), [[entry.id, undefined]]);
+  assert.equal(reads.at(-1)!.mock.callCount(), 1);
+});
+
+test('file import avoids catalog palette reads and still suffixes a catalog name collision', async t => {
+  const f = pickerFixture();
+  t.after(() => f.close());
+  for (const entry of CATALOG_THEMES) t.mock.getter(entry, 'theme', () => assert.fail(`Read catalog palette: ${entry.id}`));
+  const { name } = CATALOG_THEMES.find(entry => entry.name === 'Sweet Dracula')!;
+  await f.importFile(JSON.stringify({ ...minimal, name }));
+  assert.equal(f.saves.at(-1)?.imports[0].name, `${name} (2)`);
+  assert.equal(f.document.documentElement.dataset.theme, 'import-1');
+});
 
 test('file import adds, selects, persists and removes only the local theme copy', async () => {
   const f = pickerFixture();

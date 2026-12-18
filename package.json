@@ -7,6 +7,11 @@
   "scripts": {
     "prepare:extension-sdk": "node scripts/prepare-extension-sdk.mjs",
     "prepare:copilot": "node scripts/prepare-copilot.mjs",
+    "themes:generate": "node --import tsx scripts/generate-theme-catalog.ts",
+    "predev": "npm run themes:generate",
+    "prebuild": "npm run themes:generate",
+    "pretypecheck": "npm run themes:generate",
+    "pretest:browser": "npm run themes:generate",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",

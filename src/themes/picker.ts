@@ -88,7 +88,7 @@ function mountThemePicker(elements: ThemeElements, host: ThemeHost, dispose: () 
       const { theme, warnings } = importTheme(text, input.name, host.newId());
       // Distinguish repeated imports without overwriting a saved theme or colliding with built-ins.
       const base = theme.name;
-      const names = new Set(['Nimrod', 'Nimrod (system)', ...BUILTIN_THEMES.map(theme => theme.name), ...CATALOG_THEMES.map(entry => entry.theme.name), ...state().imports.map(t => t.name)]);
+      const names = new Set(['Nimrod', 'Nimrod (system)', ...BUILTIN_THEMES.map(theme => theme.name), ...CATALOG_THEMES.map(entry => entry.name), ...state().imports.map(t => t.name)]);
       let suffix = 2;
       while (names.has(theme.name)) theme.name = `${base.slice(0, 70)} (${suffix++})`;
       await commit({ ...state(), selected: theme.id, imports: [...state().imports, theme] });
