@@ -31,7 +31,7 @@ The migration is source-implemented; regression tests and native visual acceptan
 
 Click a disclosure arrow or summary to expand a card.
 
-- **Activity** groups consecutive reasoning and tool cards in one disclosure. Expand it to see them in their original order. Response text and user turns stay outside the group. The live group opens while the agent works and normally collapses when the agent moves on to a response or finishes the turn. The summary shows how many tool calls and reasoning steps occurred, including any failed or stopped calls. Tool-only groups still list the distinct tool names. Your disclosure choice wins, and the group stays open if you’re inspecting it. A single card has no extra disclosure.
+- An **Activity card** groups consecutive reasoning and/or tool cards in one disclosure. Expand it to see them in their original order. Response text and user turns stay outside the group. The live group opens while the agent works and normally collapses when the agent moves on to a response or finishes the turn. The summary starts with **Activity** and shows tool-call and reasoning-step counts as applicable, plus any failed or stopped calls. Tool-only groups also list the distinct tool names. Your disclosure choice wins, and the group stays open if you’re inspecting it. A single card has no extra disclosure.
 - **Tool cards** show one invocation with an input preview, raw inputs and output. Expand for full details; summaries don't use hover tooltips.
 - **Reasoning cards** show thinking text supplied by the harness.
 - A temporary **parallel-tools overview** summarizes overlapping executions without replacing individual cards.

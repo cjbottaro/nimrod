@@ -112,7 +112,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Keep keyboard focus on an MCP action while its status updates, returning to the filter if the action disappears. Pending decision buttons become available again after a blocking dialog closes.
 
-- Group consecutive reasoning and tool cards into a single transcript disclosure, leaving progress updates and responses visible. Expanding it reveals cards in their original order; the collapsed summary keeps failed or stopped calls visible. Tool-only groups still list distinct tool names.
+- Group consecutive reasoning and/or tool cards into an Activity card, leaving progress updates and responses visible. Expanding it reveals cards in their original order. Summaries always start with **Activity**, keep failed or stopped calls visible, and list distinct tool names for tool-only groups.
 
 - Claude Code groups subagent output and background-task outcomes in collapsed Tool cards, showing identical reports only once inside the card and leaving the main assistant’s answer visible.
 - Claude Code supports native steering and queued follow-ups, including image attachments, on compatible CLI versions. Idle sends retain their delivery preview until confirmed; Stop withdraws waiting skill commands without clearing Claude’s native queue. Session diagnostics and background results remain visible after a turn ends.
