@@ -40,6 +40,7 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
   const frontendRoot = roots[(n + round) % roots.length];
   test(`offline comparison ${round + 1}: ${frontendRoot}`, async ({ page }) => {
     test.setTimeout(90_000);
+    expect(sessions).toBeGreaterThanOrEqual(3);
     const demo = await demoFixture(page, {}, [], undefined, undefined, { frontendRoot, extensions: [extension] });
     try {
       // Navigation to enabled Composer, including local request/fixture overhead
@@ -149,6 +150,46 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         return { mutations, dispatch, switches };
       }, { token, first });
       expect(background.mutations).toBe(0);
+
+      // Keep the long history mounted and stream simultaneously into every
+      // other session, including the one currently accepting input.
+      const live = [...demo.children.keys()].filter(id => id !== token);
+      expect(live).toHaveLength(sessions - 1);
+      const concurrent = await page.evaluate(async live => {
+        const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
+        const broadcast = (value: object) => {
+          for (const id of live) channels[id].onmessage({ kind: 'rpc', value });
+        };
+        const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const active = document.querySelector('.session-view:not([hidden])')!;
+        const prompt = active.querySelector<HTMLTextAreaElement>('[data-pi-id="prompt"]')!;
+        const messages = active.querySelector<HTMLElement>('[data-pi-id="messages"]')!;
+        const hidden = document.querySelectorAll('.session-view[hidden] [data-pi-id="messages"]');
+        let mutations = 0;
+        const observer = new MutationObserver(batch => mutations += batch.length);
+        for (const target of hidden) observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
+        broadcast({ type: 'agent_start' });
+        broadcast({ type: 'message_start', message: { role: 'assistant', timestamp: 600000, content: [] } });
+        broadcast({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 0 } });
+        await frame();
+        prompt.focus();
+        const latency: number[] = [];
+        for (let i = 0; i < 36; i++) {
+          const start = performance.now();
+          prompt.value += 'y';
+          prompt.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'y', inputType: 'insertText' }));
+          broadcast({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: ' concurrent-' + i } });
+          await frame();
+          void messages.offsetHeight;
+          latency.push(performance.now() - start);
+        }
+        observer.disconnect();
+        if (!messages.textContent?.includes('concurrent-35') || prompt.value !== 'y'.repeat(36) ||
+          document.activeElement !== prompt) throw new Error('Concurrent stream or typing did not complete');
+        return { latency, hidden: hidden.length, mutations };
+      }, live);
+      expect(concurrent.hidden).toBe(sessions - 1);
+      expect(concurrent.mutations).toBe(0);
       await page.locator('#sidebar-extension-comparison').click();
       await expect(page.locator('.extension-parent')).toHaveCount(2000);
       const collection = await page.locator('.extension-collection-refresh').evaluate(async button => {
@@ -170,7 +211,7 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
       expect(demo.errors).toEqual([]);
       console.log('NIMROD_RESULT ' + JSON.stringify({ frontendRoot, round, sessions, ready, theme,
         history: stream.historyMs, input: summary(stream.input), text: summary(stream.textFrames),
-        tool: summary(stream.toolFrames), hidden: background.dispatch, switches: summary(background.switches), collection }));
+        tool: summary(stream.toolFrames), hidden: background.dispatch, concurrent: summary(concurrent.latency), switches: summary(background.switches), collection }));
     } finally { await demo.close(); }
   });
 }
