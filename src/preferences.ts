@@ -6,6 +6,7 @@ import { readPluginSettings } from './pi/card-plugins/declarative';
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
 import { runtimePaths, RUNTIME_STORAGE_KEY } from './settings';
 import { readLibrary, THEME_STORAGE_KEY, MAX_IMPORTED_THEMES, type ColorTheme, type ThemeLibrary } from './themes/theme';
+import { extensionTheme, isExtensionThemeId } from './themes/extension-themes';
 import { DEFAULT_ZOOM, ZOOM_LEVELS, ZOOM_STORAGE_KEY } from './zoom';
 import { readWindowAppearance, APPEARANCE_KEYS, type WindowAppearance } from './window-appearance';
 import { KEYBINDINGS_SETTING, readKeyOverrides, changeBinding, bindingsFor, type ActionId } from './keybindings';
@@ -79,7 +80,7 @@ export function parseSettings(text: string): Record<string, unknown> {
   if (settings['appearance.theme'] !== undefined && typeof settings['appearance.theme'] !== 'string') throw new Error('appearance.theme must be a string.');
   const selected = settings['appearance.theme'] ?? 'nimrod';
   const library = readLibrary({ version: 1, selected, imports: settings['appearance.importedThemes'] ?? [] });
-  if (library.selected !== selected) throw new Error('appearance.theme must name a built-in or imported theme.');
+  if (library.selected !== selected) throw new Error('appearance.theme must name a built-in or imported theme, or reference an extension theme.');
   return settings;
 }
 export function editSettings(text: string, values: Record<string, unknown>): string {
@@ -192,6 +193,10 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     receive(await host.snapshot());
     if (!snapshot) throw new Error('Preferences unavailable.');
     if (snapshot.error) throw new Error(snapshot.error);
+    const theme = values['appearance.theme'];
+    if (typeof theme === 'string' && isExtensionThemeId(theme) && !extensionTheme(theme)) {
+      throw new Error('That extension theme is no longer available in this window.');
+    }
     if (project) {
       if (!snapshot.projectPath || !host.projectSettings) throw new Error('Open a project before editing project settings.');
       const expected = snapshot.projectText ?? '{}\n';
@@ -236,6 +241,8 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
       return patch(values);
     },
     selectTheme(id: string, theme?: ColorTheme) {
+      if (isExtensionThemeId(id) && (!snapshot?.projectPath || !extensionTheme(id)))
+        return Promise.reject(new Error('Extension theme is not active in this project.'));
       if (snapshot?.projectPath) return patch({ 'appearance.theme': id });
       return enqueue(async () => {
         receive(await host.snapshot());

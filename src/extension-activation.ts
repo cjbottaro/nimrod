@@ -1,12 +1,22 @@
 import { createRoot } from 'solid-js';
-import { mountExtensionStyles } from './extension-styles';
+import { mountExtensionStyles, scopeExtensionCss } from './extension-styles';
+import { validateExtensionCards, type ExtensionCardGroup } from './extension-card-registry';
+import { prepareExtensionLayout } from './ui-templates/prepare';
+import { prepareExtensionThemes } from './themes/extension-themes';
 import { invoke } from '@tauri-apps/api/core';
 import { registerExtensionAction, type ExtensionActionId } from './keybindings';
 import type { ExtensionApi, ExtensionInstance, ExtensionModule, ExtensionManifest, ExtensionSession, Indicator, LifecycleEvent, Metadata, RowResult } from './extension-api';
 import { extensionCollection } from './extension-collection';
 import { resultRows } from './extension-indicators';
 
-export interface Discovery { manifest: ExtensionManifest; slot: string; fingerprint: string; trusted: boolean; source?: string; files?: Record<string, string> }
+export interface Discovery { manifest: ExtensionManifest; scope?: 'project' | 'global'; slot: string; fingerprint: string; trusted: boolean; source?: string; files?: Record<string, string> }
+export interface ExtensionPresentation {
+  cards?: ExtensionCardGroup;
+  layout?: string;
+  projectBar?: string;
+  css?: string;
+  themes?: ReturnType<typeof prepareExtensionThemes>;
+}
 export interface ExtensionHost {
   project(): string;
   sessions(found: Discovery): ExtensionSession[];
@@ -19,6 +29,8 @@ export interface ExtensionHost {
   confirm(found: Discovery): Promise<boolean>;
   paint(): void;
   changed(): void;
+  presentationChanged?(presentations: readonly ExtensionPresentation[]): void;
+  revokeCards?(groups: readonly ExtensionCardGroup[]): void;
   collectionsChanged?(): void;
   feedback(id: string, operation: string, owner?: string, message?: string, pending?: boolean): void;
 }
@@ -48,8 +60,8 @@ export const nativeBackend: ExtensionBackend = {
   exec: ({ fingerprint, slot }, activation, args, name) => invoke('project_extension_exec', { fingerprint, slot, activation, args, name }),
 };
 
-export function settingsFor(host: ExtensionHost, { manifest }: Discovery): Record<string, string> {
-  const saved = host.readSettings(manifest.id);
+export function settingsFor(host: ExtensionHost, { manifest, slot }: Discovery): Record<string, string> {
+  const saved = host.readSettings(slot);
   return Object.fromEntries((manifest.settings ?? []).map(field => {
     const value = saved[field.id];
     return [field.id, typeof value === 'string' && (!field.choices?.length || field.choices.includes(value))
@@ -94,6 +106,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
   const queued = new Set<string>();
   const versions = new Map<string, number>();
   let instance: ExtensionInstance | undefined, interval: number | undefined, processStarted = false;
+  const presentation: ExtensionPresentation = {};
   let full = false, running = false, revision = 0, ready = false;
   let operations = new AbortController();
   const collection = manifest.sidebar && extensionCollection(manifest.id, manifest.sidebar.label,
@@ -124,8 +137,16 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     const initialize = async () => {
       let module: ExtensionModule;
       if (manifest.version === 2) {
-        if (!found.files || !backend.loadPackage) throw new Error('Approved module snapshot unavailable');
-        const compiled = await backend.loadPackage(found.fingerprint, manifest.entry, found.files, signal);
+        if (!found.files) throw new Error('Approved module snapshot unavailable');
+        const files = found.files;
+        presentation.themes = prepareExtensionThemes(manifest.id, manifest.contributes?.themes ?? [], files);
+        presentation.css = (manifest.contributes?.styles ?? []).map(path => {
+          if (!Object.hasOwn(files, path)) throw new Error('Missing stylesheet: ' + path);
+          return scopeExtensionCss(files[path], 'workspace');
+        }).join('\n');
+        if (!manifest.entry) return;
+        if (!backend.loadPackage) throw new Error('Extension compiler unavailable');
+        const compiled = await backend.loadPackage(found.fingerprint, manifest.entry, files, signal);
         if (signal.aborted) return;
         if (compiled.css) releases.push(mountExtensionStyles(window.document, token, compiled.css));
         module = compiled.module;
@@ -142,6 +163,21 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
       if (signal.aborted) { release(loaded); return; }
       instance = loaded;
       if (!instance || typeof instance !== 'object') throw new Error('activate() must return an extension instance');
+      for (const key of ['cards', 'layout', 'projectBar'] as const) {
+        const expected = manifest.contributes?.[key] === true;
+        if (expected !== (instance[key] !== undefined)) throw new Error(`Contribution ${key} must match the manifest declaration`);
+      }
+      if (instance.cards !== undefined) {
+        validateExtensionCards(instance.cards);
+        presentation.cards = { id: manifest.id, scope: token, cards: [...instance.cards] };
+      }
+      for (const kind of ['layout', 'projectBar'] as const) {
+        const component = instance[kind];
+        if (component !== undefined) {
+          if (typeof component !== 'function') throw new Error(`Expected a ${kind} component`);
+          presentation[kind] = prepareExtensionLayout(kind, component);
+        }
+      }
       for (const action of declared) {
         if (!instance.actions || !Object.hasOwn(instance.actions, action.id) || typeof instance.actions[action.id] !== 'function')
           throw new Error('Missing action handler: ' + action.id);
@@ -286,6 +322,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     }
   }
   return { start, dispose, actions, event, get ready() { return ready; },
+    get presentation() { return ready ? presentation : undefined; },
     get collection() {
       if (!ready || !collection) return;
       // Resolve against this activation, sharing palette/shortcut eligibility and dispatch.

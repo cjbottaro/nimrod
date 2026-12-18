@@ -1,4 +1,6 @@
 /** Public host capabilities. The optional UI contract has no runtime dependency here. */
+import type { Component } from 'solid-js';
+import type { ExtensionCard } from './card-plugin-api';
 import type { ExtensionViews } from './extension-ui-api';
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 export type Metadata = string | { readonly [key: string]: Json };
@@ -17,7 +19,15 @@ export interface ExtensionSetting {
   id: string; label: string; description: string; default?: string; choices?: string[];
 }
 export interface Executable { executable: string; pathSetting: string }
-export type ExtensionManifest = ({ version: 1; entry?: never } | { version: 2; entry: string }) & {
+export interface ExtensionContributions {
+  styles?: string[];
+  themes?: string[];
+  cards?: true;
+  layout?: true;
+  projectBar?: true;
+}
+export type ExtensionManifest = ({ version: 1; entry?: never; contributes?: never } |
+  { version: 2; entry?: string; contributes?: ExtensionContributions }) & {
   id: string; name: string;
   actions?: ExtensionAction[]; settings?: ExtensionSetting[];
   processes?: Record<string, Executable>;
@@ -59,6 +69,9 @@ type Async<T> = T | Promise<T>;
 export interface ExtensionInstance {
   /** Solid composition slots for version 2 packages only. */
   ui?: ExtensionViews;
+  cards?: readonly ExtensionCard[];
+  layout?: Component;
+  projectBar?: Component;
   list?(api: ExtensionApi): Async<readonly SidebarItem[]>;
   actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
   refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;

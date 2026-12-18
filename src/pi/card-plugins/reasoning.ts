@@ -1,4 +1,4 @@
-import type { DomCardRenderer } from '../dom-card-renderer';
+import type { ReasoningCardPlugin } from '../../card-plugin-api';
 import type { CardRenderer } from '../card-renderer';
 
 export const defaultReasoningRenderer: CardRenderer<string> = {
@@ -11,7 +11,8 @@ export const defaultReasoningRenderer: CardRenderer<string> = {
 };
 
 /** Actual mounted plugin; the pure presentation helper above supports declaration fixtures. */
-export const reasoningDomRenderer: DomCardRenderer<string> = {
+export const reasoningDomRenderer: ReasoningCardPlugin = {
+  kind: 'reasoning',
   apiVersion: 2, id: 'nimrod.reasoning', supports: text => !!text.trim(),
   mount(context) {
     const title = context.document.createElement('span'); title.className = 'tool-card-title'; title.textContent = 'Reasoning';

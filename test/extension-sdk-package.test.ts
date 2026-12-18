@@ -24,7 +24,7 @@ test('the staged project-extension SDK typechecks an isolated author subproject'
     const author = path.join(workspace, 'project/.nimrod/extensions/sample');
     const stage = () => node([generator, '--out-dir', kit, '--cargo'], workspace);
     const watchers = stage().split('\n');
-    for (const file of ['src/extension-api.ts', 'src/extension-ui-api.ts', 'src/extension-sdk.ts', 'node_modules/solid-js/types/jsx.d.ts']) {
+    for (const file of ['src/extension-api.ts', 'src/extension-ui-api.ts', 'src/extension-sdk.ts', 'src/extension-cards-api.ts', 'src/extension-layout-api.ts', 'node_modules/solid-js/types/jsx.d.ts']) {
       assert.ok(watchers.includes(`cargo:rerun-if-changed=${path.join(root, file)}`));
     }
     for (const file of ['LICENSE', 'vendor/solid-js/LICENSE', 'vendor/csstype/LICENSE']) {
@@ -48,6 +48,8 @@ export const [button] = createStore<DynamicProps<'button'>>({ component: 'button
     writeFileSync(path.join(author, 'nested/entry.tsx'), `
 import { defineExtension, type ExtensionInstance } from '@nimrod/sdk';
 import { ActionButton, type ToolbarProps } from '@nimrod/ui';
+import { defineSolidToolCard } from '@nimrod/cards';
+import { Value } from '@nimrod/layout';
 import { createSignal } from 'solid-js';
 import './styles.css';
 
@@ -66,7 +68,11 @@ export default defineExtension({
         }}>{count()}</button>
       </div>;
     };
-    return { ui: { Toolbar }, actions: { collect: ({ input }) => ({ metadata: input ?? null }) } };
+    return {
+      ui: { Toolbar }, actions: { collect: ({ input }) => ({ metadata: input ?? null }) },
+      cards: [defineSolidToolCard({ id: 'sample.shell', tools: ['bash'], Body: props => <pre>{props.data.executionOutput}</pre> })],
+      projectBar: () => <Value name="project.name" />,
+    };
   },
 });
 // A permissive declaration shim would silently accept this typo.

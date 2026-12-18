@@ -8,6 +8,7 @@ import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
 import { personalRenderer } from '../src/pi/card-plugins/executable';
 import { renderToolCard, updateToolCard, disposeToolCard } from '../src/pi/tool-card';
 import { toolInputPreview } from '../src/pi/card-plugins/tool';
+import bashPlugin from '../src/pi/card-plugins/bash';
 import { readPresentation } from '../src/pi/card-plugins/read';
 import { writePresentation } from '../src/pi/card-plugins/write';
 
@@ -68,6 +69,24 @@ test('tool-owned previews agree with parallel overview previews and survive part
     const partial = renderToolCard(doc, { name: 'read', arguments: '{"path":"a.ts","offset":' }, doc.createElement('details'));
     assert.equal(partial.querySelector('.tool-card-preview')?.textContent, 'a.ts');
     disposeToolCard(partial);
+  } finally { dom.window.close(); }
+});
+
+test('Bash uses public presentation helpers with a transferable plugin identity and exact raw output', () => {
+  const dom = new JSDOM('<body></body>'); const doc = dom.window.document;
+  try {
+    const { renderer } = personalRenderer({ default: { ...bashPlugin, id: 'fixture.bash' } });
+    const args = { command: 'printf first\nprintf second' };
+    const executionOutput = '\x1b[32mfirst\x1b[0m\n';
+    const card = renderToolCard(doc, { name: 'functions.shell', arguments: args, executionOutput, toolStatus: 'running' }, doc.createElement('details'), renderer);
+    assert.equal(card.querySelector('.tool-card-preview')?.textContent, 'printf first …');
+    assert.equal(card.querySelector('.card-plugin-body pre')?.textContent, 'first\n');
+    const resultOutput = 'first\nsecond\n';
+    updateToolCard(doc, card, { name: 'functions.shell', arguments: args, executionOutput, resultOutput, toolStatus: 'result' });
+    assert.equal(card.querySelector('.card-plugin-body pre')?.textContent, resultOutput);
+    assert.equal(card.querySelector('.tool-raw-output [data-output-kind="execution"] pre')?.textContent, executionOutput);
+    assert.equal(card.querySelector('.tool-raw-output [data-output-kind="result"] pre')?.textContent, resultOutput);
+    disposeToolCard(card);
   } finally { dom.window.close(); }
 });
 

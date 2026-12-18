@@ -14,10 +14,14 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
   let writes = Promise.resolve();
   let management: Promise<void> | undefined;
   let loading: Promise<CustomizationReloadResult['projectExtensions']> | undefined;
+  const presentations = () => entries.flatMap(entry => entry.runtime?.presentation ?? []);
+  const publish = () => host.presentationChanged?.(presentations());
   function clear() {
     generation++;
-    for (const entry of entries) entry.runtime?.dispose();
+    const previous = entries;
     entries = [];
+    host.revokeCards?.([]);
+    for (const entry of previous) entry.runtime?.dispose();
   }
   async function start(entry: Entry) {
     const runtime = entry.runtime = activation(window, host, backend, entry.found);
@@ -53,7 +57,10 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     return { discovered: entries.length, active: entries.filter(entry => entry.runtime?.ready).length, error };
   }
   function load() {
-    return loading ??= reload().finally(() => { loading = undefined; if (!disposed) host.changed(); });
+    return loading ??= reload().finally(() => {
+      loading = undefined;
+      if (!disposed) { publish(); host.changed(); }
+    });
   }
   async function change(entry: Entry) {
     const { found } = entry;
@@ -62,7 +69,13 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     host.changed();
     try {
       if (enable && !await host.confirm(found) || disposed) return;
-      if (!enable) { entry.runtime?.dispose(); entry.runtime = undefined; host.changed(); }
+      if (!enable) {
+        const runtime = entry.runtime;
+        entry.runtime = undefined;
+        host.revokeCards?.(presentations().flatMap(item => item.cards ?? []));
+        runtime?.dispose();
+        publish(); host.changed();
+      }
       try { await backend.trust(found, enable); }
       catch (error) {
         if (!enable && !disposed) await start(entry);
@@ -83,7 +96,7 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
       if (!disposed) host.feedback('extension:' + found.manifest.id, found.manifest.name, undefined, String(error));
     } finally {
       entry.busy = undefined;
-      if (!disposed) host.changed();
+      if (!disposed) { publish(); host.changed(); }
     }
   }
   function toggle(entry: Entry) {
@@ -102,7 +115,7 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     }
     const write = writes.then(async () => {
       if (disposed || !entries.includes(entry)) return;
-      await host.saveSettings(manifest.id, { ...settingsFor(host, found), [field]: value });
+      await host.saveSettings(found.slot, { ...settingsFor(host, found), [field]: value });
       if (!disposed) entries.find(item => item.found.manifest.id === manifest.id)?.runtime?.invalidate();
     });
     writes = write.catch(() => {});
@@ -121,6 +134,7 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     render(container: HTMLElement) {
       renderExtensionSettings(container, host, entries, !!loading, !!loading || !!management, toggle, configure);
     },
+    presentation: presentations,
     dispose() { disposed = true; clear(); },
   };
 }

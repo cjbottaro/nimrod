@@ -4,23 +4,28 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
-import type { installUiTemplates, UiTemplateFiles } from '../src/ui-templates';
+import { onCleanup } from 'solid-js';
+import { compileExtension } from '../src/extension-compiler';
+import { createExtensionLoader } from '../src/extension-runtime';
+import type { UiTemplateFiles } from '../src/ui-templates';
+import { prepareExtensionLayout } from '../src/ui-templates/prepare';
+import { solidTransform } from './solid-transform';
 
 // Exercise the exact bundled HTML/CSS and runtime, without a provider or native app.
 let bundle: Promise<string> | undefined;
 async function fixture(files: UiTemplateFiles = {}) {
   bundle ??= build({ entryPoints: ['src/ui-templates.ts'], bundle: true, format: 'iife', globalName: 'Templates', write: false,
-    plugins: [{ name: 'raw', setup(builder) {
+    plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],
   }).then(result => result.outputFiles[0].text);
   const dom = new JSDOM(readFileSync('index.html', 'utf8'), { runScripts: 'outside-only', pretendToBeVisual: true });
-  const api = dom.window.eval(`${await bundle}\nTemplates`) as { installUiTemplates: typeof installUiTemplates };
+  const api = dom.window.eval(`${await bundle}\nTemplates`) as typeof import('../src/ui-templates');
   const document = dom.window.document, notices: string[] = [];
   const sidebar = document.getElementById('session-sidebar'), content = document.getElementById('workspace-content');
   const ui = api.installUiTemplates(document, files, message => notices.push(message));
-  return { dom, document, ui, notices, sidebar, content, close() { ui.dispose(); dom.window.close(); } };
+  return { dom, document, ui, bundled: api.bundledUiTemplates, notices, sidebar, content, close() { ui.dispose(); dom.window.close(); } };
 }
 const rightLayout = `<section class="custom-layout">
   <div data-nimrod-sidebar-layout data-nimrod-sidebar-side="right">
@@ -125,6 +130,118 @@ test('invalid reload, active composition and open dialog leave the current UI un
     assert.equal(f.document.querySelector('style[data-nimrod-ui-templates]')!.textContent, css);
     f.ui.reload({}); assert.equal(f.document.getElementById('workspace-content'), f.content);
   } finally { f.close(); }
+});
+
+// Same path as an approved v2 package, substituting offline compilation and a
+// data URL for the worker/blob transport (neither is available in Node).
+const load = createExtensionLoader(async (entry, files) => compileExtension(entry, files), async output => {
+  const url = 'data:text/javascript;base64,' + Buffer.from(output.code).toString('base64');
+  return { instantiate: (await import(url)).instantiate, css: output.css };
+});
+
+async function contribution(source: string, signal: AbortSignal) {
+  const entry = 'extension.tsx';
+  const loaded = await load(source, entry, { [entry]: source }, signal);
+  const extension = await loaded.module.activate({ project: '/fixture', signal });
+  return {
+    layout: prepareExtensionLayout('layout', extension.layout!),
+    projectBar: prepareExtensionLayout('projectBar', extension.projectBar!),
+  };
+}
+
+test('packaged references and an installed copy of the TSX defaults match the bundled contribution', async () => {
+  const f = await fixture(), lifetime = new AbortController();
+  try {
+    const source = readFileSync('src/ui-templates/defaults.tsx', 'utf8').replace('../extension-layout', '@nimrod/layout');
+    const copy = await contribution(source, lifetime.signal);
+    const markup = (html: string) => {
+      const container = f.document.createElement('div');
+      container.innerHTML = html;
+      // Ignore insertion markers and formatting between top-level siblings.
+      for (const node of [container, ...container.querySelectorAll('*')]) {
+        for (const child of [...node.childNodes]) {
+          if (child.nodeType === 8 || (node === container && child.nodeType === 3 && !child.textContent?.trim())) child.remove();
+        }
+      }
+      return container;
+    };
+    for (const key of ['layout', 'projectBar'] as const) {
+      const bundled = markup(f.bundled[key]);
+      const filename = key === 'layout' ? 'layout.html' : 'project-bar.html';
+      assert.ok(bundled.isEqualNode(markup(readFileSync('src/ui-templates/' + filename, 'utf8'))), 'regenerate ' + filename);
+      assert.ok(bundled.isEqualNode(markup(copy[key])), 'external copy: ' + key);
+    }
+  } finally { lifetime.abort(); f.close(); }
+});
+
+test('a TSX extension rearranges retained slots and actions with live, literal Project bar values', async () => {
+  const f = await fixture(), lifetime = new AbortController();
+  try {
+    const settings = f.ui.actions.settings;
+    let clicks = 0;
+    settings.addEventListener('click', () => clicks++);
+    settings.focus();
+    f.ui.update({ 'project.name': '<literal>', 'project.path': '/demo', 'session.title': 'First' });
+    const files = await contribution(`
+      import { Slot, SidebarLayout, Action, Group, Value } from '@nimrod/layout';
+      export function activate() {
+        return {
+          layout: () => <section class="alternative">
+            <SidebarLayout side="right">
+              <Slot name="content" /><Slot name="sidebar-resizer" /><Slot name="session-sidebar" />
+            </SidebarLayout>
+            <Slot name="project-bar" />
+          </section>,
+          projectBar: () => <nav>
+            <Action name="settings">Preferences</Action>
+            <Group title="project.path"><Value name="project.name" /></Group>
+            <Value class="session" name="session.title" visible="session.present" />
+            <Action name="sidebar">Sessions</Action>
+          </nav>,
+        };
+      }`, lifetime.signal);
+    assert.equal(f.ui.sidebarSide(), 'left');
+    f.ui.reload(files);
+    assert.equal(f.ui.sidebarSide(), 'right');
+    const section = f.document.querySelector('.alternative')!;
+    assert.equal(section.lastElementChild?.id, 'workspace-bar');
+    assert.equal(section.firstElementChild?.firstElementChild, f.content);
+    assert.equal(section.firstElementChild?.lastElementChild, f.sidebar);
+    assert.equal(f.document.activeElement, settings);
+    assert.equal(f.document.querySelector('nav > button'), settings);
+    assert.equal(settings.textContent, 'Preferences');
+    settings.click(); assert.equal(clicks, 1);
+    assert.equal(f.ui.actions.reload.isConnected, false);
+    assert.equal(f.document.querySelector('nav [title="/demo"]')?.textContent, '<literal>');
+    const session = f.document.querySelector<HTMLElement>('nav .session')!;
+    assert.equal(session.hidden, true);
+    f.ui.update({ 'session.present': true, 'session.title': 'Second' });
+    assert.equal(session.hidden, false);
+    assert.equal(session.textContent, 'Second');
+    f.ui.reload({});
+    assert.equal(f.ui.actions.settings, settings);
+    assert.equal(f.document.getElementById('project-session-name')?.textContent, 'Second');
+  } finally { lifetime.abort(); f.close(); }
+});
+
+test('layout snapshots dispose temporary owners on success, invalid markup and render failure', () => {
+  let cleanups = 0;
+  const render = (html: string) => () => {
+    onCleanup(() => cleanups++);
+    if (!html) throw new Error('render failed');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    return container;
+  };
+  assert.match(prepareExtensionLayout('layout', render(rightLayout)), /custom-layout/);
+  assert.throws(() => prepareExtensionLayout('layout', render('<div></div>')), /requires/);
+  assert.throws(() => prepareExtensionLayout('projectBar', render('<script></script>')), /Unsupported/);
+  assert.throws(() => prepareExtensionLayout('projectBar', render('<span data-nimrod-text="unknown"></span>')), /Invalid text/);
+  assert.throws(() => prepareExtensionLayout('projectBar', render('')), /render failed/);
+  assert.equal(cleanups, 5);
+  assert.throws(() => prepareExtensionLayout('projectBar', () => document.createElement('body')), /Unsupported/);
+  assert.throws(() => prepareExtensionLayout('projectBar', () => document.body), /detached/);
+  assert.ok(document.body.isConnected);
 });
 
 for (const [label, files] of Object.entries<UiTemplateFiles>({

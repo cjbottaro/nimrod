@@ -8,7 +8,9 @@ export interface SettingsEntry {
   busy?: 'Activating' | 'Approving' | 'Disabling';
 }
 
-export const extensionDirectory = (slot: string) => '.nimrod/extensions/' + slot;
+export const extensionDirectory = (slot: string) => slot.startsWith('global:')
+  ? 'extensions/' + slot.slice('global:'.length) + ' beside global settings'
+  : '.nimrod/extensions/' + slot;
 
 const mounted = new WeakMap<HTMLElement, ReturnType<typeof mountExtensionSettingsList>>();
 
@@ -26,7 +28,7 @@ export function renderExtensionSettings<Entry extends SettingsEntry>(container: 
     const status = busy ?? (entry.runtime?.ready ? 'Active' : found.trusted ? 'Activation failed: ' + (error ?? 'Reload customizations') : 'Not approved');
     sections.set(found.slot + ':' + found.fingerprint, {
       manifest: found.manifest, trusted: found.trusted, blocked: !!busy || blocked,
-      status: extensionDirectory(found.slot) + '/' + (found.manifest.entry ?? 'extension.js') + ' · ' + status,
+      status: extensionDirectory(found.slot) + ' · ' + status,
       values: settingsFor(host, found),
       toggle: () => toggle(entry),
       configure: (field, value) => configure(entry, field, value),

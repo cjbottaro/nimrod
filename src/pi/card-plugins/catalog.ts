@@ -1,7 +1,8 @@
+import { ExtensionCardRegistry, matchesData, type ExtensionCardGroup } from '../../extension-card-registry';
 import { selectHarnessCard } from '../../card-renderers';
 import { pluginTargets, matchesTarget, pluginKinds, targetSpecificity } from '../../card-plugin-targets';
 import { immutableSnapshot } from '../immutable-snapshot';
-import type { CardPluginTarget, CustomMessageCardPlugin, CustomMessageCardData } from '../../card-plugin-api';
+import type { CardPluginTarget, CardSource, CustomMessageCardPlugin, CustomMessageCardData, ParallelCardData } from '../../card-plugin-api';
 import type { CardRenderer } from '../card-renderer';
 import { presentationPlugin, type DomCardRenderer } from '../dom-card-renderer';
 import type { ToolCardRenderer, ToolCardBlock } from '../tool-card';
@@ -26,23 +27,17 @@ interface ToolEntry extends PackageEntry { kind: 'tool'; tools: string[]; kinds?
 interface CustomEntry extends PackageEntry { kind: 'custom'; renderer: CustomMessageCardPlugin; }
 type Entry = ToolEntry | CustomEntry;
 
-function matchesData<Data>(renderer: DomCardRenderer<Data>, snapshot: () => Readonly<Data>): boolean {
-  if (!renderer.matches) return true;
-  try {
-    const result: unknown = renderer.matches(snapshot());
-    if (result && typeof (result as { then?: unknown }).then === 'function') {
-      void Promise.resolve(result).catch(() => {});
-      return false;
-    }
-    return result === true;
-  } catch { return false; }
-}
 function targetMetadata(renderer: DomCardRenderer<ToolCardBlock>) {
   const targets = pluginTargets(renderer.targets), kinds = pluginKinds(renderer.kinds);
   if (kinds.length && !targets.some(target => target.backend !== 'pi')) throw new Error('Tool kinds require an explicitly targeted non-legacy integration');
   return { targets, kinds };
 }
 export class CardPluginCatalog {
+  private readonly extensions = new ExtensionCardRegistry();
+  setExtensions(groups: readonly ExtensionCardGroup[]): void { this.extensions.setExtensions(groups); }
+  selectReasoning(text: string, source?: Readonly<CardSource>) { return this.extensions.selectReasoning(text, source); }
+  selectParallel(data: ParallelCardData, source?: Readonly<CardSource>) { return this.extensions.selectParallel(data, source); }
+
   private generation = 0;
   private enabled = new Set<string>();
   private trusted = new Set<string>();
@@ -123,7 +118,7 @@ export class CardPluginCatalog {
     return { personalLoaded, cacheHits, manifestLoaded };
   }
 
-  dispose(): void { this.generation++; this.enabled.clear(); this.trusted.clear(); this.personal.clear(); this.packages.clear(); }
+  dispose(): void { this.setExtensions([]); this.generation++; this.enabled.clear(); this.trusted.clear(); this.personal.clear(); this.packages.clear(); }
 
   /** Reload updates permissions before publishing replacement entries. Retained
    * entries must use current permissions for every managed callback. */
@@ -134,6 +129,8 @@ export class CardPluginCatalog {
   }
 
   select(data: Readonly<ToolCardBlock>): ToolCardRenderer {
+    const extension = this.extensions.select(data);
+    if (extension) return extension;
     const name = normalizedToolName(data.name);
     // Existing tool-only overrides belong to Pi. ACP never inherits a Pi match.
     const override = data.source && data.source.backend !== 'pi' ? undefined : Object.hasOwn(this.config.overrides, name) ? this.config.overrides[name] : undefined;
@@ -163,6 +160,8 @@ export class CardPluginCatalog {
   }
 
   selectCustomMessage(data: Readonly<CustomMessageCardData>): CustomMessageCardPlugin | undefined {
+    const extension = this.extensions.selectCustomMessage(data);
+    if (extension) return extension;
     const candidates = [...this.packages.values()].filter((entry): entry is CustomEntry => entry.kind === 'custom'
       && entry.renderer.customTypes.includes(data.customType) && matchesTarget(entry.targets ?? [], data));
     candidates.sort((a, b) => targetSpecificity(b.targets ?? [], data) - targetSpecificity(a.targets ?? [], data));

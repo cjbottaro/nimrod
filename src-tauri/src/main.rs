@@ -471,9 +471,13 @@ fn request_exit(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "extension").is_some() {
+        std::process::exit(cli::extension_skill(args));
+    }
     let initial = match std::env::current_dir()
         .map_err(|e| e.to_string())
-        .and_then(|cwd| cli::parse(std::env::args_os().skip(1), &cwd))
+        .and_then(|cwd| cli::parse(args, &cwd))
     {
         Ok(cli::Request::Action(request, json)) => {
             std::process::exit(cli_actions::client(request, json))

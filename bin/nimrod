@@ -1,34 +1,50 @@
 #!/usr/bin/env bash
-# Directory launcher and synchronous action client. The app owns routing and IPC.
+# Directory launcher, synchronous action client and offline authoring skill reader.
 set -euo pipefail
 
 usage() {
   printf '%s\n' 'Usage: nimrod [DIRECTORY]' '       nimrod -- DIRECTORY' \
-    '       nimrod --action reload-customizations [--project DIRECTORY] [--json]' '' \
+    '       nimrod --action reload-customizations [--project DIRECTORY] [--json]' \
+    '       nimrod extension [REF]' '' \
     'Open or focus a project. Defaults to the current directory.' \
     'No session is started or resumed.' \
     'Actions target an already-open project, wait for completion and never open/focus a window.' \
-    'The action project defaults to the current directory.' '' \
+    'The action project defaults to the current directory.' \
+    'Read the extension authoring skill or a named reference as raw Markdown, offline.' '' \
     'NIMROD_APP overrides the .app location on macOS, or executable on Linux.'
 }
 fail() { printf 'nimrod: %s\n' "$*" >&2; exit 1; }
 
 if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 action_mode=false
-for arg in "$@"; do
-  [[ $arg != -- ]] || break
-  if [[ $arg == --action ]]; then action_mode=true; break; fi
-done
-if [[ $action_mode == false ]]; then
-  if [[ ${1-} == -- ]]; then
-    shift
-  elif [[ ${1-} == -* ]]; then
-    fail 'Unknown option. Use nimrod --help.'
+skill_file=
+if [[ ${1-} == extension ]]; then
+  [[ $# -le 2 ]] || fail 'Usage: nimrod extension [REF]'
+  if [[ $# -eq 1 ]]; then
+    skill_file=SKILL.md
+  else
+    case $2 in
+      manifest|lifecycle|sdk|ui|sidebar|actions|settings|processes|cards|layout|styling|themes|examples|testing)
+        skill_file=references/$2.md ;;
+      *) fail 'Unknown extension reference. Run nimrod extension for the reference list.' ;;
+    esac
   fi
-  [[ $# -le 1 ]] || fail 'Expected one project directory. Use nimrod --help.'
-  requested=${1-.}
-  [[ -n $requested && -d $requested ]] || fail "Not a project directory: $requested"
-  workspace=$(CDPATH= cd -P -- "$requested" && pwd -P) || fail "Cannot open project: $requested"
+else
+  for arg in "$@"; do
+    [[ $arg != -- ]] || break
+    if [[ $arg == --action ]]; then action_mode=true; break; fi
+  done
+  if [[ $action_mode == false ]]; then
+    if [[ ${1-} == -- ]]; then
+      shift
+    elif [[ ${1-} == -* ]]; then
+      fail 'Unknown option. Use nimrod --help.'
+    fi
+    [[ $# -le 1 ]] || fail 'Expected one project directory. Use nimrod --help.'
+    requested=${1-.}
+    [[ -n $requested && -d $requested ]] || fail "Not a project directory: $requested"
+    workspace=$(CDPATH= cd -P -- "$requested" && pwd -P) || fail "Cannot open project: $requested"
+  fi
 fi
 
 # Resolve an installed symlink to its checkout or packaged resource, including relative links.
@@ -39,6 +55,17 @@ while [[ -L $source_path ]]; do
   [[ $source_path == /* ]] || source_path=$source_dir/$source_path
 done
 repo=$(CDPATH= cd -P -- "$(dirname "$source_path")/.." && pwd -P)
+
+if [[ -n $skill_file ]]; then
+  if [[ -f $repo/src-tauri/tauri.conf.json ]]; then
+    file=$repo/.agents/skills/project-extensions/authoring/$skill_file
+  else
+    file=$repo/resources/customization/extension-skill/$skill_file
+  fi
+  [[ -f $file && -r $file ]] || fail "Cannot read extension skill: $file"
+  command cat -- "$file"
+  exit
+fi
 
 case $(uname -s) in
   Darwin)

@@ -3,6 +3,8 @@ import { customizationBrief, type CustomizationAuthoringContext } from './custom
 import { CUSTOMIZATION_PREFIX } from './customization-message';
 import type { CustomizationReloadResult, CliCustomizationRequest } from './customization-reload';
 import { installUiTemplates, type UiTemplateFiles } from './ui-templates';
+import type { ExtensionPresentation } from './extension-activation';
+import { setExtensionThemes } from './themes/extension-themes';
 import { creationChoices } from './session-creation';
 import { createBundledHarnessRegistry, bundledHarnesses } from './bundled-harnesses';
 import type { HarnessProject, HarnessSession, SessionRequest } from './harness-contract';
@@ -107,6 +109,23 @@ const preferences = await installNativePreferences(message => {
 required('settings-file-path').textContent = preferences.paths.settings;
 required('state-file-path').textContent = preferences.paths.state;
 const cardPlugins = new CardPluginCatalog();
+const extensionStyles = document.createElement('style');
+extensionStyles.dataset.extensionWorkspaceStyles = '';
+document.head.append(extensionStyles);
+let presentationExtensions: readonly ExtensionPresentation[] = [];
+let appliedLayout: string | undefined, appliedProjectBar: string | undefined;
+function applyExtensionPresentation(entries: readonly ExtensionPresentation[]) {
+  presentationExtensions = entries;
+  cardPlugins.setExtensions(entries.flatMap(item => item.cards ?? []));
+  setExtensionThemes(entries.flatMap(item => item.themes ?? []));
+  const css = [...entries].reverse().map(item => item.css ?? '').join('\n');
+  if (css !== extensionStyles.textContent) extensionStyles.textContent = css;
+  if (!customizationReload) {
+    const settingsPage = required<HTMLDialogElement>('settings-page');
+    if (settingsPage.open) settingsPage.addEventListener('close', applyManagedLayout, { once: true });
+    else applyManagedLayout();
+  }
+}
 const pluginLoading = installCardPluginLoading(cardPlugins, {
   config: () => preferences.cardPlugins(),
   read: name => invoke<string>('read_card_plugin', { name }),
@@ -155,23 +174,39 @@ function reloadCustomizations(): Promise<CustomizationReloadResult> {
   if (!ready || unloading) return Promise.resolve({ uiTemplates: { applied: false, error: 'Window is not ready' }, cardPlugins: { error: 'Window is not ready' }, projectExtensions: { active: 0, discovered: 0, error: 'Window is not ready' } });
   if (customizationReload) return customizationReload;
   // Activation is part of completion; initial background refresh is not.
-  customizationReload = Promise.all([reloadUiTemplates(), reloadCardPlugins(true),
+  customizationReload = Promise.all([reloadCardPlugins(true),
     workspace ? projectExtensions.load() : { active: 0, discovered: 0 }])
-    .then(([uiTemplates, cardPlugins, projectExtensions]) => ({ uiTemplates, cardPlugins, projectExtensions })).finally(() => { customizationReload = undefined; });
+    .then(async ([cardPlugins, projectExtensions]) => ({ uiTemplates: await reloadUiTemplates(), cardPlugins, projectExtensions }))
+    .finally(() => { customizationReload = undefined; });
   return customizationReload;
 }
 async function reloadUiTemplates(): Promise<CustomizationReloadResult['uiTemplates']> {
   try {
     const files = await invoke<UiTemplateFiles>('read_ui_templates');
     if (unloading) return { applied: false, error: 'Window closed during reload' };
-    uiTemplates.reload(files ?? {});
+    return applyUiTemplates(files ?? {}, true);
+  } catch (error) { return reportUiTemplateFailure(error); }
+}
+function reportUiTemplateFailure(error: unknown): CustomizationReloadResult['uiTemplates'] {
+  if (!unloading) notices.report({ id: 'ui-template-reload', operation: 'Reload customizations', message: `Workspace layout: ${String(error)}. The current layout was kept.` });
+  return { applied: false, error: String(error) };
+}
+function applyManagedLayout() { if (!customizationReload) applyUiTemplates(); }
+function applyUiTemplates(files = templateFiles, force = false): CustomizationReloadResult['uiTemplates'] {
+  if (unloading) return { applied: false, error: 'Window closed during reload' };
+  const layout = presentationExtensions.find(item => item.layout !== undefined)?.layout;
+  const projectBar = presentationExtensions.find(item => item.projectBar !== undefined)?.projectBar;
+  if (!force && layout === appliedLayout && projectBar === appliedProjectBar) return { applied: true };
+  try {
+    uiTemplates.reload({
+      layout: layout ?? files.layout, layoutCss: layout === undefined ? files.layoutCss : undefined,
+      projectBar: projectBar ?? files.projectBar, projectBarCss: projectBar === undefined ? files.projectBarCss : undefined,
+    });
+    templateFiles = files; appliedLayout = layout; appliedProjectBar = projectBar;
     sidebarResize.reload(); refreshShortcutHints(); controls();
     notices.resolve('ui-template-files'); notices.resolve('ui-templates'); notices.resolve('ui-template-reload');
     return { applied: true };
-  } catch (error) {
-    if (!unloading) notices.report({ id: 'ui-template-reload', operation: 'Reload customizations', message: `UI templates: ${String(error)}. The current UI was kept.` });
-    return { applied: false, error: String(error) };
-  }
+  } catch (error) { return reportUiTemplateFailure(error); }
 }
 let workspace: string | undefined;
 let homeDirectory: string | undefined;
@@ -214,6 +249,7 @@ const presentation = new SessionPresenter<Tab>({
 });
 const extensions = extensionHost(scope, state, windowNotices, {
   dialogs, settingsSurface, settingsRoot: required('project-extension-settings'),
+  presentationChanged: applyExtensionPresentation, revokeCards: groups => cardPlugins.setExtensions(groups),
   tablist: required('sidebar-views'), panel: required('sidebar-session-panel'),
   nativeTab: () => required(`sidebar-${sidebarView}`),
 }, {
@@ -312,7 +348,7 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose(); dialogs.dispose();
-  extensions.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
+  extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   shell.dispose();
@@ -675,6 +711,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     resolveNotice: id => notices.resolve(`${tab.id}:${id}`),
     resolveNoticeCause: cause => notices.store.resolveCause(cause, tab.id),
     cardSource: { backend: project.id },
+    cardRenderers: cardPlugins,
     cardRenderer: data => cardPlugins.select(data),
     customMessageRenderer: data => cardPlugins.selectCustomMessage(data),
     cardActions: {

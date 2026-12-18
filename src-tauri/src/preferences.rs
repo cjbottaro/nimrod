@@ -381,6 +381,7 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         if !["nimrod", "dracula", "tokyo-night", "osaka-jade"].contains(&theme)
             && !imported
             && CATALOG_THEME_IDS.binary_search(&theme).is_err()
+            && !crate::project_extensions::is_extension_theme_id(theme)
         {
             return Err("appearance.theme must name a built-in or imported theme".into());
         }
@@ -937,6 +938,16 @@ mod tests {
                 validate(&serde_json::json!({"appearance.theme": id}).to_string()),
                 Err("appearance.theme must name a built-in or imported theme".into())
             );
+        }
+    }
+
+    #[test]
+    fn accepts_only_normalized_extension_theme_references() {
+        for id in ["extension:style:evening.theme.json", "extension:style:themes/evening.theme.json"] {
+            validate(&serde_json::json!({"appearance.theme": id}).to_string()).unwrap();
+        }
+        for id in ["extension:style:../evening.theme.json", "extension:Style:evening.theme.json", "extension:style:evening.json"] {
+            assert!(validate(&serde_json::json!({"appearance.theme": id}).to_string()).is_err());
         }
     }
 

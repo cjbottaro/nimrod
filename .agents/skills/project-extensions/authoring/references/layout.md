@@ -1,0 +1,5 @@
+# Workspace layout and Project bar
+
+Declare `layout: true` and/or `projectBar: true` under contributes. Return synchronous component functions under the same keys from activate. Import Slot, SidebarLayout, Action, Value and Group from `@nimrod/layout`. These components supply inert markup; only public bindings and action dispatch remain live. Do not use event listeners, effects, asynchronous rendering or direct access to retained nodes.
+
+Workspace layout must include one Slot each for project-bar, session-sidebar, sidebar-resizer and content; the latter three go directly inside SidebarLayout in visual order. The Project bar stays outside it. Use Action with sidebar, reload, delete or settings, each at most once. Use Value for project.name, project.parent, project.path, session.title, session.badge, session.badgeTitle or session.harness; use Group or Value with visible="session.present". Use the public names supplied by the editor kit. Host keyboard shortcuts, the Session sidebar, focus, Composer and Transcript remain host-owned.

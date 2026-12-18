@@ -223,7 +223,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'customization_authoring_context') {
         await options.authoringContextGate;
         if (options.authoringContextError) throw new Error(options.authoringContextError);
-        return { projectDirectory: workspace, uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
+        return { projectDirectory: workspace, globalExtensionsDirectory: '/user config/nimrod/extensions', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
       }
       if (command === 'application_action' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
       if (command === 'discover_project_extension') return { entries: [], errors: options.extensionErrors ?? [] };

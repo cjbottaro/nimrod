@@ -5,11 +5,11 @@ description: "Specification for the Customize Nimrod action: explicit user-reque
 
 # Customize Nimrod — agent-first customization requests
 
-This specification defines the action, modal, generated instruction brief and user-turn presentation for agent-first customization requests. It builds on UI templates, card plugins and the reload CLI.
+This specification defines the action, modal, generated instruction brief and user-turn presentation for agent-first customization requests. It builds on Nimrod extensions and the reload CLI.
 
 This is repository agent-facing guidance, **not** a runtime harness skill to install, register or inject into an existing conversation. This skill owns the workflow decisions below. The [unified extension decision](../features/references/unified-extensions.md) owns the target authoring model and CLI. [UI customization](../ui-customization/SKILL.md) covers layout constraints. The [request contract](../features/references/customize-nimrod.md) owns message framing, packaged references, modal lifetime, consumer ports and fixture locations. Read the [features skill](../features/SKILL.md), [architecture](../features/references/architecture.md) and [UI vocabulary](../nimrod-ui-vocabulary/SKILL.md) before implementation.
 
-For host UI changes, follow [Solid ownership](../features/references/solid-frontend.md). The modal is application-owned; user templates are not TSX. Keep the installed brief accurate for the running version. As surfaces move to extensions, direct agents to the shipped authoring skill and its relevant references. Do not advertise `nimrod extension` before it ships or start a second reference tree for cards or layouts.
+For host UI changes, follow [Solid ownership](../features/references/solid-frontend.md). The modal is application-owned. Keep the installed brief accurate for the running version; direct agents to the shipped authoring skill and its relevant references.
 
 ## Product intent and boundary
 
@@ -53,9 +53,9 @@ The brief must be self-contained and installation-aware. It should provide the m
   ```
 
   Generate real paths with appropriate quoting, not the placeholder above. Use the actual running executable's absolute path in place of `nimrod`, so the workflow does not depend on PATH or a separately installed launcher. Explain actual completion/partial-error/uncertainty semantics; do not treat successful reload as visual acceptance or automatically replay uncertain requests.
-- The scope of customization files versus the scope of reload: existing user files are global, while the CLI targets one already-open project window. Do not imply project-local or harness-local customization storage.
+- The scope of customization files versus the scope of reload: new packages can be global or scoped to the exact project, while the CLI targets one already-open project window. Do not imply harness-local customization storage.
 
-Reuse canonical authoring contracts: [UI templates](../features/references/ui-templates.md), [card plugins](../features/references/card-plugins.md), and their user guides. Do not maintain a second handwritten copy of the complete API in this skill. The runtime brief must match the installed/running app's supported API, not require access to this development repository. Bundle the matching canonical guides, public card types, examples and defaults as read-only app resources. Resolve their installed absolute paths and global user directories through the owning project window; keep the brief concise and point to those resources for complete API guidance. Do not invent a discovery command or depend on a source checkout as a prerequisite.
+Reuse the [portable extension authoring skill](../project-extensions/authoring/SKILL.md) and its references. Do not maintain a second handwritten copy of the complete API in this skill. The runtime brief must match the installed/running app's supported API, not require access to this development repository. Bundle the authoring skill and editor SDK as read-only app resources. Resolve their installed absolute paths and extension directories through the owning project window; keep the brief concise and point to those resources for complete API guidance. Do not depend on a source checkout as a prerequisite.
 
 ## One user turn; presentation-only disclosure
 

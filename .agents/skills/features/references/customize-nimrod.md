@@ -20,7 +20,7 @@ Lost eligibility disables Send and preserves unsent input until cancellation; it
 
 ## Installed authoring references
 
-`customization_authoring_context` verifies native project-window ownership and resolves the authoritative project directory, global `ui` / `card-plugins` directories beside settings, installed reference directory, actual running executable path, package version and platform. It checks required reference files. It does not create/write customizations, export arbitrary files or invoke any harness.
+`customization_authoring_context` verifies native project-window ownership and resolves the authoritative project directory, global `extensions` directory beside settings, installed reference directory, actual running executable path, package version and platform. It checks required reference files. It does not create/write customizations, export arbitrary files or invoke any harness.
 
 Tauri bundles these canonical sources read-only under `resources/customization/`, preserving their repository-relative layout:
 
@@ -29,7 +29,7 @@ Tauri bundles these canonical sources read-only under `resources/customization/`
 - `src/card-plugin-api.ts`: public card types.
 - `examples/card-plugins/`: public example sources/manifests.
 
-`customizationBrief` uses those resolved absolute paths and concise public-surface guidance. It does not read `.agents`, depend on the session cwd containing Nimrod code, use online/latest docs, register a skill, or require a discovery CLI. The brief includes a shell-quoted CLI command using the actual running executable (no PATH/launcher installation dependency) and targeting the originating project (not a later tool cwd), global-file/current-window scope, existing-file preservation and no app-source/build/restart fallback. On platforms without the reload CLI it directs the user to the existing palette action instead. Actual tool access/permissions remain harness-owned.
+`customizationBrief` uses those resolved absolute paths and concise public-surface guidance. It does not read `.agents`, depend on the session cwd containing Nimrod code, use online/latest docs or register a harness skill. It points to the installed `extension` command and immutable authoring resources. The brief includes a shell-quoted CLI command using the actual running executable (no PATH/launcher installation dependency) and targeting the originating project (not a later tool cwd), project/global installation scope and current-window reload, existing-file preservation and no app-source/build/restart fallback. On platforms without the reload CLI it directs the user to the existing palette action instead. Actual tool access/permissions remain harness-owned.
 
 The references travel with a complete app build/package; the native command rejects incomplete resources instead of supplying broken source-checkout paths. Build/package and native acceptance remain explicit validation activities, not consequences of opening the modal.
 

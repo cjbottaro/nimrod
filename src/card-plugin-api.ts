@@ -29,6 +29,27 @@ export interface CustomMessageCardData {
 export interface CustomMessageCardPlugin extends Omit<CardPlugin<CustomMessageCardData>, 'tools' | 'kinds'> {
   readonly customTypes: readonly string[];
 }
+/** Mounted reasoning receives the exact thinking text; streaming is update state. */
+export interface ReasoningCardPlugin extends Omit<CardPlugin<string>, 'tools' | 'kinds'> {
+  readonly kind: 'reasoning';
+}
+/** An overview supplements, never replaces, the individual invocation cards. */
+export interface ParallelCardData {
+  readonly id: string;
+  readonly tools: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments?: unknown;
+    /** Host-formatted input preview when available. */
+    readonly preview?: string;
+    readonly parentToolCallId?: string;
+    readonly status: 'running' | 'done' | 'failed' | 'stopped';
+  }[];
+}
+export interface ParallelCardPlugin extends Omit<CardPlugin<ParallelCardData>, 'tools' | 'kinds'> {
+  readonly kind: 'parallel';
+}
+export type ExtensionCard = CardPlugin | CustomMessageCardPlugin | ReasoningCardPlugin | ParallelCardPlugin;
 export interface CardSection {
   key: string; label: string; text: string; format?: 'text' | 'markdown' | 'diff' | 'console';
   /** Keep the accessible label without displaying a redundant heading. */

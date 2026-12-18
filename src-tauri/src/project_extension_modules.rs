@@ -37,23 +37,36 @@ fn script(name: &str) -> bool {
         )
 }
 
-pub(super) fn normalize_entry(raw: &str) -> Result<String, String> {
+fn normalize_path(raw: &str) -> Result<String, String> {
     let path = raw.strip_prefix("./").unwrap_or(raw);
     let mut parts = path.split('/');
     let file = parts.next_back().unwrap_or_default();
     if path.len() > MAX_PATH_BYTES
-        || !script(file)
         || !safe_component(file)
         || parts.clone().count() > MAX_DEPTH
         || parts.any(|part| excluded(part) || !safe_component(part))
     {
-        return Err("Expected a relative .js, .jsx, .ts or .tsx extension entry".into());
+        return Err(format!("Invalid package-relative extension path: {raw}"));
     }
     Ok(path.to_owned())
 }
 
+pub(super) fn is_normalized_theme_path(raw: &str) -> bool {
+    raw.ends_with(".theme.json")
+        && !raw.rsplit('/').next().is_some_and(excluded)
+        && normalize_path(raw).is_ok_and(|normalized| normalized == raw)
+}
+
+pub(super) fn normalize_entry(raw: &str) -> Result<String, String> {
+    let path = normalize_path(raw)?;
+    if !script(&path) {
+        return Err("Expected a relative .js, .jsx, .ts or .tsx extension entry".into());
+    }
+    Ok(path)
+}
+
 fn check_path(path: &Path) -> Result<(), String> {
-    // The project root is already canonical. Reject links even when they lead
+    // The installation root is canonical. Reject links even when they lead
     // back inside this extension (including links above the slot directory).
     if path.canonicalize().map_err(|e| e.to_string())? != path {
         return Err(format!("Symlink in project extension: {}", path.display()));
@@ -116,7 +129,7 @@ impl Scan {
                 if excluded(&name) {
                     continue;
                 }
-            } else if !script(&name) && !name.ends_with(".css") {
+            } else if !script(&name) && !name.ends_with(".css") && !name.ends_with(".theme.json") {
                 continue;
             }
             let key = format!("{prefix}{name}");
@@ -145,12 +158,35 @@ impl Scan {
     }
 }
 
-pub(super) fn snapshot(dir: &Path, entry: &str) -> Result<Files, String> {
+pub(super) fn snapshot(dir: &Path, manifest: &mut super::Manifest) -> Result<Files, String> {
     check_path(&dir.join("extension.json"))?;
     let mut scan = Scan::default();
     scan.visit(dir, "", 0)?;
-    if !scan.files.contains_key(entry) {
+    if let Some(entry) = &manifest.entry
+        && !scan.files.contains_key(entry)
+    {
         return Err(format!("Missing extension entry: {entry}"));
+    }
+    if let Some(contributes) = &mut manifest.contributes {
+        for (paths, suffix) in [
+            (&mut contributes.styles, ".css"),
+            (&mut contributes.themes, ".theme.json"),
+        ] {
+            for path in paths {
+                *path = normalize_path(path)?;
+                if !path.ends_with(suffix) {
+                    return Err(format!("Expected a {suffix} extension file: {path}"));
+                }
+                let source = scan
+                    .files
+                    .get(path.as_str())
+                    .ok_or_else(|| format!("Missing extension file: {path}"))?;
+                if suffix == ".theme.json" {
+                    serde_json::from_str::<serde_json::Value>(source)
+                        .map_err(|error| format!("Invalid theme JSON in {path}: {error}"))?;
+                }
+            }
+        }
     }
     Ok(scan.files)
 }

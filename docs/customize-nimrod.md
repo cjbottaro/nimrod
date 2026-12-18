@@ -19,9 +19,9 @@ Your existing Composer draft, selection and attachments are not replaced or subm
 
 ## Guidance belongs to the installed app
 
-The included brief identifies the actual global customization directories and the originating project. A complete installation bundles the matching authoring guides, public card types, examples and default templates in a read-only reference directory. The agent can read those absolute paths through its normal file tools, independently of your current project.
+The included brief identifies the originating project and global extension directory. It points to the installed `nimrod extension` authoring skill and editor SDK; the agent can read these offline without a Nimrod checkout.
 
-Customizable surfaces and APIs are described in [UI templates](ui-templates.md) and [Card plugins](card-plugins.md). Requests outside those surfaces may require a Nimrod feature change; the supplied brief does not authorize app-source edits, builds or restarts as a fallback.
+Customizable surfaces and APIs are described in the [extension guide](project-extensions.md). Requests outside those surfaces may require a Nimrod feature change; the supplied brief does not authorize app-source edits, builds or restarts as a fallback.
 
 Customization files are global user files. The agent can apply changes to the originating project window using the existing [reload CLI](cli-actions.md), with an explicit project target even if its shell later changes directories. The brief uses the actual running executable's absolute path, so a separate CLI installation or PATH entry is not required. Nimrod does not automatically edit files or reload anything merely because you sent the request. Existing inspected cards retain their renderers, and other open windows are not automatically refreshed.
 

@@ -1,4 +1,4 @@
-import type { DomCardRenderer } from '../dom-card-renderer';
+import type { ParallelCardPlugin } from '../../card-plugin-api';
 import type { CardRenderer } from '../card-renderer';
 import type { ParallelToolCluster } from '../tool-progress';
 import { toolInputPreview } from './input-preview';
@@ -14,7 +14,8 @@ export const defaultParallelRenderer: CardRenderer<ParallelToolCluster> = {
   }),
 };
 
-export const parallelDomRenderer: DomCardRenderer<ParallelToolCluster> = {
+export const parallelDomRenderer: ParallelCardPlugin = {
+  kind: 'parallel',
   apiVersion: 2, id: 'nimrod.parallel', supports: () => true,
   mount(context) {
     const doc = context.document;
@@ -34,7 +35,7 @@ export const parallelDomRenderer: DomCardRenderer<ParallelToolCluster> = {
         const indicator = row.querySelector<HTMLElement>('.member-indicator')!;
         indicator.className = 'member-indicator ' + (tool.status === 'running' ? 'tool-card-spinner' : tool.status === 'done' ? 'tool-card-dot tool-card-succeeded' : tool.status === 'failed' ? 'tool-card-dot tool-card-failed' : 'tool-card-dot');
         row.querySelector('.tool-card-title')!.textContent = tool.name;
-        row.querySelector('.tool-card-preview')!.textContent = toolInputPreview(tool.name, tool.arguments) || '';
+        row.querySelector('.tool-card-preview')!.textContent = tool.preview || '';
         if (context.body.children[index] !== row) context.body.insertBefore(row, context.body.children[index] || null);
         existing.delete(tool.id);
       });

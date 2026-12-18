@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     io::Read,
     path::{Path, PathBuf},
     process::Stdio,
@@ -33,10 +34,12 @@ struct Manifest {
     version: u32,
     #[serde(
         default,
-        deserialize_with = "manifest_entry",
+        deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     entry: Option<String>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    contributes: Option<Contributions>,
     id: String,
     name: String,
     #[serde(default)]
@@ -52,6 +55,38 @@ struct Manifest {
     events: Vec<String>,
     #[serde(default)]
     processes: std::collections::BTreeMap<String, Process>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Contributions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    styles: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    themes: Vec<String>,
+    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    cards: Option<bool>,
+    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    layout: Option<bool>,
+    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    project_bar: Option<bool>,
+}
+
+impl Manifest {
+    fn data_only(&self) -> bool {
+        self.contributes.as_ref().is_some_and(|c| {
+            (!c.styles.is_empty() || !c.themes.is_empty())
+                && c.cards.is_none()
+                && c.layout.is_none()
+                && c.project_bar.is_none()
+        }) && self.actions.is_empty()
+            && self.events.is_empty()
+            && self.sidebar.is_none()
+            && self.refresh_seconds.is_none()
+            && !self.refresh_on_settlement
+            && self.observe.is_none()
+            && self.settings.is_empty()
+            && self.processes.is_empty()
+    }
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,6 +116,8 @@ pub(crate) struct Discovery {
     manifest: Manifest,
     fingerprint: String,
     slot: String,
+    #[serde(skip_serializing_if = "Scope::is_project")]
+    scope: Scope,
     trusted: bool,
     #[serde(flatten)]
     code: DisclosedCode,
@@ -106,9 +143,46 @@ struct Bundle {
     code: Code,
     fingerprint: String,
 }
-// A missing entry is valid only on v1. An explicit null is never valid.
-fn manifest_entry<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(d).map(Some)
+// Optional declarations may be omitted, but not explicitly null.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+fn enabled<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    if bool::deserialize(d)? {
+        Ok(Some(true))
+    } else {
+        Err(serde::de::Error::custom("Expected true or omit the contribution"))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    Project,
+    Global,
+}
+
+impl Scope {
+    fn is_project(&self) -> bool {
+        *self == Self::Project
+    }
+
+    fn directory(self) -> &'static str {
+        match self {
+            Self::Project => ".nimrod/extensions",
+            Self::Global => "extensions",
+        }
+    }
+
+    fn slot(self, id: &str) -> String {
+        match self {
+            Self::Project => id.to_owned(),
+            Self::Global => format!("global:{id}"),
+        }
+    }
 }
 
 fn identifier(value: &str) -> bool {
@@ -118,6 +192,13 @@ fn identifier(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
+pub(crate) fn is_extension_theme_id(value: &str) -> bool {
+    value
+        .strip_prefix("extension:")
+        .and_then(|id| id.split_once(':'))
+        .is_some_and(|(id, path)| identifier(id) && modules::is_normalized_theme_path(path))
+}
+
 fn bounded_file(root: &Path, name: &str, limit: u64) -> Result<Option<String>, String> {
     let path = root.join(name);
     let canonical = match path.canonicalize() {
@@ -140,25 +221,30 @@ fn bounded_file(root: &Path, name: &str, limit: u64) -> Result<Option<String>, S
     }
     Ok(Some(content))
 }
-fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
-    if !identifier(slot) {
+fn bundle(root: &Path, scope: Scope, id: &str) -> Result<Option<Bundle>, String> {
+    if !identifier(id) {
         return Err("Invalid extension directory".into());
     }
-    let dir = format!(".nimrod/extensions/{slot}");
+    let dir = format!("{}/{id}", scope.directory());
     let Some(text) = bounded_file(root, &format!("{dir}/extension.json"), 8192)? else {
         return Ok(None);
     };
     let mut manifest: Manifest = serde_json::from_str(&text)
         .map_err(|error| format!("Invalid project extension manifest: {error}"))?;
-    match (manifest.version, &mut manifest.entry) {
-        (1, None) => (),
-        (2, Some(entry)) => *entry = modules::normalize_entry(entry)?,
-        (2, None) => return Err("Version 2 requires a module entry".into()),
-        _ => return Err("Invalid project extension version or entry".into()),
+    match manifest.version {
+        1 if manifest.entry.is_none() && manifest.contributes.is_none() => (),
+        2 => {
+            if let Some(entry) = &mut manifest.entry {
+                *entry = modules::normalize_entry(entry)?;
+            } else if !manifest.data_only() {
+                return Err("Only style and theme contributions can omit a version 2 entry".into());
+            }
+        }
+        _ => return Err("Invalid extension version, entry or contributions".into()),
     }
     let mut ids = std::collections::HashSet::new();
     if !identifier(&manifest.id)
-        || slot != manifest.id
+        || id != manifest.id
         || !matches!(manifest.observe.as_deref(), None | Some("all" | "linked"))
         || manifest.events.len() > 3
         || manifest
@@ -242,8 +328,8 @@ fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
     {
         return Err("Invalid project extension settings or capabilities".into());
     }
-    let (code, fingerprint) = if let Some(entry) = &manifest.entry {
-        let files = modules::snapshot(&root.join(&dir), entry)?;
+    let (code, fingerprint) = if manifest.version == 2 {
+        let files = modules::snapshot(&root.join(&dir), &mut manifest)?;
         let fingerprint = modules::fingerprint(&text, &files);
         (Code::V2(files), fingerprint)
     } else {
@@ -277,10 +363,8 @@ fn trust_key(root: &Path, slot: &str) -> String {
         serde_json::json!([root, slot])
     )
 }
-fn trusted(window: &tauri::Window, root: &Path, slot: &str, hash: &str) -> bool {
-    window
-        .state::<crate::preferences::Preferences>()
-        .snapshot()
+fn trusted(snapshot: &crate::preferences::Snapshot, root: &Path, slot: &str, hash: &str) -> bool {
+    snapshot
         .state
         .get(&trust_key(root, slot))
         .and_then(Value::as_str)
@@ -292,61 +376,123 @@ pub(crate) struct Catalog {
     errors: Vec<String>,
 }
 
-fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
-    let mut catalog = Catalog::default();
-    let mut slots = Vec::new();
-    let path = root.join(".nimrod/extensions");
-    match path.canonicalize() {
-        Ok(dir) if dir.starts_with(root) => match std::fs::read_dir(dir) {
-            Ok(entries) => {
-                for item in entries {
-                    let item = match item {
-                        Ok(item) => item,
-                        Err(error) => {
-                            catalog.errors.push(error.to_string());
-                            break;
-                        }
-                    };
-                    let name = item.file_name().to_string_lossy().into_owned();
-                    if identifier(&name) && item.file_type().is_ok_and(|t| t.is_dir()) {
-                        slots.push(name);
-                    }
-                }
-            }
-            Err(error) => catalog.errors.push(error.to_string()),
-        },
-        Ok(_) => catalog.errors.push("Invalid extensions directory".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-        Err(error) => catalog.errors.push(error.to_string()),
-    }
-    slots.sort();
-    for slot in slots {
-        if catalog.entries.len() >= 8 {
-            catalog
-                .errors
-                .push("At most eight project extensions are supported".into());
-            break;
+const MAX_PER_SCOPE: usize = 8;
+
+fn installed(root: &Path, scope: Scope) -> Result<BTreeSet<String>, String> {
+    let dir = match root.join(scope.directory()).canonicalize() {
+        Ok(dir) if dir.starts_with(root) => dir,
+        Ok(_) => return Err("Invalid extensions directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut ids = BTreeSet::new();
+    for item in std::fs::read_dir(dir).map_err(|error| error.to_string())? {
+        let item = item.map_err(|error| error.to_string())?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        if identifier(&name)
+            && item.file_type().is_ok_and(|t| t.is_dir())
+            && item.path().join("extension.json").try_exists().unwrap_or(true)
+        {
+            ids.insert(name);
         }
-        let bundle = match bundle(root, &slot) {
-            Ok(Some(bundle)) => bundle,
-            Ok(None) => continue,
-            Err(error) => {
-                catalog.errors.push(format!("{slot}: {error}"));
+    }
+    Ok(ids)
+}
+
+// Resolve slots from the two exact installation directories, never from a
+// caller-supplied path. A conflicting ID is unavailable in *both* scopes,
+// including when a second installation appears after discovery.
+fn scan_packages(
+    project: &Path,
+    settings_path: &Path,
+    only_slot: Option<&str>,
+    mut visit: impl FnMut(Scope, String, Bundle),
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut local = installed(project, Scope::Project).unwrap_or_else(|error| {
+        errors.push(format!("Project extensions: {error}"));
+        BTreeSet::new()
+    });
+    let config = settings_path.parent().and_then(|path| match path.canonicalize() {
+        Ok(root) => Some(root),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            errors.push(format!("Global extensions: {error}"));
+            None
+        }
+    });
+    let mut global = config.as_deref().map_or_else(BTreeSet::new, |root| {
+        installed(root, Scope::Global).unwrap_or_else(|error| {
+            errors.push(format!("Global extensions: {error}"));
+            BTreeSet::new()
+        })
+    });
+    local.retain(|id| {
+        if !global.remove(id) {
+            return true;
+        }
+        errors.push(format!(
+            "Duplicate extension ID '{id}' in project and global extensions. Remove one installation or rename its folder and manifest ID, then reload customizations."
+        ));
+        false
+    });
+
+    let target = only_slot.map(|slot| match slot.strip_prefix("global:") {
+        Some(id) => (Scope::Global, id),
+        None => (Scope::Project, slot),
+    });
+    for (scope, root, mut ids) in [
+        (Scope::Project, Some(project), local),
+        (Scope::Global, config.as_deref(), global),
+    ] {
+        let Some(root) = root else { continue };
+        if let Some((target_scope, id)) = target {
+            if scope != target_scope || !ids.contains(id) {
                 continue;
             }
-        };
-        if catalog
-            .entries
-            .iter()
-            .any(|entry| entry.manifest.id == bundle.manifest.id)
-        {
-            catalog
-                .errors
-                .push(format!("Duplicate extension ID: {}", bundle.manifest.id));
-            continue;
+            // Usually only the target needs a snapshot. For an overfull
+            // installation, count valid predecessors just as discovery does.
+            if ids.iter().take(MAX_PER_SCOPE).any(|name| name == id) {
+                ids.retain(|name| name == id);
+            }
         }
+        let mut count = 0;
+        for id in ids {
+            if count == MAX_PER_SCOPE {
+                let label = if scope.is_project() { "project" } else { "global" };
+                errors.push(format!("At most eight {label} extensions are supported"));
+                break;
+            }
+            let slot = scope.slot(&id);
+            let selected = only_slot.is_none_or(|target| slot == target);
+            match bundle(root, scope, &id) {
+                Ok(Some(bundle)) => {
+                    count += 1;
+                    if selected {
+                        visit(scope, slot, bundle);
+                    }
+                }
+                Ok(None) => (),
+                Err(error) => errors.push(format!("{slot}: {error}")),
+            }
+            if selected && only_slot.is_some() {
+                break;
+            }
+        }
+    }
+    errors
+}
+
+fn discover(
+    root: &Path,
+    settings_path: &Path,
+    approved: impl Fn(&str, &str) -> bool,
+) -> Catalog {
+    let mut entries = Vec::new();
+    let errors = scan_packages(root, settings_path, None, |scope, slot, bundle| {
         let trusted = approved(&slot, &bundle.fingerprint);
-        catalog.entries.push(Discovery {
+        entries.push(Discovery {
+            scope,
             code: match bundle.code {
                 Code::V1(source) => DisclosedCode::V1 {
                     source: trusted.then_some(source),
@@ -360,15 +506,19 @@ fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
             manifest: bundle.manifest,
             fingerprint: bundle.fingerprint,
         });
-    }
-    catalog
+    });
+    Catalog { entries, errors }
 }
 
 #[tauri::command]
 pub(crate) async fn discover_project_extension(window: tauri::Window) -> Result<Catalog, String> {
     let root = project(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        discover(&root, |slot, hash| trusted(&window, &root, slot, hash))
+        let preferences = window.state::<crate::preferences::Preferences>();
+        let settings_path = preferences.snapshot().settings_path;
+        discover(&root, &settings_path, |slot, hash| {
+            trusted(&preferences.snapshot(), &root, slot, hash)
+        })
     })
     .await
     .map_err(|error| error.to_string())
@@ -378,6 +528,7 @@ pub(crate) async fn discover_project_extension(window: tauri::Window) -> Result<
 // source after the comparison. A cancelled caller never launches a process.
 async fn current_manifest(
     root: &Path,
+    settings_path: PathBuf,
     slot: &str,
     fingerprint: &str,
 ) -> Result<Option<Manifest>, String> {
@@ -385,12 +536,16 @@ async fn current_manifest(
     let slot = slot.to_owned();
     let fingerprint = fingerprint.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(bundle(&root, &slot)?
-            .filter(|item| item.fingerprint == fingerprint)
-            .map(|item| item.manifest))
+        let mut found = None;
+        scan_packages(&root, &settings_path, Some(&slot), |_, _, bundle| {
+            if bundle.fingerprint == fingerprint {
+                found = Some(bundle.manifest);
+            }
+        });
+        found
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -403,7 +558,10 @@ pub(crate) async fn trust_project_extension(
     let preferences = window.state::<crate::preferences::Preferences>();
     let key = trust_key(&root, &slot);
     if let Some(hash) = fingerprint {
-        if current_manifest(&root, &slot, &hash).await?.is_none() {
+        if current_manifest(&root, preferences.snapshot().settings_path, &slot, &hash)
+            .await?
+            .is_none()
+        {
             return Err("Extension changed; review its files and reload customizations".into());
         }
         preferences.update_state([(key, Value::String(hash))].into_iter().collect())?;
@@ -412,10 +570,10 @@ pub(crate) async fn trust_project_extension(
     }
     Ok(())
 }
-fn settings_key(root: &Path, id: &str) -> String {
+fn settings_key(root: &Path, slot: &str) -> String {
     format!(
         "nimrod.extension-settings.v1:{}",
-        serde_json::json!([root, id])
+        serde_json::json!([root, slot])
     )
 }
 
@@ -472,9 +630,14 @@ pub(crate) async fn project_extension_exec(
         .get(&(window.label().to_owned(), activation))
         .ok_or("Extension is inactive")?
         .subscribe();
-    if !trusted(&window, &root, &slot, &fingerprint) {
-        return Err("Project extension is not approved".into());
-    }
+    let preferences = window.state::<crate::preferences::Preferences>();
+    let settings_path = {
+        let snapshot = preferences.snapshot();
+        if !trusted(&snapshot, &root, &slot, &fingerprint) {
+            return Err("Project extension is not approved".into());
+        }
+        snapshot.settings_path
+    };
     if args.len() > 64
         || args.iter().map(String::len).sum::<usize>() > 128 * 1024
         || args.iter().any(|arg| arg.contains('\0'))
@@ -487,20 +650,20 @@ pub(crate) async fn project_extension_exec(
             .acquire()
             .await
             .map_err(|_| "Extension subprocess unavailable")?;
-        let manifest = current_manifest(&root, &slot, &fingerprint)
+        let manifest = current_manifest(&root, settings_path, &slot, &fingerprint)
             .await?
             .ok_or("Project extension changed; reload customizations")?;
-        if !trusted(&window, &root, &slot, &fingerprint) {
+        let snapshot = preferences.snapshot();
+        if !trusted(&snapshot, &root, &slot, &fingerprint) {
             return Err("Project extension approval was removed".into());
         }
         let process = manifest
             .processes
             .get(&name)
             .ok_or("Extension has no subprocess permission")?;
-        let snapshot = window.state::<crate::preferences::Preferences>().snapshot();
         let configured = snapshot
             .state
-            .get(&settings_key(&root, &manifest.id))
+            .get(&settings_key(&root, &slot))
             .and_then(|value| value.get(&process.path_setting))
             .and_then(Value::as_str)
             .or_else(|| {

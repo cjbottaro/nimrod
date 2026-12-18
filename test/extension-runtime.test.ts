@@ -5,6 +5,71 @@ import { createSignal, onCleanup } from 'solid-js';
 import { activation, type Discovery, type ExtensionBackend, type ExtensionHost } from '../src/extension-activation';
 import type { ActivationContext, ExtensionInstance } from '../src/extension-api';
 import { createExtensionLoader } from '../src/extension-runtime';
+import { compileExtension } from '../src/extension-compiler';
+import { installProjectExtensions } from '../src/project-extensions';
+import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
+
+test('approved snapshots reach window presentation through the external compiler and activation', async t => {
+  const { window } = new JSDOM();
+  const catalog = new CardPluginCatalog();
+  const installed: Discovery[] = [
+    { slot: 'custom', scope: 'project', fingerprint: 'custom-v2', trusted: true,
+      manifest: { id: 'custom', name: 'Custom', version: 2, entry: 'index.tsx',
+        contributes: { cards: true, layout: true, styles: ['workspace.css'] } },
+      files: { 'workspace.css': '.custom-layout { color: red }', 'index.tsx': `
+        import { defineExtension } from '@nimrod/sdk';
+        import { defineToolPlugin } from '@nimrod/cards';
+        import { Slot, SidebarLayout } from '@nimrod/layout';
+        export default defineExtension({ activate() { return {
+          cards: [defineToolPlugin('custom.bash', ['bash'], () => ({ title: 'Custom shell', sections: [] }))],
+          layout: () => <div class="custom-layout"><Slot name="project-bar" />
+            <SidebarLayout side="right"><Slot name="content" /><Slot name="sidebar-resizer" />
+              <Slot name="session-sidebar" /></SidebarLayout></div>,
+        }; } });` } },
+    { slot: 'global:data', scope: 'global', fingerprint: 'data-v2', trusted: true,
+      manifest: { id: 'data', name: 'Data', version: 2, contributes: { styles: ['only.css'] } },
+      files: { 'only.css': '.only-data { color: blue }' } },
+    { slot: 'invalid', fingerprint: 'invalid-v2', trusted: true,
+      manifest: { id: 'invalid', name: 'Invalid', version: 2, contributes: { styles: ['bad.css'] } },
+      files: { 'bad.css': '@import "unsupported.css";' } },
+  ];
+  let compileCount = 0, code = '';
+  t.mock.method(URL, 'createObjectURL', () => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  const loadPackage = createExtensionLoader(async (path, snapshot) => {
+    compileCount++;
+    const compiled = compileExtension(path, snapshot);
+    code = compiled.code;
+    return compiled;
+  });
+  const host: ExtensionHost = {
+    project: () => '/fixture', sessions: () => [], session: () => undefined,
+    readSettings: () => ({}), saveSettings: async () => {}, metadata() {},
+    input: async () => undefined, cancel() {}, confirm: async () => true, paint() {}, changed() {}, feedback() {},
+    presentationChanged: entries => catalog.setExtensions(entries.flatMap(item => item.cards ?? [])),
+    revokeCards: groups => catalog.setExtensions(groups),
+  };
+  const backend: ExtensionBackend = {
+    discover: async () => ({ entries: structuredClone(installed), errors: [] }),
+    trust: async (found, trusted) => { installed.find(item => item.slot === found.slot)!.trusted = trusted; },
+    load: async () => assert.fail('Unexpected v1 loader'), loadPackage,
+    start: async () => {}, stop: async () => {}, exec: async () => ({ stdout: '', code: 0 }),
+  };
+  const manager = installProjectExtensions(window as unknown as Window, host, backend);
+  t.after(() => { manager.dispose(); catalog.dispose(); window.close(); });
+  const result = await manager.load();
+  assert.equal(result.active, 2);
+  assert.match(result.error!, /Invalid.*Extension CSS/);
+  assert.equal(compileCount, 1, 'data-only packages do not use the compiler');
+  const [custom, data] = manager.presentation();
+  assert.match(custom.layout!, /data-nimrod-sidebar-side="right"/);
+  assert.match(custom.css!, /data-extension-scope="workspace".*\.custom-layout/);
+  assert.match(data.css!, /\.only-data/);
+  assert.equal(catalog.select({ name: 'bash' } as Parameters<typeof catalog.select>[0]).id, 'custom.bash');
+  await manager.toggle(manager.available(false)[0]);
+  assert.notEqual(catalog.select({ name: 'bash' } as Parameters<typeof catalog.select>[0]).id, 'custom.bash');
+  assert.equal(manager.presentation().length, 1);
+});
 
 const entry = 'extension.ts';
 const files = { [entry]: 'export function activate() {}' };

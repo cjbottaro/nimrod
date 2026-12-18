@@ -11,7 +11,7 @@ const solid = path.join(modules, 'solid-js');
 const tsLib = path.join(modules, 'typescript/lib');
 const nestedCss = path.join(solid, 'node_modules/csstype');
 const css = existsSync(path.join(nestedCss, 'index.d.ts')) ? nestedCss : path.join(modules, 'csstype');
-const publicNames = ['extension-api', 'extension-ui-api', 'extension-sdk'];
+const publicNames = ['extension-api', 'extension-ui-api', 'extension-sdk', 'card-plugin-api', 'extension-cards-api', 'extension-layout-api'];
 const sourceFiles = publicNames.map(name => path.join(sourceDir, `${name}.ts`));
 const declarationNames = publicNames.map(name => `types/${name}.d.ts`);
 const typescript = path.join(tsLib, 'typescript.js');
@@ -71,6 +71,8 @@ function stage(out, cargo) {
       paths: {
         '@nimrod/sdk': ['./types/extension-sdk.d.ts'],
         '@nimrod/ui': ['./types/extension-ui-api.d.ts'],
+        '@nimrod/cards': ['./types/extension-cards-api.d.ts'],
+        '@nimrod/layout': ['./types/extension-layout-api.d.ts'],
         'solid-js': ['./vendor/solid-js/types/index.d.ts'],
         'solid-js/store': ['./vendor/solid-js/store/types/index.d.ts'],
         'solid-js/web': ['./vendor/solid-js/web/types/index.d.ts'],

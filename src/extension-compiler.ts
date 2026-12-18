@@ -5,7 +5,7 @@ import solid from 'babel-preset-solid';
 // Standalone otherwise scans the document for executable text/babel scripts.
 if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') disableScriptTags();
 
-const hostModules = new Set(['@nimrod/sdk', '@nimrod/ui', 'solid-js', 'solid-js/store', 'solid-js/web']);
+const hostModules = new Set(['@nimrod/sdk', '@nimrod/ui', '@nimrod/cards', '@nimrod/layout', 'solid-js', 'solid-js/store', 'solid-js/web']);
 const scripts = ['.js', '.ts', '.jsx', '.tsx'];
 type Files = Readonly<Record<string, string>>;
 

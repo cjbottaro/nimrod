@@ -7,7 +7,7 @@ description: Author, expand, debug or review Nimrod extensions and the host API,
 
 Read the [unified extension direction](../features/references/unified-extensions.md) for scope, bundled/default parity, the migration inventory and the planned offline skill CLI. The target is **one extension with multiple kinds of contribution**. This skill retains its existing repository path during migration.
 
-The instructions below describe **shipped project-scoped behavior and sidebar extensions**. Today use the [card plugin contract](../features/references/card-plugins.md) and [card author guide](../../../docs/card-plugin-api.md) for Transcript content, and [UI customization](../ui-customization/SKILL.md) for workspace layout or Project bar templates. Do not advertise future contributions or CLI commands as implemented. A harness-native extension or slash command is not a Nimrod extension.
+For version-matched authoring, read the [portable skill](authoring/SKILL.md) (`nimrod extension` when installed). This file owns repository implementation and review guidance. Use the portable references for v2 cards, layout, styling and themes. The older card-plugin and UI-template paths are compatibility readers, not the default for new packages. A harness-native extension or slash command is not a Nimrod extension.
 
 ## Read before working
 
@@ -21,7 +21,7 @@ For custom views, read the [UI declarations](../../../src/extension-ui-api.ts), 
 
 | Need | Public surface and constraints |
 | --- | --- |
-| Project installation | One folder per ID under `.nimrod/extensions/<id>/`, with `extension.json`. Use `version: 1` for self-contained `extension.js`, or `version: 2` plus a relative script `entry` for modules and optional TSX. Folder and manifest IDs match. No root-level file pair, Python entry or generic `handle(request)` dispatcher. |
+| Installation | One folder per ID under `.nimrod/extensions/<id>/` or global `extensions/<id>/` beside settings. Use a relative script entry for executable v2 packages; omit it for purely declarative styles/themes. See [manifest](authoring/references/manifest.md) for approval and precedence. |
 | Lifetime | Export `activate({ project, signal })` returning an instance or promise. Keep mutable state inside that activation. Release subscriptions and timers on abort and in optional `dispose()`. Trusted webview code, not a sandbox. |
 | User actions | Declare `actions` and implement matching `actions[id]({ session, input }, api)`. Default session scope; opt into `rowMenu`, `requiresMetadata`, or an `input` dialog. Project scope has no target session. Throw for errors. Never fall back to the selected session. |
 | Session state | Return `{ metadata }` from a session action (string or JSON object; null clears). Values follow the saved identity, not title or runtime ID. Unsaved sessions are memory-only. Never read or mutate Nimrod's private state directly. |
@@ -38,10 +38,10 @@ Project refresh updates the collection and observed rows; session refresh target
 
 ## Package and reload
 
-- Import only static relative sources, side-effect CSS, `@nimrod/sdk`, `@nimrod/ui`, `solid-js`, `solid-js/store` or `solid-js/web`. No cycles, dynamic imports, top-level await or project dependencies. Keep styles flat and target classes inside your views. See the guide for file and CSS restrictions.
+- Import only static relative sources, side-effect CSS, `@nimrod/sdk`, `@nimrod/ui`, `@nimrod/cards`, `@nimrod/layout`, `solid-js`, `solid-js/store` or `solid-js/web`. No cycles, dynamic imports, top-level await or project dependencies. Keep styles flat and target classes inside your views. See the guide for file and CSS restrictions.
 - Use `defineExtension({ activate(ctx) { … } })` as the default export or export `activate` by name. Set up reactive resources synchronously during activation or component mount. Use `onCleanup` for view-local work, not as a substitute for activation cancellation. Views can disappear while the extension stays active.
 - Treat item props as read-only snapshots. Identical list results can retain the same object; do not use a new object per poll as a refresh signal. Keep row effects scoped to the current item, not a captured inventory. Compare live linked fields with the mounted session row, not the last list result. The factory cache does not bound all imported code in a WebView. Keep cleanup in activation and view owners, and see the [reload probe](../performance-optimizations/references/phase5.md) when investigating retention.
-- Review the complete v2 snapshot, including scripts and styles outside the reachable import graph. **Reload customizations** and approve changed code again. Do not copy built output or edit the user's running installation unless requested.
+- Review the complete v2 snapshot, including scripts, styles and themes outside the reachable import graph. **Reload customizations** and approve changed code again. Do not copy built output or edit the user's running installation unless requested.
 
 ## Change and review checklist
 

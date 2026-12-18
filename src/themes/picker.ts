@@ -1,5 +1,6 @@
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import { BUILTIN_THEMES, CATALOG_THEMES, selectedTheme } from './builtins';
+import { extensionTheme, isExtensionThemeId, subscribeExtensionThemes } from './extension-themes';
 import { applyTheme, importTheme, MAX_IMPORTED_THEMES, MAX_THEME_BYTES, readLibrary, type ColorTheme, type ThemeLibrary } from './theme';
 
 interface ThemeHost {
@@ -38,6 +39,8 @@ function mountThemePicker(elements: ThemeElements, host: ThemeHost, dispose: () 
   let generation = 0;
   const [state, setState] = createSignal<ThemeLibrary>({ version: 1, selected: 'nimrod', imports: [] });
   const [preview, setPreview] = createSignal<{ theme?: ColorTheme }>();
+  const [extensionRevision, setExtensionRevision] = createSignal(0);
+  onCleanup(subscribeExtensionThemes(() => setExtensionRevision(revision => revision + 1)));
   const [reading, setReading] = createSignal(false);
   const [message, setMessage] = createSignal('');
   function tell(text: string, failed = false) {
@@ -48,17 +51,28 @@ function mountThemePicker(elements: ThemeElements, host: ThemeHost, dispose: () 
   try { setState(readLibrary(host.read())); }
   catch (error) { tell(`Could not restore themes: ${String(error)}`, true); }
 
-  const saved = createMemo(() => selectedTheme(state()));
   const selection = createMemo(() => state().selected);
-  const name = createMemo(() => selection() === 'nimrod' ? 'Nimrod (system)' : saved()?.name ?? selection());
+  const saved = createMemo(() => {
+    if (isExtensionThemeId(selection())) extensionRevision();
+    return selectedTheme(state());
+  });
+  const name = createMemo(() => saved()?.name ?? (isExtensionThemeId(selection())
+    ? 'Nimrod (system) · extension theme unavailable' : 'Nimrod (system)'));
   const removable = createMemo(() => host.libraryEdits !== false && state().imports.some(theme => theme.id === selection()));
-  const palette = createMemo(() => { const live = preview(); return live ? live.theme : saved(); });
+  const palette = createMemo(() => {
+    const live = preview();
+    if (!live) return saved();
+    if (!live.theme || !isExtensionThemeId(live.theme.id)) return live.theme;
+    // Never paint a revoked palette captured by a pending selection or preview.
+    extensionRevision();
+    return extensionTheme(live.theme.id) ?? saved();
+  });
   importButton.hidden = host.libraryEdits === false;
   createRenderEffect(() => { removeButton.hidden = !removable(); });
   createRenderEffect(() => { select.disabled = reading(); });
   createRenderEffect(() => {
     select.title = `Color theme: ${selection() === 'nimrod' ? 'Nimrod scheme (follows system appearance)' : name()}`;
-    select.dataset.theme = selection();
+    select.dataset.theme = saved()?.id ?? 'nimrod';
     current.textContent = name();
   });
   createRenderEffect(() => { noticeText.textContent = message(); notice.hidden = !message(); });

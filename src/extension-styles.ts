@@ -30,7 +30,8 @@ function serialize(tokens: CSSToken[]): string {
   return tokens.slice(start, end).map(token => token[0] === TokenType.Comment ? '/**/' : token[1]).join('');
 }
 
-function scopeCss(css: string, scope: string): string {
+export function scopeExtensionCss(css: string, scope: string): string {
+  if (!scope || /[^a-z0-9-]/.test(scope)) unsupported('invalid scope');
   const tokens = tokenize({ css }, { onParseError: error => unsupported(error.message) });
   let cursor = 0;
   const prefix = `:where([data-extension-scope="${scope}"])`;
@@ -140,8 +141,7 @@ function scopeCss(css: string, scope: string): string {
 
 /** Mount activation-owned CSS on strict descendants of host-marked UI roots. */
 export function mountExtensionStyles(doc: Document, scope: string, css: string): () => void {
-  if (!scope || /[^a-z0-9-]/.test(scope)) unsupported('invalid scope');
-  const scoped = scopeCss(css, scope);
+  const scoped = scopeExtensionCss(css, scope);
   if (!scoped) return () => {};
   const style = doc.createElement('style');
   style.setAttribute('data-extension-styles', scope);

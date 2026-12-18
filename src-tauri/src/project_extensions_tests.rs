@@ -2,7 +2,11 @@ use super::*;
 use std::fs;
 
 fn install(root: &Path, id: &str, fields: Value) -> PathBuf {
-    let dir = root.join(".nimrod/extensions").join(id);
+    install_at(&root.join(".nimrod/extensions"), id, fields)
+}
+
+fn install_at(extensions: &Path, id: &str, fields: Value) -> PathBuf {
+    let dir = extensions.join(id);
     fs::create_dir_all(&dir).unwrap();
     let mut manifest = serde_json::json!({"version":1,"id":id,"name":id});
     manifest
@@ -18,6 +22,14 @@ fn install(root: &Path, id: &str, fields: Value) -> PathBuf {
     dir
 }
 
+fn bundle(root: &Path, id: &str) -> Result<Option<Bundle>, String> {
+    super::bundle(root, Scope::Project, id)
+}
+
+fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
+    super::discover(root, &root.join("config/settings.json"), approved)
+}
+
 #[test]
 fn discovery_is_independent_ordered_and_requires_current_approval() {
     let temp = tempfile::tempdir().unwrap();
@@ -31,6 +43,8 @@ fn discovery_is_independent_ordered_and_requires_current_approval() {
     assert_eq!(initial.entries.len(), 2);
     for item in &initial.entries {
         let wire = serde_json::to_value(item).unwrap();
+        assert!(wire.get("scope").is_none());
+        assert!(wire["manifest"].get("contributes").is_none());
         assert_eq!(wire.get("source"), Some(&Value::Null));
         assert!(wire.get("files").is_none());
         assert!(wire["manifest"].get("entry").is_none());
@@ -182,9 +196,10 @@ async fn v2_approval_and_process_validation_cover_the_entire_tree() {
     let mut hash = bundle(&root, "example").unwrap().unwrap().fingerprint;
     let manifest = dir.join("extension.json");
     let text = fs::read_to_string(&manifest).unwrap();
-    for change in ["edit", "rename", "remove", "add", "entry", "manifest"] {
+    let settings = root.join("config/settings.json");
+    for change in ["edit", "rename", "remove", "add", "theme", "entry", "manifest"] {
         assert!(
-            current_manifest(&root, "example", &hash)
+            current_manifest(&root, settings.clone(), "example", &hash)
                 .await
                 .unwrap()
                 .is_some()
@@ -194,12 +209,13 @@ async fn v2_approval_and_process_validation_cover_the_entire_tree() {
             "rename" => fs::rename(&helper, dir.join("other.ts")).unwrap(),
             "remove" => fs::remove_file(dir.join("other.ts")).unwrap(),
             "add" => fs::write(dir.join("style.css"), "").unwrap(),
+            "theme" => fs::write(dir.join("unused.theme.json"), "{}").unwrap(),
             "entry" => fs::write(dir.join("extension.js"), "export {}").unwrap(),
             "manifest" => fs::write(&manifest, format!("{text}\n")).unwrap(),
             _ => unreachable!(),
         }
         assert!(
-            current_manifest(&root, "example", &hash)
+            current_manifest(&root, settings.clone(), "example", &hash)
                 .await
                 .unwrap()
                 .is_none()
@@ -210,6 +226,173 @@ async fn v2_approval_and_process_validation_cover_the_entire_tree() {
         assert!(!entry.trusted, "{change}");
         assert!(serde_json::to_value(entry).unwrap().get("files").is_none());
         hash.clone_from(&entry.fingerprint);
+    }
+}
+
+#[test]
+fn declarative_and_mixed_packages_disclose_normalized_approved_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let dir = install(
+        &root,
+        "example",
+        serde_json::json!({"version":2,"contributes":{
+            "styles":["./ui/style.css"],"themes":["./dark.theme.json"]
+        }}),
+    );
+    fs::remove_file(dir.join("extension.js")).unwrap();
+    fs::create_dir(dir.join("ui")).unwrap();
+    fs::write(dir.join("ui/style.css"), "body {}").unwrap();
+    fs::write(dir.join("dark.theme.json"), "{}").unwrap();
+    let initial = discover(&root, |_, _| false);
+    assert!(initial.errors.is_empty());
+    let item = &initial.entries[0];
+    let wire = serde_json::to_value(item).unwrap();
+    assert!(wire.get("files").is_none());
+    assert!(wire["manifest"].get("entry").is_none());
+    assert_eq!(wire["manifest"]["contributes"]["styles"][0], "ui/style.css");
+    assert_eq!(wire["manifest"]["contributes"]["themes"][0], "dark.theme.json");
+    let approved = discover(&root, |_, hash| hash == item.fingerprint);
+    let wire = serde_json::to_value(&approved.entries[0]).unwrap();
+    assert_eq!(wire["files"]["ui/style.css"], "body {}");
+    assert_eq!(wire["files"]["dark.theme.json"], "{}");
+    fs::write(dir.join("dark.theme.json"), "{ }").unwrap();
+    assert!(!discover(&root, |_, hash| hash == item.fingerprint).entries[0].trusted);
+
+    let contributions = serde_json::json!({
+        "cards":true,"layout":true,"projectBar":true,
+        "styles":["ui/style.css"],"themes":["dark.theme.json"]
+    });
+    install(
+        &root,
+        "example",
+        serde_json::json!({"version":2,"entry":"extension.js","contributes":contributions}),
+    );
+    let mixed = discover(&root, |_, _| true);
+    let wire = serde_json::to_value(&mixed.entries[0]).unwrap();
+    assert_eq!(wire["manifest"]["contributes"], contributions);
+    assert!(wire["files"].get("extension.js").is_some());
+    fs::write(dir.join("dark.theme.json"), "{").unwrap();
+    assert!(bundle(&root, "example").is_err());
+}
+
+#[test]
+fn contributions_require_valid_v2_assets_and_behavior_requires_an_entry() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let dir = install_v2(&root);
+    fs::write(dir.join("style.css"), "").unwrap();
+    fs::write(dir.join("dark.theme.json"), "{}").unwrap();
+    for contributes in [
+        serde_json::json!({"styles":["style.css"]}),
+        serde_json::json!({"themes":["dark.theme.json"]}),
+    ] {
+        install(&root, "example", serde_json::json!({"contributes":contributes}));
+        assert!(bundle(&root, "example").is_err());
+        let fields = serde_json::json!({"version":2,"contributes":contributes});
+        install(&root, "example", fields.clone());
+        assert!(bundle(&root, "example").unwrap().is_some());
+        for extra in [
+            serde_json::json!({"actions":[{"id":"a","label":"A","detail":"A"}]}),
+            serde_json::json!({"events":["opened"]}),
+            serde_json::json!({"sidebar":{"label":"View"}}),
+            serde_json::json!({"refreshSeconds":15}),
+            serde_json::json!({"refreshOnSettlement":true}),
+            serde_json::json!({"observe":"linked"}),
+            serde_json::json!({"settings":[{"id":"s","label":"S","description":"S"}]}),
+            serde_json::json!({"processes":{"run":{"executable":"run","pathSetting":"s"}}}),
+        ] {
+            let mut manifest = fields.clone();
+            manifest.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            install(&root, "example", manifest);
+            assert!(bundle(&root, "example").is_err(), "{extra}");
+        }
+        for flag in ["cards", "layout", "projectBar"] {
+            let mut manifest = fields.clone();
+            manifest["contributes"][flag] = true.into();
+            install(&root, "example", manifest);
+            assert!(bundle(&root, "example").is_err(), "{flag}");
+        }
+    }
+    for contributes in [
+        serde_json::json!(null),
+        serde_json::json!({"unknown":true}),
+        serde_json::json!({"cards":false}),
+        serde_json::json!({"projectBar":null}),
+        serde_json::json!({"layout":"true"}),
+        serde_json::json!({"styles":["missing.css"]}),
+        serde_json::json!({"styles":["dark.theme.json"]}),
+        serde_json::json!({"styles":["././style.css"]}),
+        serde_json::json!({"themes":["style.css"]}),
+        serde_json::json!({"themes":["../dark.theme.json"]}),
+        serde_json::json!({"themes":["missing.theme.json"]}),
+    ] {
+        install(
+            &root,
+            "example",
+            serde_json::json!({"version":2,"entry":"extension.js","contributes":contributes}),
+        );
+        assert!(bundle(&root, "example").is_err(), "{contributes}");
+    }
+}
+
+#[tokio::test]
+async fn global_slots_are_project_bound_and_collisions_block_both_scopes() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("project");
+    let settings = base.join("config/settings.json");
+    let global = base.join("config/extensions");
+    install(&base, "parent", serde_json::json!({}));
+    install(&root, "z", serde_json::json!({}));
+    let fields = serde_json::json!({"version":2,"entry":"extension.js"});
+    let dir = install_at(&global, "a", fields.clone());
+    let initial = super::discover(&root, &settings, |slot, _| slot == "global:a");
+    assert!(initial.errors.is_empty());
+    assert_eq!(initial.entries.len(), 2);
+    assert_eq!(initial.entries[0].slot, "z");
+    assert!(!initial.entries[0].trusted);
+    let item = &initial.entries[1];
+    let wire = serde_json::to_value(item).unwrap();
+    assert_eq!(wire["scope"], "global");
+    assert_eq!(wire["slot"], "global:a");
+    assert_eq!(wire["manifest"]["id"], "a");
+    assert!(wire["files"].get("extension.js").is_some());
+    for key in [trust_key, settings_key] {
+        assert_ne!(key(&root, "global:a"), key(&root, "a"));
+        assert_ne!(key(&root, "global:a"), key(&base, "global:a"));
+    }
+    let hash = &item.fingerprint;
+    assert!(current_manifest(&root, settings.clone(), "global:a", hash).await.unwrap().is_some());
+    assert!(current_manifest(&root, settings.clone(), "a", hash).await.unwrap().is_none());
+    install(&root, "a", fields);
+    let conflict = super::discover(&root, &settings, |_, _| true);
+    assert_eq!(conflict.entries.len(), 1);
+    assert_eq!(conflict.entries[0].slot, "z");
+    assert_eq!(conflict.errors.len(), 1);
+    assert!(conflict.errors[0].contains("Duplicate extension ID 'a'"));
+    for slot in ["a", "global:a"] {
+        assert!(current_manifest(&root, settings.clone(), slot, hash).await.unwrap().is_none());
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert!(current_manifest(&root, settings.clone(), "global:a", hash).await.unwrap().is_none());
+    assert!(current_manifest(&root, settings, "a", hash).await.unwrap().is_some());
+}
+
+#[test]
+fn limits_are_independent_and_sorted_per_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    for n in (0..9).rev() {
+        install(&root, &format!("p{n}"), serde_json::json!({}));
+        install_at(&root.join("config/extensions"), &format!("g{n}"), serde_json::json!({}));
+    }
+    let catalog = discover(&root, |_, _| true);
+    assert_eq!(catalog.errors.len(), 2);
+    assert_eq!(catalog.entries.len(), 16);
+    for i in 0..8 {
+        assert_eq!(catalog.entries[i].slot, format!("p{i}"));
+        assert_eq!(catalog.entries[i + 8].slot, format!("global:g{i}"));
     }
 }
 

@@ -1,5 +1,25 @@
 # CLI actions
 
+## Read the extension authoring skill offline
+
+```sh
+nimrod extension
+nimrod extension manifest
+nimrod extension cards
+```
+
+With no argument, `nimrod extension` prints the authoring skill and its reference index. Pass one reference name to print that reference. Output is the raw Markdown file, including frontmatter and original line endings, with no added text. Unknown names, paths, flags and extra arguments fail with a nonzero exit and a diagnostic on stderr.
+
+This command does not need a project, running app, network or harness. `./bin/nimrod extension` in a source checkout reads the maintained files directly and needs no build. The packaged launcher reads the files shipped with its installation; `NIMROD_APP` does not redirect that lookup. You can also use the app executable's absolute path, as in a **Customize Nimrod** request:
+
+```sh
+"/Applications/Nimrod.app/Contents/MacOS/nimrod" extension layout
+```
+
+If your project directory is literally named `extension`, open it with `nimrod -- extension` or `nimrod ./extension`.
+
+## Reload customizations
+
 Reload customizations in an **already-open** Nimrod project window:
 
 ```sh

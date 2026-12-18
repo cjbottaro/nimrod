@@ -1,3 +1,4 @@
+import { retiredCard } from './extension-card-registry';
 import { reconcileContentBlock } from "./pi/content-dom";
 import { captureStreamingOutput, createToolDetails, renderToolCard as renderToolCardDom, restoreStreamingOutput, updateToolCard, toolCardIsBusy, disposeToolCard } from "./pi/tool-card";
 import { createCardSummary } from './pi/card-shell';
@@ -16,7 +17,7 @@ import { customizationUserText } from './customization-message';
 import { createTranscriptMedia, type MediaHost, type MediaSurface } from './transcript-media';
 import type { ConversationViewHost, ConversationViewState as State, RenderMessage as DisplayMessage, RenderBlock as ContentBlock } from './conversation-view-host';
 
-type RendererHost = MediaHost & Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer'>;
+type RendererHost = MediaHost & Pick<ConversationViewHost, 'cardSource' | 'cardRenderers' | 'cardRenderer' | 'customMessageRenderer'>;
 interface TranscriptSurface extends MediaSurface {
   transcriptViewport: HTMLElement;
   queuedTurns: HTMLElement;
@@ -34,7 +35,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   const window = document.defaultView!;
   const { Element, HTMLElement, HTMLDetailsElement } = window;
   const media = createTranscriptMedia(host, view);
-  const { renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction, cardDomHost } = media;
+  const { renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction } = media;
+  function reportCardError(error: unknown) { if (error !== retiredCard) reportRenderError(error); }
+  function cardDomHost() { return { ...media.cardDomHost(), report: reportCardError }; }
   const outputFrames = new Set<number>();
   const pendingOutputPositions = new Map<string, ReturnType<typeof captureStreamingOutput>>();
   let suspendedOutputPositions: Map<string, ReturnType<typeof captureStreamingOutput>> | undefined;
@@ -66,7 +69,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     let details = toolCards.get(key);
     if (details) updateToolCard(document, details, block);
     else {
-      details = renderToolCardDom(document, block, toolDetail(key), host.cardRenderer?.(block), reportRenderError, cardDomHost());
+      details = renderToolCardDom(document, block, toolDetail(key), host.cardRenderer?.(block), reportCardError, cardDomHost());
       toolCards.set(key, details);
     }
     details.classList.toggle('codemode-recorded-call', recorded);
@@ -132,7 +135,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   function renderBlock(block: ContentBlock, messageKey: string, index: number, role?: string, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement | undefined {
     const type = safeText(block.type);
     const node = type === 'raw' ? renderRaw(block.text, previous) : type === 'image' ? renderImage(block, previous) : type === "text" ? (role === 'user' ? renderUserText(block.text, `${messageKey}:skill:${index}`, previous, index === 0 ? skillCommand : undefined, skillBodyPending) : role === 'assistant' ? renderAssistantMarkdown(block.text, previous) : renderMarkdown(block.text))
-      : type === "thinking" ? renderReasoningCard(document, expanded, `${messageKey}:thinking:${index}`, block.thinking, renderMarkdown, block.thinkingComplete === false, cardDomHost())
+      : type === "thinking" ? renderReasoningCard(document, expanded, `${messageKey}:thinking:${index}`, block.thinking, renderMarkdown, block.thinkingComplete === false, cardDomHost(), host.cardRenderers, block.source ?? host.cardSource)
         : type === "toolCall" ? renderToolCard(block, `${messageKey}:tool:${safeText(block.id) || index}`)
           : renderMarkdown(`[${type}]`);
     if (!node) return undefined;
@@ -206,7 +209,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     if (message.configurationOperation) { renderConfigurationOperation(article, message.configurationOperation); return article; }
     if (message.isError) article.classList.add("error");
     if (message.role === "parallel" && message.parallelCluster) {
-      article.append(renderParallelToolCard(document, message.parallelCluster, undefined, cardDomHost()));
+      article.append(renderParallelToolCard(document, message.parallelCluster, undefined, cardDomHost(), host.cardRenderers, host.cardSource));
       return article;
     }
     if (message.role === "tool") {
@@ -289,7 +292,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     if (message.role === "parallel" && message.parallelCluster) {
       const details = node.querySelector<HTMLDetailsElement>(".parallel-tool-card");
       if (!details) return false;
-      renderParallelToolCard(document, message.parallelCluster, details);
+      renderParallelToolCard(document, message.parallelCluster, details, cardDomHost(), host.cardRenderers, host.cardSource);
       return true;
     }
     if (message.role === "tool") {

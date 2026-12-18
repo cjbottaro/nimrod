@@ -1,4 +1,5 @@
 import { catalogEntry } from './catalog';
+import { isExtensionThemeId } from './extension-themes';
 import { publishAppliedTheme } from './applied-theme';
 import { cleanName, colorEntries, COLOR_KEYS, isColor, record, rgb, SYNTAX_SCOPES, type ColorTheme, type SyntaxKey, type ThemeMode } from './theme-import';
 
@@ -104,7 +105,9 @@ export function readLibrary(raw: unknown): ThemeLibrary {
       ? { provider: 'gogh' as const, author: item.source.author.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 160) } : undefined;
     return { id: item.id, name: cleanName(item.name, 'Imported theme'), mode: item.mode as ThemeMode, colors, syntax, ...(source ? { source } : {}) };
   });
-  const isKnown = BUILTIN_THEME_IDS.some(id => id === raw.selected) || catalogEntry(raw.selected) !== undefined || ids.has(raw.selected);
-  const selected = isKnown ? raw.selected : 'nimrod';
+  // Keep a well-formed extension reference even while its package is absent.
+  // Resolution separately requires a palette from this window's activation.
+  const selected = BUILTIN_THEME_IDS.some(id => id === raw.selected) || catalogEntry(raw.selected) !== undefined || ids.has(raw.selected)
+    || isExtensionThemeId(raw.selected) ? raw.selected : 'nimrod';
   return { version: 1, selected, imports };
 }

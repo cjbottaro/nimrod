@@ -4,7 +4,7 @@ import type { HarnessRegistry } from '../harness-registry';
 import type { SessionRecency } from '../session-recency';
 import type { installSettingsSurface } from '../settings-surface';
 import { savedSessionKey, type SessionListEntry } from '../session-list';
-import type { Discovery } from '../extension-activation';
+import type { Discovery, ExtensionHost } from '../extension-activation';
 import type { SidebarItem } from '../extension-api';
 import type { LinkedSession } from '../extension-tree';
 import { disposeExtensionSettings } from '../extension-settings';
@@ -23,6 +23,8 @@ interface ExtensionSurface {
   settingsRoot: HTMLElement;
   settingsSurface: Pick<ReturnType<typeof installSettingsSurface>, 'settings' | 'settingsNavigation' | 'reloadExtensionKeybindings' | 'openKeybindings'>;
   dialogs: Pick<Dialogs, 'input' | 'cancel' | 'confirm'>;
+  presentationChanged?: ExtensionHost['presentationChanged'];
+  revokeCards?: ExtensionHost['revokeCards'];
 }
 
 interface LinkedNavigation {
@@ -70,9 +72,12 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     cancel: owner => dialogs.cancel(owner),
     confirm: ({ manifest, slot }) => {
       const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
-      const files = manifest.version === 2 ? 'extension.json and all script and CSS files' : 'extension.json and extension.js';
-      return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
+      const executable = manifest.version === 1 || !!manifest.entry;
+      const files = manifest.version === 2 ? 'extension.json and the package’s scripts, stylesheets and themes' : 'extension.json and extension.js';
+      return dialogs.confirm('Enable extension?', `${manifest.name} ${executable ? 'runs trusted JavaScript inside the Nimrod project window' : 'contributes styles or themes without running a script'}.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling it in this project.`, undefined, 'Enable extension');
     },
+    presentationChanged: surface.presentationChanged,
+    revokeCards: surface.revokeCards,
     paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
     collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections()),
     changed: () => {

@@ -2,11 +2,13 @@ import * as solid from 'solid-js';
 import * as store from 'solid-js/store';
 import * as web from 'solid-js/web';
 import * as sdk from './extension-sdk';
+import * as cards from './extension-cards';
+import * as layout from './extension-layout';
 import { ui } from './extension-ui';
 import type { ExtensionModule } from './extension-api';
 
 const imports = Object.freeze({
-  '@nimrod/sdk': sdk, '@nimrod/ui': ui, 'solid-js': solid,
+  '@nimrod/sdk': sdk, '@nimrod/ui': ui, '@nimrod/cards': cards, '@nimrod/layout': layout, 'solid-js': solid,
   'solid-js/store': store, 'solid-js/web': web,
 });
 interface Output { code: string; css: string }

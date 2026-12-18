@@ -25,7 +25,7 @@ test('Customize Nimrod previews installed guidance, preserves the draft and send
     await expect(input).toBeFocused();
     await page.locator('#customize-nimrod-instructions > summary').click();
     const preview = page.locator('#customize-nimrod-instructions > pre');
-    await expect(preview).toContainText('/fixture installed app/resources/customization/docs/ui-templates.md');
+    await expect(preview).toContainText('/fixture installed app/resources/customization/extension-skill/SKILL.md');
     const before = prompts().length;
     await input.fill('Cancel this request'); await page.keyboard.press('Escape');
     await expect(page.locator('#customize-nimrod')).not.toBeVisible();
