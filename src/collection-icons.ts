@@ -2,7 +2,8 @@ export function collectionIcon(doc: Document, kind: 'refresh' | 'edit'): SVGSVGE
   const ns = 'http://www.w3.org/2000/svg';
   const svg = doc.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '16'); svg.setAttribute('height', '16');
+  const size = kind === 'edit' ? '12' : '16';
+  svg.setAttribute('width', size); svg.setAttribute('height', size);
   svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.7');
   svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');

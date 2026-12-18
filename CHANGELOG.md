@@ -196,6 +196,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Extension collection search no longer requests text suggestions, and the compact edit icon sits beside the title in standard collection rows.
+
 - Fixed activity spinners freezing during two-finger scrolling on macOS, even when the pointer was over the Project bar.
 
 - With **Tab or Enter** autocomplete, Enter no longer accepts a replacement argument just because you selected an earlier choice before a catalog refresh or reconnect.

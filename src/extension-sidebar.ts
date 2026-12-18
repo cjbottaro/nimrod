@@ -67,6 +67,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const toolbarLine = doc.createElement('div'); toolbarLine.className = 'extension-toolbar-line';
   const toolbar = doc.createElement('div'); toolbar.className = 'extension-toolbar';
   const search = doc.createElement('input'); search.type = 'search'; search.className = 'extension-search'; search.hidden = true;
+  search.autocomplete = 'off'; search.spellcheck = false;
+  search.setAttribute('autocorrect', 'off'); search.setAttribute('autocapitalize', 'none');
   toolbarLine.append(search, toolbar);
   const scroller = doc.createElement('div'); scroller.className = 'extension-collection-scroll';
   scroller.id = 'extension-collection-items'; scroller.setAttribute('role', 'tabpanel');

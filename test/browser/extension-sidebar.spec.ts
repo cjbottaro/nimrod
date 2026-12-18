@@ -14,9 +14,10 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
       let title = 'Task A';
       return {
         actions: { sync() { title = 'Refreshed task'; return { refresh: true }; } },
+        editItemTitle(item, value) { title = value; },
         list: () => [
           { id: 'other', title: 'Task B', detail: 'Pat', group: 'Waiting', sessionName: 'Work on B', createdAt: 200 },
-          { id: 'task', title, detail: 'Alex', group: 'Pending', sessionName: 'Work on A', createdAt: 100, attention: true, indicators }
+          { id: 'task', title, detail: 'Alex', group: 'Pending', sessionName: 'Work on A', titleEdit: { value: title }, createdAt: 100, attention: true, indicators }
         ],
         refresh: rows => rows.map(row => ({ id: row.id, indicators })),
       };
@@ -34,9 +35,19 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     const parents = page.locator('.extension-parent');
     await expect(parents.first()).toContainText('Task B');
     const search = page.getByRole('searchbox', { name: 'Search Inbox' });
+    await expect(search).toHaveAttribute('autocomplete', 'off');
+    await expect(search).toHaveAttribute('autocorrect', 'off');
     await search.fill('  Alex  refreshed ');
     await expect(parents).toHaveCount(1);
     await expect(parents).toContainText('Refreshed task');
+    const heading = page.locator('.extension-item-heading');
+    const titleBox = (await heading.locator('.extension-item-title').boundingBox())!;
+    const edit = heading.getByRole('button', { name: 'Edit item title · Refreshed task' });
+    const editBox = (await edit.boundingBox())!;
+    const addBox = (await heading.locator('.extension-add').boundingBox())!;
+    expect(Math.abs(editBox.x - (titleBox.x + titleBox.width))).toBeLessThan(3);
+    expect(editBox.x + editBox.width).toBeLessThan(addBox.x);
+    await expect(edit.locator('svg')).toHaveAttribute('width', '12');
     await search.fill('');
     await expect(parents).toHaveCount(2);
     await page.locator('.extension-filters [role=tab]').filter({ hasText: 'Pending' }).click();

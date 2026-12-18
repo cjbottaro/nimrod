@@ -77,6 +77,34 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .extension-title-edit:not([hidden]) { display:grid; place-items:center; }
 .extension-title-edit[aria-disabled=true] { opacity:.65; }
 .extension-item-heading:has(.extension-title-edit:not([hidden])) .extension-parent > span { padding-inline-end:47px; }
+/* Share the title's capped intrinsic width without putting a button inside a
+ * button. Keep the trailing fallback for layouts without the standard fields. */
+@supports (grid-template-columns: subgrid) {
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])):has(> .extension-parent > .extension-item-title:first-child + .extension-item-detail:last-child) {
+    display:grid;
+    grid-template-columns:minmax(0,max-content) 24px minmax(28px,1fr);
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) {
+    grid-area:1 / 1 / 2 / -1;
+    grid-template-columns:subgrid;
+    column-gap:0;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-item-title {
+    grid-column:1;
+    padding-inline-end:0;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-item-detail {
+    grid-column:1 / -1;
+    contain:inline-size;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])):has(> .extension-parent > .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-title-edit {
+    position:relative;
+    inset:auto;
+    grid-area:1 / 2;
+    align-self:start;
+    margin-block-start:5px;
+  }
+}
 .extension-add[aria-busy=true] { opacity:.5; }
 .extension-children { margin:0 0 10px 18px; }
 .extension-children .session-row { padding:4px 6px; gap:5px; font-size:12px; font-weight:450; line-height:16px; border-radius:6px; }
