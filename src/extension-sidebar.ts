@@ -26,6 +26,19 @@ interface LinkedRow {
   entry: SessionListEntry;
 }
 
+function sameReference(a: SessionListEntry['reference'], b: SessionListEntry['reference']): boolean {
+  if (!a || !b) return a === b;
+  return a.sessionId === b.sessionId && ('path' in a
+    ? 'path' in b && a.path === b.path
+    : 'kind' in b && a.kind === b.kind);
+}
+
+function sameEntry(a: SessionListEntry, b: SessionListEntry): boolean {
+  return a.key === b.key && a.title === b.title && a.harnessLabel === b.harnessLabel
+    && Object.is(a.timestamp, b.timestamp) && a.open === b.open && a.status === b.status
+    && a.keywords === b.keywords && sameReference(a.reference, b.reference);
+}
+
 /** The collection owns browsing state, never agent/session lifetime. */
 export function installExtensionSidebar(tablist: HTMLElement, sessions: HTMLElement, host: SidebarHost) {
   return createRoot(dispose => mountSidebar(tablist, sessions, host, dispose));
@@ -52,6 +65,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const activeTab = createSelector(selected), currentSession = createSelector(session);
   const view = createMemo(() => collections().get(selected()!));
   const items = createMemo(() => view()?.items);
+  const listRevision = createMemo(() => view()?.listRevision);
   const counts = createMemo(() => {
     const data = items() ?? [];
     const groups = new Map([['', data.length]]);
@@ -63,6 +77,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   function mark() { if (!disposed) setSession(host.currentSession()); }
   let request = 0, serial = 0, scheduled = false, disposed = false;
   let reveal: string | undefined, pending: HTMLButtonElement | undefined;
+  let disclosureChanged = false;
 
   function mountTab(id: string, data: Accessor<ExtensionCollection>) {
     const tab = doc.createElement('button'); tab.type = 'button';
@@ -252,6 +267,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     onCleanup(() => { button.onclick = null; button.remove(); });
     return {
       row: button, rowTime: content.rowTime,
+      get entry() { return data().entry; },
       update(entry: SessionListEntry) { setData(value => ({ ...value, entry })); },
     };
   }
@@ -259,20 +275,42 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const reconcileItems = keyedRows(mountItem), reconcileChildren = keyedRows(mountChild);
   let rows = new Map<string, ReturnType<typeof mountItem>>();
   let children = new Map<string, ReturnType<typeof mountChild>>();
+  let previousLinks: LinkedSession[] = [];
   const [layout, setLayout] = createSignal<() => void>();
-  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner], ([id, filter, inventory, , owner], previous) => {
+  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision], ([id, filter, inventory, , owner], previous) => {
     const switched = id !== previous?.[0] || owner !== previous?.[4];
     if (switched) {
       // Item and session IDs are scoped to one collection. Group changes keep
       // overlapping rows mounted, but switching extensions must retire them.
       children = reconcileChildren(new Map());
       rows = reconcileItems(new Map());
+      previousLinks = [];
     }
     if (!id || !inventory) { setLayout(undefined); return; }
     const reset = switched || filter !== previous?.[1];
     const { collapsed, scroll } = state();
+    const currentLinks = host.links(id);
+    if (!reset && inventory === previous?.[2] && !disclosureChanged) {
+      // A successful list call can coincide with independently changed links.
+      // Compare only links for this group, in source order (ties are stable).
+      const relevant = currentLinks.filter(link => rows.has(link.item));
+      if (relevant.length === previousLinks.length && relevant.every((link, index) => {
+        const last = previousLinks[index], row = children.get(link.id);
+        return link.id === last.id && link.item === last.item && Object.is(link.lastUsed, last.lastUsed)
+          && link.pinned === last.pinned && sameEntry(last.entry, link.entry)
+          && !!row && (row.entry === last.entry || sameEntry(row.entry, link.entry));
+      })) { mark(); return; }
+    }
+    disclosureChanged = false;
     const visible = filter ? inventory.filter(item => item.group === filter) : inventory;
-    const tree = collectionTree(visible, host.links(id));
+    const ids = new Set(visible.map(item => item.id));
+    // Capture comparison values separately: the host may reuse a mutable
+    // record, but activation still receives its actual linked target.
+    const relevant = currentLinks.filter(link => ids.has(link.item));
+    previousLinks = relevant.map(link => ({ ...link,
+      entry: { ...link.entry, reference: link.entry.reference && { ...link.entry.reference } },
+    }));
+    const tree = collectionTree(visible, relevant);
     const restore = reset ? undefined : captureSidebarScroll(scroller, [...rows.values()].map(row => row.root));
     const focus = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : undefined;
     const links = new Map<string, LinkedRow>();
@@ -367,7 +405,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     linksChanged(created?: { extension: string; item: string; session: string }) {
       if (disposed || !selected()) return;
       if (created && created.extension === selected()) {
-        state().collapsed.delete(created.item);
+        if (state().collapsed.delete(created.item)) disclosureChanged = true;
         reveal = created.session;
       }
       if (scheduled) return;

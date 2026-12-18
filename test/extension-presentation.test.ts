@@ -24,10 +24,21 @@ test('view data is copied, bounded per item and across the collection, and prese
   await collection.refresh();
   assert.match(collection.state.error!, /too large/);
   assert.equal(collection.state.items, first);
+  items = [{ ...item, data: { estimate: 'short' } }];
+  await collection.refresh();
+  assert.equal(collection.state.error, undefined, 'an equivalent successful refresh clears the prior failure');
+  assert.equal(collection.state.items, first);
   items = [item];
   await collection.refresh();
   assert.equal(collection.state.error, undefined);
   assert.equal(collection.state.items[0].data?.estimate, item.data.estimate);
+  const recovered = collection.state.items;
+  collection.invalidate();
+  assert.deepEqual(collection.state.items, []);
+  assert.equal(collection.state.loading, true);
+  await collection.refresh();
+  assert.notEqual(collection.state.items[0], recovered[0], 'settings invalidation retires the previous snapshot');
+  assert.deepEqual(collection.state.items, recovered);
   collection.dispose();
 });
 
@@ -41,11 +52,12 @@ test('collection updates retain group controls, disclosure, focus and linked row
     entry: { key: 'linked', title: 'First', status: 'ready', open: true, harnessLabel: 'Pi' },
   };
   let reads = 0, runs = 0, current: string | undefined = link.id;
+  let otherLinks: LinkedSession[] = [];
   let isCurrent!: () => boolean;
   let resolve!: () => void;
   const pending = new Promise<void>(done => { resolve = done; });
   const sidebar = installExtensionSidebar(doc.querySelector('nav')!, sessions, {
-    nativeTab: () => native, links: () => { reads++; return [link]; }, currentSession: () => current,
+    nativeTab: () => native, links: () => { reads++; return [link, ...otherLinks]; }, currentSession: () => current,
     open: (_extension, _item, _link, valid) => { isCurrent = valid; return pending; },
     link() {}, navigation() {}, error: assert.fail,
   });
@@ -85,7 +97,25 @@ test('collection updates retain group controls, disclosure, focus and linked row
   assert.equal(jump.value, 'Open');
   assert.equal(open.getAttribute('aria-selected'), 'true');
   assert.equal(doc.querySelector('.session-row'), child);
-  parent.click();
+  const scroller = doc.querySelector<HTMLElement>('.extension-collection-scroll')!;
+  const root = parent.closest<HTMLElement>('.extension-item')!;
+  let layoutReads = 0, reveals = 0;
+  Object.defineProperty(scroller, 'offsetHeight', { value: 100 });
+  scroller.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 200, 100);
+  root.getBoundingClientRect = () => { layoutReads++; return new dom.window.DOMRect(0, 0, 200, 20); };
+  child.getBoundingClientRect = () => { reveals++; return new dom.window.DOMRect(0, 96, 200, 20); };
+  otherLinks = [{ ...link, id: 'outside-group', item: other.id }];
+  sidebar.linksChanged();
+  await Promise.resolve();
+  assert.equal(layoutReads, 0, 'a link outside the active group is irrelevant to its layout');
+  assert.equal(parent.getAttribute('aria-expanded'), 'false');
+  otherLinks = [];
+  current = link.id;
+  sidebar.linksChanged({ extension: 'tasks', item: item.id, session: link.id });
+  await Promise.resolve();
+  assert.equal(parent.getAttribute('aria-expanded'), 'true', 'creation still expands the branch when links compare equal');
+  assert.equal(reveals, 1, 'creation still gets its explicit post-layout reveal');
+  assert.equal(scroller.scrollTop, 16);
   child.click();
   assert.equal(child.getAttribute('aria-busy'), 'true');
   assert.equal(isCurrent(), true);
