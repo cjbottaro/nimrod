@@ -522,7 +522,7 @@ async function enterWorkspace(path: string): Promise<void> {
   }
   const selected = tabs.find(t => t.lifecycle.key === layout?.active) || navigation.all()[0];
   if (selected) activate(selected, 'startup');
-  void projectExtensions.load();
+  void extensions.reviewAtStartup();
   controls();
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }

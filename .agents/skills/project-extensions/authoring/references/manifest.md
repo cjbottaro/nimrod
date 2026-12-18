@@ -18,6 +18,6 @@ Install under `.nimrod/extensions/<id>/` in the exact project, or `extensions/<i
 }
 ```
 
-Include only contributions you use. `cards`, `layout` and `projectBar` must match fields returned by `activate`. When contributing only styles or themes, omit `entry`; no script or activation is needed. v1 project packages remain supported unchanged for legacy behavior. Files are relative, local and not symlinks. v2 fingerprints cover the manifest and snapshot of scripts, CSS and theme JSON. Approval is explicit, per project, installation scope and fingerprint.
+Include only contributions you use. `cards`, `layout` and `projectBar` must match fields returned by `activate`. When contributing only styles or themes, omit `entry`; no script or activation is needed. v1 project packages remain supported unchanged for legacy behavior. Files are relative, local and not symlinks. v2 fingerprints cover the manifest and snapshot of scripts, CSS and theme JSON. Approve or deny each installation in the startup **Review extensions** modal or manage it later in **Project settings → Extensions**. Decisions persist across edits and are scoped by project, installation scope and ID.
 
 Activate one package per project window. Where more than one active extension can present the same card or region, project packages precede global packages and IDs sort within each scope. Bundled presentation is the fallback after applicable compatibility paths. CSS cascade specificity still applies.

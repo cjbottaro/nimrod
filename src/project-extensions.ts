@@ -1,4 +1,4 @@
-import { activation, nativeBackend, settingsFor, type ExtensionHost } from './extension-activation';
+import { activation, nativeBackend, settingsFor, type ExtensionHost, type Discovery } from './extension-activation';
 import type { LifecycleEvent } from './extension-api';
 import type { CustomizationReloadResult } from './customization-reload';
 export { paintExtensionIndicators } from './extension-indicators';
@@ -12,7 +12,7 @@ export { extensionDirectory } from './extension-settings';
 export function installProjectExtensions(window: Window, host: ExtensionHost, backend = nativeBackend) {
   let entries: Entry[] = [], disposed = false, generation = 0;
   let writes = Promise.resolve();
-  let management: Promise<void> | undefined;
+  let management: Promise<unknown> | undefined;
   let loading: Promise<CustomizationReloadResult['projectExtensions']> | undefined;
   const presentations = () => entries.flatMap(entry => entry.runtime?.presentation ?? []);
   const publish = () => host.presentationChanged?.(presentations());
@@ -62,14 +62,13 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
       if (!disposed) { publish(); host.changed(); }
     });
   }
-  async function change(entry: Entry) {
+  async function change(entry: Entry, enable: boolean, confirm: boolean): Promise<boolean> {
     const { found } = entry;
-    const enable = !found.trusted;
     entry.busy = enable ? 'Approving' : 'Disabling';
     host.changed();
     try {
-      if (enable && !await host.confirm(found) || disposed) return;
-      if (!enable) {
+      if (enable && confirm && !await host.confirm(found) || disposed) return false;
+      if (!enable && found.trusted) {
         const runtime = entry.runtime;
         entry.runtime = undefined;
         host.revokeCards?.(presentations().flatMap(item => item.cards ?? []));
@@ -78,31 +77,46 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
       }
       try { await backend.trust(found, enable); }
       catch (error) {
-        if (!enable && !disposed) await start(entry);
+        if (!enable && found.trusted && !disposed) await start(entry);
         throw error;
       }
-      if (disposed) return;
+      if (disposed) return true;
       found.trusted = enable;
+      found.denied = !enable;
       entry.error = undefined;
       if (enable) {
-        const fresh = (await backend.discover()).entries.find(item => item.slot === found.slot && item.fingerprint === found.fingerprint && item.trusted);
-        if (disposed) return;
-        if (!fresh) throw new Error('Extension changed. Reload customizations.');
-        entry.found = fresh;
-        await start(entry);
+        const fresh = (await backend.discover()).entries.find(item => item.slot === found.slot && item.trusted);
+        if (disposed) return true;
+        if (!fresh) entry.error = 'Approved, but the package could not be loaded. Reload customizations.';
+        else { entry.found = fresh; await start(entry); }
       }
       host.feedback('extension:' + found.manifest.id, found.manifest.name, undefined, entry.error);
+      return true;
     } catch (error) {
       if (!disposed) host.feedback('extension:' + found.manifest.id, found.manifest.name, undefined, String(error));
+      return found.trusted === enable && (enable || !!found.denied);
     } finally {
       entry.busy = undefined;
       if (!disposed) { publish(); host.changed(); }
     }
   }
+  function manage<T>(work: () => T | Promise<T>): Promise<T> {
+    const pending = Promise.resolve(management).then(work).finally(() => {
+      if (management === pending) { management = undefined; if (!disposed) host.changed(); }
+    });
+    management = pending;
+    return pending;
+  }
   function toggle(entry: Entry) {
     if (disposed || management || loading || !entries.includes(entry)) return;
-    management = Promise.resolve().then(() => change(entry)).finally(() => { management = undefined; if (!disposed) host.changed(); });
-    return management;
+    return manage(async () => { await change(entry, !entry.found.trusted, true); });
+  }
+  function decide(candidate: Discovery, approve: boolean): Promise<boolean> {
+    if (disposed || loading) return Promise.resolve(false);
+    return manage(() => {
+      const entry = entries.find(({ found }) => found.slot === candidate.slot && found.fingerprint === candidate.fingerprint);
+      return !!entry && !entry.found.trusted && !entry.found.denied && !disposed && change(entry, approve, false);
+    });
   }
   async function configure(entry: Entry, field: string, value: string) {
     const { found } = entry, { manifest } = found;
@@ -122,7 +136,9 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
     return write;
   }
   return {
-    load, get active() { return entries.some(entry => entry.runtime?.ready); },
+    load, decide,
+    undecided: () => entries.flatMap(({ found }) => found.trusted || found.denied ? [] : [found]),
+    get active() { return entries.some(entry => entry.runtime?.ready); },
     available(enable: boolean) { return loading || management ? [] : entries.filter(entry => entry.found.trusted !== enable && !entry.busy); },
     toggle, actions(id?: string, menu = false) { return entries.flatMap(entry => entry.runtime?.actions(id, menu) ?? []); },
     event(event: LifecycleEvent, id: string) { for (const entry of entries) entry.runtime?.event(event, id); },

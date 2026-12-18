@@ -9,6 +9,7 @@ import type { SidebarItem } from '../extension-api';
 import type { LinkedSession } from '../extension-tree';
 import { disposeExtensionSettings } from '../extension-settings';
 import { installExtensionSidebar } from '../extension-sidebar';
+import { reviewExtensions } from '../extension-review-dialog';
 import { extensionSettingsKey, extensionState } from '../extension-state';
 import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from '../project-extensions';
 import { actionDefinition } from '../keybindings';
@@ -44,6 +45,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
   const { dialogs, settingsSurface, settingsRoot } = surface;
   const { settings } = settingsSurface;
   const extensionTabs = new Map<string, Tab>();
+  let startupReview: (() => void) | undefined, startupReviewed = false;
   const metadata = extensionState({ project: () => scope.workspace!, ...state });
 
   function extensionSession(found: Discovery, tab: Tab) {
@@ -74,7 +76,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
       const executable = manifest.version === 1 || !!manifest.entry;
       const files = manifest.version === 2 ? 'extension.json and the package’s scripts, stylesheets and themes' : 'extension.json and extension.js';
-      return dialogs.confirm('Enable extension?', `${manifest.name} ${executable ? 'runs trusted JavaScript inside the Nimrod project window' : 'contributes styles or themes without running a script'}.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling it in this project.`, undefined, 'Enable extension');
+      return dialogs.confirm('Enable extension?', `${manifest.name} ${executable ? 'runs trusted JavaScript inside the Nimrod project window' : 'contributes styles or themes without running a script'}.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling it in this project. This also approves future revisions of this installation.`, undefined, 'Enable extension');
     },
     presentationChanged: surface.presentationChanged,
     revokeCards: surface.revokeCards,
@@ -184,6 +186,13 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
 
   return {
     projectExtensions, extensionSidebar, manageExtension, commands,
+    async reviewAtStartup() {
+      if (startupReviewed) return;
+      startupReviewed = true;
+      await projectExtensions.load();
+      if (scope.unloading) return;
+      startupReview = reviewExtensions(document, projectExtensions.undecided(), projectExtensions.decide);
+    },
     has: (tab: Tab) => extensionTabs.get(tab.id) === tab,
     link(tab: Tab, link: ItemLink) { metadata.set(tab, link.extension, link.item); },
     register(tab: Tab) { extensionTabs.set(tab.id, tab); },
@@ -205,6 +214,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       extensionSidebar.linksChanged();
     },
     dispose() {
+      startupReview?.();
       projectExtensions.dispose();
       extensionSidebar.dispose();
       disposeExtensionSettings(settingsRoot);

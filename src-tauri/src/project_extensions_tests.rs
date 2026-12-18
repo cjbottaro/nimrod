@@ -70,6 +70,23 @@ fn discovery_is_independent_ordered_and_requires_current_approval() {
 }
 
 #[test]
+fn explicit_decisions_survive_edits_without_broadening_legacy_approval() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = install(root.path(), "alpha", serde_json::json!({}));
+    let settings = root.path().join("config/settings.json");
+    let legacy = Value::String(discover(root.path(), |_, _| false).entries[0].fingerprint.clone());
+    assert_eq!(read_decision(Some(&legacy), legacy.as_str().unwrap()), Decision::Approved);
+    fs::write(dir.join("extension.js"), "export function activate(){return { /* changed */ }}").unwrap();
+    for (value, expected) in [(legacy, Decision::Undecided), (serde_json::json!("approved"), Decision::Approved), (serde_json::json!("denied"), Decision::Denied)] {
+        let catalog = super::discover(root.path(), &settings, |_, hash| read_decision(Some(&value), hash));
+        let item = &catalog.entries[0];
+        assert_eq!(item.trusted, expected == Decision::Approved);
+        assert_eq!(item.denied, expected == Decision::Denied);
+        assert_eq!(matches!(&item.code, DisclosedCode::V1 { source: Some(_) }), item.trusted);
+    }
+}
+
+#[test]
 fn sidebar_refresh_requires_an_input_free_project_action() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

@@ -25,7 +25,7 @@ export function renderExtensionSettings<Entry extends SettingsEntry>(container: 
   const sections = new Map<string, ExtensionSettingsSection>();
   for (const entry of entries) {
     const { found, busy, error } = entry;
-    const status = busy ?? (entry.runtime?.ready ? 'Active' : found.trusted ? 'Activation failed: ' + (error ?? 'Reload customizations') : 'Not approved');
+    const status = busy ?? (entry.runtime?.ready ? 'Active' : found.trusted ? 'Activation failed: ' + (error ?? 'Reload customizations') : found.denied ? 'Denied' : 'Not approved');
     sections.set(found.slot + ':' + found.fingerprint, {
       manifest: found.manifest, trusted: found.trusted, blocked: !!busy || blocked,
       status: extensionDirectory(found.slot) + ' · ' + status,

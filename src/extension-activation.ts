@@ -9,7 +9,7 @@ import type { ExtensionApi, ExtensionInstance, ExtensionModule, ExtensionManifes
 import { extensionCollection } from './extension-collection';
 import { resultRows } from './extension-indicators';
 
-export interface Discovery { manifest: ExtensionManifest; scope?: 'project' | 'global'; slot: string; fingerprint: string; trusted: boolean; source?: string; files?: Record<string, string> }
+export interface Discovery { manifest: ExtensionManifest; scope?: 'project' | 'global'; slot: string; fingerprint: string; trusted: boolean; denied?: boolean; source?: string; files?: Record<string, string> }
 export interface ExtensionPresentation {
   cards?: ExtensionCardGroup;
   layout?: string;
@@ -45,7 +45,7 @@ export interface ExtensionBackend {
 }
 export const nativeBackend: ExtensionBackend = {
   discover: () => invoke('discover_project_extension'),
-  trust: (found, enable) => invoke('trust_project_extension', { slot: found.slot, fingerprint: enable ? found.fingerprint : null }),
+  trust: (found, enable) => invoke('trust_project_extension', { slot: found.slot, fingerprint: found.fingerprint, approve: enable }),
   async loadPackage(fingerprint, entry, files, signal) {
     const { loadPackage } = await import('./extension-runtime');
     return loadPackage(fingerprint, entry, files, signal);

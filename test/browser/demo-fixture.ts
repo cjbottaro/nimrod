@@ -135,7 +135,14 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command.startsWith('preferences_') || command === 'project_preferences_settings' || command === 'record_command_usage') return preferences.invoke(command, args);
     if (command === 'plugin:clipboard-manager|write_text' || command === 'open_card_link' || command === 'open_code_popout') return; // Recorded presentation actions, no OS side effects.
     if (command === 'customization_authoring_context') return { projectDirectory: process.cwd(), globalExtensionsDirectory: '/fixture config/nimrod/extensions', referenceDirectory: '/fixture installed app/resources/customization', cliExecutable: '/fixture installed app/nimrod', version: '0.1.0', platform: 'linux' };
-    if (command === 'discover_project_extension') return { entries: fixtureOptions?.extensions ?? [], errors: [] };
+    if (command === 'discover_project_extension') return { entries: fixtureOptions?.extensions?.map(entry => entry.trusted ? entry : { ...entry, source: undefined, files: undefined }) ?? [], errors: [] };
+    if (command === 'trust_project_extension') {
+      const extension = fixtureOptions?.extensions?.find(item => item.slot === args.slot);
+      if (!extension || args.approve && extension.fingerprint !== args.fingerprint) throw new Error('Fixture package changed');
+      extension.trusted = args.approve === true;
+      extension.denied = !extension.trusted;
+      return;
+    }
     if (command === 'read_ui_templates') return fixtureOptions?.uiTemplates ?? {};
     if (command === 'load_personal_card_plugins') return pluginOptions?.personal?.() ?? { entries: [], plugins: [], warnings: [] };
     if (command === 'read_card_plugin_module') {

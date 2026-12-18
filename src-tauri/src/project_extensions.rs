@@ -119,6 +119,8 @@ pub(crate) struct Discovery {
     #[serde(skip_serializing_if = "Scope::is_project")]
     scope: Scope,
     trusted: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    denied: bool,
     #[serde(flatten)]
     code: DisclosedCode,
 }
@@ -363,12 +365,44 @@ fn trust_key(root: &Path, slot: &str) -> String {
         serde_json::json!([root, slot])
     )
 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Decision {
+    Approved,
+    Denied,
+    Undecided,
+}
+
+impl From<bool> for Decision {
+    fn from(approved: bool) -> Self {
+        if approved {
+            Self::Approved
+        } else {
+            Self::Undecided
+        }
+    }
+}
+
+fn read_decision(value: Option<&Value>, hash: &str) -> Decision {
+    match value.and_then(Value::as_str) {
+        Some("approved") => Decision::Approved,
+        Some("denied") => Decision::Denied,
+        // Legacy approvals granted access to this snapshot only.
+        Some(previous) if previous == hash => Decision::Approved,
+        _ => Decision::Undecided,
+    }
+}
+
+fn decision(
+    snapshot: &crate::preferences::Snapshot,
+    root: &Path,
+    slot: &str,
+    hash: &str,
+) -> Decision {
+    read_decision(snapshot.state.get(&trust_key(root, slot)), hash)
+}
+
 fn trusted(snapshot: &crate::preferences::Snapshot, root: &Path, slot: &str, hash: &str) -> bool {
-    snapshot
-        .state
-        .get(&trust_key(root, slot))
-        .and_then(Value::as_str)
-        == Some(hash)
+    decision(snapshot, root, slot, hash) == Decision::Approved
 }
 #[derive(Default, Serialize)]
 pub(crate) struct Catalog {
@@ -483,14 +517,15 @@ fn scan_packages(
     errors
 }
 
-fn discover(
+fn discover<D: Into<Decision>>(
     root: &Path,
     settings_path: &Path,
-    approved: impl Fn(&str, &str) -> bool,
+    decide: impl Fn(&str, &str) -> D,
 ) -> Catalog {
     let mut entries = Vec::new();
     let errors = scan_packages(root, settings_path, None, |scope, slot, bundle| {
-        let trusted = approved(&slot, &bundle.fingerprint);
+        let decision = decide(&slot, &bundle.fingerprint).into();
+        let trusted = decision == Decision::Approved;
         entries.push(Discovery {
             scope,
             code: match bundle.code {
@@ -503,6 +538,7 @@ fn discover(
             },
             slot,
             trusted,
+            denied: decision == Decision::Denied,
             manifest: bundle.manifest,
             fingerprint: bundle.fingerprint,
         });
@@ -517,7 +553,7 @@ pub(crate) async fn discover_project_extension(window: tauri::Window) -> Result<
         let preferences = window.state::<crate::preferences::Preferences>();
         let settings_path = preferences.snapshot().settings_path;
         discover(&root, &settings_path, |slot, hash| {
-            trusted(&preferences.snapshot(), &root, slot, hash)
+            decision(&preferences.snapshot(), &root, slot, hash)
         })
     })
     .await
@@ -552,22 +588,24 @@ async fn current_manifest(
 pub(crate) async fn trust_project_extension(
     window: tauri::Window,
     slot: String,
-    fingerprint: Option<String>,
+    fingerprint: String,
+    approve: bool,
 ) -> Result<(), String> {
     let root = project(&window)?;
     let preferences = window.state::<crate::preferences::Preferences>();
-    let key = trust_key(&root, &slot);
-    if let Some(hash) = fingerprint {
-        if current_manifest(&root, preferences.snapshot().settings_path, &slot, &hash)
+    if !identifier(slot.strip_prefix("global:").unwrap_or(&slot)) {
+        return Err("Invalid extension slot".into());
+    }
+    if approve
+        && current_manifest(&root, preferences.snapshot().settings_path, &slot, &fingerprint)
             .await?
             .is_none()
-        {
-            return Err("Extension changed; review its files and reload customizations".into());
-        }
-        preferences.update_state([(key, Value::String(hash))].into_iter().collect())?;
-    } else {
-        preferences.remove_state(&key)?;
+    {
+        return Err("Extension changed; review its files and reload customizations".into());
     }
+    let key = trust_key(&root, &slot);
+    let value = Value::String(if approve { "approved" } else { "denied" }.into());
+    preferences.update_state([(key, value)].into_iter().collect())?;
     Ok(())
 }
 fn settings_key(root: &Path, slot: &str) -> String {
