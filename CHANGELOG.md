@@ -186,6 +186,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Session sidebar spinners can animate on a separate compositor layer to reduce stutter while scrolling the Transcript.
+
 - With **Tab or Enter** autocomplete, Enter no longer accepts a replacement argument just because you selected an earlier choice before a catalog refresh or reconnect.
 
 - Closing a temporary session releases its unsent image storage, including when an image is still being prepared. Status area controls, usage actions and queue Restore buttons now respond when mounted into another document.

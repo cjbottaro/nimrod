@@ -95,9 +95,12 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .session-indicator[data-state=unread] { color:var(--vscode-progressBar-background); }
 .session-indicator[data-state=input], .session-indicator[data-state=recovery] { color:var(--vscode-editorWarning-foreground,var(--vscode-foreground)); font-weight:700; }
 .session-indicator[data-state=failed] { color:var(--vscode-errorForeground); font-weight:700; }
-.session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; animation:sidebar-indicator-spin .9s linear infinite; }
+.session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; }
 @keyframes sidebar-indicator-spin { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce) { .session-indicator::before { animation:none !important; } }
+@media (prefers-reduced-motion:no-preference) {
+  /* Let the engine composite the moving ring separately from Transcript scrolling. */
+  .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { will-change:transform; animation:sidebar-indicator-spin .9s linear infinite; }
+}
 .session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:2px; }
 .session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:16px; block-size:16px; font-size:11px; line-height:1; font-weight:700; text-decoration:none; }
 .session-extension-indicators a { cursor:pointer; border-radius:4px; }
