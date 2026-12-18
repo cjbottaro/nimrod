@@ -8,8 +8,6 @@ import type { SolidCardDefinition, SolidCardProps, SolidToolCardDefinition } fro
 export type * from './card-plugin-api';
 export { bindCardValue } from './pi/card-shell';
 export { fileInputPreview, filePath, searchInputPreview } from './pi/card-plugins/tool-input';
-export { bindCardValue } from './pi/card-shell';
-export { fileInputPreview, filePath, searchInputPreview } from './pi/card-plugins/tool-input';
 export type { SolidCardDefinition, SolidCardProps, SolidToolCardDefinition, CodeSearchFile, WebSource } from './extension-cards-api';
 export {
   argumentRecord, codeSearchText, consoleOutputSuffix, constrainWebLinks,

@@ -1,4 +1,4 @@
-import { normalizedToolName, rawToolPresentation, type CardPlugin, type CardSection, type ToolCardData } from '@nimrod/cards';
+import { normalizedToolName, rawToolPresentation, type CardPlugin, type CardPresentation, type CardSection, type ToolCardData } from '@nimrod/cards';
 import { fileInputPreview } from '@nimrod/cards';
 import { editDiff } from './edit-diff';
 
@@ -8,7 +8,7 @@ export const editPreviewRenderer = {
   mount() {
     let cached: { oldText: string; newText: string; diff: ReturnType<typeof editDiff> }[] = [];
     return {
-      update(data: Readonly<ToolCardData>) {
+      update(data: Readonly<ToolCardData>): CardPresentation {
         const presentation = { ...rawToolPresentation(data), preview: fileInputPreview(data.arguments, data.toolStatus !== undefined) };
         const args = data.arguments;
         if (!args || typeof args !== 'object' || Array.isArray(args)) { cached = []; return presentation; }
