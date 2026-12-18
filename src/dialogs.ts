@@ -1,55 +1,7 @@
-import { createMemo, createRenderEffect, createRoot, createSignal } from 'solid-js';
 import { showModal, closeModal } from './modal-motion';
 import { resizeComposer } from './pi/composer-dom';
-import { confirmationKey, labelDialogAction, navigateDialogActions } from './dialog-actions';
-
-interface HostDialogPage { title: string; options?: string[]; message?: string; action: string; }
-
-function mountHostDialog(doc: Document) {
-  return createRoot(dispose => {
-    const dialog = doc.querySelector<HTMLDialogElement>('#host-dialog')!;
-    const title = dialog.querySelector<HTMLElement>('#host-dialog-title')!;
-    const description = dialog.querySelector<HTMLElement>('#host-dialog-description')!;
-    const select = dialog.querySelector<HTMLSelectElement>('#host-dialog-select')!;
-    const input = dialog.querySelector<HTMLTextAreaElement>('#host-dialog-input')!;
-    const cancel = dialog.querySelector<HTMLButtonElement>('button[value="cancel"]')!;
-    const confirm = dialog.querySelector<HTMLButtonElement>('button[value="ok"]')!;
-    const [page, present] = createSignal<HostDialogPage>();
-    const kind = createMemo(() => page()?.options !== undefined ? 'choose' : page()?.message !== undefined ? 'confirm' : 'input');
-    createRenderEffect(() => {
-      const current = page();
-      if (!current) return;
-      if (title.textContent !== current.title) title.textContent = current.title;
-      const message = current.message ?? '';
-      if (description.textContent !== message) description.textContent = message;
-    });
-    createRenderEffect(() => {
-      if (!page()) return;
-      select.hidden = kind() !== 'choose';
-      input.hidden = kind() !== 'input';
-    });
-    createRenderEffect(() => {
-      const values = page()?.options ?? [];
-      // Patch the native select in place. Its own keyboard/selection behavior
-      // remains native; the controller applies the per-open selected index.
-      for (const [index, value] of values.entries()) {
-        let option = select.options[index];
-        if (!option) { option = doc.createElement('option'); select.append(option); }
-        if (option.value !== value) option.value = value;
-        if (option.textContent !== value) option.textContent = value;
-      }
-      if (select.options.length > values.length) select.options.length = values.length;
-    });
-    createRenderEffect(() => {
-      const current = page();
-      if (!current) return;
-      const confirmation = kind() === 'confirm';
-      labelDialogAction(cancel, 'Cancel', confirmation ? 'Escape' : undefined);
-      labelDialogAction(confirm, current.action, confirmation ? 'Enter' : undefined);
-    });
-    return { dialog, select, input, cancel, confirm, present, dispose };
-  });
-}
+import { confirmationKey, navigateDialogActions } from './dialog-actions';
+import { mountHostDialog } from './host-dialog-view';
 
 export class Dialogs {
   private queue = Promise.resolve();

@@ -1,4 +1,5 @@
-import { batch, createMemo, createRenderEffect, createRoot, createSignal, indexArray, mapArray, onCleanup, untrack, type Accessor } from 'solid-js';
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, mapArray, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createNoticeRow, hasOperationContext } from './application-notice-row';
 
 export interface NoticeAction {
   label: string;
@@ -97,113 +98,6 @@ export class NoticeStore {
   }
 }
 
-/** Fixed SVG geometry avoids font-dependent symbol baselines in session rows. */
-function sessionNoticeIcon(document: Document, kind: 'warning' | 'info' | 'dismiss'): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.8'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
-  const paths = {
-    warning: '<path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3h.01"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
-    dismiss: '<path d="m6 6 12 12M6 18 18 6"/>',
-  };
-  svg.innerHTML = paths[kind];
-  return svg;
-}
-
-function setText(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
-
-// Pi's fallback producer label adds no context; retain actual operation names.
-const hasOperationContext = (session: boolean, notice: ApplicationNotice) => !session || notice.operation !== 'Pi operation';
-
-function createNoticeRow(
-  document: Document, id: string, notice: Accessor<ApplicationNotice>, session: boolean,
-  eligible: (index: number) => boolean, run: (button: HTMLButtonElement, index: number) => Promise<void>, dismissNotice: () => void,
-) {
-  const node = document.createElement('div'); node.className = 'application-notice'; node.dataset.noticeId = id;
-  const icon = document.createElement('span'); icon.className = 'notice-icon'; icon.setAttribute('aria-hidden', 'true');
-  const text = document.createElement('div'); text.className = 'application-notice-text';
-  const title = document.createElement('strong');
-  const body = document.createElement('span'); body.className = 'notice-message';
-  const detail = document.createElement('details'); detail.className = 'notice-details';
-  const label = document.createElement('summary'); label.textContent = 'Details';
-  const description = document.createElement('div');
-  detail.append(label, description);
-  text.append(title);
-  const actions = document.createElement('div'); actions.className = 'application-notice-actions';
-  const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.dataset.dismiss = 'true';
-  if (session) dismiss.append(sessionNoticeIcon(document, 'dismiss')); else dismiss.textContent = '×';
-  node.append(icon, text, actions);
-  onCleanup(() => node.remove());
-
-  const operation = createMemo(() => notice().operation);
-  const hasContext = createMemo(() => hasOperationContext(session, notice()));
-  const compact = createMemo(() => {
-    const firstLine = notice().message.split('\n')[0];
-    return firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine;
-  });
-  const severity = createMemo(() => notice().severity ?? 'error');
-  const info = createMemo(() => severity() === 'info');
-  const presentation = createMemo(() => notice().presentation ?? 'notice');
-  createRenderEffect(() => { node.dataset.severity = severity(); });
-  createRenderEffect(() => { node.dataset.presentation = presentation(); });
-  createRenderEffect(() => {
-    if (session) icon.replaceChildren(sessionNoticeIcon(document, info() ? 'info' : 'warning'));
-    else icon.textContent = info() ? 'ⓘ' : '⚠';
-  });
-  createRenderEffect(() => setText(title, session ? compact() : operation()));
-  createRenderEffect(() => setText(body, session ? operation() : compact()));
-  createRenderEffect(() => {
-    if (hasContext()) title.after(body); else body.remove();
-  });
-  // Keep the complete message when shortened, even with explicit diagnostics.
-  const diagnostics = createMemo(() => {
-    const { message, details } = notice();
-    return [compact() !== message ? message : undefined, details].filter(Boolean).join('\n\n');
-  });
-  const hasDetails = createMemo(() => !!diagnostics());
-  createRenderEffect(() => setText(description, diagnostics()));
-  createRenderEffect(() => {
-    if (hasDetails()) text.append(detail);
-    else { detail.remove(); detail.open = false; }
-  });
-  const dismissible = createMemo(() => notice().dismissible !== false);
-  createRenderEffect(() => {
-    if (dismissible()) actions.append(dismiss); else dismiss.remove();
-  });
-  createRenderEffect(() => dismiss.setAttribute('aria-label', hasContext() ? `Dismiss ${operation()}` : 'Dismiss notice'));
-  dismiss.onclick = event => { event.stopPropagation(); dismissNotice(); };
-  onCleanup(() => { dismiss.onclick = null; });
-
-  // An action's slot is its index; execution also checks the latest label and
-  // guard. A label, severity or Details update need not replace focused controls.
-  const actionButtons = indexArray(() => notice().actions ?? [], (action, index) => {
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'utility-button'; button.dataset.actionIndex = String(index);
-    const [busy, setBusy] = createSignal(false);
-    createRenderEffect(() => setText(button, action().label));
-    createRenderEffect(() => {
-      button.disabled = busy() || !eligible(index);
-    });
-    button.onclick = event => {
-      event.stopPropagation();
-      if (button.disabled) return;
-      setBusy(true);
-      void run(button, index).finally(() => setBusy(false));
-    };
-    actions.insertBefore(button, dismiss.parentNode ? dismiss : null);
-    onCleanup(() => { button.onclick = null; button.remove(); });
-    return button;
-  });
-  createRenderEffect(() => { actionButtons(); });
-
-  return { node, presentation };
-}
-
 type DialogActivity = {
   revision: Accessor<number>;
   top(): HTMLDialogElement | undefined;
@@ -298,10 +192,13 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
     let measureFrame: number | undefined;
     const realm = win as Window & typeof globalThis;
     const dialogActivity = retainDialogActivity(realm);
-    const focused = (event: FocusEvent) => {
-      if (!(event.target instanceof realm.HTMLElement) || event.target instanceof realm.HTMLDialogElement || strip.contains(event.target)) return;
-      if (session && !session.container.contains(event.target)) return;
-      focus.set(session?.container ?? event.target.closest('dialog[open]') ?? document.body, event.target);
+    // Adoption moves nodes into this document without changing their JS realm.
+    const isHtmlElement = (target: EventTarget | null): target is HTMLElement =>
+      (target as Element | null)?.namespaceURI === strip.namespaceURI;
+    const focused = ({ target }: FocusEvent) => {
+      if (!isHtmlElement(target) || target.localName === 'dialog' || strip.contains(target)) return;
+      if (session && !session.container.contains(target)) return;
+      focus.set(session?.container ?? target.closest('dialog[open]') ?? document.body, target);
     };
     (session?.container ?? document).addEventListener('focusin', focused as EventListener);
     const owner = () => session?.container ?? dialogActivity.top() ?? document.body;
@@ -328,7 +225,7 @@ export function installApplicationNotices(win: Window, store = new NoticeStore()
       parent.append(node);
       // Reparenting can blur the exact control. Do not steal focus from the
       // dialog's normal opening/restoration target.
-      if (selected instanceof realm.HTMLElement && node.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
+      if (isHtmlElement(selected) && node.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
     };
     const position = () => appendRetainingFocus(owner(), strip);
     if (!session) createRenderEffect(() => {
