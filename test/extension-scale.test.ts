@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
+import { createRenderEffect } from 'solid-js';
 import type { SidebarItem } from '../src/extension-api';
-import { extensionCollection } from '../src/extension-collection';
+import { extensionCollection, type ExtensionCollection } from '../src/extension-collection';
 import { installExtensionSidebar } from '../src/extension-sidebar';
 import type { LinkedSession } from '../src/extension-tree';
+import { ui } from '../src/extension-ui';
 
 const count = 2_000, now = Date.UTC(2026, 5, 1, 12), minute = 60_000;
 const itemId = (index: number) => `TASK-${index + 1000}`;
@@ -201,6 +203,7 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   // Only a few ranks change: one linked item becomes pinned, and one older
   // unlinked item and one new item move ahead of a deep scroll anchor.
   listError = '';
+  const retiredItem = before.get(itemId(count - 1))!.closest('.extension-item')!;
   inventory = Array.from({ length: count }, (_, index) => workItem(index === count - 1 ? count : index)).reverse();
   for (const item of inventory) {
     if (item.id === itemId(64)) item.title += ' (updated)';
@@ -212,7 +215,8 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   const refreshStart = performance.now();
   await collection.refresh();
   const refreshMs = performance.now() - refreshStart;
-  const refreshMutations = mutationSummary(changes(), list);
+  const refreshChanges = changes();
+  const refreshMutations = mutationSummary(refreshChanges, list);
   t.diagnostic(`collection refresh, ${count} items/${links.length} links: ${refreshMs.toFixed(1)} ms; ${JSON.stringify(refreshMutations)}`);
   assert.equal(listReads, 3);
   assert.equal(linkReads, 2, 'the successful inventory publication reads links once');
@@ -239,17 +243,41 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.equal(scroller.scrollTop, anchoredScroll, 'two rows moved before the surviving anchor');
   assert.ok(refreshMutations.listAdded > 0 && refreshMutations.listAdded <= 8 && refreshMutations.listRemoved <= 8,
     'a sparse reorder does not detach and reattach the whole list');
+  // Phase 2 recorded 12 records; leave room for local markup changes, not for
+  // attribute writes or content churn across the whole inventory.
+  assert.ok(refreshMutations.records <= 32, 'sparse refresh stays within the total mutation budget');
+  assert.ok(refreshMutations.attributes <= 16, 'sparse refresh stays within the attribute mutation budget');
+  const changedRows = [focusItem, retiredItem, after.get(itemId(count))!.closest('.extension-item')!];
+  const unchangedRowMutations = refreshChanges.filter(({ target }) => target !== list &&
+    !changedRows.some(row => row.contains(target)));
+  assert.equal(unchangedRowMutations.length, 0, 'unchanged row subtrees are not written during a sparse refresh');
+
+  // An equivalent query still validates fresh snapshots and captures the
+  // scroll anchor, but must not repaint or make a second geometry pass.
+  inventory = inventory.map(item => ({ ...item, indicators: item.indicators?.map(indicator => ({ ...indicator })) }));
+  links = links.map(link => ({ ...link, entry: { ...link.entry } }));
+  const beforeNoOpReads = geometry.reads;
+  await collection.refresh();
+  const noOpMutations = mutationSummary(changes(), list), noOpReads = geometry.reads - beforeNoOpReads;
+  t.diagnostic(`equivalent refresh: ${noOpReads} row geometry reads; ${JSON.stringify(noOpMutations)}`);
+  assert.equal(noOpMutations.records, 0, 'equivalent refresh does not write to the list or its rows');
+  assert.ok(noOpReads <= count + 4, 'equivalent refresh needs at most one anchor scan and local restoration');
+  assert.equal(listReads, 4, 'equivalent refresh still fetches once');
+  assert.equal(linkReads, 3, 'equivalent refresh still reads links once');
+  assert.equal(scroller.scrollTop, anchoredScroll);
+  assert.ok(doc.activeElement === focused);
 
   const layoutReads = geometry.reads;
   const current = links.find(link => link.id === focusId)!;
   const updateStart = performance.now();
   sidebar.update(focusId, { ...current.entry, status: 'working' });
   const updateMs = performance.now() - updateStart;
-  const update = changes();
-  t.diagnostic(`single status update: ${updateMs.toFixed(2)} ms; ${JSON.stringify(mutationSummary(update, list))}`);
+  const update = changes(), updateMutations = mutationSummary(update, list);
+  t.diagnostic(`single status update: ${updateMs.toFixed(2)} ms; ${JSON.stringify(updateMutations)}`);
   assert.equal(indicator.getAttribute('data-state'), 'working');
   assert.match(focused.getAttribute('aria-label')!, /Working/);
   assert.ok(update.length && update.every(record => focused.contains(record.target)), 'only the targeted session row rendered');
+  assert.ok(updateMutations.records <= 8 && updateMutations.attributes <= 4, 'status changes stay within the row mutation budget');
 
   t.mock.timers.tick(minute);
   sidebar.refreshTimes();
@@ -259,8 +287,8 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.ok(tick.length && tick.every(({ target }) => ages.has(target) ||
     (target.nodeType === win.Node.TEXT_NODE && target.parentNode !== null && ages.has(target.parentNode))),
   'a minute tick changes only mounted time fields');
-  assert.equal(linkReads, 2, 'row state and time never rescan links');
-  assert.equal(listReads, 3, 'row state and time never fetch items');
+  assert.equal(linkReads, 3, 'row state and time never rescan links');
+  assert.equal(listReads, 4, 'row state and time never fetch items');
   assert.equal(geometry.reads, layoutReads, 'row state and time never run list layout');
   assert.equal(scroller.scrollTop, anchoredScroll);
   assert.ok(doc.activeElement === focused);
@@ -293,8 +321,61 @@ test('2,000-item collection refresh retains its tree and isolates row presentati
   assert.equal(opened.length, 1, 'retired session controls no longer dispatch');
   rejectOpen(new Error('Late resume error'));
   await Promise.resolve();
-  assert.equal(linkReads, 2);
+  assert.equal(linkReads, 3);
   assert.deepEqual(errors, [], 'late action errors are ignored after retirement');
   assert.deepEqual(nativeCalls, [], 'local associations require neither native IPC nor history discovery');
   assert.deepEqual(destinations, []);
+});
+
+test('linked session status does not rerun custom Solid prop computations', t => {
+  const dom = new JSDOM('<nav><button role="tab" aria-selected="true">All</button></nav><main></main>');
+  const doc = dom.window.document, item = workItem(0), links = linkedSessions().filter(link => link.item === item.id);
+  const live = links.find(link => link.entry.open)!;
+  let selected: string | undefined = live.id;
+  const sidebar = installExtensionSidebar(doc.querySelector('nav')!, doc.querySelector('main')!, {
+    nativeTab: () => doc.querySelector('button')!, links: () => links, currentSession: () => selected,
+    async open() { assert.fail('Fixture did not activate a session'); }, link() {}, navigation() {},
+    error: message => assert.fail(message),
+  });
+  t.after(() => { sidebar.dispose(); dom.window.close(); });
+  const runs = { mounts: 0, item: 0, open: 0, selected: 0 };
+  const collection: ExtensionCollection = {
+    id: 'work', label: 'Work queue', items: [item], loading: false,
+    views: {
+      Session(props) {
+        runs.mounts++;
+        const probe = doc.createElement('span');
+        createRenderEffect(() => { runs.item++; probe.dataset.item = props.item.title; });
+        createRenderEffect(() => { runs.open++; probe.dataset.open = String(props.open); });
+        createRenderEffect(() => { runs.selected++; probe.dataset.selected = String(props.selected); });
+        return [probe, ui.SessionStatus(), ui.SessionName(), ui.SessionHarness(), ui.SessionAge()];
+      },
+    },
+  };
+  sidebar.sync([collection]);
+  doc.querySelector<HTMLButtonElement>('#sidebar-extension-work')!.click();
+  const mounted = { mounts: 2, item: 2, open: 2, selected: 2 };
+  assert.deepEqual(runs, mounted, 'both custom session views and their computations ran');
+  const row = doc.querySelector('.session-row[aria-current="true"]')!;
+  const probe = row.querySelector<HTMLElement>('[data-item]')!;
+  const indicator = row.querySelector('.session-indicator')!;
+  assert.equal(probe.dataset.item, item.title);
+  assert.equal(probe.dataset.open, 'true');
+  assert.equal(probe.dataset.selected, 'true');
+  assert.ok(doc.querySelector('.session-row [data-open="false"]'));
+
+  const entry = { ...live.entry, status: 'working' as const };
+  links[links.indexOf(live)] = { ...live, entry };
+  sidebar.update(live.id, entry);
+  assert.equal(indicator.getAttribute('data-state'), 'working');
+  assert.match(row.getAttribute('aria-label')!, /Working/);
+  assert.deepEqual(runs, mounted, 'a status-only publication touches no custom view body or prop computation');
+
+  selected = undefined;
+  sidebar.mark();
+  assert.equal(probe.dataset.selected, 'false');
+  assert.deepEqual(runs, { ...mounted, selected: 3 }, 'a selection change only runs the affected selection computation');
+  sidebar.sync([{ ...collection, items: [{ ...item, title: 'Updated work item' }] }]);
+  assert.equal(probe.dataset.item, 'Updated work item');
+  assert.deepEqual(runs, { ...mounted, selected: 3, item: 4 }, 'an item change reaches both linked views without remounting');
 });

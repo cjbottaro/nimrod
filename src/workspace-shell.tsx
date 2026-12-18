@@ -1,6 +1,7 @@
-import { createMemo, createRenderEffect, createRoot, createSignal, For, onCleanup } from 'solid-js';
+import { batch, createEffect, createMemo, createRenderEffect, createRoot, createSignal, For, on, onCleanup } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { render } from 'solid-js/web';
+import { captureSidebarScroll } from './session-recency';
 import type { ProjectBarAction } from './ui-templates';
 import { SESSION_VIEWS, type SessionView } from './session-navigation';
 
@@ -21,6 +22,12 @@ interface SidebarState {
   counts: Record<SessionView, number>;
   empty: boolean;
   collection: boolean;
+}
+
+interface SidebarLayout {
+  rows: readonly HTMLElement[];
+  visibleCount: number;
+  pinBoundary?: HTMLElement;
 }
 
 interface WorkspaceActions {
@@ -101,7 +108,8 @@ export function mountWorkspaceShell(actions: WorkspaceActions, bar: Record<Proje
       saved: true, temporary: true, resume: false, recover: false, newTitle: 'New session' });
     const [summary, setSummary] = createStore<SidebarState>({ view: 'all', empty: true, collection: false, counts: { all: 0, unread: 0, working: 0 } });
     const [recent, setRecent] = createSignal<readonly string[]>([]);
-    const [rows, setRows] = createSignal<readonly HTMLElement[]>([], {
+    const [layout, setLayout] = createSignal<SidebarLayout>({ rows: [], visibleCount: 0 });
+    const rows = createMemo(() => layout().rows, [], {
       equals: (a, b) => a.length === b.length && a.every((node, i) => node === b[i]),
     });
     createRenderEffect(() => { welcome.hidden = !state.ready || state.project; });
@@ -130,6 +138,45 @@ export function mountWorkspaceShell(actions: WorkspaceActions, bar: Record<Proje
         <button id="workspace-resume" type="button" disabled={!state.ready} onClick={actions.resume}>Resume session…</button>
       </div>
     </>, empty));
-    return { dispose, setRecent, setState, setRows, setSummary, setCommands };
+    const panel = document.getElementById('sidebar-session-panel')!;
+    const list = document.getElementById('open-sessions')!;
+    type ScrollIntent = (panel: HTMLElement) => void;
+    let pending: { restore: () => void; focus?: HTMLElement; scroll?: ScrollIntent } | undefined;
+
+    function setSidebar({ view, counts, collection, ...next }: Omit<SidebarState, 'empty'> & SidebarLayout, moved?: HTMLElement) {
+      // Capture the committed list only once per batch. A Send can additionally
+      // exclude its deliberately moved row before any layout writes have run.
+      const restore = pending && !moved ? pending.restore : captureSidebarScroll(panel, [...list.children] as HTMLElement[], moved);
+      const active = document.activeElement;
+      pending = { restore, focus: active instanceof HTMLElement && list.contains(active) ? active : undefined, scroll: pending?.scroll };
+      batch(() => {
+        setSummary({ view, counts, collection, empty: !next.visibleCount });
+        setLayout(next);
+      });
+    }
+
+    // A user effect runs after <For> and the summary bindings, even inside an
+    // enclosing batch. Visibility can change without invalidating row order.
+    createEffect(on(layout, ({ rows, visibleCount, pinBoundary }) => {
+      if (!pending) return;
+      const { restore, focus, scroll } = pending;
+      pending = undefined;
+      rows.forEach((row, index) => {
+        row.hidden = index >= visibleCount;
+        row.classList.toggle('pin-boundary', row === pinBoundary);
+      });
+      restore();
+      if (focus?.isConnected && (document.activeElement === focus || document.activeElement === document.body)
+        && !document.querySelector('dialog[open]')) {
+        const target = focus.closest('.open-session[hidden]') ? document.getElementById(`sidebar-${summary.view}`)! : focus;
+        if (document.activeElement !== target) target.focus({ preventScroll: true });
+      }
+      scroll?.(panel);
+    }));
+    function scrollSidebar(intent: ScrollIntent) {
+      if (pending) pending.scroll = intent;
+      else intent(panel);
+    }
+    return { dispose, setRecent, setState, setSidebar, scrollSidebar, setCommands };
   });
 }

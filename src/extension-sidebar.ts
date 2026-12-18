@@ -223,6 +223,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   }
 
   function mountChild(id: string, data: Accessor<LinkedRow>, setData: Setter<LinkedRow>) {
+    // Status writes replace the host snapshot without changing these view props.
+    const item = createMemo(() => data().item);
+    const open = createMemo(() => data().entry.open);
     const button = doc.createElement('button'); button.type = 'button';
     const content = mountSessionRow(button, 'linked-time-' + ++serial, () => data().entry, {
       compact: true,
@@ -230,9 +233,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       compose(content, arrange) {
         const collection = view()!;
         mountSlot(button, collection.scope, { session: content, error: reportViewError }, collection.views?.Session, {
-          get item() { return data().item; },
+          get item() { return item(); },
           get selected() { return currentSession(id); },
-          get open() { return data().entry.open; },
+          get open() { return open(); },
         }, () => arrange(ui.SessionStatus(), ui.SessionName(), ui.SessionHarness(), ui.SessionAge()));
       },
     });
@@ -317,6 +320,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     if (selected()) state().scroll.set(group(), scroller.scrollTop);
     host.navigation(); cancel();
     batch(() => {
+      // Publish selection before mounting linked views, not as a second
+      // status change after their initial computations.
+      if (id) mark();
       setSelected(id);
       setGroup(id ? state().group : '');
     });

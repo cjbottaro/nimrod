@@ -14,6 +14,8 @@ One interaction owns every palette page and entry point. Escape dismisses the wh
 
 `src/command-palette.ts` owns the window-local command interaction. Commands, session pickers, model/thinking selections and naming are pages within that interaction—not a stack of parent dialogs. `src/main.ts` supplies commands and session-bound preference operations; `src/keybindings.ts` supplies entry-point dispatch. `index.html` supplies the shared modal and Escape hint.
 
+A draw can be nested inside a Solid batch, including when a retained decision opens. Capture the old anchor before publication; reveal the selected row or restore the anchor only after the corresponding page's rows and bindings commit. Replacement, close or disposal must invalidate pending layout. Keep preview callbacks and explicit keyboard navigation synchronous. See `test/command-palette.test.ts`.
+
 Color-theme preview uses `startPreviewSelection()` with lifecycle-owned rollback; see [themes](themes.md#bundled-catalog-and-command-palette-picker). Its hover handling is preview-only and leaves other picker behavior unchanged.
 
 Ordinary Settings field choices use `startSelection` with an explicit open Settings parent, alongside the existing theme preview exception. They cannot replace an already-open palette or bypass unrelated nested-dialog priority; cancellation leaves preferences unchanged and restores the field opener. [Control patterns](controls.md#settings-choice-lifecycle) owns this composition; field commits remain with the concrete Settings controllers.

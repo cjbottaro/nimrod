@@ -31,7 +31,7 @@ import { SessionPresenter } from './session-presenter';
 import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
-import { lastUsed, sortByRecency, captureSidebarScroll, revealSidebarRow, SessionRecency } from './session-recency';
+import { lastUsed, sortByRecency, revealSidebarRow, SessionRecency } from './session-recency';
 import type { Discovery } from './extension-activation';
 import type { SidebarItem } from './extension-api';
 import type { LinkedSession } from './extension-tree';
@@ -518,8 +518,11 @@ function touchTab(tab: Tab): void {
   renderSidebar(tab.rowNode);
   // Recency moves only within its pin group; Unread retains inbox arrival.
   if (presentation.current === tab && sidebarView !== 'unread') {
-    if (tab.pinned || !tabs.some(item => item.pinned)) required('sidebar-session-panel').scrollTop = 0;
-    else revealSidebarRow(required('sidebar-session-panel'), tab.rowNode);
+    shell.scrollSidebar(panel => {
+      if (presentation.current !== tab || sidebarView === 'unread') return;
+      if (tab.pinned || !tabs.some(item => item.pinned)) panel.scrollTop = 0;
+      else revealSidebarRow(panel, tab.rowNode);
+    });
   }
   persistTabs();
 }
@@ -537,7 +540,9 @@ async function runSessionRowAction(tab: Tab, action: 'pin' | 'close' | 'delete' 
     extensionSidebar.linksChanged();
     // Presentation-only: no activation, connection, transcript reset or recency change.
     updateTab(tab);
-    if (pinned) revealSidebarRow(required('sidebar-session-panel'), tab.rowNode, 'prefer-top');
+    if (pinned) shell.scrollSidebar(panel => {
+      if (tab.pinned && tab.rowNode.isConnected) revealSidebarRow(panel, tab.rowNode, 'prefer-top');
+    });
     persistTabs();
   } else if (action === 'close') {
     if (canClose(tab)) await closeTab(tab);
@@ -566,22 +571,12 @@ function reconcileSidebar(moved?: HTMLElement): void {
   const visible = sidebarTabs();
   const membership = new Set(visible);
   if (presentation.current && !membership.has(presentation.current)) presentation.show(undefined);
-  const sidebar = required('sidebar-session-panel'), list = required('open-sessions');
-  const restoreScroll = captureSidebarScroll(sidebar, [...list.children] as HTMLElement[], moved);
-  const focused = document.activeElement;
-  const filteredFocus = tabs.some(tab => !membership.has(tab) && focused instanceof Node && tab.rowNode.contains(focused));
-  const firstUnpinned = visible.find(tab => !tab.pinned);
-  for (const tab of tabs) {
-    tab.rowNode.hidden = !membership.has(tab);
-    tab.rowNode.classList.toggle('pin-boundary', tab === firstUnpinned && !!visible[0]?.pinned);
-  }
-  // Solid reconciles stable row elements, not cloned harness snapshots. The
-  // synchronous update stays inside the same focus/scroll anchor transaction.
-  shell.setRows([...visible, ...tabs.filter(tab => !membership.has(tab))].map(tab => tab.rowNode));
-  shell.setSummary({ view: sidebarView, counts: navigation.counts(), empty: !visible.length, collection: extensionSidebar.active });
-  restoreScroll();
-  if (!filteredFocus && focused instanceof HTMLElement && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
-  if (filteredFocus && !document.querySelector('dialog[open]')) required(`sidebar-${sidebarView}`).focus({ preventScroll: true });
+  shell.setSidebar({
+    view: sidebarView, counts: navigation.counts(), collection: extensionSidebar.active,
+    rows: [...visible, ...tabs.filter(tab => !membership.has(tab))].map(tab => tab.rowNode),
+    visibleCount: visible.length,
+    pinBoundary: visible[0]?.pinned ? visible.find(tab => !tab.pinned)?.rowNode : undefined,
+  }, moved);
 }
 function selectSidebarView(view: SessionView): void {
   extensionSidebar.leave();
@@ -593,7 +588,7 @@ function selectSidebarView(view: SessionView): void {
   if (target) activate(target, 'restore');
   else presentation.show(undefined);
   controls();
-  if (returningToAll && target) revealSidebarRow(required('sidebar-session-panel'), target.rowNode);
+  if (returningToAll && target) revealSelection(target);
 }
 function promptPending(tab: Tab): boolean { return tab.integration.presentation.snapshot().pending; }
 function deletionBusy(tab: Tab): boolean {
@@ -1107,6 +1102,11 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   extensionSidebar.linksChanged(link && { extension: link.extension, item: link.item, session: tab.id });
   projectExtensions.event('opened', tab.id); return tab;
 }
+function revealSelection(tab: Tab, intent: 'prefer-top' | 'nearest' = 'nearest'): void {
+  shell.scrollSidebar(panel => {
+    if (presentation.current === tab) revealSidebarRow(panel, tab.rowNode, intent);
+  });
+}
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   if (!ready) return;
   const plan = navigation.selection(tab, navigationSnapshot(), intent);
@@ -1125,7 +1125,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   // Effects live at this one boundary; the model never touches Pi or drafts.
   publishAllRows();
   persistTabs(); controls(); syncPopouts();
-  if (plan.reveal && presentation.current === tab) revealSidebarRow(required('sidebar-session-panel'), tab.rowNode, intent === 'startup' ? 'prefer-top' : 'nearest');
+  if (plan.reveal && presentation.current === tab) revealSelection(tab, intent === 'startup' ? 'prefer-top' : 'nearest');
   selectedConnection.request();
 }
 function refreshTime(tab: Tab): void {

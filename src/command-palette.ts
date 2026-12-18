@@ -1,4 +1,4 @@
-import { batch, createMemo, createRenderEffect, createRoot, createSelector, createSignal, onCleanup, untrack } from 'solid-js';
+import { batch, createEffect, createMemo, createRenderEffect, createRoot, createSelector, createSignal, onCleanup, untrack } from 'solid-js';
 import { mountPaletteRow, type PaletteMode } from './solid-palette-row';
 import { navigateDialogActions } from './dialog-actions';
 import { showModal, closeModal } from './modal-motion';
@@ -256,6 +256,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
 
   type MountedRow = ReturnType<typeof mountPaletteRow> & { session: boolean };
   let mountedPage: ViewPage | undefined;
+  let pendingLayout: { page: ViewPage; restoreScroll?: () => void } | undefined;
   let rowCache = new Map<string, MountedRow>();
   const [visibleRows, setVisibleRows] = createSignal<HTMLElement[]>([]);
   function retireRows(keepMarkup = false): void {
@@ -267,6 +268,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     items = [];
     // Accepted creation keeps its final painted candidate until the next open,
     // but no live row owners or item records survive the close.
+    pendingLayout = undefined;
     retireRows(keepMarkup); mountedPage = undefined;
     setPage(undefined);
   }
@@ -297,6 +299,9 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     rowCache = next;
     for (const [index, row] of rows.entries()) if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
     setVisibleRows(rows);
+    // Schedule layout from this reconciliation, after the row bindings have
+    // run, even when draw() published inside a batch or another render effect.
+    if (pendingLayout?.page === current) createEffect(() => untrack(() => applyLayout(current, rows)));
   });
 
   createRenderEffect(() => {
@@ -392,29 +397,44 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     }
     if (lostInspectionFocus) { lostInspectionFocus = false; focusInspectionFilter(); }
   });
+  function applyLayout(current: ViewPage, rows: HTMLElement[]): void {
+    const layout = pendingLayout;
+    if (!layout || layout.page !== current || mountedPage !== current) return;
+    pendingLayout = undefined;
+    if (disposed || closing || !dialog.open || current.generation !== generation) return;
+    if (layout.restoreScroll) layout.restoreScroll();
+    else revealRow(rows[selected()]);
+  }
   function updateStatus(): void { setSelectionStatus({ loading, notice }); }
   function draw(preserveScroll = false, preferredId: string | null = active()?.id ?? null): void {
-    const oldRows = [...list.children] as HTMLElement[];
-    const preferredRow = oldRows.find(row => row.dataset.key === preferredId);
-    const restoreScroll = preserveScroll ? captureSidebarScroll(list, preferredRow ? [preferredRow, ...oldRows.filter(row => row !== preferredRow)] : oldRows) : undefined;
+    const next: ViewPage = { mode, generation, items, query: input.value, preview: !!preview, tracksSelection: markerTracksSelection() };
+    // A coalesced first publication has no anchor on this page yet.
+    if (preserveScroll && mountedPage?.generation === generation) {
+      const oldRows = [...list.children] as HTMLElement[];
+      const preferredRow = oldRows.find(row => row.dataset.key === preferredId);
+      const restoreScroll = captureSidebarScroll(list, preferredRow ? [preferredRow, ...oldRows.filter(row => row !== preferredRow)] : oldRows);
+      pendingLayout = { page: next, restoreScroll };
+    } else pendingLayout = { page: next };
     batch(() => {
-      setPage({ mode, generation, items, query: input.value, preview: !!preview, tracksSelection: markerTracksSelection() });
+      setPage(next);
       setNameText(input.value);
       setSelected(Math.max(0, matches().findIndex(item => item.id === preferredId)));
       updateStatus();
     });
-    selection(!preserveScroll);
-    restoreScroll?.();
+    previewSelection();
   }
-  // Layout reads and theme preview side effects stay on the interaction boundary.
-  function selection(reveal = true): void {
-    const row = visibleRows()[selected()];
-    if (reveal && row) {
-      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
-      else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
-    }
+  function revealRow(row: HTMLElement | undefined): void {
+    if (!row) return;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }
+  function previewSelection(): void {
     const item = active();
     if (preview && item?.id !== previewed) { previewed = item?.id; preview(item); }
+  }
+  function selection(reveal = true): void {
+    if (reveal) revealRow(visibleRows()[selected()]);
+    previewSelection();
   }
   function commands(): void {
     historyRequest?.abort(); historyRequest = undefined;
