@@ -60,6 +60,31 @@ test('a manual refresh queued behind a background poll shows progress until its 
   assert.equal(showCollectionProgress(collection.state), false);
 });
 
+test('optimistic title edits survive stale polls and revert to the latest authoritative title on failure', async () => {
+  const item = { id: 'one', title: '#1 Old', titleEdit: { value: 'Old', prefix: '#1 ' }, detail: '', group: 'Tasks', sessionName: 'Work' };
+  const polls: ((value: typeof item[]) => void)[] = [];
+  const collection = extensionCollection('board', 'Board', () => new Promise(resolve => polls.push(resolve)), () => {});
+  const initial = collection.refresh(); polls.shift()!([item]); await initial;
+  const poll = collection.refresh();
+  let reject!: (error: Error) => void;
+  const change = collection.editTitle('one', 'New', () => new Promise((_, fail) => { reject = fail; }));
+  assert.equal(collection.state.items[0].title, '#1 New');
+  polls.shift()!([item]); await poll;
+  assert.equal(collection.state.items[0].title, '#1 New');
+  reject(new Error('Forbidden'));
+  await assert.rejects(change, /Forbidden/);
+  assert.equal(collection.state.items[0].title, '#1 Old');
+  const stale = collection.refresh();
+  await collection.editTitle('one', 'Next', async () => 'Confirmed');
+  assert.equal(collection.state.items[0].title, '#1 Confirmed');
+  polls.shift()!([item]); await Promise.resolve();
+  assert.equal(collection.state.items[0].title, '#1 Confirmed');
+  polls.shift()!([{ ...item, title: '#1 Confirmed', titleEdit: { ...item.titleEdit, value: 'Confirmed' } }]);
+  await stale;
+  assert.equal(collection.state.items[0].title, '#1 Confirmed');
+  collection.dispose();
+});
+
 test('retained item bindings do not consult the collection they mounted with', t => {
   const dom = new JSDOM('<nav><button role="tab">All</button></nav><main></main>');
   const doc = dom.window.document;

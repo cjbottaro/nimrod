@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Extension collections can opt into local search and optimistic item title editing, render icon-only refresh buttons, and show known model names in linked-session views.
+
 - Project extensions can now use TypeScript, relative imports, scoped CSS and Solid components for collection toolbars, items and linked sessions. Nimrod compiles approved source offline. Edit the extension and reload customizations without rebuilding Nimrod; changes to scripts or styles require fresh approval. Existing single-file JavaScript extensions still work.
 - Independently approve up to eight JavaScript project extensions in Project settings → Extensions. Extensions can add project and session actions, shortcuts, settings and grouped Session sidebar views. These views offer group subtabs, compact one-line linked sessions with optional short labels, and a refresh button when provided. Linked items sort first; choose a harness for each new linked session. Compact indicators share the age and harness line and can link to external pages. Extensions can also observe session events and run declared executables. Reload customizations reports extension activation alongside templates and card plugins.
 

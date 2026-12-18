@@ -9,6 +9,7 @@ import { collectionTree, type LinkedSession } from './extension-tree';
 import { captureSidebarScroll, revealSidebarRow } from './session-recency';
 import { mountSessionRow, updateSessionRowTime } from './session-sidebar';
 import type { SessionListEntry } from './session-list';
+import { collectionIcon } from './collection-icons';
 
 interface SidebarHost {
   nativeTab(): HTMLElement;
@@ -48,7 +49,7 @@ function samePlacement(last: LinkPlacement, link: LinkedSession): boolean {
 }
 
 function samePresentation(a: SessionListEntry, b: SessionListEntry): boolean {
-  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.open === b.open
+  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.model === b.model && a.open === b.open
     && Object.is(a.timestamp, b.timestamp) && a.status === b.status && a.keywords === b.keywords;
 }
 
@@ -63,16 +64,20 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   panel.className = 'extension-collection';
   panel.setAttribute('role', 'tabpanel'); panel.id = 'extension-collection'; panel.hidden = true;
   sessions.after(panel);
+  const toolbarLine = doc.createElement('div'); toolbarLine.className = 'extension-toolbar-line';
   const toolbar = doc.createElement('div'); toolbar.className = 'extension-toolbar';
+  const search = doc.createElement('input'); search.type = 'search'; search.className = 'extension-search'; search.hidden = true;
+  toolbarLine.append(search, toolbar);
   const scroller = doc.createElement('div'); scroller.className = 'extension-collection-scroll';
   scroller.id = 'extension-collection-items'; scroller.setAttribute('role', 'tabpanel');
   const filters = collectionSubtabs(doc, scroller, selectGroup);
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const list = doc.createElement('div'); scroller.append(status, list); panel.append(toolbar, filters.bar, scroller);
+  const list = doc.createElement('div'); scroller.append(status, list); panel.append(toolbarLine, filters.bar, scroller);
 
   const [collections, setCollections] = createSignal(new Map<string, ExtensionCollection>());
   const [selected, setSelected] = createSignal<string>();
   const [group, setGroup] = createSignal('');
+  const [query, setQuery] = createSignal('');
   const [session, setSession] = createSignal<string>();
   const [linksRevision, invalidateLinks] = createSignal(0);
   const activeTab = createSelector(selected), currentSession = createSelector(session);
@@ -85,7 +90,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     for (const item of data) groups.set(item.group, (groups.get(item.group) ?? 0) + 1);
     return groups;
   });
-  const browsing = new Map<string, { group: string; scroll: Map<string, number>; collapsed: Set<string> }>();
+  const browsing = new Map<string, { group: string; query: string; scroll: Map<string, number>; collapsed: Set<string> }>();
   const state = () => browsing.get(selected()!)!;
   function mark() { if (!disposed) setSession(host.currentSession()); }
   let request = 0, serial = 0, scheduled = false, disposed = false;
@@ -98,7 +103,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id);
     tab.onclick = () => select(id);
     tablist.append(tab);
-    browsing.set(id, { group: '', scroll: new Map(), collapsed: new Set() });
+    browsing.set(id, { group: '', query: '', scroll: new Map(), collapsed: new Set() });
     const inventory = createMemo(() => data().items);
     const count = createMemo(() => inventory().filter(item => item.attention).length);
     createRenderEffect(() => {
@@ -137,6 +142,32 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const loading = createMemo(() => !!view()?.loading);
   // Actions and loading can change without remounting toolbar-local state.
   const toolbarOwner = createMemo(() => view()?.scope ?? view()?.id);
+  const searchable = createMemo(() => view()?.search ? view()?.label : undefined);
+  createRenderEffect(() => {
+    const label = searchable();
+    search.hidden = !label;
+    if (label) {
+      toolbarLine.dataset.search = '';
+      if (toolbarLine.previousSibling !== filters.bar) filters.bar.after(toolbarLine);
+      search.placeholder = 'Search ' + label + '…';
+      search.setAttribute('aria-label', 'Search ' + label);
+    } else {
+      delete toolbarLine.dataset.search;
+      if (toolbarLine.nextSibling !== filters.bar) filters.bar.before(toolbarLine);
+    }
+  });
+  search.oninput = () => {
+    if (!selected()) return;
+    state().query = search.value;
+    setQuery(search.value);
+  };
+  const visible = createMemo(() => {
+    const terms = query().toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+    const filter = group(), entries = items() ?? [];
+    if (!terms.length && !filter) return entries;
+    return entries.filter(item => (!filter || item.group === filter) && terms.every(term =>
+      `${item.title} ${item.detail}`.toLocaleLowerCase().includes(term)));
+  });
   // A broken Item can throw once for every row in a large inventory.
   let lastViewError: string | undefined;
   function reportViewError(message: string) {
@@ -152,7 +183,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       get count() { return items()?.length ?? 0; },
       get error() { return view()?.error; },
       get attention() { return items()?.filter(item => item.attention).length ?? 0; },
-    }, () => ui.RefreshButton());
+    }, () => ui.RefreshButton({}));
   }));
   createRenderEffect(() => { scroller.setAttribute('aria-busy', String(showCollectionProgress(view()))); });
   const message = createMemo(() => {
@@ -160,7 +191,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     if (!data) return '';
     if (data.error) return (data.items.length ? 'Showing previous results. ' : '') + data.error;
     if (showCollectionProgress(data) && !data.items.length) return 'Loading…';
-    return counts().get(group()) ? '' : 'No items.';
+    return visible().length ? '' : query().trim() ? 'No matching items.' : 'No items.';
   });
   createRenderEffect(() => {
     status.textContent = message();
@@ -196,7 +227,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const badges = doc.createElement('span'); badges.className = 'session-extension-indicators';
     const branch = doc.createElement('div'); branch.className = 'extension-children';
     branch.id = 'linked-sessions-' + ++serial; branch.setAttribute('role', 'group');
-    heading.append(parent, add, badges); root.append(heading, branch);
+    const edit = doc.createElement('button'); edit.type = 'button'; edit.className = 'extension-title-edit ghost-button';
+    edit.append(collectionIcon(doc, 'edit'));
+    heading.append(parent, edit, add, badges); root.append(heading, branch);
     const [expanded, setExpanded] = createSignal<boolean>();
     const linked = createMemo(() => expanded() !== undefined);
     // A retained row must not keep its mount-time inventory alive.
@@ -210,6 +243,13 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     createRenderEffect(() => {
       const data = item();
       const description = [data.detail, !group() && data.group].filter(Boolean).join(' · ');
+      const editor = view()?.titleEditor;
+      edit.hidden = !editor || !data.titleEdit;
+      if (!edit.hidden) {
+        edit.title = data.titleEdit?.label ?? 'Edit item title';
+        edit.setAttribute('aria-label', edit.title + ' · ' + data.title);
+        edit.setAttribute('aria-disabled', String(!!editor?.busy(data.id)));
+      }
       if (title.textContent !== data.title) title.textContent = data.title;
       if (detail.textContent !== description) detail.textContent = description;
       const label = data.title + (description ? ' · ' + description : '');
@@ -236,6 +276,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
         parent.setAttribute('aria-expanded', String(open));
       }
     });
+    edit.onclick = () => { const editor = view()?.titleEditor; if (!edit.hidden && editor && !editor.busy(id)) void editor.open(id); };
     add.onclick = () => { void choose(add, item()); };
     parent.onclick = () => {
       if (!linked()) { add.click(); return; }
@@ -246,7 +287,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       setExpanded(!expanded());
     };
     onCleanup(() => {
-      parent.onclick = add.onclick = null;
+      parent.onclick = add.onclick = edit.onclick = null;
       disposeExtensionIndicators(badges);
       root.remove();
     });
@@ -257,6 +298,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     // Status writes replace the host snapshot without changing these view props.
     const item = createMemo(() => data().item);
     const open = createMemo(() => data().entry.open);
+    const model = createMemo(() => data().entry.model);
     const button = doc.createElement('button'); button.type = 'button';
     const content = mountSessionRow(button, 'linked-time-' + ++serial, () => data().entry, {
       compact: true,
@@ -267,12 +309,13 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
           get item() { return item(); },
           get selected() { return currentSession(id); },
           get open() { return open(); },
+          get model() { return model(); },
         }, () => arrange(ui.SessionStatus(), ui.SessionName(), ui.SessionHarness(), ui.SessionAge()));
       },
     });
     createRenderEffect(() => {
       const { entry } = data();
-      const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel;
+      const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel + (entry.model ? ' · ' + entry.model : '');
       if (button.title !== title) button.title = title;
     });
     createRenderEffect(() => {
@@ -293,7 +336,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   let children = new Map<string, ReturnType<typeof mountChild>>();
   let previousLinks: LinkPlacement[] = [];
   const [layout, setLayout] = createSignal<() => void>();
-  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision], ([id, filter, inventory, , owner], previous) => {
+  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision, query], ([id, filter, inventory, , owner, , text], previous) => {
     const switched = id !== previous?.[0] || owner !== previous?.[4];
     if (switched) {
       // Item and session IDs are scoped to one collection. Group changes keep
@@ -303,7 +346,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       previousLinks = [];
     }
     if (!id || !inventory) { setLayout(undefined); return; }
-    const reset = switched || filter !== previous?.[1];
+    const searchChanged = text !== previous?.[6];
+    const reset = switched || filter !== previous?.[1] || searchChanged;
     const { collapsed, scroll } = state();
     const currentLinks = host.links(id);
     if (!reset && inventory === previous?.[2] && !disclosureChanged) {
@@ -321,11 +365,11 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       }
     }
     disclosureChanged = false;
-    const visible = filter ? inventory.filter(item => item.group === filter) : inventory;
-    const byId = new Map(visible.map(item => [item.id, item]));
+    const shown = visible();
+    const byId = new Map(shown.map(item => [item.id, item]));
     const relevant = currentLinks.filter(link => byId.has(link.item));
     previousLinks = relevant.map(linkPlacement);
-    const tree = collectionTree(visible, relevant);
+    const tree = collectionTree(shown, relevant);
     const restore = reset ? undefined : captureSidebarScroll(scroller, [...rows.values()].map(row => row.root));
     const focus = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : undefined;
     const links = new Map<string, LinkedRow>();
@@ -348,7 +392,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     // Run the layout read after the retained rows' bindings have flushed.
     setLayout(() => () => {
       if (restore) restore();
-      else scroller.scrollTop = scroll.get(filter) ?? 0;
+      else scroller.scrollTop = searchChanged ? 0 : scroll.get(filter) ?? 0;
       if (focus && doc.activeElement !== focus) {
         if (focus.isConnected) focus.focus({ preventScroll: true });
         else filters.focus();
@@ -378,6 +422,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       if (id) mark();
       setSelected(id);
       setGroup(id ? state().group : '');
+      search.value = id ? state().query : '';
+      setQuery(search.value);
     });
   }
   list.onkeydown = event => {
@@ -402,7 +448,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   onCleanup(() => {
     disposed = true;
     cancel();
-    list.onkeydown = null;
+    list.onkeydown = search.oninput = null;
     filters.dispose();
     panel.remove();
     if (selected()) {
@@ -434,7 +480,10 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
         reveal = undefined;
       });
     },
-    update(id: string, entry: SessionListEntry) { children.get(id)?.update(entry); },
+    update(id: string, entry: SessionListEntry) {
+      const child = children.get(id);
+      if (child && !samePresentation(child.entry, entry)) child.update(entry);
+    },
     refreshTimes() {
       for (const row of children.values()) updateSessionRowTime(row.rowTime, Date.parse(row.rowTime.dateTime));
     },

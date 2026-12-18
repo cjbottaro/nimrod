@@ -30,6 +30,7 @@ export interface HarnessProjectAction extends Omit<HarnessActionMetadata, 'id'> 
 }
 export interface SessionPresentation {
   harnessLabel: string; badge: string; badgeTitle: string;
+  modelLabel?: string;
   busy: boolean; working: boolean; pending: boolean; compacting: boolean;
   queuePending: boolean; destructiveBusy: boolean;
 }

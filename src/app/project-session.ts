@@ -12,7 +12,7 @@ export interface Tab {
   readonly project: HarnessProject;
   readonly integration: HarnessSession;
   readonly lifecycle: SessionLifecycle;
-  id: string; token?: string; title: string; lastUsed: number; pinned: boolean;
+  id: string; token?: string; title: string; lastUsed: number; pinned: boolean; lastModel?: string;
   root: HTMLElement; view: ConversationView; drafts: SessionDrafts; receive?: (message: ConversationViewMessage) => void;
   starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
   awaitingSelection: boolean;
@@ -80,7 +80,7 @@ export function openEntry(tab: Tab, { projection, status }: ReturnType<typeof ro
   const reference = tab.lifecycle.identity;
   return {
     key: reference ? savedSessionKey(reference) : tab.id,
-    title: tab.title, harnessLabel: projection.harnessLabel,
+    title: tab.title, harnessLabel: projection.harnessLabel, model: projection.modelLabel?.trim().slice(0, 256) || tab.lastModel,
     timestamp: tab.lastUsed || undefined, open: true, status, reference,
   };
 }

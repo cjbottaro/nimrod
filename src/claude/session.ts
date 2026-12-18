@@ -671,6 +671,7 @@ export function createClaudeSession(
     presentation: {
       snapshot: () => ({
         harnessLabel: label,
+        modelLabel: control?.modelLabel,
         badge: label,
         badgeTitle: 'Claude Agent SDK',
         busy: busy(),

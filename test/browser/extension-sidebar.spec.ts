@@ -3,7 +3,7 @@ import { demoFixture } from './demo-fixture';
 
 test('collection subtabs, explicit harness choice, multiple linked children and secondary-line links', async ({ page }) => {
   const demo = await demoFixture(page, {}, [], { drafts: {}, persistent: true }, undefined, { extensions: [{
-    manifest: { version: 1, id: 'example', name: 'Example', sidebar: { label: 'Inbox', refreshAction: 'sync' }, observe: 'linked',
+    manifest: { version: 1, id: 'example', name: 'Example', sidebar: { label: 'Inbox', refreshAction: 'sync', search: true }, observe: 'linked',
       actions: [{ id: 'sync', scope: 'project', label: 'Refresh inbox', detail: 'Update tasks' }] },
     slot: 'example', fingerprint: 'fixture', trusted: true,
     source: `export function activate() {
@@ -33,6 +33,12 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     await refresh.click();
     const parents = page.locator('.extension-parent');
     await expect(parents.first()).toContainText('Task B');
+    const search = page.getByRole('searchbox', { name: 'Search Inbox' });
+    await search.fill('  Alex  refreshed ');
+    await expect(parents).toHaveCount(1);
+    await expect(parents).toContainText('Refreshed task');
+    await search.fill('');
+    await expect(parents).toHaveCount(2);
     await page.locator('.extension-filters [role=tab]').filter({ hasText: 'Pending' }).click();
     await expect(parents).toHaveCount(1);
     await expect(parents).toContainText('Refreshed task');

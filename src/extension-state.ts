@@ -32,7 +32,7 @@ export function extensionState(host: {
   return {
     // The visible collection reads one local snapshot, not a history query per item.
     saved(id: string, item?: string) {
-      const matches: { key: string; item: string; reference: ReturnType<typeof readSavedSidebarSession> }[] = [];
+      const matches: { key: string; item: string; model?: string; reference: ReturnType<typeof readSavedSidebarSession> }[] = [];
       for (const key of host.keys()) {
         if (!key.startsWith(prefix)) continue;
         let scope: unknown;
@@ -41,7 +41,7 @@ export function extensionState(host: {
         const data = host.read(key) as RecordSet | undefined;
         const linked = data?.[id];
         if (data && typeof linked === 'string' && (item === undefined || linked === item))
-          matches.push({ key: scope[1], item: linked, reference: readSavedSidebarSession(data['@session']) });
+          matches.push({ key: scope[1], item: linked, model: typeof data['@model'] === 'string' ? data['@model'].slice(0, 256) : undefined, reference: readSavedSidebarSession(data['@session']) });
       }
       return matches;
     },
@@ -61,10 +61,10 @@ export function extensionState(host: {
       persist(tab, { ...records(tab), ...values });
       pending.delete(tab);
     },
-    rememberClosed(tab: Target) {
+    rememberClosed(tab: Target, model?: string) {
       if (!tab.lifecycle.key || !tab.lifecycle.identity) return;
       const values = records(tab);
-      if (Object.keys(values).some(id => id !== '@session')) persist(tab, { ...values });
+      if (Object.keys(values).some(id => !id.startsWith('@'))) persist(tab, model ? { ...values, '@model': model } : { ...values });
     },
     removeSessions(sessions: readonly string[]) {
       if (sessions.length) host.remove(sessions.map(session => stateKey(host.project(), session)));

@@ -209,7 +209,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
   const snapshot = () => {
     const state = backend.session?.state, subagents = !!state && !!presentActivity(false, '', state.extensionStatuses).subagents;
     const pending = (backend.session?.rpc.hasPendingRequest('prompt', 'set_session_name') ?? false) || backend.session?.slashCommands.operations.some(operation => operation.phase === 'queued' || operation.phase === 'applying') === true;
-    return { harnessLabel: 'Pi', badge: owner.mode === 'temporary' ? 'Pi · temporary' : 'Pi', badgeTitle: owner.file?.path || '',
+    return { harnessLabel: 'Pi', modelLabel: state?.modelControls.model?.id, badge: owner.mode === 'temporary' ? 'Pi · temporary' : 'Pi', badgeTitle: owner.file?.path || '',
       busy: !!state?.busy, working: !!state?.busy || subagents, pending, compacting: !!state?.compacting, queuePending: !!state?.queue.pendingCount,
       destructiveBusy: pending || !!state && !owner.ended && (!!state.busy || state.compacting || state.modelControls.changing || state.sessionUnavailable || !!state.queue.pendingCount || !!state.queue.steering.length || !!state.queue.followUp.length || subagents) };
   };

@@ -296,11 +296,12 @@ test('session data isolates extension IDs, follows late identity and purges with
   assert.equal(state.read(tab, 'beta'), 'other');
   assert.equal(state.saved('beta', 'other')[0].reference?.sessionId, '123');
   assert.equal(state.saved('alpha', 'other').length, 0);
-  state.rememberClosed({ ...tab, title: 'Renamed', lastUsed: 123 });
+  state.rememberClosed({ ...tab, title: 'Renamed', lastUsed: 123 }, 'review-model');
   const another = { lifecycle: { key: 'second', identity: { kind: 'fixture', sessionId: '456' } } };
   state.set(another, 'beta', 'other');
   assert.deepEqual(state.saved('beta').map(row => row.reference?.sessionId), ['123', '456']);
   assert.equal(state.saved('beta')[0].reference?.name, 'Renamed');
+  assert.equal(state.saved('beta')[0].model, 'review-model');
   state.removeSessions(['saved']); assert.equal(values.size, 1);
   assert.equal(state.saved('beta')[0].reference?.sessionId, '456');
   state.removeSessions(['second']); assert.equal(values.size, 0);

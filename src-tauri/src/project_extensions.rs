@@ -93,6 +93,8 @@ impl Manifest {
 struct Sidebar {
     label: String,
     refresh_action: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    search: bool,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

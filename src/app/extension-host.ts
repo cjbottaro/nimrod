@@ -123,7 +123,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       const timestamp = (reference && navigation.recency().get(reference)) || saved.reference?.lastUsed || 0;
       const entry: SessionListEntry = {
         key: saved.key, title: saved.reference?.name || 'Saved session', harnessLabel: project?.label ?? 'Unavailable',
-        timestamp, reference, open: false, status: 'closed',
+        timestamp, reference, model: saved.model, open: false, status: 'closed',
       };
       links.push({ id: saved.key, item: saved.item, entry, lastUsed: timestamp });
     }
@@ -207,7 +207,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     closed(tab: Tab, reason: 'deleted' | 'detached') {
       projectExtensions.event('closed', tab.id);
       extensionTabs.delete(tab.id);
-      if (reason === 'detached') metadata.rememberClosed(tab);
+      if (reason === 'detached') metadata.rememberClosed(tab, tab.lastModel);
     },
     removeSessions(keys: string[]) {
       if (scope.workspace) metadata.removeSessions(keys);

@@ -9,6 +9,8 @@ export interface ExtensionCollection {
   items: readonly SidebarItem[];
   loading: boolean;
   manualRefreshing?: boolean;
+  search?: boolean;
+  titleEditor?: { busy(id: string): boolean; open(id: string): Promise<void> };
   /** Successful list publication, even when the validated inventory is unchanged. */
   listRevision?: number;
   views?: ExtensionViews;
@@ -78,6 +80,11 @@ function validate(items: readonly SidebarItem[], previous: readonly SidebarItem[
         || item.sessionLabel !== undefined && (typeof item.sessionLabel !== 'string' || !item.sessionLabel.trim() || item.sessionLabel.length > 256)
         || typeof item.detail !== 'string' || item.detail.length > 512) throw new Error('Invalid or duplicate sidebar item');
     ids.add(item.id);
+    const edit = item.titleEdit;
+    if (edit !== undefined && (!edit || typeof edit.value !== 'string' || !edit.value.trim() || edit.value.length > 256
+        || edit.prefix !== undefined && (typeof edit.prefix !== 'string' || edit.prefix.length > 64)
+        || edit.label !== undefined && (typeof edit.label !== 'string' || !edit.label.trim() || edit.label.length > 80)))
+      throw new Error('Invalid sidebar title edit');
     let data: SidebarItem['data'];
     if (item.data !== undefined) {
       const encoded = JSON.stringify(item.data);
@@ -92,11 +99,13 @@ function validate(items: readonly SidebarItem[], previous: readonly SidebarItem[
     const last = byId.get(item.id);
     if (last && last.title === item.title && last.detail === item.detail && last.group === item.group
       && last.createdAt === createdAt && last.sessionName === item.sessionName && last.sessionLabel === item.sessionLabel
+      && last.titleEdit?.value === edit?.value && last.titleEdit?.prefix === edit?.prefix && last.titleEdit?.label === edit?.label
       && last.attention === attention && sameIndicators(last.indicators!, indicators) && sameData(last.data, data)) {
       next.push(last);
     } else {
       next.push(Object.freeze({ id: item.id, title: item.title, detail: item.detail, group: item.group, createdAt, sessionName: item.sessionName,
         data, sessionLabel: item.sessionLabel, attention,
+        titleEdit: edit && Object.freeze({ value: edit.value, prefix: edit.prefix, label: edit.label }),
         // Detach SDK-shaped entries from list results. Preserve unusual objects,
         // but never use them as evidence that a later inventory is unchanged.
         indicators: indicators.map(indicator => plainIndicator(indicator) ? { ...indicator } : indicator) }));
@@ -108,7 +117,47 @@ function validate(items: readonly SidebarItem[], previous: readonly SidebarItem[
 /** Independent of session membership: even an empty project can discover work. */
 export function extensionCollection(id: string, label: string, list: () => Promise<readonly SidebarItem[]>, changed: () => void) {
   let state: ExtensionCollection = { id, label, items: [], loading: false };
-  let running = false, queued = false, queuedManual = false, disposed = false, revision = 0, listRevision = 0;
+  let running = false, queued = false, queuedManual = false, disposed = false, revision = 0, listRevision = 0, scan = 0;
+  let source: readonly SidebarItem[] = [];
+  interface Edit {
+    pending?: string;
+    committed?: { value: string; scan: number };
+    projection?: { source: SidebarItem; value: string; item: SidebarItem };
+  }
+  const edits = new Map<string, Edit>();
+  function visibleItems() {
+    if (!edits.size) return source;
+    return source.map(item => {
+      const edit = edits.get(item.id), value = edit?.pending ?? edit?.committed?.value;
+      if (!edit || value === undefined || !item.titleEdit) return item;
+      if (edit.projection?.source === item && edit.projection.value === value) return edit.projection.item;
+      const title = ((item.titleEdit.prefix ?? '') + value).slice(0, 256);
+      const projected = Object.freeze({ ...item, title, titleEdit: Object.freeze({ ...item.titleEdit, value }) });
+      edit.projection = { source: item, value, item: projected };
+      return projected;
+    });
+  }
+  async function editTitle(id: string, value: string, write: () => Promise<string | void>) {
+    const edit = edits.get(id) ?? {};
+    if (edit.pending !== undefined) return;
+    edit.pending = value;
+    edits.set(id, edit);
+    state = { ...state, items: visibleItems() }; changed();
+    try {
+      const confirmed = await write();
+      if (edits.get(id) !== edit) return;
+      edit.pending = undefined;
+      edit.committed = { value: typeof confirmed === 'string' && confirmed.trim() && confirmed.length <= 256 ? confirmed : value, scan };
+      state = { ...state, items: visibleItems() }; changed();
+      void refresh();
+    } catch (error) {
+      if (edits.get(id) !== edit) return;
+      edit.pending = undefined;
+      if (!edit.committed) edits.delete(id);
+      state = { ...state, items: visibleItems() }; changed();
+      throw error;
+    }
+  }
   async function refresh(manual = false) {
     if (disposed) return;
     if (running) {
@@ -125,15 +174,22 @@ export function extensionCollection(id: string, label: string, list: () => Promi
     try {
       do {
         queued = false;
-        const current = revision;
+        const current = revision, currentScan = ++scan;
         state = { ...state, loading: true, manualRefreshing: queuedManual };
         queuedManual = false;
         changed();
         try {
           const result = await list();
           if (current === revision) {
-            const items = validate(result, state.items);
-            if (current === revision) state = { id, label, items, loading: queued, manualRefreshing: queuedManual, listRevision: ++listRevision };
+            const validated = validate(result, source);
+            if (current === revision) {
+              source = validated;
+              for (const [id, edit] of edits) {
+                if (edit.committed && currentScan > edit.committed.scan) edit.committed = undefined;
+                if (edit.pending === undefined && !edit.committed) edits.delete(id);
+              }
+              state = { id, label, items: visibleItems(), loading: queued, manualRefreshing: queuedManual, listRevision: ++listRevision };
+            }
           }
         } catch (error) {
           if (current === revision) state = { ...state, error: String(error).slice(0, 300), loading: queued, manualRefreshing: queuedManual };
@@ -144,8 +200,8 @@ export function extensionCollection(id: string, label: string, list: () => Promi
   }
   return {
     get state() { return state; },
-    refresh,
-    invalidate() { revision++; queuedManual = false; state = { id, label, items: [], loading: true }; changed(); },
-    dispose() { revision++; disposed = true; },
+    refresh, editTitle,
+    invalidate() { revision++; queuedManual = false; edits.clear(); source = []; state = { id, label, items: [], loading: true }; changed(); },
+    dispose() { revision++; edits.clear(); disposed = true; },
   };
 }

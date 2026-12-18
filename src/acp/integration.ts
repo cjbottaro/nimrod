@@ -198,7 +198,9 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
       return actions;
     },
       async control(id) { const option = backend.session?.controlOption(id); if (!option) throw new Error('This ACP option is no longer available'); await pick(option); } },
-    presentation: { snapshot: () => ({ harnessLabel: label, badge: label, badgeTitle: '', busy: backend.session?.state.busy === true,
+    presentation: { snapshot: () => ({ harnessLabel: label,
+      modelLabel: backend.session?.state.statusArea.controls.find(control => control.id === 'model')?.label,
+      badge: label, badgeTitle: '', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.client.phase === 'working', compacting: false, queuePending: false, destructiveBusy: backend.session?.state.busy === true }) },
     mcp: inspection,
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),

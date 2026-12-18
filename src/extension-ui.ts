@@ -3,6 +3,7 @@ import { insert } from 'solid-js/web';
 import { showCollectionProgress, type ExtensionCollection } from './extension-collection';
 import type { LayoutProps } from './extension-ui-api';
 import type { SessionRowContent } from './session-sidebar';
+import { collectionIcon } from './collection-icons';
 
 // No window-global "current session". Every slot belongs to one keyed Solid
 // owner, even while another extension or a hidden session receives updates.
@@ -43,14 +44,14 @@ function layout(name: string) {
   };
 }
 
-function actionButton(action: Accessor<ExtensionCollection['refreshAction']>, refresh: boolean, props: LayoutProps) {
+function actionButton(action: Accessor<ExtensionCollection['refreshAction']>, refresh: boolean, props: LayoutProps & { iconOnly?: boolean }) {
   const slot = context();
   if (!slot.toolbar) throw new Error('Action buttons require a toolbar');
   const node = slot.doc.createElement('button');
   node.type = 'button';
   const busy = () => !action()?.enabled || refresh && showCollectionProgress(slot.toolbar?.());
   createRenderEffect(() => {
-    node.className = ['utility-button', refresh ? 'extension-collection-refresh' : '', props.class].filter(Boolean).join(' ');
+    node.className = ['utility-button', refresh ? 'extension-collection-refresh' : '', props.iconOnly ? 'extension-refresh-icon' : '', props.class].filter(Boolean).join(' ');
   });
   createRenderEffect(() => {
     const descriptor = action();
@@ -59,7 +60,8 @@ function actionButton(action: Accessor<ExtensionCollection['refreshAction']>, re
     node.setAttribute('aria-label', node.title);
     node.setAttribute('aria-disabled', String(busy()));
   });
-  insert(node, () => refresh && busy() ? 'Refreshing…' : props.children ?? action()?.label);
+  const icon = refresh ? collectionIcon(slot.doc, 'refresh') : undefined;
+  insert(node, () => props.iconOnly ? icon : refresh && busy() ? 'Refreshing…' : props.children ?? action()?.label);
   node.onclick = () => {
     const descriptor = action();
     if (descriptor && !busy()) void descriptor.run().catch(error => slot.error(String(error)));
@@ -84,9 +86,9 @@ export const ui = Object.freeze({
     const slot = context();
     return actionButton(() => slot.toolbar?.()?.projectActions?.get(props.action), false, props);
   },
-  RefreshButton() {
+  RefreshButton(props) {
     const slot = context();
-    return actionButton(() => slot.toolbar?.()?.refreshAction, true, {});
+    return actionButton(() => slot.toolbar?.()?.refreshAction, true, props);
   },
 } satisfies typeof import('./extension-ui-api'));
 

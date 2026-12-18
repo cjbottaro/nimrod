@@ -33,7 +33,7 @@ export type ExtensionManifest = ({ version: 1; entry?: never; contributes?: neve
   processes?: Record<string, Executable>;
   refreshSeconds?: number; refreshOnSettlement?: boolean;
   /** refreshAction is a local, input-free project action ID, not a handler or namespaced shortcut ID. */
-  sidebar?: { label: string; refreshAction?: string };
+  sidebar?: { label: string; refreshAction?: string; search?: boolean };
   observe?: 'all' | 'linked'; events?: LifecycleEvent[];
 }
 export interface Indicator {
@@ -46,6 +46,8 @@ export interface SidebarItem {
   id: string;
   title: string;
   detail: string;
+  /** Enables title editing for this item when the extension implements editItemTitle. */
+  titleEdit?: { readonly value: string; readonly prefix?: string; readonly label?: string };
   /** Items with the same group share a collection subtab. */
   group: string;
   /** Unix milliseconds. Unlinked items sort newest first; undated items retain list order. */
@@ -74,6 +76,8 @@ export interface ExtensionInstance {
   layout?: Component;
   projectBar?: Component;
   list?(api: ExtensionApi): Async<readonly SidebarItem[]>;
+  /** Persist an explicit edit. Throw on failure; return the authoritative value if it differs. */
+  editItemTitle?(item: Readonly<SidebarItem>, title: string, api: ExtensionApi): Async<string | void>;
   actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
   refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;
   onEvent?(event: LifecycleEvent, session: ExtensionSession, api: ExtensionApi): Async<void>;

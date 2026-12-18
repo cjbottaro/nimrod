@@ -830,6 +830,7 @@ function updateTab(tab: Tab, reconcile = true): void {
 }
 function updateTabPresentation(tab: Tab) {
   const row = rowPresentation(tab);
+  tab.lastModel = row.projection.modelLabel?.trim().slice(0, 256) || tab.lastModel;
   const mcp = row.connected ? tab.integration.mcp : undefined;
   const count = mcp?.count, preventMcp = locked(tab);
   const inactive = tab.closing || tab.reloading || tab.deleting;
@@ -839,13 +840,13 @@ function updateTabPresentation(tab: Tab) {
     tab.notices.refreshActionEligibility();
   }
   const preventPin = !canPin(tab, preventMcp);
-  const changed = tab.sidebar.patch({
+  tab.sidebar.patch({
     title: tab.title, harnessLabel: row.projection.harnessLabel, status: row.status, timestamp: tab.lastUsed || undefined,
     busy: row.projection.busy, disabled: !ready,
     preventPin, preventClose: preventPin || tab.starting, pinned: tab.pinned, preventMcp,
     mcpLabel: count ? `${count} MCP ${count === 1 ? 'server' : 'servers'}` : '',
   });
-  if (changed) extensionSidebar.update(tab.id, openEntry(tab, row));
+  if (extensionSidebar.active) extensionSidebar.update(tab.id, openEntry(tab, row));
   // Lifecycle controls, MCP ownership and filter membership are independent
   // of the visible row. A no-op patch cannot suppress their invalidation.
   if (presentation.current === tab && !preventMcp) mcp?.prime();

@@ -186,6 +186,8 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
         || Object.entries(instance.ui).some(([key, render]) => !['Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
         throw new Error('UI requires a v2 sidebar and valid component slots');
       if (manifest.events?.length && typeof instance.onEvent !== 'function') throw new Error('Missing onEvent handler');
+      if (instance.editItemTitle !== undefined && (!collection || typeof instance.editItemTitle !== 'function'))
+        throw new Error('Item title editing requires a sidebar and editItemTitle handler');
       if (collection && typeof instance.list !== 'function') throw new Error('Missing sidebar list handler');
       if ((instance.refresh !== undefined || !collection && (manifest.refreshSeconds || manifest.refreshOnSettlement)) && typeof instance.refresh !== 'function') throw new Error('Missing refresh handler');
       if (Object.keys(manifest.processes ?? {}).length) {
@@ -303,6 +305,32 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
       }];
     });
   }
+  const titleCall = (id: string) => `extension:${manifest.id}:item-title:${id}`;
+  async function editItemTitle(id: string) {
+    const key = titleCall(id), current = revision;
+    const item = collection && collection.state.items.find(candidate => candidate.id === id);
+    if (!ready || !collection || !instance?.editItemTitle || !item?.titleEdit || calls.has(key)) return;
+    const operation = item.titleEdit.label ?? 'Edit item title';
+    calls.set(key, undefined);
+    host.collectionsChanged?.();
+    try {
+      const result = await host.input(operation, item.titleEdit.value, key);
+      if (!ready || current !== revision || result === undefined) return;
+      const title = result.trim();
+      if (!title || title.length > 256 || /[\r\n\0]/.test(title)) throw new Error('Enter a single-line title of 1–256 characters.');
+      if (title === item.titleEdit.value) return;
+      const latest = collection.state.items.find(candidate => candidate.id === id);
+      if (!latest?.titleEdit || latest.titleEdit.value !== item.titleEdit.value)
+        throw new Error('This item changed while you were editing. Open the editor again.');
+      host.feedback(key, operation);
+      await collection.editTitle(id, title, () => run((active, api) => active.editItemTitle!(latest, title, api)));
+    } catch (error) {
+      if (ready && current === revision) host.feedback(key, operation, undefined, String(error).slice(0, 500));
+    } finally {
+      calls.delete(key);
+      if (ready) host.collectionsChanged?.();
+    }
+  }
   function event(event: LifecycleEvent, id: string) {
     if (!ready) return;
     const row = host.session(found, id, event === 'closed');
@@ -328,7 +356,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
       // Resolve against this activation, sharing palette/shortcut eligibility and dispatch.
       const projectActions = new Map(actions().map(action => [action.id.slice(action.id.indexOf(':') + 1), action]));
       const refreshAction = refreshIndex < 0 ? undefined : projectActions.get(declared[refreshIndex].id);
-      return { ...collection.state, refreshAction, projectActions, views: instance?.ui, scope: token };
+      return { ...collection.state, refreshAction, projectActions, views: instance?.ui, scope: token,
+        search: manifest.sidebar?.search,
+        titleEditor: instance?.editItemTitle ? { busy: id => calls.has(titleCall(id)), open: editItemTitle } : undefined };
     },
     invalidate() {
       revision++;
