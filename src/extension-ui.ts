@@ -1,0 +1,115 @@
+import { createComponent, createContext, createRenderEffect, ErrorBoundary, onCleanup, untrack, useContext, type Accessor, type Component, type JSX } from 'solid-js';
+import { insert } from 'solid-js/web';
+import type { ExtensionCollection } from './extension-collection';
+import type { LayoutProps } from './extension-ui-api';
+import type { SessionRowContent } from './session-sidebar';
+
+// No window-global "current session". Every slot belongs to one keyed Solid
+// owner, even while another extension or a hidden session receives updates.
+interface Slot {
+  doc: Document;
+  fields?: Set<string>;
+  toolbar?: Accessor<ExtensionCollection | undefined>;
+  item?: { title: HTMLElement; detail: HTMLElement };
+  session?: SessionRowContent;
+  error(message: string): void;
+}
+const SlotContext = createContext<Slot>();
+function context() {
+  const slot = useContext(SlotContext);
+  if (!slot) throw new Error('Nimrod components must be rendered inside a sidebar view');
+  return slot;
+}
+function field(kind: 'session' | 'item', key: 'rowLabel' | 'rowIndicator' | 'rowHarness' | 'rowTime' | 'title' | 'detail') {
+  return () => {
+    const owner = context();
+    const slot = owner[kind];
+    if (!slot || !Object.hasOwn(slot, key)) throw new Error(`This component requires a ${kind} slot`);
+    // Fields are live host nodes, not clones. A second insertion would silently
+    // steal the first node (or duplicate the IDs used by aria-describedby).
+    const fields = owner.fields ??= new Set<string>();
+    if (fields.has(key)) throw new Error('Use each live field only once per slot: ' + key);
+    fields.add(key);
+    onCleanup(() => fields.delete(key));
+    return slot[key as keyof typeof slot] as HTMLElement;
+  };
+}
+function layout(name: string) {
+  return (props: LayoutProps) => {
+    const node = context().doc.createElement('span');
+    createRenderEffect(() => { node.className = (name + ' ' + (props.class ?? '')).trim(); });
+    insert(node, () => props.children);
+    return node;
+  };
+}
+
+function actionButton(action: Accessor<ExtensionCollection['refreshAction']>, refresh: boolean, props: LayoutProps) {
+  const slot = context();
+  if (!slot.toolbar) throw new Error('Action buttons require a toolbar');
+  const node = slot.doc.createElement('button');
+  node.type = 'button';
+  const busy = () => !action()?.enabled || refresh && !!slot.toolbar?.()?.loading;
+  createRenderEffect(() => {
+    node.className = ['utility-button', refresh ? 'extension-collection-refresh' : '', props.class].filter(Boolean).join(' ');
+  });
+  createRenderEffect(() => {
+    const descriptor = action();
+    node.hidden = !descriptor;
+    node.title = descriptor?.label ?? '';
+    node.setAttribute('aria-label', node.title);
+    node.setAttribute('aria-disabled', String(busy()));
+  });
+  insert(node, () => refresh && busy() ? 'Refreshing…' : props.children ?? action()?.label);
+  node.onclick = () => {
+    const descriptor = action();
+    if (descriptor && !busy()) void descriptor.run().catch(error => slot.error(String(error)));
+  };
+  onCleanup(() => { node.onclick = null; });
+  return node;
+}
+
+/** Only these exports are injected as @nimrod/ui. Keep the provider private. */
+export const ui = Object.freeze({
+  Row: layout('extension-ui-row'),
+  Column: layout('extension-ui-column'),
+  Spacer: () => layout('extension-ui-spacer')({}),
+  Badge: layout('extension-ui-badge'),
+  SessionStatus: field('session', 'rowIndicator'),
+  SessionHarness: field('session', 'rowHarness'),
+  SessionAge: field('session', 'rowTime'),
+  SessionName: field('session', 'rowLabel'),
+  ItemTitle: field('item', 'title'),
+  ItemDetail: field('item', 'detail'),
+  ActionButton(props) {
+    const slot = context();
+    return actionButton(() => slot.toolbar?.()?.projectActions?.get(props.action), false, props);
+  },
+  RefreshButton() {
+    const slot = context();
+    return actionButton(() => slot.toolbar?.()?.refreshAction, true, {});
+  },
+} satisfies typeof import('./extension-ui-api'));
+
+/** The host owns the outer control, including focus, accessible names, links
+ * and navigation. A render failure must replace just its contents. */
+export function mountSlot<P extends object>(node: HTMLElement, scope: string | undefined,
+  slot: Omit<Slot, 'doc'>, component: Component<P> | undefined, props: P, fallback: () => JSX.Element) {
+  if (scope) node.dataset.extensionScope = scope;
+  else delete node.dataset.extensionScope;
+  const value: Slot = { ...slot, doc: node.ownerDocument };
+  const content = createComponent(SlotContext.Provider, {
+    value,
+    get children() {
+      if (!component) return fallback();
+      return createComponent(ErrorBoundary, {
+        fallback(error: unknown) {
+          untrack(() => slot.error('Extension view failed: ' + String(error).slice(0, 300)));
+          value.fields?.clear();
+          return fallback();
+        },
+        get children() { return createComponent(component, props); },
+      });
+    },
+  });
+  insert(node, content);
+}

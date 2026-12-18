@@ -1,4 +1,5 @@
-/** Public v1 types. Modules are self-contained JavaScript; import types only. */
+/** Public host capabilities. The optional UI contract has no runtime dependency here. */
+import type { ExtensionViews } from './extension-ui-api';
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 export type Metadata = string | { readonly [key: string]: Json };
 export interface ExtensionSession {
@@ -16,8 +17,8 @@ export interface ExtensionSetting {
   id: string; label: string; description: string; default?: string; choices?: string[];
 }
 export interface Executable { executable: string; pathSetting: string }
-export interface ExtensionManifest {
-  version: 1; id: string; name: string;
+export type ExtensionManifest = ({ version: 1; entry?: never } | { version: 2; entry: string }) & {
+  id: string; name: string;
   actions?: ExtensionAction[]; settings?: ExtensionSetting[];
   processes?: Record<string, Executable>;
   refreshSeconds?: number; refreshOnSettlement?: boolean;
@@ -42,6 +43,8 @@ export interface SidebarItem {
   sessionName: string;
   /** Collection-only label when a linked title exactly matches sessionName. */
   sessionLabel?: string;
+  /** Bounded JSON for custom view props. Never used for session lookup. */
+  data?: Readonly<Record<string, Json>>;
   attention?: boolean;
   indicators?: Indicator[];
 }
@@ -54,12 +57,18 @@ export interface ExtensionApi {
 export interface ActionResult { refresh?: boolean; metadata?: Metadata | null }
 type Async<T> = T | Promise<T>;
 export interface ExtensionInstance {
+  /** Solid composition slots for version 2 packages only. */
+  ui?: ExtensionViews;
   list?(api: ExtensionApi): Async<readonly SidebarItem[]>;
   actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
   refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;
   onEvent?(event: LifecycleEvent, session: ExtensionSession, api: ExtensionApi): Async<void>;
   dispose?(): void;
 }
+export interface ActivationContext {
+  readonly project: string;
+  readonly signal: AbortSignal;
+}
 export interface ExtensionModule {
-  activate(context: { project: string; signal: AbortSignal }): Async<ExtensionInstance>;
+  activate(context: ActivationContext): Async<ExtensionInstance>;
 }

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 
@@ -5,5 +6,11 @@ import solid from 'vite-plugin-solid';
 // Do not remount session owners on HMR.
 export default defineConfig({
   plugins: [solid({ hot: false, solid: { delegateEvents: false } })],
-  resolve: { dedupe: ['solid-js'] },
+  define: { 'process.env.BABEL_TYPES_8_BREAKING': 'false' },
+  resolve: {
+    dedupe: ['solid-js'],
+    alias: [{ find: /^assert$/, replacement: fileURLToPath(new URL('./scripts/compiler-assert.cjs', import.meta.url)) }],
+  },
+  build: { commonjsOptions: { include: [/node_modules/, /compiler-assert\.cjs$/] } },
+  optimizeDeps: { esbuildOptions: { define: { 'process.env.BABEL_TYPES_8_BREAKING': 'false' } } },
 });

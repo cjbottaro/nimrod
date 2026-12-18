@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 const text = text => ({ type: 'text', text });
 const model = { provider: 'fixture', id: 'offline-demo', name: 'Offline demo', reasoning: true };
-let active = false, compacting = false, pendingCompaction, name = 'Demo', thinking = 'medium', generation = 0, compactionGeneration = 0, queue = [];
+let active = false, compacting = false, pendingCompaction, name = process.env.NIMROD_DEMO_NAME || 'Demo', thinking = 'medium', generation = 0, compactionGeneration = 0, queue = [];
 const messages = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reply = (request, data) => emit({ type: 'response', id: request.id, command: request.type, success: true, data });

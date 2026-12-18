@@ -6,6 +6,8 @@ target/
 /src-tauri/resources/plugin-compiler/
 /src-tauri/resources/copilot/
 /src-tauri/resources/claude/
+/src-tauri/resources/extension-sdk/
+/src-tauri/resources/extension-sdk.tmp-*/
 *.tsbuildinfo
 .vite/
 
@@ -26,6 +28,9 @@ target/
 /mise.local.toml
 /.mise.local.toml
 /.nimrod/
+
+# Local consumer staging (never ship team-specific projects)
+/.scratch/
 
 # Local Git worktrees
 /.worktrees/

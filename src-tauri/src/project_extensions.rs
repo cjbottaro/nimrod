@@ -10,6 +10,9 @@ use std::{
 use tauri::Manager;
 use tokio::io::AsyncReadExt;
 
+#[path = "project_extension_modules.rs"]
+mod modules;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Action {
@@ -28,6 +31,12 @@ pub(crate) struct Action {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Manifest {
     version: u32,
+    #[serde(
+        default,
+        deserialize_with = "manifest_entry",
+        skip_serializing_if = "Option::is_none"
+    )]
+    entry: Option<String>,
     id: String,
     name: String,
     #[serde(default)]
@@ -73,13 +82,35 @@ pub(crate) struct Discovery {
     fingerprint: String,
     slot: String,
     trusted: bool,
-    source: Option<String>,
+    #[serde(flatten)]
+    code: DisclosedCode,
+}
+#[derive(Serialize)]
+#[serde(untagged)]
+enum DisclosedCode {
+    // Keep the v1 wire contract, including source: null before approval.
+    V1 {
+        source: Option<String>,
+    },
+    V2 {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        files: Option<modules::Files>,
+    },
+}
+enum Code {
+    V1(String),
+    V2(modules::Files),
 }
 struct Bundle {
     manifest: Manifest,
-    source: String,
+    code: Code,
     fingerprint: String,
 }
+// A missing entry is valid only on v1. An explicit null is never valid.
+fn manifest_entry<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
 fn identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 40
@@ -117,11 +148,16 @@ fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
     let Some(text) = bounded_file(root, &format!("{dir}/extension.json"), 8192)? else {
         return Ok(None);
     };
-    let manifest: Manifest = serde_json::from_str(&text)
+    let mut manifest: Manifest = serde_json::from_str(&text)
         .map_err(|error| format!("Invalid project extension manifest: {error}"))?;
+    match (manifest.version, &mut manifest.entry) {
+        (1, None) => (),
+        (2, Some(entry)) => *entry = modules::normalize_entry(entry)?,
+        (2, None) => return Err("Version 2 requires a module entry".into()),
+        _ => return Err("Invalid project extension version or entry".into()),
+    }
     let mut ids = std::collections::HashSet::new();
-    if manifest.version != 1
-        || !identifier(&manifest.id)
+    if !identifier(&manifest.id)
         || slot != manifest.id
         || !matches!(manifest.observe.as_deref(), None | Some("all" | "linked"))
         || manifest.events.len() > 3
@@ -206,16 +242,22 @@ fn bundle(root: &Path, slot: &str) -> Result<Option<Bundle>, String> {
     {
         return Err("Invalid project extension settings or capabilities".into());
     }
-    let source =
-        bounded_file(root, &format!("{dir}/extension.js"), 32768)?.ok_or("Missing extension.js")?;
-    let mut digest = Sha256::new();
-    digest.update(text.as_bytes());
-    digest.update([0]);
-    digest.update(source.as_bytes());
-    let fingerprint = format!("{:x}", digest.finalize());
+    let (code, fingerprint) = if let Some(entry) = &manifest.entry {
+        let files = modules::snapshot(&root.join(&dir), entry)?;
+        let fingerprint = modules::fingerprint(&text, &files);
+        (Code::V2(files), fingerprint)
+    } else {
+        let source = bounded_file(root, &format!("{dir}/extension.js"), 32768)?
+            .ok_or("Missing extension.js")?;
+        let mut digest = Sha256::new();
+        digest.update(text.as_bytes());
+        digest.update([0]);
+        digest.update(source.as_bytes());
+        (Code::V1(source), format!("{:x}", digest.finalize()))
+    };
     Ok(Some(Bundle {
         manifest,
-        source,
+        code,
         fingerprint,
     }))
 }
@@ -305,7 +347,14 @@ fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
         }
         let trusted = approved(&slot, &bundle.fingerprint);
         catalog.entries.push(Discovery {
-            source: trusted.then_some(bundle.source),
+            code: match bundle.code {
+                Code::V1(source) => DisclosedCode::V1 {
+                    source: trusted.then_some(source),
+                },
+                Code::V2(files) => DisclosedCode::V2 {
+                    files: trusted.then_some(files),
+                },
+            },
             slot,
             trusted,
             manifest: bundle.manifest,
@@ -316,14 +365,36 @@ fn discover(root: &Path, approved: impl Fn(&str, &str) -> bool) -> Catalog {
 }
 
 #[tauri::command]
-pub(crate) fn discover_project_extension(window: tauri::Window) -> Result<Catalog, String> {
+pub(crate) async fn discover_project_extension(window: tauri::Window) -> Result<Catalog, String> {
     let root = project(&window)?;
-    Ok(discover(&root, |slot, hash| {
-        trusted(&window, &root, slot, hash)
-    }))
+    tauri::async_runtime::spawn_blocking(move || {
+        discover(&root, |slot, hash| trusted(&window, &root, slot, hash))
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
+
+// Re-scan at approval and execution, without blocking the webview or retaining
+// source after the comparison. A cancelled caller never launches a process.
+async fn current_manifest(
+    root: &Path,
+    slot: &str,
+    fingerprint: &str,
+) -> Result<Option<Manifest>, String> {
+    let root = root.to_owned();
+    let slot = slot.to_owned();
+    let fingerprint = fingerprint.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(bundle(&root, &slot)?
+            .filter(|item| item.fingerprint == fingerprint)
+            .map(|item| item.manifest))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
-pub(crate) fn trust_project_extension(
+pub(crate) async fn trust_project_extension(
     window: tauri::Window,
     slot: String,
     fingerprint: Option<String>,
@@ -332,7 +403,7 @@ pub(crate) fn trust_project_extension(
     let preferences = window.state::<crate::preferences::Preferences>();
     let key = trust_key(&root, &slot);
     if let Some(hash) = fingerprint {
-        if !bundle(&root, &slot)?.is_some_and(|bundle| bundle.fingerprint == hash) {
+        if current_manifest(&root, &slot, &hash).await?.is_none() {
             return Err("Extension changed; review its files and reload customizations".into());
         }
         preferences.update_state([(key, Value::String(hash))].into_iter().collect())?;
@@ -401,17 +472,9 @@ pub(crate) async fn project_extension_exec(
         .get(&(window.label().to_owned(), activation))
         .ok_or("Extension is inactive")?
         .subscribe();
-    let bundle = bundle(&root, &slot)?
-        .filter(|item| item.fingerprint == fingerprint)
-        .ok_or("Project extension changed; reload customizations")?;
     if !trusted(&window, &root, &slot, &fingerprint) {
         return Err("Project extension is not approved".into());
     }
-    let process = bundle
-        .manifest
-        .processes
-        .get(&name)
-        .ok_or("Extension has no subprocess permission")?;
     if args.len() > 64
         || args.iter().map(String::len).sum::<usize>() > 128 * 1024
         || args.iter().any(|arg| arg.contains('\0'))
@@ -424,18 +487,24 @@ pub(crate) async fn project_extension_exec(
             .acquire()
             .await
             .map_err(|_| "Extension subprocess unavailable")?;
+        let manifest = current_manifest(&root, &slot, &fingerprint)
+            .await?
+            .ok_or("Project extension changed; reload customizations")?;
         if !trusted(&window, &root, &slot, &fingerprint) {
-            return Err("Project extension approval was removed");
+            return Err("Project extension approval was removed".into());
         }
+        let process = manifest
+            .processes
+            .get(&name)
+            .ok_or("Extension has no subprocess permission")?;
         let snapshot = window.state::<crate::preferences::Preferences>().snapshot();
         let configured = snapshot
             .state
-            .get(&settings_key(&root, &bundle.manifest.id))
+            .get(&settings_key(&root, &manifest.id))
             .and_then(|value| value.get(&process.path_setting))
             .and_then(Value::as_str)
             .or_else(|| {
-                bundle
-                    .manifest
+                manifest
                     .settings
                     .iter()
                     .find(|s| s.id == process.path_setting)?
@@ -446,7 +515,8 @@ pub(crate) async fn project_extension_exec(
         let executable = if let Some(path) = configured {
             let path = Path::new(path);
             if !path.is_absolute() {
-                return Err("Set an absolute executable path in Project settings → Extensions");
+                let error = "Set an absolute executable path in Project settings → Extensions";
+                return Err(error.into());
             }
             which::which(path)
         } else {
@@ -458,12 +528,14 @@ pub(crate) async fn project_extension_exec(
             })
         }
         .map_err(|_| "Executable not found; check Project settings → Extensions")?;
-        run_process(executable, &root, args, 8 * 1024 * 1024).await
+        run_process(executable, &root, args, 8 * 1024 * 1024)
+            .await
+            .map_err(str::to_string)
     });
     tokio::select! {
         biased;
         _ = cancellation.changed() => Err("Extension stopped".into()),
-        result = work => result.map_err(|_| "Extension subprocess timed out".to_string())?.map_err(str::to_string),
+        result = work => result.map_err(|_| "Extension subprocess timed out".to_string())?,
     }
 }
 

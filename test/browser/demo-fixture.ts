@@ -49,10 +49,19 @@ function bundleShell() {
   }).then(result => new Map(result.outputFiles.map(file => [assets + path.basename(file.path), file.contents] as const)));
 }
 
+// Vite resolves the worker URL in the installed app. Compile the same entry
+// on demand here so v1 and non-extension fixtures don't pay for Babel.
+let workerBytes: Promise<Uint8Array> | undefined;
 async function loadShell(target: Page, url: string, files: Map<string, Uint8Array>) {
   let bytes = 0;
-  await target.route(assets + '**', route => {
-    const body = files.get(route.request().url());
+  await target.route(assets + '**', async route => {
+    const request = route.request().url();
+    const body = request === assets + 'extension-worker.ts'
+      ? await (workerBytes ??= build({ entryPoints: ['src/extension-worker.ts'], bundle: true,
+        alias: { assert: path.resolve('scripts/compiler-assert.cjs') },
+        define: { 'process.env.BABEL_TYPES_8_BREAKING': 'false' },
+        format: 'esm', platform: 'browser', write: false }).then(result => result.outputFiles[0].contents))
+      : files.get(request);
     if (body) bytes += body.byteLength;
     return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort();
   });
@@ -210,7 +219,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command === 'start_pi') {
       const token = String(args.token);
       if ((args.config as JsonRecord)?.mode !== (typingOptions?.persistent ? 'saved' : 'temporary') || children.has(token)) throw new Error('Only independent offline fixture processes are allowed');
-      const child = spawn(process.execPath, ['src-tauri/resources/demo.mjs'], { cwd: process.cwd(), env: { ...process.env, NIMROD_DEMO_TOOL: fixtureOptions?.tool ?? '' }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, ['src-tauri/resources/demo.mjs'], { cwd: process.cwd(), env: { ...process.env, NIMROD_DEMO_TOOL: fixtureOptions?.tool ?? '', NIMROD_DEMO_NAME: String((args.config as JsonRecord).sessionName ?? 'Demo') }, stdio: ['pipe', 'pipe', 'pipe'] });
       children.set(token, child);
       createInterface({ input: child.stdout }).on('line', line => send(token, { kind: 'rpc', value: JSON.parse(line) }));
       child.stderr.on('data', chunk => errors.push(String(chunk)));

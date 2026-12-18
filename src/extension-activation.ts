@@ -1,10 +1,12 @@
+import { createRoot } from 'solid-js';
+import { mountExtensionStyles } from './extension-styles';
 import { invoke } from '@tauri-apps/api/core';
 import { registerExtensionAction, type ExtensionActionId } from './keybindings';
 import type { ExtensionApi, ExtensionInstance, ExtensionModule, ExtensionManifest, ExtensionSession, Indicator, LifecycleEvent, Metadata, RowResult } from './extension-api';
 import { extensionCollection } from './extension-collection';
 import { resultRows } from './extension-indicators';
 
-export interface Discovery { manifest: ExtensionManifest; slot: string; fingerprint: string; trusted: boolean; source?: string }
+export interface Discovery { manifest: ExtensionManifest; slot: string; fingerprint: string; trusted: boolean; source?: string; files?: Record<string, string> }
 export interface ExtensionHost {
   project(): string;
   sessions(found: Discovery): ExtensionSession[];
@@ -24,6 +26,7 @@ export interface ExtensionBackend {
   discover(): Promise<{ entries: Discovery[]; errors: string[] }>;
   trust(found: Discovery, enable: boolean): Promise<void>;
   load(source: string): Promise<ExtensionModule>;
+  loadPackage?: typeof import('./extension-runtime').loadPackage;
   start(activation: string): Promise<void>;
   stop(activation: string): Promise<void>;
   exec(found: Discovery, activation: string, args: string[], name: string): ReturnType<ExtensionApi['exec']>;
@@ -31,6 +34,10 @@ export interface ExtensionBackend {
 export const nativeBackend: ExtensionBackend = {
   discover: () => invoke('discover_project_extension'),
   trust: (found, enable) => invoke('trust_project_extension', { slot: found.slot, fingerprint: enable ? found.fingerprint : null }),
+  async loadPackage(fingerprint, entry, files, signal) {
+    const { loadPackage } = await import('./extension-runtime');
+    return loadPackage(fingerprint, entry, files, signal);
+  },
   async load(source) {
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     try { return await import(/* @vite-ignore */ url); }
@@ -101,7 +108,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     ready = false;
     collection?.dispose(); controller.abort(); operations.abort();
     if (interval !== undefined) window.clearInterval(interval);
-    releases.splice(0).forEach(remove => remove());
+    for (const remove of releases.splice(0)) {
+      try { remove(); } catch (error) { report(String(error)); }
+    }
     for (const [id, owner] of calls) {
       host.cancel(id);
       host.feedback(id, manifest.name, owner);
@@ -111,12 +120,25 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     release(instance);
   }
   async function start() {
-    if (typeof found.source !== 'string') throw new Error('Approved source unavailable');
+    if (!found.trusted) throw new Error('Extension is not approved');
     const initialize = async () => {
-      const module = await backend.load(found.source!);
+      let module: ExtensionModule;
+      if (manifest.version === 2) {
+        if (!found.files || !backend.loadPackage) throw new Error('Approved module snapshot unavailable');
+        const compiled = await backend.loadPackage(found.fingerprint, manifest.entry, found.files, signal);
+        if (signal.aborted) return;
+        if (compiled.css) releases.push(mountExtensionStyles(window.document, token, compiled.css));
+        module = compiled.module;
+      } else {
+        if (typeof found.source !== 'string') throw new Error('Approved source unavailable');
+        module = await backend.load(found.source);
+      }
       if (signal.aborted) return;
       if (typeof module.activate !== 'function') throw new Error('Extension must export activate()');
-      const loaded = await module.activate({ project: host.project(), signal });
+      const loaded = await createRoot(disposeRoot => {
+        releases.push(disposeRoot);
+        return module.activate({ project: host.project(), signal });
+      }, null);
       if (signal.aborted) { release(loaded); return; }
       instance = loaded;
       if (!instance || typeof instance !== 'object') throw new Error('activate() must return an extension instance');
@@ -124,6 +146,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
         if (!instance.actions || !Object.hasOwn(instance.actions, action.id) || typeof instance.actions[action.id] !== 'function')
           throw new Error('Missing action handler: ' + action.id);
       }
+      if (instance.ui !== undefined && (manifest.version !== 2 || !collection || !instance.ui || Array.isArray(instance.ui) || typeof instance.ui !== 'object'
+        || Object.entries(instance.ui).some(([key, render]) => !['Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
+        throw new Error('UI requires a v2 sidebar and valid component slots');
       if (manifest.events?.length && typeof instance.onEvent !== 'function') throw new Error('Missing onEvent handler');
       if (collection && typeof instance.list !== 'function') throw new Error('Missing sidebar list handler');
       if ((instance.refresh !== undefined || !collection && (manifest.refreshSeconds || manifest.refreshOnSettlement)) && typeof instance.refresh !== 'function') throw new Error('Missing refresh handler');
@@ -219,7 +244,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           calls.set(key, row?.id);
           let failure: string | undefined;
           try {
-            if (i === refreshIndex) host.collectionsChanged?.();
+            if (i === refreshIndex || project && instance?.ui?.Toolbar) host.collectionsChanged?.();
             const input = action.input ? await host.input(action.input + (row ? ' · ' + row.title : ''), typeof row?.metadata === 'string' ? row.metadata : '', key) : undefined;
             if (!valid() || action.input && input === undefined) return;
             host.feedback(key, action.label, row?.id, 'Running…', true);
@@ -235,7 +260,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           finally {
             if (calls.delete(key)) {
               host.feedback(key, action.label, row?.id, failure);
-              if (i === refreshIndex) host.collectionsChanged?.();
+              if (i === refreshIndex || project && instance?.ui?.Toolbar) host.collectionsChanged?.();
             }
           }
         },
@@ -264,8 +289,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     get collection() {
       if (!ready || !collection) return;
       // Resolve against this activation, sharing palette/shortcut eligibility and dispatch.
-      const refreshAction = refreshIndex < 0 ? undefined : actions().find(action => action.id === ids[refreshIndex]);
-      return { ...collection.state, refreshAction };
+      const projectActions = new Map(actions().map(action => [action.id.slice(action.id.indexOf(':') + 1), action]));
+      const refreshAction = refreshIndex < 0 ? undefined : projectActions.get(declared[refreshIndex].id);
+      return { ...collection.state, refreshAction, projectActions, views: instance?.ui, scope: token };
     },
     invalidate() {
       revision++;

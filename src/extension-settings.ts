@@ -125,7 +125,7 @@ export function renderExtensionSettings<Entry extends SettingsEntry>(container: 
     const status = busy ?? (entry.runtime?.ready ? 'Active' : found.trusted ? 'Activation failed: ' + (error ?? 'Reload customizations') : 'Not approved');
     sections.set(found.slot + ':' + found.fingerprint, {
       found, blocked: !!busy || blocked,
-      status: extensionDirectory(found.slot) + '/extension.js · ' + status,
+      status: extensionDirectory(found.slot) + '/' + (found.manifest.entry ?? 'extension.js') + ' · ' + status,
       values: settingsFor(host, found),
       toggle: () => toggle(entry),
       configure: (field, value) => configure(entry, field, value),

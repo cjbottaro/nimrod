@@ -15,7 +15,7 @@ function gate<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-function found(id: string, fields: Partial<ExtensionManifest> = {}, trusted = true): Discovery {
+function found(id: string, fields: Partial<Extract<ExtensionManifest, { version: 1 }>> = {}, trusted = true): Discovery {
   return { slot: id, fingerprint: id, trusted, manifest: { version: 1, name: id, id, ...fields }, source: trusted ? id : undefined };
 }
 const label = (id: string, text: string): RowResult => ({ id, indicators: [{ icon: 'check', tone: 'green', label: text }] });

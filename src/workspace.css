@@ -29,6 +29,13 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #sidebar-views:has([id^=sidebar-extension-]) [role=tab] { flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:2px; }
 #sidebar-views .has-attention { color:var(--vscode-textLink-foreground); font-weight:600; }
 .extension-collection { display:flex; flex-direction:column; flex:1; min-height:0; }
+.extension-toolbar { flex:none; display:flex; gap:6px; align-items:center; justify-content:flex-end; min-width:0; }
+.extension-ui-row, .extension-ui-column { display:flex; min-width:0; max-width:100%; align-items:center; gap:6px; }
+.extension-ui-column { flex-direction:column; align-items:stretch; }
+.extension-ui-spacer { flex:1; }
+.extension-children .extension-ui-row > :is(.session-row-harness,time,.session-indicator) { flex:none; }
+.extension-ui-row > :is(.session-row-label,.extension-item-title,.extension-item-detail) { min-width:0; flex:1; }
+.extension-ui-badge { flex:none; border-radius:4px; padding:2px 4px; font-size:11px; color:var(--vscode-descriptionForeground); background:var(--vscode-toolbar-hoverBackground); }
 .extension-collection-refresh { flex:none; align-self:flex-end; max-width:100%; margin:2px 3px 4px; padding:4px 8px; font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .extension-collection-refresh[aria-disabled=true] { opacity:.7; cursor:progress; }
 .extension-collection-scroll { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
@@ -51,7 +58,9 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .extension-parent[aria-expanded=true]::before { transform:translate(1px,-1px) rotate(45deg); }
 .extension-parent > * { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .extension-parent > span { padding-inline-end:23px; }
-.extension-parent small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; padding-inline-end:60px; }
+.extension-item-title, .extension-item-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.extension-parent > small { padding-inline-end:60px; }
+.extension-parent small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; }
 .extension-item-heading > .session-extension-indicators { position:absolute; inset-inline-end:6px; bottom:var(--item-bottom); }
 .extension-add { position:absolute; top:5px; right:2px; width:24px; height:24px; padding:0; font-size:17px; }
 .extension-add[aria-busy=true] { opacity:.5; }

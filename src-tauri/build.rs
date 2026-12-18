@@ -96,6 +96,20 @@ fn stage_compiler(manifest: &Path) {
     );
 }
 
+fn stage_extension_sdk(root: &Path) {
+    // The generator reports its exact inputs as Cargo watch directives on stdout.
+    let status = std::process::Command::new("node")
+        .arg(root.join("scripts/prepare-extension-sdk.mjs"))
+        .arg("--cargo")
+        .current_dir(root)
+        .status()
+        .expect("Node is required to stage the project extension SDK");
+    assert!(
+        status.success(),
+        "Could not stage the project extension SDK (run npm ci if dependencies are missing)"
+    );
+}
+
 fn source_identity(manifest: &Path) {
     let root = manifest.parent().unwrap_or(manifest);
     let git = |args: &[&str]| {
@@ -193,6 +207,7 @@ fn main() {
         status.success(),
         "Could not stage the pinned Claude Agent SDK (run npm ci)"
     );
+    stage_extension_sdk(&root);
     source_identity(&PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").unwrap(),
     ));

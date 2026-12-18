@@ -72,24 +72,29 @@ export interface SessionRowContent {
   rowHarness: HTMLElement;
 }
 /** Shared lifecycle and identity presentation for sidebar rows and session pickers. */
-function createSessionRowContent(row: HTMLElement, timeId: string, layout: 'standard' | 'compact' = 'standard'): SessionRowContent {
+function createSessionRowContent(row: HTMLElement, timeId: string, { compact, compose }: RowOptions): SessionRowContent {
   const doc = row.ownerDocument;
   row.classList.add('session-row');
-  const text = doc.createElement('span'); text.className = 'session-row-text';
-  const heading = doc.createElement('span'); heading.className = 'session-row-heading';
   const rowLabel = doc.createElement('span'); rowLabel.className = 'session-row-label';
-  heading.append(rowLabel);
-  const secondary = doc.createElement('small'), rowTime = doc.createElement('time'), rowHarness = doc.createElement('span');
+  const rowTime = doc.createElement('time'), rowHarness = doc.createElement('span');
   rowTime.id = timeId; rowHarness.id = `${timeId}-harness`; rowHarness.className = 'session-row-harness';
   row.setAttribute('aria-describedby', `${timeId} ${rowHarness.id}`);
-  if (layout === 'compact') {
-    rowTime.dataset.relative = 'true';
-    secondary.append(rowHarness, rowTime);
-  } else secondary.append(rowTime, ' · ', rowHarness);
-  text.append(heading, secondary);
+  if (compact) rowTime.dataset.relative = 'true';
   const rowIndicator = doc.createElement('span'); rowIndicator.className = 'session-indicator'; rowIndicator.setAttribute('aria-hidden', 'true');
-  row.append(rowIndicator, text);
-  return { row, rowLabel, rowIndicator, rowTime, rowHarness };
+  const content = { row, rowLabel, rowIndicator, rowTime, rowHarness };
+  const arrange = (status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) => {
+    const text = doc.createElement('span'); text.className = 'session-row-text';
+    const heading = doc.createElement('span'); heading.className = 'session-row-heading';
+    heading.append(name);
+    const secondary = doc.createElement('small');
+    if (compact) secondary.append(harness, age);
+    else secondary.append(age, ' · ', harness);
+    text.append(heading, secondary);
+    return [status, text];
+  };
+  if (compose) compose(content, arrange);
+  else row.append(...arrange(rowIndicator, rowLabel, rowHarness, rowTime));
+  return content;
 }
 
 export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, now = Date.now()): void {
@@ -104,6 +109,7 @@ export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, 
 type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'status' | 'timestamp'>;
 interface RowOptions {
   compact?: boolean;
+  compose?(content: SessionRowContent, arrange: (status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) => HTMLElement[]): void;
   label?: Accessor<string | undefined>;
   pinned?: Accessor<boolean>;
   membership?: Accessor<boolean>;
@@ -113,7 +119,7 @@ interface RowOptions {
  * the surrounding button/listbox semantics; focus and keyboard policy stay there.
  * A new immutable snapshot is not a reason to format the date or rebuild labels. */
 export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor<RowSnapshot>, options: RowOptions = {}) {
-  const content = createSessionRowContent(row, timeId, options.compact ? 'compact' : 'standard');
+  const content = createSessionRowContent(row, timeId, options);
   const title = createMemo(() => read().title);
   const display = createMemo(() => options.label?.() ?? title());
   const harness = createMemo(() => read().harnessLabel);

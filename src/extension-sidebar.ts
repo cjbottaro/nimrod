@@ -3,6 +3,7 @@ import { keyedRows, orderRows } from './extension-rows';
 import type { SidebarItem } from './extension-api';
 import type { ExtensionCollection } from './extension-collection';
 import { disposeExtensionIndicators, paintExtensionIndicators } from './extension-indicators';
+import { mountSlot, ui } from './extension-ui';
 import { collectionSubtabs } from './extension-subtabs';
 import { collectionTree, type LinkedSession } from './extension-tree';
 import { captureSidebarScroll, revealSidebarRow } from './session-recency';
@@ -36,19 +37,12 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   panel.className = 'extension-collection';
   panel.setAttribute('role', 'tabpanel'); panel.id = 'extension-collection'; panel.hidden = true;
   sessions.after(panel);
-  const refresh = doc.createElement('button');
-  refresh.type = 'button'; refresh.className = 'utility-button extension-collection-refresh'; refresh.hidden = true;
-  refresh.onclick = () => {
-    const data = view();
-    if (!data?.loading && data?.refreshAction?.enabled) {
-      void data.refreshAction.run().catch(error => { if (!disposed) host.error(String(error)); });
-    }
-  };
+  const toolbar = doc.createElement('div'); toolbar.className = 'extension-toolbar';
   const scroller = doc.createElement('div'); scroller.className = 'extension-collection-scroll';
   scroller.id = 'extension-collection-items'; scroller.setAttribute('role', 'tabpanel');
   const filters = collectionSubtabs(doc, scroller, selectGroup);
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const list = doc.createElement('div'); scroller.append(status, list); panel.append(refresh, filters.bar, scroller);
+  const list = doc.createElement('div'); scroller.append(status, list); panel.append(toolbar, filters.bar, scroller);
 
   const [collections, setCollections] = createSignal(new Map<string, ExtensionCollection>());
   const [selected, setSelected] = createSignal<string>();
@@ -112,17 +106,25 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   // Loading and action eligibility can change many times for the same inventory.
   // These bindings never invalidate the tree or re-read saved session metadata.
   const loading = createMemo(() => !!view()?.loading);
-  const actionLabel = createMemo(() => view()?.refreshAction?.label);
-  const busy = createMemo(() => loading() || !view()?.refreshAction?.enabled);
-  createRenderEffect(() => {
-    const label = actionLabel();
-    refresh.hidden = !label;
-    if (!label) return;
-    refresh.setAttribute('aria-disabled', String(busy()));
-    refresh.textContent = busy() ? 'Refreshing…' : label;
-    refresh.setAttribute('aria-label', label);
-    refresh.title = label;
-  });
+  // Actions and loading can change without remounting toolbar-local state.
+  const toolbarOwner = createMemo(() => view()?.scope ?? view()?.id);
+  // A broken Item can throw once for every row in a large inventory.
+  let lastViewError: string | undefined;
+  function reportViewError(message: string) {
+    if (lastViewError !== message) { lastViewError = message; host.error(message); }
+  }
+  createRenderEffect(on(toolbarOwner, owner => {
+    lastViewError = undefined;
+    toolbar.replaceChildren();
+    if (!owner) return;
+    const data = view()!;
+    mountSlot(toolbar, data.scope, { toolbar: view, error: host.error }, data.views?.Toolbar, {
+      get loading() { return loading(); },
+      get count() { return items()?.length ?? 0; },
+      get error() { return view()?.error; },
+      get attention() { return items()?.filter(item => item.attention).length ?? 0; },
+    }, () => ui.RefreshButton());
+  }));
   createRenderEffect(() => { scroller.setAttribute('aria-busy', String(loading())); });
   const message = createMemo(() => {
     const data = view();
@@ -160,7 +162,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const heading = doc.createElement('div'); heading.className = 'extension-item-heading';
     const parent = doc.createElement('button'); parent.type = 'button'; parent.className = 'extension-parent';
     const title = doc.createElement('span'), detail = doc.createElement('small');
-    parent.append(title, detail);
+    title.className = 'extension-item-title'; detail.className = 'extension-item-detail';
     const add = doc.createElement('button'); add.type = 'button'; add.className = 'extension-add ghost-button'; add.textContent = '+';
     const badges = doc.createElement('span'); badges.className = 'session-extension-indicators';
     const branch = doc.createElement('div'); branch.className = 'extension-children';
@@ -168,15 +170,27 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     heading.append(parent, add, badges); root.append(heading, branch);
     const [expanded, setExpanded] = createSignal<boolean>();
     const linked = createMemo(() => expanded() !== undefined);
+    const collection = view()!;
+    mountSlot(parent, collection.scope, { item: { title, detail }, error: reportViewError }, collection.views?.Item, {
+      get item() { return item(); },
+      get group() { return group(); },
+      get expanded() { return expanded(); },
+    }, () => [ui.ItemTitle(), ui.ItemDetail()]);
     createRenderEffect(() => {
       const data = item();
       const description = [data.detail, !group() && data.group].filter(Boolean).join(' · ');
       if (title.textContent !== data.title) title.textContent = data.title;
       if (detail.textContent !== description) detail.textContent = description;
-      parent.title = data.title + ' · ' + description + (linked() ? '' : ' · Choose a harness…');
-      add.title = 'New linked session… · ' + data.title;
-      add.setAttribute('aria-label', add.title);
-      branch.setAttribute('aria-label', 'Sessions for ' + data.title);
+      const label = data.title + (description ? ' · ' + description : '');
+      const tooltip = label + (linked() ? '' : ' · Choose a harness…');
+      if (parent.title !== tooltip) parent.title = tooltip;
+      if (collection.views?.Item && parent.getAttribute('aria-label') !== label) parent.setAttribute('aria-label', label);
+      const addLabel = 'New linked session… · ' + data.title;
+      if (add.title !== addLabel) {
+        add.title = addLabel;
+        add.setAttribute('aria-label', addLabel);
+        branch.setAttribute('aria-label', 'Sessions for ' + data.title);
+      }
     });
     createRenderEffect(() => {
       paintExtensionIndicators(badges, { indicators: item().indicators ?? [] }, host.link);
@@ -213,6 +227,14 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const content = mountSessionRow(button, 'linked-time-' + ++serial, () => data().entry, {
       compact: true,
       label: () => data().entry.title === data().item.sessionName ? data().item.sessionLabel : undefined,
+      compose(content, arrange) {
+        const collection = view()!;
+        mountSlot(button, collection.scope, { session: content, error: reportViewError }, collection.views?.Session, {
+          get item() { return data().item; },
+          get selected() { return currentSession(id); },
+          get open() { return data().entry.open; },
+        }, () => arrange(ui.SessionStatus(), ui.SessionName(), ui.SessionHarness(), ui.SessionAge()));
+      },
     });
     createRenderEffect(() => {
       const { entry } = data();
@@ -235,8 +257,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   let rows = new Map<string, ReturnType<typeof mountItem>>();
   let children = new Map<string, ReturnType<typeof mountChild>>();
   const [layout, setLayout] = createSignal<() => void>();
-  createRenderEffect(on([selected, group, items, linksRevision], ([id, filter, inventory], previous) => {
-    const switched = id !== previous?.[0];
+  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner], ([id, filter, inventory, , owner], previous) => {
+    const switched = id !== previous?.[0] || owner !== previous?.[4];
     if (switched) {
       // Item and session IDs are scoped to one collection. Group changes keep
       // overlapping rows mounted, but switching extensions must retire them.
@@ -321,7 +343,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   onCleanup(() => {
     disposed = true;
     cancel();
-    list.onkeydown = refresh.onclick = null;
+    list.onkeydown = null;
     filters.dispose();
     panel.remove();
     if (selected()) {

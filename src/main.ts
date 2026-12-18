@@ -225,7 +225,8 @@ const projectExtensions = installProjectExtensions(window, {
   cancel: owner => dialogs.cancel(owner),
   confirm: ({ manifest, slot }) => {
     const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
-    return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review extension.json and extension.js in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
+    const files = manifest.version === 2 ? 'extension.json and all script and CSS files' : 'extension.json and extension.js';
+    return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
   },
   paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
   collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections()),
