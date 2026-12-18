@@ -2,6 +2,8 @@
 
 **Status: source implemented; fixture/native acceptance pending.** This owns synchronous CLI action control, distinct from [terminal launch forwarding](single-instance.md). User guide: [CLI actions](../../../../docs/cli-actions.md). [Verification](verification.md#cli-customization-reload) owns executed evidence. No discovery commands, session environment injection or broader agent-authoring workflow is part of this feature.
 
+The planned [offline extension skill command](unified-extensions.md#one-offline-authoring-skill) is a local resource read. It must not use the live-window action protocol or start the app.
+
 ## Contract
 
 `nimrod --action reload-customizations [--project DIRECTORY] [--json]` invokes the same combined operation as the palette/shortcut. The project defaults to caller cwd; explicit paths resolve against it and canonicalize before connecting. Only this named action is accepted. No arbitrary palette dispatcher, native command forwarding, JavaScript evaluation, prompt or harness lifecycle access.

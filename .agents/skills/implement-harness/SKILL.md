@@ -36,6 +36,8 @@ An honest absent/unsupported value is valid only for a contract that permits it 
 
 ## Shared presentation and performance
 
+Follow the [unified extension direction](../features/references/unified-extensions.md#dogfooding-is-a-release-criterion) for bundled card content. Map native payloads in the adapter; do not add a private presentation API or a harness-specific extension loader. Until migration, use the [current card contract](../features/references/card-plugins.md).
+
 Read [Solid ownership](../features/references/solid-frontend.md) and the [project coordinator map](../features/references/projects-and-sessions.md#code-map). Wire the registration through the existing consumers, including `src/app/`. Keep transport, reducers, persistence and native lifetimes independent of Solid. Bind presentation to the mounted owner, use stable keys and retire listeners, timers and late continuations with their surface.
 
 Include these checks in the capability matrix and completion review:

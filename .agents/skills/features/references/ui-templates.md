@@ -1,6 +1,6 @@
 # Declarative UI templates
 
-**Status: initial layout/Project bar implementation; behavioral and native acceptance pending.** The [UI customization skill](../../ui-customization/SKILL.md) owns the broader direction and staged expansion. This reference owns the implemented contract. [User guide](../../../../docs/ui-templates.md); [verification](verification.md#ui-templates).
+**Status: initial layout/Project bar implementation; behavioral and native acceptance pending.** The [unified extension direction](unified-extensions.md) owns the target architecture. The [UI customization skill](../../ui-customization/SKILL.md) covers the layout-specific constraints. This reference owns the current HTML/CSS contract, not a requirement to keep a separate template loader forever. [User guide](../../../../docs/ui-templates.md); [verification](verification.md#ui-templates).
 
 ## Ownership and scope
 

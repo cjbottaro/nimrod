@@ -2,7 +2,7 @@
 
 **Status: implemented — automatically discovered/cached personal TypeScript plugins, mounted DOM/capabilities and legacy executable/declarative packages.** User guide: [Card plugins](../../../../docs/card-plugins.md). [Historical extraction](history/card-plugins-declarative.md) records the first implementation; its five-milestone completion applied only to declarative JSON, not the intended outcome.
 
-For project-level lifecycle hooks and workspace UI contributions, see [Project extensions](project-extensions.md). They are a separate design from the transcript rendering contract below.
+**Migration direction:** cards become contributions under the [unified extension direction](unified-extensions.md). The separate loaders described here and under [project extensions](project-extensions.md) are current implementation, not the target. Preserve the mounted card contract and raw fallback, not a requirement for authors to use a separate toolchain. A shared DOM controller does not by itself make a renderer externally authorable.
 
 ## Desired outcome and responsibility boundary
 

@@ -12,6 +12,10 @@ Nimrod uses one Solid client runtime for host presentation. Native services, ses
 - Preserve object identity intentionally. `For` and `mapArray` track by identity. Project fresh snapshots to stable IDs with per-ID data signals, not one new keyed object per publication. Distinguish transient runtime IDs, saved references and item/action IDs. On real removal release the row's handlers and nested resources. Preserve focused nodes and scroll anchors; never use DOM position as an action target.
 - Keep native focus/selection, textarea IME, pointer capture, scroll geometry, disclosure inspection, incremental text writes, rich Markdown and external mounted renderers as explicit DOM boundaries. Do not replace a conversation, dialog or list subtree to update a field.
 
+## Extension boundary
+
+The [unified extension direction](unified-extensions.md) applies to customizable defaults as well as external contributions. Share public Solid components and purpose-specific contracts; the existing card and HTML/CSS paths below describe current implementation, not target packaging.
+
 ## Composition map
 
 | Owner | Scope |

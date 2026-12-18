@@ -14,9 +14,10 @@ Pi is primary. [Bundled registrations](../../../../src/bundled-harnesses.ts) com
 | --- | --- | --- |
 | Solid frontend | Reactive roots, component lifetimes, render timing and retained DOM boundaries | [Solid frontend](solid-frontend.md) |
 | Project shell (`src/main.ts`, `src/app/`) | Mounted session views and effect coordination | [Projects/sessions](projects-and-sessions.md) |
-| Project extensions | Approval, activation, versioned SDK, optional Solid views inside host-owned sidebar controls | [Project extensions](project-extensions.md) |
+| Unified extension model (target) | One package, multiple contributions, shared public contracts for defaults and overrides | [Decisions and migration](unified-extensions.md) |
+| Project extensions (current) | Approval, activation, versioned SDK, optional Solid views inside host-owned sidebar controls | [Project extensions](project-extensions.md) |
 | User-initiated customization requests | Installation-aware authoring brief, normal message delivery and user-turn disclosure | [Customize Nimrod](customize-nimrod.md) |
-| Declarative workspace shell / Project bar | Shared default/custom layout slots, live presentation bindings and existing action components | [UI templates](ui-templates.md), [customization direction](../../ui-customization/SKILL.md) |
+| Declarative workspace shell / Project bar | Shared default/custom layout slots, live presentation bindings and existing action components | [UI templates](ui-templates.md), [layout guidance](../../ui-customization/SKILL.md) |
 | Navigation/connection | Shared projections, activation and connection deferral | [Session navigation](session-navigation.md) |
 | Session lists/history | Shared semantic list/status projection and project-bound discovery, separate from connection owners | [Session history](session-history.md) |
 | Session deletion | Registered source operations through a shared review and cleanup coordinator; scope, validation and removal stay integration-owned | [Session deletion](session-deletion.md) |

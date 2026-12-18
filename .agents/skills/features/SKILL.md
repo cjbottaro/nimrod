@@ -53,7 +53,7 @@ Rapid local development: merge task branches into main and build only when reque
 
 ## Feature index
 
-For workspace layout or Project bar customization, load the [UI customization skill](../ui-customization/SKILL.md). It owns the declarative-template direction and default-template dogfooding requirements.
+For extension work, start with the [unified extension direction](references/unified-extensions.md). For workspace layout or Project bar customization also load [UI customization](../ui-customization/SKILL.md). Its HTML/CSS rules describe the existing loader, not a second long-term authoring model.
 
 References own specifications, acceptance criteria, code maps, state/lifecycle, invariants and tests. Labels below route work; they do not duplicate specifications.
 
@@ -135,6 +135,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Explicit builds, publication and compiler cache | [Build workflow](references/build-cache.md) | [Contributing](../../../CONTRIBUTING.md#app-builds) |
 | Optional external renderer for Pi web search/fetch/stored content/source check | [Pi Web Access cards](references/pi-web-access-plugin.md) | [Pi Web Access cards](../../../docs/pi-web-access-plugin.md) |
 | Built-in Pi/Copilot card inventory, manual prompt recipes and automated coverage map | [Card inventory](references/card-plugins.md#built-in-inventory-and-manual-acceptance), [patches](references/card-plugins.md#copilot-patch-cards), [SQL](references/card-plugins.md#copilot-sql-cards) | [Built-in card cookbook](../../../docs/builtin-card-cookbook.md) |
+| Unified extensions: global/project scope, built-in parity, cards/layout migration and offline skill CLI | [Extension decisions and migration inventory](references/unified-extensions.md) | Planned; see current contracts below |
 | Project extension authoring and host: JS/TSX packages, Solid SDK, activation, actions, session metadata, collections, indicators, events, settings and processes | [Project extensions skill](../project-extensions/SKILL.md), [runtime contract](references/project-extensions.md) | [Project extensions](../../../docs/project-extensions.md) |
 | Mounted DOM renderers, cached personal TypeScript discovery/reload and legacy packages | [Card plugins](references/card-plugins.md) | [Card plugins](../../../docs/card-plugins.md), [Authoring](../../../docs/card-plugin-api.md) |
 

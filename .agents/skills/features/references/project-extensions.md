@@ -1,5 +1,7 @@
 # Project extensions
 
+The [unified extension direction](unified-extensions.md) owns the target model, global/project scope and migration checklist. This page describes the current project-scoped runtime. Do not infer that it already accepts style-only, layout or card packages.
+
 Start with the [project extensions skill](../../project-extensions/SKILL.md) for authoring and the maintenance checklist. The [author guide](../../../../docs/project-extensions.md) and [public types](../../../../src/extension-api.ts) own the manifest, activation API, limits and example. [Card plugins](card-plugins.md) render transcript content; this is a separate project-window lifetime. Keep workflow policy, service identities, resource deduplication and icon artwork in the consuming extension.
 
 ## Ownership and lifetime

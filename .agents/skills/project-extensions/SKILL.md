@@ -1,11 +1,13 @@
 ---
 name: project-extensions
-description: Author, expand, debug or review Nimrod project extensions (workspace plugins) and the host API. Covers v1 JavaScript and v2 Solid SDK packages, manifests, activation, project and session actions, sidebar collections, indicators, linked sessions, settings, events and subprocesses.
+description: Author, expand, debug or review Nimrod extensions and the host API, including the unified extension direction and migration from card plugins and UI templates. Covers v1 JavaScript and v2 Solid SDK packages, manifests, activation, project and session actions, sidebar collections, indicators, linked sessions, settings, events and subprocesses.
 ---
 
-# Nimrod project extensions
+# Nimrod extensions
 
-Use this skill for **workspace behavior**. For a transcript renderer use the [card plugin contract](../features/references/card-plugins.md) and [card author guide](../../../docs/card-plugin-api.md); for layout or Project bar templates use [UI customization](../ui-customization/SKILL.md). A harness-native extension or slash command is not a Nimrod project extension.
+Read the [unified extension direction](../features/references/unified-extensions.md) for scope, bundled/default parity, the migration inventory and the planned offline skill CLI. The target is **one extension with multiple kinds of contribution**. This skill retains its existing repository path during migration.
+
+The instructions below describe **shipped project-scoped behavior and sidebar extensions**. Today use the [card plugin contract](../features/references/card-plugins.md) and [card author guide](../../../docs/card-plugin-api.md) for Transcript content, and [UI customization](../ui-customization/SKILL.md) for workspace layout or Project bar templates. Do not advertise future contributions or CLI commands as implemented. A harness-native extension or slash command is not a Nimrod extension.
 
 ## Read before working
 
