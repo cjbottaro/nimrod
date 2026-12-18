@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Pi/Codemode progress uses compact checkpoints and deltas in [Transcript debug logs](docs/transcript-logs.md), reducing duplicate data during bursts without changing live tool handling. An offline reader reconstructs the native updates.
+
 - Skill disclosures appear as soon as you send the invocation. Opening one while its instructions are loading shows a spinner without changing the disclosure or its focus when the content arrives.
 
 - Claude Code can disclose the labeled local skill source when a live invocation has no saved expansion.

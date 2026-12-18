@@ -9,6 +9,8 @@ export interface TranscriptLogRecord {
 }
 export interface TranscriptLogSink {
   readonly enabled: boolean;
+  /** Optional segment identity for encoders that reference earlier records. */
+  readonly captureId?: string;
   /** Snapshot before caller mutation, then enqueue without waiting for persistence. */
   append(record: TranscriptLogRecord): void;
 }
@@ -78,6 +80,7 @@ export function createTranscriptLog(host: TranscriptLogHost) {
   }
   return {
     get enabled() { return enabled && !failed && !disposed; },
+    get captureId() { return enabled && !failed && !disposed ? captureId : undefined; },
     get droppedRecords() { return dropped; },
     setEnabled(value: boolean): void {
       if (disposed || value === enabled) return;

@@ -1,4 +1,5 @@
 import type { TranscriptLogSink } from '../transcript-logs';
+import { CodemodeLogEncoding } from './codemode-log-encoding';
 import type { JsonRecord } from './types';
 const record = (value: unknown): JsonRecord => value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {};
 const string = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined;
@@ -6,6 +7,7 @@ const string = (value: unknown): string | undefined => typeof value === 'string'
 /** Native Pi transcript logging without changing event payloads or processing order. */
 export class PiTranscriptLog {
   private calls = new Map<unknown, string>();
+  private codemode = new CodemodeLogEncoding();
   private connectionId = crypto.randomUUID();
   constructor(private sink: TranscriptLogSink | undefined) {}
   observe(event: JsonRecord, sessionId: string): void {
@@ -19,7 +21,9 @@ export class PiTranscriptLog {
         if (toolCallId) this.calls.set(raw.contentIndex, toolCallId);
       }
     }
-    this.capture(typeof event.type === 'string' ? event.type : 'unknown', event, sessionId, toolCallId);
+    const name = typeof event.type === 'string' ? event.type : 'unknown';
+    const encoded = this.codemode.encode(this.sink.captureId, sessionId, event, toolCallId);
+    this.capture(encoded?.event ?? name, encoded?.payload ?? event, sessionId, toolCallId);
   }
   capture(event: string, payload: unknown, sessionId: string, toolCallId?: string): void {
     if (!this.sink?.enabled) return;

@@ -37,7 +37,15 @@ Give your coding assistant the source/day paths (including adjacent segments), a
 | ACP | Native update names, `history.<name>` replay, `request.<method>`, JSON-RPC `response` and permission traffic |
 | Nimrod | `ui.action` intent/error markers and `ui.configuration` local progress; neither proves harness acceptance |
 
-Captured events are stored as whole JSONL records. Oversized events or bursts that exceed the bounded logging buffers may be omitted, never silently truncated. Sequence gaps indicate missing records when later records survive; leading/trailing loss may leave no on-disk indicator. Older logs may contain `capture.record_chunk` envelopes: group their payloads by `recordId`, require every index from zero through `count - 1`, concatenate `data` in index order, then JSON-parse the result to recover the original envelope. Incomplete old chunk sets mean missing diagnostic data, not complete events. Reconstruct those older records before filtering on native event/payload fields.
+Most events are stored as whole JSONL records. Pi/Codemode progress can instead be stored losslessly as full checkpoints and smaller updates against those checkpoints. Before filtering on native events or payloads, decode the log from a Nimrod checkout:
+
+```sh
+node scripts/decode-transcript-logs.mjs ~/.local/state/nimrod/transcript-logs/pi/2026-12-18*.jsonl > /path/outside/logs/decoded.jsonl
+```
+
+Pass adjacent segments in append order, including earlier segments that may contain checkpoints. The decoder passes unrelated records through. It reports unreconstructable updates to stderr, skips those updates, and exits nonzero; the rest of the output remains usable. A dropped update does not invalidate later updates that reference a retained checkpoint.
+
+Oversized events or bursts that exceed the bounded logging buffers may be omitted, never silently truncated. Sequence gaps indicate missing records when later records survive; leading/trailing loss may leave no on-disk indicator. Older logs may contain `capture.record_chunk` envelopes: group their payloads by `recordId`, require every index from zero through `count - 1`, concatenate `data` in index order, then JSON-parse the result to recover the original envelope. Incomplete old chunk sets mean missing diagnostic data, not complete events. Reconstruct those older records before filtering on native event/payload fields.
 
 For ordinary or already-reconstructed records, filter a UTC window with:
 
