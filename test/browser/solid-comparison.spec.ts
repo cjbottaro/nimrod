@@ -22,16 +22,18 @@ const extension = {
     actions: [{ id: 'swap', label: 'Swap tasks', detail: 'Swap two tasks', scope: 'project' as const }] },
   slot: 'comparison', fingerprint: 'comparison', trusted: true,
   source: `export function activate() {
-    let reverse = false;
+    let reverse = false, reads = 0;
     return {
       list() {
+        document.documentElement.dataset.fixtureLists = String(++reads);
         const tasks = Array.from({ length: 2000 }, (_, i) => ({
           id: String(i), group: 'Tasks', title: 'Task ' + i, detail: 'Fixture', sessionName: 'Task ' + i,
         }));
         if (reverse) [tasks[0], tasks[1]] = [tasks[1], tasks[0]];
         return tasks;
       },
-      actions: { swap() { reverse = !reverse; return { refresh: true }; } },
+      // The first refresh reorders; the second returns equivalent fresh objects.
+      actions: { swap() { reverse = true; return { refresh: true }; } },
     };
   }`,
 };
@@ -289,7 +291,21 @@ for (let round = 0; round < rounds; round++) for (let n = 0; n < roots.length; n
         }
         void list.scrollHeight;
         observer.disconnect();
-        return { ms: performance.now() - start, records };
+        const ms = performance.now() - start;
+        const first = list.querySelector('.extension-parent')!;
+        const before = Number(document.documentElement.dataset.fixtureLists);
+        const again = performance.now();
+        button.click();
+        do {
+          if (performance.now() - again > 5000) throw new Error('No equivalent inventory refresh');
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        } while (Number(document.documentElement.dataset.fixtureLists) === before || list.getAttribute('aria-busy') === 'true');
+        void list.scrollHeight;
+        const equivalentMs = performance.now() - again;
+        if (Number(document.documentElement.dataset.fixtureLists) !== before + 1 ||
+          list.querySelector('.extension-parent') !== first || list.querySelectorAll('.extension-parent').length !== 2000)
+          throw new Error('Equivalent inventory failed to preserve keyed rows');
+        return { ms, records, equivalentMs };
       });
       expect(demo.errors).toEqual([]);
       console.log('NIMROD_RESULT ' + JSON.stringify({ frontendRoot, round, sessions, ready, theme,
