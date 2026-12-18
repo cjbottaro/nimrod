@@ -8,6 +8,9 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
+// Sorted by build.rs for exact, allocation-free lookup.
+static CATALOG_THEME_IDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/catalog_theme_ids.rs"));
+
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const TRANSCRIPT_LOGS_SETTING: &str = "diagnostics.transcriptLogs";
 const DIAGNOSTIC_LOGS_SETTING: &str = "diagnostics.diagnosticLogs";
@@ -375,24 +378,9 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
                     .iter()
                     .any(|item| item.get("id").and_then(Value::as_str) == Some(theme))
             });
-        static CATALOG_IDS: std::sync::OnceLock<std::collections::HashSet<String>> =
-            std::sync::OnceLock::new();
-        let bundled = CATALOG_IDS
-            .get_or_init(|| {
-                let catalog: Value =
-                    serde_json::from_str(include_str!("../../src/themes/catalog.json"))
-                        .expect("validated bundled theme catalog");
-                catalog["themes"]
-                    .as_array()
-                    .expect("catalog themes")
-                    .iter()
-                    .filter_map(|entry| entry["id"].as_str().map(String::from))
-                    .collect()
-            })
-            .contains(theme);
         if !["nimrod", "dracula", "tokyo-night", "osaka-jade"].contains(&theme)
             && !imported
-            && !bundled
+            && CATALOG_THEME_IDS.binary_search(&theme).is_err()
         {
             return Err("appearance.theme must name a built-in or imported theme".into());
         }
@@ -918,16 +906,49 @@ mod tests {
         assert!(validate("{\"diagnostics.performance\":null}").is_err());
         assert!(validate("{\"runtime.piPath\":\"\"}").is_err());
     }
+
     #[test]
     fn catalog_selections_match_checked_in_ids() {
-        let catalog: Value =
-            serde_json::from_str(include_str!("../../src/themes/catalog.json")).unwrap();
-        for entry in catalog["themes"].as_array().unwrap() {
-            assert!(
-                validate(&serde_json::json!({"appearance.theme": entry["id"]}).to_string()).is_ok()
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/themes/catalog.json");
+        let catalog: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+        let mut expected: Vec<_> = catalog["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(CATALOG_THEME_IDS, expected.as_slice());
+        for id in expected {
+            validate(&serde_json::json!({"appearance.theme": id}).to_string()).unwrap();
+        }
+    }
+
+    #[test]
+    fn catalog_selection_requires_an_exact_id() {
+        let known = CATALOG_THEME_IDS[0];
+        for id in [
+            "catalog-unknown".to_owned(),
+            "catalog-".to_owned(),
+            known.to_ascii_uppercase(),
+            format!("{known} "),
+        ] {
+            assert_eq!(
+                validate(&serde_json::json!({"appearance.theme": id}).to_string()),
+                Err("appearance.theme must name a built-in or imported theme".into())
             );
         }
-        assert!(validate(r#"{"appearance.theme":"catalog-unknown"}"#).is_err());
+    }
+
+    #[test]
+    fn imported_theme_selection_does_not_require_a_catalog_entry() {
+        let mut settings = serde_json::json!({
+            "appearance.theme": "import-gogh-offline-fixture",
+            "appearance.importedThemes": [{"id": "import-gogh-offline-fixture"}],
+        });
+        validate(&settings.to_string()).unwrap();
+        settings["appearance.importedThemes"] = serde_json::json!([]);
+        assert!(validate(&settings.to_string()).is_err());
     }
 
     #[test]

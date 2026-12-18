@@ -1,5 +1,9 @@
 # Solid port — working log
 
+## Phase 5 — targeted performance
+
+User approved the next pass. Baseline `bbdadd8` includes the post-Phase-4 image lifetime and adopted-control fixes. Work in `.worktrees/solid-phase5` on `perf/solid-phase5`. Keep separate checkpoints for Claude incremental delivery, command metadata caching, change-driven sidebar projection, equivalent extension layout, compact native theme IDs and the extension reload investigation. Use the authorized offline gates and comparison protocol; no live services, user-session changes, app build, launch, cleanup or push.
+
 ## Phase 4 — architectural simplification
 
 User approved the next pass after Phase 3.1. Worktree `.worktrees/solid-phase4`, branch `refactor/solid-phase4` from `6317a3d`. Keep the baseline checkout, untracked review and installed extensions untouched. No build, launch, push or cleanup. Do not mix in Phase 5 harness, catalog, geometry or streaming optimizations.

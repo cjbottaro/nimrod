@@ -1,7 +1,59 @@
 use std::{
+    fmt::Write,
     fs,
     path::{Path, PathBuf},
 };
+
+fn generate_catalog_theme_ids(root: &Path) {
+    let source = root.join("src/themes/catalog.json");
+    println!("cargo:rerun-if-changed={}", source.display());
+    let json = fs::read_to_string(source).expect("read checked-in theme catalog");
+
+    // Serde skips palettes and provenance without materializing a JSON tree.
+    #[derive(serde::Deserialize)]
+    struct Catalog {
+        version: u32,
+        themes: Vec<Theme>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Theme {
+        id: String,
+    }
+    let catalog: Catalog = serde_json::from_str(&json).expect("parse checked-in theme catalog");
+    assert_eq!(catalog.version, 1, "unsupported theme catalog version");
+    let mut ids = Vec::with_capacity(catalog.themes.len());
+    for Theme { id } in catalog.themes {
+        assert!(
+            id.strip_prefix("catalog-").is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            }),
+            "invalid catalog theme ID: {id}"
+        );
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    for pair in ids.windows(2) {
+        assert!(
+            pair[0] != pair[1],
+            "duplicate catalog theme ID: {}",
+            pair[0]
+        );
+    }
+
+    let mut output = String::from("&[\n");
+    for id in ids {
+        writeln!(output, "    {id:?},").unwrap();
+    }
+    output.push_str("]\n");
+    let destination =
+        PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("catalog_theme_ids.rs");
+    if !fs::read_to_string(&destination).is_ok_and(|existing| existing == output) {
+        fs::write(destination, output).expect("write catalog theme IDs");
+    }
+}
 
 fn matches_target(path: &Path, os: &str, arch: &str) -> bool {
     let Ok(bytes) = fs::read(path) else {
@@ -167,6 +219,7 @@ fn main() {
         .parent()
         .unwrap()
         .to_path_buf();
+    generate_catalog_theme_ids(&root);
     for path in [
         "copilot/bridge.mjs",
         "copilot/configuration.mjs",
