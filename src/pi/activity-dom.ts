@@ -1,4 +1,3 @@
-import { batch, createMemo, createRenderEffect, createRoot, createSignal } from 'solid-js';
 import type { ActivityPresentation } from "./activity-state";
 
 export interface MainActivityDom {
@@ -11,10 +10,6 @@ export interface SubagentActivityDom {
   spinner: HTMLSpanElement;
   text: HTMLSpanElement;
 }
-
-// Local-only graphs follow their weakly keyed DOM handles, not the caller's owner.
-const mainUpdates = new WeakMap<MainActivityDom, (presentation: ActivityPresentation) => void>();
-const subagentUpdates = new WeakMap<SubagentActivityDom, (subagents: string | undefined) => void>();
 
 /** Build this once: replacing a CSS-animated spinner on every stream update restarts it. */
 export function createMainActivityDom(root: HTMLElement): MainActivityDom {
@@ -39,25 +34,13 @@ export function createSubagentActivityDom(root: HTMLElement): SubagentActivityDo
 }
 
 export function renderMainActivity(dom: MainActivityDom, presentation: ActivityPresentation): void {
-  const update = mainUpdates.get(dom);
-  if (update) update(presentation);
-  else mainUpdates.set(dom, createRoot(_dispose => {
-    const [busy, setBusy] = createSignal(presentation.busy);
-    const [label, setLabel] = createSignal(presentation.text);
-    createRenderEffect(() => { dom.spinner.hidden = !busy(); });
-    createRenderEffect(() => { dom.text.textContent = label(); });
-    return (next: ActivityPresentation) => batch(() => { setBusy(next.busy); setLabel(next.text); });
-  }, null));
+  if (dom.spinner.hidden === presentation.busy) dom.spinner.hidden = !presentation.busy;
+  if (dom.text.textContent !== presentation.text) dom.text.textContent = presentation.text;
 }
 
 export function renderSubagentActivity(dom: SubagentActivityDom, subagents: string | undefined): void {
-  const update = subagentUpdates.get(dom);
-  if (update) update(subagents);
-  else subagentUpdates.set(dom, createRoot(_dispose => {
-    const [label, setLabel] = createSignal(subagents);
-    const visible = createMemo(() => !!label());
-    createRenderEffect(() => { dom.root.hidden = !visible(); });
-    createRenderEffect(() => { dom.text.textContent = label() || ''; });
-    return setLabel;
-  }, null));
+  const hidden = !subagents;
+  const text = subagents || '';
+  if (dom.root.hidden !== hidden) dom.root.hidden = hidden;
+  if (dom.text.textContent !== text) dom.text.textContent = text;
 }
