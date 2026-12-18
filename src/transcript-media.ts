@@ -1,0 +1,256 @@
+import { renderMermaidFences } from './mermaid-diagrams';
+import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
+import { imageLinkKind, isStandaloneImageLink } from './image-link';
+import { codeBlockSource, createSafeMarkdownRenderer, isSafeLink } from "./pi/safe-markdown";
+import { showCopyResult, setCodeIcon } from './pi/code-actions';
+import { validImageContent } from './image-attachments';
+import type { ConversationViewHost, RenderBlock as ContentBlock, RenderMessage as DisplayMessage } from './conversation-view-host';
+import type { TranscriptScroll } from './pi/transcript-scroll';
+
+export interface MediaSurface {
+  messages: HTMLElement;
+  transcriptScroll: TranscriptScroll;
+  signal: AbortSignal;
+  readonly active: boolean;
+  readonly deletionLocked: boolean;
+  reportRenderError(error: unknown): void;
+}
+
+export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
+
+/** Media, rich text and code actions have the lifetime of the mounted Transcript.
+ * A hidden session defers geometry changes until its own activation. */
+export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
+  const { messages, transcriptScroll, signal, reportRenderError } = view;
+  const document = messages.ownerDocument;
+  const window = document.defaultView!;
+  const { Element, HTMLElement, navigator } = window;
+  const markdown = createSafeMarkdownRenderer(window);
+  const pendingMediaLayout = new Map<HTMLElement, () => void>();
+  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>>();
+  const pendingCopies = new Map<string, { button: HTMLButtonElement; status: HTMLElement }>();
+  let nextCopyRequest = 0;
+  function post(type: string, extra: Record<string, unknown> = {}): void { host.postMessage({ type, ...extra }); }
+  function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    return node;
+  }
+  function safeText(value: unknown): string { return typeof value === "string" ? value : ""; }
+
+  function renderMarkdown(value: unknown, detectUnlabeledCode = false): HTMLElement {
+    const root = element("div", "markdown");
+    root.innerHTML = markdown.render(safeText(value), { detectUnlabeledCode });
+    return root;
+  }
+
+  function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
+    const root = element('div', 'markdown');
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markImageLinks: true });
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
+    const retained = previous && assistantPreviews.get(previous);
+    const previews = new Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>();
+    const occurrences = new Map<string, number>();
+    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-image-link][href]')) {
+      const href = link.getAttribute('href')!;
+      const kind = imageLinkKind(href);
+      if (!kind) continue;
+      const standalone = kind === 'local' && isStandaloneImageLink(link);
+      const artifact = kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
+      const name = artifact?.name || link.textContent?.trim() || 'linked image';
+      const count = (occurrences.get(href) ?? 0) + 1;
+      occurrences.set(href, count);
+      const key = JSON.stringify([href, count, artifact?.key, standalone]);
+      const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
+      const preview = retained?.get(key) ?? (kind === 'remote'
+        ? createRemoteImagePreview(document, name, load, listenImagePreview)
+        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview,
+          standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
+      if (standalone) {
+        preview.node.classList.add('image-link-standalone');
+        const item = link.closest('li');
+        const list = item?.parentElement;
+        if (list?.tagName === 'UL' && list.parentElement === root && list.childElementCount === 1)
+          list.classList.add('image-link-only-list');
+      }
+      retained?.delete(key);
+      previews.set(key, preview);
+      const focused = document.activeElement;
+      link.after(preview.node);
+      if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
+        if (view.active && focused.isConnected && document.activeElement === document.body)
+          focused.focus({ preventScroll: true });
+      });
+    }
+    if (previous) disposeAssistantPreviews(previous);
+    if (previews.size) assistantPreviews.set(root, previews);
+    return root;
+  }
+
+  function listenImagePreview(button: HTMLButtonElement, click: (event: Event) => void): () => void {
+    const handler = (event: Event) => { if (view.active && !document.querySelector('dialog[open]')) click(event); };
+    button.addEventListener('click', handler);
+    return () => button.removeEventListener('click', handler);
+  }
+
+  function mutateMediaLayout(block: HTMLElement, change: () => void): void {
+    if (signal.aborted || !block.isConnected) return;
+    if (!view.active) { pendingMediaLayout.set(block, change); return; }
+    const follow = transcriptScroll.capture();
+    change();
+    transcriptScroll.request(follow); transcriptScroll.resize();
+  }
+
+  function disposeAssistantPreviews(block: HTMLElement): void {
+    const previews = assistantPreviews.get(block);
+    if (!previews) return;
+    assistantPreviews.delete(block);
+    for (const preview of previews.values()) {
+      pendingMediaLayout.delete(preview.node);
+      preview.dispose();
+    }
+  }
+
+  function cardDomHost(): import('./pi/dom-card-renderer').CardDomHost {
+    return {
+      projectDirectory: host.projectDirectory,
+      markdown: renderMarkdown,
+      code: (source, language) => { const node = element('div', 'markdown'); node.innerHTML = markdown.renderCode(source, language); return node; },
+      copy: host.cardActions?.copy,
+      openLink: host.cardActions ? async href => { if (!isSafeLink(href)) throw new Error('Unsupported card link'); await host.cardActions!.openLink(href); } : undefined,
+      popOutCode: host.cardActions?.popOutCode,
+      beforeChange: () => transcriptScroll.request(transcriptScroll.capture()),
+      afterChange: () => transcriptScroll.resize(),
+      canInteract: () => view.active && !document.querySelector('dialog[open]'),
+      report: reportRenderError,
+    };
+  }
+
+  function renderImage(block: ContentBlock, previous?: HTMLElement): HTMLElement {
+    if (validImageContent(block) && previous?.querySelector('img')?.getAttribute('src') === `data:${block.mimeType};base64,${block.data}`) return previous;
+    const container = element('div', 'transcript-image');
+    if (!validImageContent(block)) { container.textContent = '[Unsupported or invalid image]'; return container; }
+    const image = element('img'); image.alt = 'Attached image'; image.src = `data:${block.mimeType};base64,${block.data}`;
+    image.addEventListener('load', () => { if (!signal.aborted) transcriptScroll.resize(); }, { once: true });
+    image.addEventListener('error', () => {
+      if (signal.aborted) return;
+      container.textContent = '[Image could not be decoded]'; transcriptScroll.resize();
+    }, { once: true });
+    container.append(image); return container;
+  }
+
+  const responseActions = new WeakMap<HTMLElement, HTMLButtonElement>();
+  const responseSources = new WeakMap<HTMLButtonElement, DisplayMessage['content']>();
+  function renderResponseAction(node: HTMLElement, message: DisplayMessage): void {
+    if (message.role !== 'assistant') return;
+    const source = message.content;
+    const hasText = Array.isArray(source)
+      ? source.some(block => block.type === 'text' && !!safeText(block.text).trim())
+      : !!safeText(source).trim();
+    let button = responseActions.get(node);
+    if (!hasText) {
+      if (button) { button.remove(); responseActions.delete(node); node.classList.remove('has-response-popout'); }
+      return;
+    }
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'response-popout code-action';
+      button.title = 'Pop out response';
+      button.setAttribute('aria-label', button.title);
+      setCodeIcon(button, 'popout');
+      node.prepend(button);
+      node.classList.add('has-response-popout');
+      responseActions.set(node, button);
+    }
+    responseSources.set(button, source);
+  }
+
+  async function copyCode(button: HTMLButtonElement): Promise<void> {
+    const block = button.closest(".code-block");
+    const source = block ? codeBlockSource(block) : undefined;
+    const status = button.parentElement?.querySelector<HTMLElement>(".code-copy-status");
+    if (source === undefined || !status) return;
+
+    button.disabled = true;
+    status.textContent = "Copying…";
+    try {
+      if (host.cardActions) await host.cardActions.copy(source);
+      else {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+        await navigator.clipboard.writeText(source);
+      }
+      setCopyStatus(button, status, true);
+    } catch (error) {
+      if (host.cardActions) { setCopyStatus(button, status, false, String(error)); return; }
+      const id = `copy-${++nextCopyRequest}`;
+      pendingCopies.set(id, { button, status });
+      post("copyCode", { id, text: source });
+    }
+  }
+
+  function setCopyStatus(button: HTMLButtonElement, status: HTMLElement, success: boolean, detail?: string): void {
+    if (!success && host.reportNotice) {
+      button.disabled = false; status.textContent = ''; setCodeIcon(button, 'copy');
+      host.reportNotice({ id: `clipboard:${++nextCopyRequest}`, operation: 'Copy code', message: detail || 'Could not copy code to the clipboard.' });
+    } else showCopyResult(button, status, success);
+  }
+
+  function receiveCopyResult(id: string | undefined, success: boolean): void {
+    if (!id) return;
+    const pending = pendingCopies.get(id);
+    if (!pending) return;
+    pendingCopies.delete(id);
+    setCopyStatus(pending.button, pending.status, success);
+  }
+
+  messages.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const copy = target?.closest<HTMLButtonElement>("button.code-copy");
+    if (copy) {
+      void copyCode(copy);
+      return;
+    }
+    const response = target?.closest<HTMLButtonElement>('button.response-popout');
+    if (response) {
+      if (!view.active || view.deletionLocked) return;
+      const source = responseSources.get(response);
+      const text = Array.isArray(source)
+        ? source.flatMap(block => block.type === 'text' && safeText(block.text).trim() ? [safeText(block.text)] : []).join('\n\n')
+        : safeText(source);
+      if (text) post('popOutResponse', { text });
+      return;
+    }
+    const popout = target?.closest<HTMLButtonElement>('button.code-popout');
+    if (popout) {
+      const block = popout.closest('.code-block');
+      const source = block ? codeBlockSource(block) : undefined;
+      if (block && source !== undefined) {
+        const language = block.querySelector('pre > code')?.className.match(/(?:^|\s)language-([^\s]+)/)?.[1]
+          || block.querySelector('.code-language')?.textContent?.replace(/ \(detected\)$/, '') || '';
+        post('popOutCode', { text: source, language });
+      }
+      return;
+    }
+    const link = target?.closest("a");
+    if (!link) return;
+    event.preventDefault();
+    // Native host handles validated links; never navigate the application webview.
+    event.stopPropagation();
+    const href = link.getAttribute("href");
+    if (href) {
+      if (host.cardActions) { if (isSafeLink(href)) void host.cardActions.openLink(href).catch(reportRenderError); }
+      else post('openLink', { href });
+    }
+  }, { signal: signal });
+
+  return {
+    renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction,
+    cardDomHost, receiveCopyResult,
+    resume() {
+      for (const [block, change] of pendingMediaLayout) if (block.isConnected) change();
+      pendingMediaLayout.clear();
+    },
+    clear() { pendingMediaLayout.clear(); pendingCopies.clear(); },
+  };
+}
