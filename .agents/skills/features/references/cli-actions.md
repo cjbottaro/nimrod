@@ -2,7 +2,7 @@
 
 **Status: source implemented; fixture/native acceptance pending.** This owns synchronous CLI action control, distinct from [terminal launch forwarding](single-instance.md). User guide: [CLI actions](../../../../docs/cli-actions.md). [Verification](verification.md#cli-customization-reload) owns executed evidence. No discovery commands, session environment injection or broader agent-authoring workflow is part of this feature.
 
-The planned [offline extension skill command](unified-extensions.md#one-offline-authoring-skill) is a local resource read. It must not use the live-window action protocol or start the app.
+The [offline extension skill command](unified-extensions.md#one-offline-authoring-skill) is a local resource read, not a window action. It does not use the live-window action protocol or start the app.
 
 ## Contract
 

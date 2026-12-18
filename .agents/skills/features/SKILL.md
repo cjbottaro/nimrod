@@ -53,7 +53,7 @@ Rapid local development: merge task branches into main and build only when reque
 
 ## Feature index
 
-For extension work, start with the [unified extension direction](references/unified-extensions.md). For workspace layout or Project bar customization also load [UI customization](../ui-customization/SKILL.md). Its HTML/CSS rules describe the existing loader, not a second long-term authoring model.
+For extension work, start with the [unified extension direction](references/unified-extensions.md). For workspace layout or Project bar customization also load [UI customization](../ui-customization/SKILL.md). It routes new work to the unified layout and styling contributions; fixed HTML/CSS templates are compatibility input.
 
 References own specifications, acceptance criteria, code maps, state/lifecycle, invariants and tests. Labels below route work; they do not duplicate specifications.
 
@@ -62,7 +62,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Solid UI ownership, retained DOM, lifecycle, render timing and compiler/test boundaries | [Solid frontend](references/solid-frontend.md) | [Contributor tooling](../../../CONTRIBUTING.md#solid-frontend) |
 | Customize Nimrod… action, explicit ordinary user-turn request and instruction disclosure | [Customize Nimrod skill](../customize-nimrod/SKILL.md), [request contract](references/customize-nimrod.md) | [Customize Nimrod](../../../docs/customize-nimrod.md) |
 | Synchronous CLI customization reload, existing-project targeting and structured completion | [CLI actions](references/cli-actions.md) | [CLI actions](../../../docs/cli-actions.md) |
-| Declarative workspace layout and Project bar templates, public bindings/actions and bundled defaults | [UI templates](references/ui-templates.md) | [UI templates](../../../docs/ui-templates.md) |
+| Workspace layout and Project bar, public slots/bindings/actions, retained DOM and legacy templates | [UI templates and retained layout](references/ui-templates.md) | [Extension layout authoring](../project-extensions/authoring/references/layout.md) |
 | Codex app-server, interface mappings, protocol evidence, limitations and policy questions | [Codex integration skill](../codex-integration/SKILL.md) | [Codex](../../../docs/codex.md) |
 | Codex shared-daemon transport, CLI interoperability, client detach/reload and multi-client replay | [Codex daemon](../codex-integration/references/daemon.md) | [Codex lifecycle](../../../docs/codex.md#history-drafts-and-close) |
 | Codex experimental protocol, structured questions, unsupported-interaction diagnostics and log capture | [Codex questions](../codex-integration/references/questions.md) | [Codex questions](../../../docs/codex.md#structured-questions-and-experimental-protocol) |

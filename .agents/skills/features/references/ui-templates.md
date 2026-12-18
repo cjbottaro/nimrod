@@ -1,6 +1,6 @@
 # Declarative UI templates
 
-**Status: initial layout/Project bar implementation; behavioral and native acceptance pending.** The [unified extension direction](unified-extensions.md) owns the target architecture. The [UI customization skill](../../ui-customization/SKILL.md) covers the layout-specific constraints. This reference owns the current HTML/CSS contract, not a requirement to keep a separate template loader forever. [User guide](../../../../docs/ui-templates.md); [verification](verification.md#ui-templates).
+**Status: unified layout contributions implemented; behavioral and native acceptance pending.** Use the [public layout reference](../../project-extensions/authoring/references/layout.md) for new packages. This page owns retained layout behavior and the legacy HTML/CSS compatibility contract. The [UI customization skill](../../ui-customization/SKILL.md) covers layout-specific constraints. [User guide](../../../../docs/ui-templates.md); [verification](verification.md#ui-templates).
 
 ## Ownership and scope
 
