@@ -55,7 +55,7 @@ After Close or successful deletion of the selected session, selection prefers th
 | **↻** | Recovery needed |
 | **—** in saved-history pickers | Closed history, not an inactive open session |
 
-Accessible labels distinguish compaction and lifecycle states. Reduced-motion preferences disable spinners/pulsing dots.
+Accessible labels distinguish compaction and lifecycle states. Scrolling doesn’t pause a working session’s spinner. Reduced-motion preferences disable sidebar spinners and pulsing dots.
 
 ## Extension indicators and views
 

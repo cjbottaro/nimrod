@@ -125,7 +125,7 @@ test('minute refresh preserves sidebar/transcript reading, draft, focus, order a
       const ring = getComputedStyle(node, '::before');
       return { animation: ring.animationName, willChange: ring.willChange };
     });
-    expect(await ringMotion()).toEqual({ animation: 'sidebar-indicator-spin', willChange: 'transform' });
+    expect(await ringMotion()).toEqual({ animation: 'nimrod-spinner-turn', willChange: 'transform' });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     expect(await ringMotion()).toEqual({ animation: 'none', willChange: 'auto' });
     await page.emulateMedia({ reducedMotion: 'no-preference' });

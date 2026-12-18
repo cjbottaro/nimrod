@@ -742,6 +742,14 @@ Appearance-regression follow-up: TypeScript compilation and Rust formatting/Clip
 
 Detailed provenance is retained in [history](history/verification.md#evidence-boundaries), [deletion acceptance](history/verification.md#native-deletion-integration-with-current-main) and [notification acceptance](history/verification.md#native-macos-foreground-presentation-acceptance).
 
+## Spinner motion
+
+**macOS WKWebView, December 2026.** The user observed direct CSS `transform:rotate()` keyframes freezing during two-finger gestures, including over the non-scrolling Project bar, then recovering roughly a second after lift. The native title bar did not trigger it. Changing to 60 Hz or opaque/unblurred presentation did not resolve it. The related `a87da74` capture reported WebView `22626.1.17.11.6`; JS frame callbacks are not evidence of presented CSS animation frames.
+
+In the Project bar comparison (`6c241b6`, expanded in `0d5a74b`), the original sidebar animation froze while JS-driven rotation and Canvas continued. The user confirmed smooth registered-angle rotation, gradient and SVG probes. The angle variant retains the ring geometry and stays CSS-only; it may require more style work than direct transform animation. This isolates a difference in animation paths, not a proven WebKit root cause or a confirmed regression from Solid. These observations concern the probes, not native acceptance of every production surface or Linux.
+
+**When revisiting after a WebKit update:** compare the typed angle with direct transform keyframes in the same packaged build. For the direct control set `--nimrod-spinner-animation: nimrod-spinner-transform` on the rotating element or `::before` itself (non-inheriting), or use the historical probe. With motion enabled, repeat slow swipes and momentum scrolling over both the Project bar and Transcript, including while sessions stream. Watch the rings during input and for a second after lift. Only retire the workaround when direct rotation stays smooth on supported affected WebViews. Then remove the registrations and angle keyframes, keep one direct animation, and update the motion fixtures. Preserve periods, reduced-motion rules and mounted indicator identity. `test/browser/spinner-motion.spec.ts` samples a paused quarter turn to catch broken angle interpolation or timing. It cannot establish native scroll smoothness.
+
 ## Performance observation
 
 The user supplied five local reports from the release app on macOS aarch64, with native webview runtime `22625.1.29.11.28`, 125% zoom and reported device pixel ratio 2.5. After unchanged bookkeeping-write suppression (implementation commit `683f890`), the user reported CPU usage still near saturation while typing and scrolling felt snappy. A later capture recorded milder sluggishness with much more background presentation activity.

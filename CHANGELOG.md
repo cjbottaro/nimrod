@@ -188,7 +188,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
-- Session sidebar spinners can animate on a separate compositor layer to reduce stutter while scrolling the Transcript.
+- Fixed activity spinners freezing during two-finger scrolling on macOS, even when the pointer was over the Project bar.
 
 - With **Tab or Enter** autocomplete, Enter no longer accepts a replacement argument just because you selected an earlier choice before a catalog refresh or reconnect.
 

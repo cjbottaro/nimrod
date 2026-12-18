@@ -24,7 +24,7 @@ One mounted card per invocation survives placement/lifecycle updates, preserving
 - Card summaries, indicators and previews have no `title` attributes: hovering does not show native tooltips, including after streaming/lifecycle updates.
 - Preserve summary `aria-label` status descriptions, visible previews, raw inputs and expanded reasoning. Full content remains available by expanding the disclosure rather than hovering.
 - Code Copy/Pop out button tooltips and status/composer controls are unaffected.
-- Preserve connected spinner/disclosure nodes, manual toggle precedence, automatic disclosure timing and output scrolling; see [transcript interaction](transcript-interaction.md) and the disclosure contract below.
+- Reuse the [shared spinner animation](sidebar-attention.md#row-time-and-state-presentation) for live indicators. Preserve connected spinner/disclosure nodes, manual toggle precedence, automatic disclosure timing and output scrolling; see [transcript interaction](transcript-interaction.md) and the disclosure contract below.
 
 Each Pi built-in selects its own metadata-matched mounted plugin; [card plugins](card-plugins.md#built-in-tool-dogfooding) owns the IDs, matching and implementation map. Read summaries can show requested line ranges, and write bodies show literal input-backed **Requested content** alongside Pi output, not a claim of successful execution. File/search/list output remains literal. The shared generic fallback/override remains available for unknown/custom tools.
 

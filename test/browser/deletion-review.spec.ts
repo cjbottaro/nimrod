@@ -159,7 +159,7 @@ test('deletion review preserves the idle sidebar indicator; only confirmed shutd
     await demo.deletionEvent(phase('execute', 'quarantine'));
     await expect(indicator).toHaveAttribute('data-state', 'deleting');
     await expect(row.locator('.session-row')).toHaveAttribute('aria-label', 'Saved fixture — Deleting');
-    expect(await indicator.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('sidebar-indicator-spin');
+    expect(await indicator.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('nimrod-spinner-turn');
     await expect(page.locator('#sidebar-working-count')).toHaveText('0');
     await demo.deletionEvent({ id: 'complete', phase: 'complete', files: [file], results: [{ file, deleted: true }], pending: false });
     await expect(page.locator('#deletion-review')).not.toBeVisible();

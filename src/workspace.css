@@ -96,31 +96,13 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .session-indicator[data-state=input], .session-indicator[data-state=recovery] { color:var(--vscode-editorWarning-foreground,var(--vscode-foreground)); font-weight:700; }
 .session-indicator[data-state=failed] { color:var(--vscode-errorForeground); font-weight:700; }
 .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; }
-@keyframes sidebar-indicator-spin { to { transform:rotate(360deg); } }
-/* Branch-only comparison: the first ring uses the unmodified sidebar rules. */
-.spinner-probe { display:inline-flex; flex:none; gap:10px; font:11px/14px system-ui; pointer-events:none; white-space:nowrap; }
-.spinner-probe > span { display:grid; grid-template-rows:14px 14px; place-items:center; gap:2px; }
-.spinner-probe canvas, .probe-ring, .probe-gradient { box-sizing:border-box; width:12px; height:12px; }
-.probe-ring { border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; }
-@media (max-width:700px) {
-  .spinner-probe { display:grid; grid-template-columns:repeat(4,auto); gap:4px 8px; font-size:10px; }
-  .spinner-probe > span { display:flex; align-items:center; gap:3px; }
-}
-@property --probe-angle { syntax:"<angle>"; inherits:false; initial-value:0deg; }
-@keyframes probe-turn { from { --probe-angle:0deg; } to { --probe-angle:360deg; } }
-.probe-gradient {
-  background:conic-gradient(from calc(var(--probe-angle) - 45deg), var(--vscode-progressBar-background) 90deg, var(--vscode-panel-border) 90deg);
-  mask:radial-gradient(circle, transparent 3.75px, black 4.25px 5.75px, transparent 6px);
-}
 @media (prefers-reduced-motion:no-preference) {
-  .spinner-probe .session-indicator.probe-no-hint::before { will-change:auto; }
-  .spinner-probe .session-indicator.probe-angle::before { animation:probe-turn .9s linear infinite; transform:rotate(var(--probe-angle)); }
-  .probe-gradient { animation:probe-turn .9s linear infinite; }
-  .probe-element { will-change:transform; animation:sidebar-indicator-spin .9s linear infinite; }
-}
-@media (prefers-reduced-motion:no-preference) {
-  /* Let the engine composite the moving ring separately from Transcript scrolling. */
-  .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { will-change:transform; animation:sidebar-indicator-spin .9s linear infinite; }
+  /* Share the WebKit angle workaround in pi/transcript.css; hint only the moving ring. */
+  .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before {
+    will-change:transform;
+    transform:rotate(var(--nimrod-spinner-angle, 0deg));
+    animation:var(--nimrod-spinner-animation, nimrod-spinner-transform) .9s linear infinite;
+  }
 }
 .session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:2px; }
 .session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:16px; block-size:16px; font-size:11px; line-height:1; font-weight:700; text-decoration:none; }
