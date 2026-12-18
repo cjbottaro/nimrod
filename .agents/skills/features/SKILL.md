@@ -87,6 +87,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | All/Unread/Working membership, indicators, recency and [sidebar scroll intent](references/sidebar-attention.md#sidebar-scroll-intent) | [Sidebar views](references/sidebar-attention.md) | [Session sidebar](../../../docs/session-sidebar.md) |
 | Shared sidebar resize mechanics | [Sidebar resizing](references/sidebar-resize.md) | [Resize](../../../docs/session-sidebar.md#resize) |
 | Shared deletion coordinator/review, Pi/Codex tree deletion, Copilot deletion and recovery | [Session deletion](references/session-deletion.md) | [Deletion](../../../docs/sessions.md#delete-session-tree), [Copilot deletion](../../../docs/copilot.md#history-close-and-delete) |
+| macOS Dock “Running in Background” after Quit, Git fsmonitor and linked worktrees | [Diagnosis and pending fix](references/macos-quit-fsmonitor.md) | [Git daemon](https://git-scm.com/docs/git-fsmonitor--daemon) |
 | CLI forwarding and native instance ownership | [Single instance](references/single-instance.md) | [Terminal launches](../../../docs/projects.md#terminal-launches) |
 | Session-local notices and window/application strip, routing, deduplication, wording and lifecycle | [Error presentation](references/error-presentation.md) | [Error messages](../../../docs/error-messages.md) |
 | Pi framing, response order and result correlation | [Pi transport](references/pi-transport.md) | [Writing messages](../../../docs/writing-messages.md) |

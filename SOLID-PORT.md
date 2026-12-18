@@ -20,6 +20,8 @@ The user authorized `mise run check`, `mise run test` and `npm run test:browser`
 
 ## Phase 1 ledger
 
+- [ ] Separate macOS follow-up from the user's SDK build: [Dock “Running in Background” after Quit / Git fsmonitor](.agents/skills/features/references/macos-quit-fsmonitor.md). Diagnosis recorded; no runtime change.
+
 - [x] Dedicated branch/worktree; recorded constraints and architecture.
 - [x] Dependency lock, Vite JSX, test transform, client conditions, boundary enforcement.
 - [x] Project window composition, welcome, Project bar bindings, session rows and presentation, stable sidebar navigation and teardown.
