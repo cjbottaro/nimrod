@@ -21,7 +21,8 @@ import { createCardSummary } from './pi/card-shell';
 import { ToolDisclosureController } from "./pi/tool-disclosure";
 import { toolMessageBlock } from "./pi/tool-call";
 import { CodemodeGroups } from "./pi/codemode-groups";
-import { TranscriptActivity, transcriptActivityRowKind, type TranscriptActivityGroup } from './transcript-activity';
+import { TranscriptActivity, type TranscriptActivityGroup } from './transcript-activity';
+import { messageKey, planTranscriptPaint } from './transcript-paint';
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { disposeParallelCard } from './pi/parallel-card';
 import { createCustomMessageCard } from './custom-message-card';
@@ -873,48 +874,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     onCleanup(() => window.cancelAnimationFrame(frame));
   });
 
-  // A continuous delta doesn't depend on the authoritative message getter.
-  // Only structural frames (including failed eligibility checks) project it.
-  // Use an explicit publication rather than snapshot identity: local operations
-  // can change the display without changing the host's snapshot at all.
-  type Paint = { state: State; rows?: readonly DisplayMessage[] };
-  const [paint, setPaint] = createSignal<Paint>();
-  const noRows = { full: false, display: [] as readonly DisplayMessage[] };
-  const projection = createMemo(on(paint, frame => {
-    if (!frame || frame.rows?.length === 0) return noRows;
-    const rows = frame.rows;
-    if (rows && !rows.some(row => {
-      const entry = rendered.get(safeText(row.key));
-      if (!entry) return true;
-      const before = entry.message;
-      return !!before && (before.role !== row.role || before.parentToolCallId !== row.parentToolCallId
-        || before.sticky !== row.sticky || transcriptActivityRowKind(before) !== transcriptActivityRowKind(row));
-    })) return { full: false, display: rows };
-    const history = frame.state.messages;
-    return { full: true, display: configurationTranscript.project(steeringTranscript.project(Array.isArray(history) ? history : [])) };
-  }));
-  const patches = createMemo(on(projection, projected => {
-    const updates: Array<{ key: string; message: DisplayMessage; signature?: string }> = [];
-    projected.display.forEach((message, index) => {
-      const key = safeText(message.key) || `message-${index}`;
-      const entry = rendered.get(key);
-      if (entry?.message === message) return;
-      // Serialization is a compatibility/recovery fallback, never streaming change detection.
-      const signature = projected.full ? JSON.stringify(message) : undefined;
-      if (!projected.full || !entry || entry.signature !== signature) updates.push({ key, message, signature });
-    });
-    return updates;
-  }));
-  const affectedOutputs = createMemo(on(patches, updates => {
-    const affectedTools = new Set<string>();
-    for (const { message } of updates) {
-      if (message.role === 'tool' && message.toolCallId) affectedTools.add(`tool:${message.toolCallId}`);
-      if (Array.isArray(message.content)) for (const block of message.content) {
-        if (block.type === 'toolCall') affectedTools.add(safeText(block.id) ? `tool:${safeText(block.id)}` : `${message.key}:tool:${safeText(block.id) || message.content.indexOf(block)}`);
-      }
-    }
-    return affectedTools;
-  }));
+  function projectHistory(state: State) {
+    const history = state.messages;
+    return configurationTranscript.project(steeringTranscript.project(Array.isArray(history) ? history : []));
+  }
 
   function queueRender(state: State, rows?: readonly DisplayMessage[]): void {
     const operations = configurationTranscript.sync(state.configurationOperations, () => steeringTranscript.project(state.messages || []));
@@ -947,9 +910,9 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       rendered.clear(); transcriptActivity.clear();
       queuedTurns.replaceChildren();
       messages.replaceChildren(queuedTurns);
-      const display = configurationTranscript.project(steeringTranscript.project(Array.isArray(snapshot.messages) ? snapshot.messages : []));
+      const display = projectHistory(snapshot);
       for (const [index, message] of display.entries()) {
-        const key = safeText(message.key) || `message-${index}`;
+        const key = messageKey(message, index);
         try {
           const node = renderMessage(message);
           if (message.sticky) queuedTurns.append(node);
@@ -974,7 +937,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     const groupIds = new Set<string>();
     for (const row of display) if (row.toolGroup && row.toolCallId) groupIds.add(row.toolCallId);
     const rows = display.map((message, rowIndex) => {
-      const key = safeText(message.key) || `message-${rowIndex}`;
+      const key = messageKey(message, rowIndex);
       const entry = rendered.get(key)!;
       const parentId = message.parentToolCallId;
       const owner = parentId && groupIds.has(parentId) && toolCards.get(`tool:${parentId}`);
@@ -1022,10 +985,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     // Pull the plan synchronously, including during a batched shell activation.
     // Capture geometry before any status, composer or imperative card writes.
     const wasAtBottom = transcriptScroll.capture();
-    setPaint({ state, rows });
-    const { full, display } = untrack(projection);
-    const updates = untrack(patches);
-    const affectedTools = untrack(affectedOutputs);
+    const { full, display, updates, affectedTools } = planTranscriptPaint(rendered, rows, () => projectHistory(state));
     const outputPositions = suspendedOutputPositions ?? new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of affectedTools) {
       const card = toolCards.get(key);
@@ -1053,7 +1013,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (!full) transcriptActivity.patch(key, message, entry.node);
     }
     if (full) {
-      const nextKeys = new Set(display.map((message, index) => safeText(message.key) || `message-${index}`));
+      const nextKeys = new Set(display.map(messageKey));
       placeTranscriptRows(display, state.busy === true, wasAtBottom);
       for (const [key, entry] of rendered) if (!nextKeys.has(key)) {
         if (entry.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
@@ -1352,7 +1312,6 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       userTextLifetime = {};
       cancelPresentationFrames();
       pendingRows.clear(); pendingMediaLayout.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined;
-      setPaint(undefined);
       suspendedOutputPositions = undefined;
       composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
