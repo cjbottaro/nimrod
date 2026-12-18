@@ -1,6 +1,6 @@
 import { createComponent, createContext, createRenderEffect, ErrorBoundary, onCleanup, untrack, useContext, type Accessor, type Component, type JSX } from 'solid-js';
 import { insert } from 'solid-js/web';
-import type { ExtensionCollection } from './extension-collection';
+import { showCollectionProgress, type ExtensionCollection } from './extension-collection';
 import type { LayoutProps } from './extension-ui-api';
 import type { SessionRowContent } from './session-sidebar';
 
@@ -48,7 +48,7 @@ function actionButton(action: Accessor<ExtensionCollection['refreshAction']>, re
   if (!slot.toolbar) throw new Error('Action buttons require a toolbar');
   const node = slot.doc.createElement('button');
   node.type = 'button';
-  const busy = () => !action()?.enabled || refresh && !!slot.toolbar?.()?.loading;
+  const busy = () => !action()?.enabled || refresh && showCollectionProgress(slot.toolbar?.());
   createRenderEffect(() => {
     node.className = ['utility-button', refresh ? 'extension-collection-refresh' : '', props.class].filter(Boolean).join(' ');
   });

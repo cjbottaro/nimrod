@@ -8,6 +8,7 @@ export interface ExtensionCollection {
   label: string;
   items: readonly SidebarItem[];
   loading: boolean;
+  manualRefreshing?: boolean;
   /** Successful list publication, even when the validated inventory is unchanged. */
   listRevision?: number;
   views?: ExtensionViews;
@@ -15,6 +16,11 @@ export interface ExtensionCollection {
   projectActions?: ReadonlyMap<string, CollectionAction>;
   refreshAction?: CollectionAction;
   error?: string;
+}
+
+/** A completed (even empty) inventory stays visible during automatic refresh. */
+export function showCollectionProgress(collection?: ExtensionCollection): boolean {
+  return !!collection?.loading && (collection.listRevision === undefined || !!collection.manualRefreshing);
 }
 
 interface CollectionAction { label: string; enabled: boolean; run(): Promise<void> }
@@ -102,25 +108,35 @@ function validate(items: readonly SidebarItem[], previous: readonly SidebarItem[
 /** Independent of session membership: even an empty project can discover work. */
 export function extensionCollection(id: string, label: string, list: () => Promise<readonly SidebarItem[]>, changed: () => void) {
   let state: ExtensionCollection = { id, label, items: [], loading: false };
-  let running = false, queued = false, disposed = false, revision = 0, listRevision = 0;
-  async function refresh() {
+  let running = false, queued = false, queuedManual = false, disposed = false, revision = 0, listRevision = 0;
+  async function refresh(manual = false) {
     if (disposed) return;
-    if (running) { queued = true; return; }
+    if (running) {
+      queued = true;
+      queuedManual ||= manual;
+      if (manual && !state.manualRefreshing) {
+        state = { ...state, manualRefreshing: true };
+        changed();
+      }
+      return;
+    }
     running = true;
+    queuedManual = manual;
     try {
       do {
         queued = false;
         const current = revision;
-        state = { ...state, loading: true };
+        state = { ...state, loading: true, manualRefreshing: queuedManual };
+        queuedManual = false;
         changed();
         try {
           const result = await list();
           if (current === revision) {
             const items = validate(result, state.items);
-            if (current === revision) state = { id, label, items, loading: false, listRevision: ++listRevision };
+            if (current === revision) state = { id, label, items, loading: queued, manualRefreshing: queuedManual, listRevision: ++listRevision };
           }
         } catch (error) {
-          if (current === revision) state = { ...state, error: String(error).slice(0, 300), loading: false };
+          if (current === revision) state = { ...state, error: String(error).slice(0, 300), loading: queued, manualRefreshing: queuedManual };
         }
         if (!disposed && current === revision) changed();
       } while (queued && !disposed);
@@ -129,7 +145,7 @@ export function extensionCollection(id: string, label: string, list: () => Promi
   return {
     get state() { return state; },
     refresh,
-    invalidate() { revision++; state = { id, label, items: [], loading: true, listRevision }; changed(); },
+    invalidate() { revision++; queuedManual = false; state = { id, label, items: [], loading: true }; changed(); },
     dispose() { revision++; disposed = true; },
   };
 }

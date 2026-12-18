@@ -218,9 +218,9 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
     try { return await bounded(window, api.signal, Promise.resolve(work(instance, Object.freeze(api))), 90); }
     finally { expired = true; }
   }
-  function refresh(id?: string) {
+  function refresh(id?: string, manual = false) {
     if (!ready) return;
-    if (id === undefined) void collection?.refresh();
+    if (id === undefined) void collection?.refresh(manual);
     if (!instance?.refresh) return;
     if (id === undefined) full = true;
     else queued.add(id);
@@ -291,7 +291,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
               host.metadata(found, row.id, metadata(result.metadata));
               versions.set(row.id, (version ?? 0) + 1);
               cache.delete(row.id); host.paint(); refresh(row.id);
-            } else if (result.refresh === true) refresh(row?.id);
+            } else if (result.refresh === true) refresh(row?.id, i === refreshIndex);
           } catch (error) { if (valid()) failure = String(error); }
           finally {
             if (calls.delete(key)) {

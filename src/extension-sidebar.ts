@@ -1,7 +1,7 @@
 import { batch, createMemo, createRenderEffect, createRoot, createSelector, createSignal, on, onCleanup, type Accessor, type Setter } from 'solid-js';
 import { keyedRows, orderRows } from './extension-rows';
 import type { SidebarItem } from './extension-api';
-import type { ExtensionCollection } from './extension-collection';
+import { showCollectionProgress, type ExtensionCollection } from './extension-collection';
 import { disposeExtensionIndicators, paintExtensionIndicators } from './extension-indicators';
 import { mountSlot, ui } from './extension-ui';
 import { collectionSubtabs } from './extension-subtabs';
@@ -102,8 +102,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const inventory = createMemo(() => data().items);
     const count = createMemo(() => inventory().filter(item => item.attention).length);
     createRenderEffect(() => {
-      const { label, error, loading } = data();
-      const suffix = !inventory().length && error ? '!' : !inventory().length && loading ? '…' : count();
+      const collection = data();
+      const { label, error } = collection;
+      const suffix = !inventory().length && error ? '!' : !inventory().length && showCollectionProgress(collection) ? '…' : count();
       const text = label + ' (' + suffix + ')';
       if (tab.textContent !== text) tab.textContent = text;
       if (tab.title !== (error || label)) tab.title = error || label;
@@ -153,12 +154,12 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       get attention() { return items()?.filter(item => item.attention).length ?? 0; },
     }, () => ui.RefreshButton());
   }));
-  createRenderEffect(() => { scroller.setAttribute('aria-busy', String(loading())); });
+  createRenderEffect(() => { scroller.setAttribute('aria-busy', String(showCollectionProgress(view()))); });
   const message = createMemo(() => {
     const data = view();
     if (!data) return '';
     if (data.error) return (data.items.length ? 'Showing previous results. ' : '') + data.error;
-    if (loading() && !data.items.length) return 'Loading…';
+    if (showCollectionProgress(data) && !data.items.length) return 'Loading…';
     return counts().get(group()) ? '' : 'No items.';
   });
   createRenderEffect(() => {

@@ -3,6 +3,7 @@ import type { Component, JSX } from 'solid-js';
 import type { SidebarItem } from './extension-api';
 
 export interface ToolbarProps {
+  /** True while fetching, including quiet background refreshes. */
   readonly loading: boolean;
   readonly error?: string;
   readonly count: number;

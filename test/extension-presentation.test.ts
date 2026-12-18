@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { extensionCollection, type ExtensionCollection } from '../src/extension-collection';
+import { extensionCollection, showCollectionProgress, type ExtensionCollection } from '../src/extension-collection';
 import type { ExtensionHost } from '../src/extension-activation';
 import { disposeExtensionIndicators, paintExtensionIndicators } from '../src/extension-indicators';
 import { disposeExtensionSettings, renderExtensionSettings, type SettingsEntry } from '../src/extension-settings';
@@ -40,6 +40,24 @@ test('view data is copied, bounded per item and across the collection, and prese
   assert.notEqual(collection.state.items[0], recovered[0], 'settings invalidation retires the previous snapshot');
   assert.deepEqual(collection.state.items, recovered);
   collection.dispose();
+});
+
+test('a manual refresh queued behind a background poll shows progress until its own result', async () => {
+  const pending: (() => void)[] = [];
+  const collection = extensionCollection('board', 'Board', () => new Promise(resolve => pending.push(() => resolve([]))), () => {});
+  const initial = collection.refresh();
+  assert.equal(showCollectionProgress(collection.state), true);
+  pending.shift()!(); await initial;
+  const poll = collection.refresh();
+  assert.equal(collection.state.loading, true);
+  assert.equal(showCollectionProgress(collection.state), false, 'even an empty last result makes polling quiet');
+  await collection.refresh(true);
+  assert.equal(showCollectionProgress(collection.state), true);
+  pending.shift()!(); await Promise.resolve();
+  assert.equal(pending.length, 1);
+  assert.equal(showCollectionProgress(collection.state), true);
+  pending.shift()!(); await poll;
+  assert.equal(showCollectionProgress(collection.state), false);
 });
 
 test('retained item bindings do not consult the collection they mounted with', t => {
@@ -90,7 +108,7 @@ test('collection updates retain group controls, disclosure, focus and linked row
   });
   t.after(() => { sidebar.dispose(); dom.window.close(); });
   const data: ExtensionCollection = {
-    id: 'tasks', label: 'Tasks', loading: false, items: [item, other],
+    id: 'tasks', label: 'Tasks', loading: false, listRevision: 1, items: [item, other],
     refreshAction: { label: 'Sync', enabled: true, run: async () => { runs++; } },
   };
   sidebar.sync([data]);
@@ -104,6 +122,9 @@ test('collection updates retain group controls, disclosure, focus and linked row
   assert.equal(child.getAttribute('aria-current'), 'true');
   child.focus();
   sidebar.sync([{ ...data, loading: true }]);
+  assert.equal(refresh.textContent, 'Sync');
+  assert.equal(refresh.getAttribute('aria-disabled'), 'false');
+  sidebar.sync([{ ...data, loading: true, manualRefreshing: true }]);
   assert.equal(refresh.textContent, 'Refreshing…');
   refresh.click();
   assert.equal(runs, 0);

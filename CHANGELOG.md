@@ -104,6 +104,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Background refreshes for extension collections keep the last results and refresh button steady. Initial loads and manual refreshes still show progress.
+
 - Creating a session from an extension collection now opens the named-session form with the suggested name selected for editing before you create and link it.
 
 - Claude Code now updates changed Transcript rows while streaming instead of revisiting the full history on every paint. The Composer reuses unchanged slash suggestions, and Session sidebar collections skip layout when refreshed items and links are unchanged.
