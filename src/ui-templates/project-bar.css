@@ -11,5 +11,12 @@
 #delete-session:not(:disabled):hover { color:var(--vscode-errorForeground); background:var(--nimrod-toolbar-hover-background, var(--vscode-toolbar-hoverBackground)); }
 #open-settings:hover, #reload-session:not(:disabled):hover { background:var(--nimrod-toolbar-hover-background, var(--vscode-toolbar-hoverBackground)); color:var(--vscode-foreground); }
 
-@media (max-width:640px) { #workspace-bar { gap:6px; padding:0 8px; } #mode-badge { display:none; } #project-name { font-size:14px; } }
-@media (max-width:480px) { #workspace-bar { gap:4px; } #toggle-sidebar { padding:4px 7px; } }
+#project-identity.project-bar-project { overflow:visible; }
+.project-bar-project #project-name { max-width:max(0px, calc(100% - 46px)); } /* 30px gear + two 8px gaps */
+.project-bar-session { display:flex; align-items:center; gap:16px; flex:0 0 auto; max-width:50%; }
+.project-bar-session #project-session { max-width:none; }
+.project-bar-session #mode-badge { margin-left:0; }
+.project-bar-session #mode-badge:empty { display:none; }
+
+@media (max-width:640px) { #workspace-bar, .project-bar-session { gap:6px; } #workspace-bar { padding:0 8px; } #mode-badge { display:none; } #project-name { font-size:14px; } }
+@media (max-width:480px) { #workspace-bar, .project-bar-session { gap:4px; } #toggle-sidebar { padding:4px 7px; } }

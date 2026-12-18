@@ -104,6 +104,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- The Project bar puts the settings gear beside the project name and groups the session title, harness indicator, Reload and Delete on the right.
+
 - **Review extensions** asks about undecided extensions when opening a project. Approve or deny each package once for that project; decisions persist across edits, and dismissed entries return on the next project open.
 
 - Background refreshes for extension collections keep the last results and refresh button steady. Initial loads and manual refreshes still show progress.

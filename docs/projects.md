@@ -2,7 +2,7 @@
 
 A project is a directory—no Git repository, manifest or registration required. One directory belongs to each window and is the working directory of all sessions in that window. A nested worktree with a different working directory needs its own project window.
 
-The **Project bar** shows the directory name and parent path. Home is abbreviated to `~`; hover for the full path. The displayed session’s name follows the path after a muted middle dot, even when the Session sidebar is collapsed. It uses the same label as the sidebar (including unnamed and temporary sessions); long names truncate, with the full label available on hover. When no conversation is displayed, the session label, dot and harness label are absent.
+On the left of the **Project bar**, the **Project settings** gear sits beside the directory name, followed by its parent path. Home is abbreviated to `~`; hover over the project identity for the full path. On the right, the displayed session’s name sits beside its harness indicator, **Reload session**, and **Delete session**, even when the Session sidebar is collapsed. Long session names truncate; hover for the full name. When no conversation is displayed, the session name and harness indicator are absent.
 
 ## Open a project
 

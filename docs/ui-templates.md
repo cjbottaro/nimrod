@@ -132,7 +132,7 @@ Use `data-nimrod-text` on a leaf element for literal text, `data-nimrod-title` f
 
 Buttons can declare `data-nimrod-action="sidebar"`, `"reload"`, `"delete"` or `"settings"`. Each may appear once or be omitted. Nimrod owns execution, current availability, accessible action labels and shortcut hints; you supply button contents. Omitted controls remain available through their existing palette/shortcut routes. Templates cannot enable unsupported operations.
 
-The host IDs `#workspace-shell` and `#workspace-bar` are styling hooks. To reuse bundled Project bar element styling, use the optional `data-nimrod-part` values found in the default template: `project-identity`, `project-name`, `workspace-label`, `project-session`, `project-session-separator`, `project-session-name`, `mode-badge`. Each may appear once. You do not need these parts in a custom design. IDs are assigned by Nimrod; do not write your own HTML IDs.
+The host IDs `#workspace-shell` and `#workspace-bar` are styling hooks. To reuse bundled Project bar element styling, use the supported optional `data-nimrod-part` values: `project-identity`, `project-name`, `workspace-label`, `project-session`, `project-session-separator`, `project-session-name`, `mode-badge`. Each may appear once. You do not need these parts in a custom design. IDs are assigned by Nimrod; do not write your own HTML IDs.
 
 ## Limits
 
