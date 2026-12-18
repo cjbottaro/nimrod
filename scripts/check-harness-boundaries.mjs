@@ -11,7 +11,11 @@ const presentationConsumers = ['src/pi/tool-card.ts', 'src/pi/card-plugins/catal
 export function checkHarnessBoundaries(root) {
   const src = resolve(root, 'src');
   const implementations = readdirSync(src, { withFileTypes: true }).filter(entry => entry.isDirectory() && existsSync(resolve(src, entry.name, 'integration.ts'))).map(entry => resolve(src, entry.name));
-  const consumers = [...readdirSync(src).filter(name => /\.tsx?$/.test(name) && !['bundled-harnesses.ts', 'bundled-card-renderers.ts'].includes(name)).map(name => resolve(src, name)),
+  const app = resolve(src, 'app');
+  const coordinators = existsSync(app) ? readdirSync(app, { recursive: true })
+    .filter(name => /\.tsx?$/.test(name)).map(name => resolve(app, name)) : [];
+  const shell = new Set([resolve(src, 'main.ts'), ...coordinators]);
+  const consumers = [...coordinators, ...readdirSync(src).filter(name => /\.tsx?$/.test(name) && !['bundled-harnesses.ts', 'bundled-card-renderers.ts'].includes(name)).map(name => resolve(src, name)),
     ...presentationConsumers.map(path => resolve(root, path)).filter(existsSync)];
   const failures = [];
   const report = (file, node, message) => { const position = file.getLineAndCharacterOfPosition(node.getStart(file)); failures.push(`${relative(root, file.fileName)}:${position.line + 1}: ${message}`); };
@@ -34,7 +38,7 @@ export function checkHarnessBoundaries(root) {
         }
       }
       if (ts.isPropertyAccessExpression(node) && node.name.text === 'kind' && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'backend') report(file, node, 'shared consumer discriminates a concrete backend');
-      if (path === resolve(src, 'main.ts') && ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && /^(?:start|write|stop)_/.test(node.arguments[0].text)) report(file, node, 'shell bypasses registered native ownership');
+      if (shell.has(path) && ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && /^(?:start|write|stop)_/.test(node.arguments[0].text)) report(file, node, 'shell bypasses registered native ownership');
       ts.forEachChild(node, visit);
     }
     visit(file);

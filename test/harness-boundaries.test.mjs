@@ -26,6 +26,17 @@ test('shell-native bypasses and backend discrimination are rejected without a kn
   try { const failures = checkHarnessBoundaries(f.root); assert.equal(failures.length, 2); }
   finally { f.dispose(); }
 });
+test('extracted project coordinators cannot bypass the shell ownership gate', () => {
+  const f = fixture({ 'src/future/integration.ts': 'export {};',
+    'src/app/session/opening.ts': "import '../../future/client';",
+    'src/app/controls.tsx': "const button = <button onClick={() => invoke('stop_future')}/>;" });
+  try {
+    const failures = checkHarnessBoundaries(f.root);
+    assert.equal(failures.length, 2);
+    assert.ok(failures.some(failure => failure.includes('integration authority')));
+    assert.ok(failures.some(failure => failure.includes('bypasses registered native ownership')));
+  } finally { f.dispose(); }
+});
 test('explicit composition and inherited shared presentation remain permitted', () => {
   const f = fixture({ 'src/pi/integration.ts': 'export {};', 'src/pi/session.ts': 'export {};', 'src/future/integration.ts': 'export {};',
     'src/bundled-harnesses.ts': "import './future/integration';", 'src/main.ts': "import './pi/transcript.css';\nimport './future/session.css';\nimport './pi/composer-dom';\nimport './harness-contract';" });

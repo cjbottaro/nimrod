@@ -3,26 +3,28 @@ import { customizationBrief, type CustomizationAuthoringContext } from './custom
 import { CUSTOMIZATION_PREFIX } from './customization-message';
 import type { CustomizationReloadResult, CliCustomizationRequest } from './customization-reload';
 import { installUiTemplates, type UiTemplateFiles } from './ui-templates';
-import { creationChoices, creationDefault, supportsCreation, type SessionCreationKind } from './session-creation';
+import { creationChoices } from './session-creation';
 import { createBundledHarnessRegistry, bundledHarnesses } from './bundled-harnesses';
-import type { HarnessProject, HarnessSession, SessionRequest, HarnessAction as SessionAction } from './harness-contract';
+import type { HarnessProject, HarnessSession, SessionRequest } from './harness-contract';
 import type { HarnessSessionHost, HarnessDeletionParticipant } from './harness-host';
-import { SessionDeletionCoordinator } from './session-deletion-coordinator';
-import type { SessionDeletionOperation, SessionDeletionTarget } from './session-deletion-operation';
-import { loadSessionHistory, type SessionHistorySnapshot } from './session-history';
-import { savedSessionKey, resolveSessionListEntry, type SessionListEntry } from './session-list';
-import { availableSessionActions } from './session-actions';
-import { invocableSkillCommands } from './session-commands';
+import { sessionDeletion } from './app/session-deletion';
+import type { SessionDeletionTarget } from './session-deletion-operation';
 import { mcpAction } from './mcp-inspector';
-import { pickConfiguration } from './configuration-picker';
-import { checkSessionRetention, type SessionRetentionState } from './session-retention';
-import { readSavedSidebarSession, type SessionLifecycle, type SessionLifecycleOwner, type SavedSidebarSession, type SavedSessionIdentity } from './session-lifecycle';
-import type { ConversationViewMessage, ConversationView } from './conversation-view-host';
+import { savedSessionKey } from './session-list';
+import { blocked, locked, isConnected, isWorking, needsAttention, sessionRow, type ProjectWindow, type Tab, type WindowNotices } from './app/project-session';
+import { projectState, sessionBookkeeping } from './app/project-state';
+import { extensionHost } from './app/extension-host';
+import { projectPicker } from './app/project-picker';
+import { sessionPages } from './app/session-pages';
+import { creationActions, sessionOpening, type ItemLink } from './app/session-opening';
+import { sessionActionDispatch } from './app/session-actions';
+import { projectNotifications } from './app/session-notifications';
+import { checkSessionRetention } from './session-retention';
+import { readSavedSidebarSession, type SessionLifecycleOwner } from './session-lifecycle';
 import { mountConversationView } from './conversation-view';
 import { installApplicationNotices } from './application-notices';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { notificationPreview, sessionNotifications, type NotificationDispatch, type NotificationClick } from './notifications';
 import { mountWorkspaceShell } from './workspace-shell';
 import { mountOpenSession } from './open-session';
 import { SessionNavigation, type SessionView, type SelectionIntent, type NavigationSnapshot } from './session-navigation';
@@ -31,22 +33,14 @@ import { SessionPresenter } from './session-presenter';
 import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
-import { lastUsed, sortByRecency, revealSidebarRow, SessionRecency } from './session-recency';
-import type { Discovery } from './extension-activation';
-import type { SidebarItem } from './extension-api';
-import type { LinkedSession } from './extension-tree';
-import { disposeExtensionSettings } from './extension-settings';
-import { installExtensionSidebar } from './extension-sidebar';
-import { extensionSettingsKey, extensionState } from './extension-state';
-import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from './project-extensions';
-import { sessionStatus, sessionListLabel, installSessionTimeRefresh } from './session-sidebar';
+import { lastUsed, revealSidebarRow } from './session-recency';
+import { installSessionTimeRefresh } from './session-sidebar';
 import { installDeletionReview } from './deletion-review';
 import { listen } from '@tauri-apps/api/event';
 import { CardPluginCatalog, type PersonalBundles } from './pi/card-plugins/catalog';
 import { installCardPluginLoading } from './card-plugin-loading';
 import { installNativePreferences } from './native-preferences';
 import { installSettingsSurface } from './settings-surface';
-import { open } from '@tauri-apps/plugin-dialog';
 import { AttachmentStore } from './attachment-store';
 import { readClipboardImage } from './clipboard-image';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -60,10 +54,10 @@ import { restoreComposerState } from './pi/webview-state';
 import { Dialogs } from './dialogs';
 import { COMMAND_USAGE_KEY, readCommandUsage } from './command-ranking';
 import { abbreviateHome, projectPathParts } from './project-path';
-import { installCommandPalette, type PalettePage } from './command-palette';
+import { installCommandPalette } from './command-palette';
 import { applicationCommands, isApplicationAction, runApplicationAction, type ApplicationActionId } from './application-actions';
 import { ACTIONS, actionContextAvailable, actionDefinition, bindingsFor, installKeybindingDispatch, isMac, shortcutLabel, type ActionId } from './keybindings';
-import { installSessionPopouts, type SessionNote } from './session-popouts';
+import { referenceWindows } from './app/reference-windows';
 import transcript from './pi/transcript.html?raw';
 import './pi/transcript.css';
 import './acp/session.css';
@@ -88,6 +82,9 @@ catch (error) { notices.report({ id: 'ui-template-files', operation: 'Read UI te
 const uiTemplates = installUiTemplates(document, templateFiles, message => notices.report({ id: 'ui-templates', operation: 'Load UI templates', message }));
 const projectActions = uiTemplates.actions;
 let noticeSequence = 0;
+const windowNotices: WindowNotices = {
+  report: notices.report, resolve: notices.resolve, nextId: prefix => `${prefix}:${++noticeSequence}`,
+};
 let projectErrorText = '';
 // Transitional producer channel: legacy writers no longer own a visible node.
 const projectErrors = {
@@ -148,8 +145,8 @@ const deletionReview = installDeletionReview(required<HTMLDialogElement>('deleti
 const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings);
 const { settings, themes, zoom, runtime, notificationError, notificationProgress, capturePerformance } = settingsSurface;
 const settingsKey = 'nimrod.poc.launch';
-const recentKey = 'nimrod.workspaces.v1';
-const localState = new Map<string, unknown>();
+const state = projectState(preferences, persistenceError);
+const { read: stored, save } = state;
 const attachmentStore = new AttachmentStore();
 const temporaryImages = new Map<string, Blob>();
 let ready = false;
@@ -179,7 +176,6 @@ async function reloadUiTemplates(): Promise<CustomizationReloadResult['uiTemplat
 }
 let workspace: string | undefined;
 let homeDirectory: string | undefined;
-let opening: Promise<boolean> | undefined;
 let sidebarVisible = stored('nimrod.sidebar.visible') !== false;
 let active: Tab | undefined;
 // Navigation selection remains independent from the conversation shown by the filter.
@@ -187,61 +183,29 @@ const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isCon
 const sessionContextMenu = installSessionContextMenu();
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
-const extensionTabs = new Map<string, Tab>();
-const metadata = extensionState({
-  project: () => workspace!, read: stored, save,
-  keys: () => new Set([...preferences.stateKeys(), ...localState.keys()]),
-  remove: keys => {
-    for (const key of keys) localState.set(key, undefined);
-    void preferences.removeState(keys).catch(persistenceError);
-  },
+const scope: ProjectWindow = {
+  tabs,
+  get workspace() { return workspace; },
+  get ready() { return ready; },
+  get unloading() { return unloading; },
+  get settingsOpen() { return settings.isOpen; },
+  get presented() { return presentation.current; },
+};
+const bookkeeping = sessionBookkeeping(state, () => workspace);
+const projects = projectPicker(scope, state, {
+  enterWorkspace, render: paths => shell.setRecent(paths), showProjects: () => palette.projects(),
+  error: message => { error.textContent = message; },
 });
-function extensionSession(found: Discovery, tab: Tab) {
-  return { id: tab.id, title: tab.title.slice(0, 512), harness: tab.project.id,
-    metadata: metadata.read(tab, found.manifest.id) };
+const { pickWorkspace, openWorkspace } = projects;
+
+// Sidebar choices, linked navigation and notification clicks supersede one
+// another, even while a picker or a native focus request is still pending.
+let navigationRevision = 0;
+function beginNavigation(): () => boolean {
+  const revision = ++navigationRevision;
+  return () => revision === navigationRevision;
 }
-const projectExtensions = installProjectExtensions(window, {
-  project: () => workspace!,
-  sessions: found => tabs.filter(tab => !tab.closing && !tab.deleting).map(tab => extensionSession(found, tab)),
-  session: (found, id, closing) => {
-    const tab = extensionTabs.get(id);
-    return tab && (closing || !tab.closing && !tab.deleting) ? extensionSession(found, tab) : undefined;
-  },
-  readSettings: id => {
-    const values = stored(extensionSettingsKey(workspace!, id));
-    return values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, string> : {};
-  },
-  saveSettings: async (id, values) => {
-    const key = extensionSettingsKey(workspace!, id);
-    await preferences.saveStateIfChanged(key, values);
-    localState.set(key, values);
-  },
-  metadata: (found, id, value) => {
-    const tab = extensionTabs.get(id);
-    if (tab) metadata.set(tab, found.manifest.id, value);
-    extensionSidebar.linksChanged();
-  },
-  input: (title, value, owner) => dialogs.input(title, value, owner, 'Save', true),
-  cancel: owner => dialogs.cancel(owner),
-  confirm: ({ manifest, slot }) => {
-    const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
-    const files = manifest.version === 2 ? 'extension.json and all script and CSS files' : 'extension.json and extension.js';
-    return dialogs.confirm('Enable project extension?', `${manifest.name} runs trusted JavaScript inside the Nimrod project window.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling.`, undefined, 'Enable extension');
-  },
-  paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
-  collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections()),
-  changed: () => {
-    extensionSidebar.sync(projectExtensions.collections());
-    for (const tab of tabs) paintTabExtensionIndicators(tab);
-    settingsSurface.reloadExtensionKeybindings(projectExtensions.active);
-    projectExtensions.render(required('project-extension-settings'));
-  },
-  feedback: (id, operation, owner, message, pending) => {
-    if (unloading) return;
-    if (message) notices.report({ id, operation, owner, message, severity: pending ? 'info' : 'error', dismissible: !pending });
-    else notices.resolve(id);
-  },
-});
+let sidebarView: SessionView = 'all';
 const presentation = new SessionPresenter<Tab>({
   sessions: () => tabs, conversation,
   identityChanged: identity => uiTemplates.update({ 'session.present': identity.present, 'session.title': identity.title,
@@ -249,71 +213,27 @@ const presentation = new SessionPresenter<Tab>({
   emptyFocus: () => extensionSidebar.activeTab ?? required(`sidebar-${sidebarView}`),
   switched: () => { extensionSidebar.mark(); syncPopouts(); }, controlsChanged: reloadControl,
 });
-let recency = new SessionRecency(undefined);
-let sidebarView: SessionView = 'all';
-function openIndicatorLink(href: string) {
-  void invoke('open_card_link', { href }).catch(error => notices.report({
-    id: 'extension-link', operation: 'Open link', message: String(error),
-  }));
-}
-const extensionSidebar = installExtensionSidebar(required('sidebar-views'), required('sidebar-session-panel'), {
+const extensions = extensionHost(scope, state, windowNotices, {
+  dialogs, settingsSurface, settingsRoot: required('project-extension-settings'),
+  tablist: required('sidebar-views'), panel: required('sidebar-session-panel'),
   nativeTab: () => required(`sidebar-${sidebarView}`),
-  links: extensionLinks,
-  currentSession: () => presentation.current?.id,
-  navigation: () => { notificationNavigation++; },
-  link: openIndicatorLink, open: openExtensionItem,
-  error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
+}, {
+  get harnesses() { return harnesses; },
+  get opening() { return opening; },
+  recency: bookkeeping.recency, deletionPending: () => deletions.pending, beginNavigation, activate,
 });
-function popoutError(message: string): void {
-  notices.report({ id: `popout:${++noticeSequence}`, operation: 'Reference windows', message });
-}
-const popouts = installSessionPopouts({
-  sync: (sessions, active) => invoke('sync_popout_sessions', { sessions, active }),
-  open: snapshot => invoke('open_code_popout', { snapshot }),
-  error: popoutError,
+const { projectExtensions, extensionSidebar, manageExtension } = extensions;
+
+const references = await referenceWindows(scope, windowNotices, {
+  palette: () => palette, dialogs, canPin, activate,
 });
-const unlistenPopoutErrors = await listen<string>('nimrod-popout-error', event => popoutError(event.payload));
-const unlistenLinkErrors = await listen<string>('nimrod-link-error', event => {
-  notices.report({ id: `link:${++noticeSequence}`, operation: 'Open link', message: event.payload });
-}, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
-function syncPopouts(): void {
-  if (!workspace) return;
-  popouts.sync(tabs.map(tab => {
-    const identity = tab.lifecycle.identity;
-    // Restored identities can also carry sidebar metadata. Send only the native owner fields.
-    return identity && 'kind' in identity ? { runtimeId: tab.id, pi: null, named: { kind: identity.kind, sessionId: identity.sessionId } }
-      : { runtimeId: tab.id, pi: tab.integration.references.file() ?? null };
-  }), presentation.current?.id ?? null);
-}
-interface Tab {
-  readonly project: HarnessProject;
-  readonly integration: HarnessSession;
-  readonly lifecycle: SessionLifecycle;
-  id: string; token?: string; title: string; lastUsed: number; pinned: boolean;
-  root: HTMLElement; view: ConversationView; drafts: SessionDrafts; receive?: (message: ConversationViewMessage) => void;
-  starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
-  awaitingSelection: boolean;
-  extensionIndicator: HTMLElement;
-  inputCount: number; unread: boolean; failed: boolean; focus?: HTMLElement; notice: HTMLElement;
-  notices: ReturnType<typeof installApplicationNotices>;
-  cancelPreference?: () => void;
-  membership?: { unread: boolean; working: boolean; pinned: boolean };
-  noticeGuards?: { inactive: boolean; ended: boolean; locked: boolean };
-  sidebar: ReturnType<typeof mountOpenSession>;
-  row: HTMLButtonElement; rowNode: HTMLElement;
-}
-function stored(key: string): unknown {
-  return localState.has(key) ? localState.get(key) : preferences.readState(key);
-}
+const { popouts, syncPopouts, canBrowseNotes, showSessionNotes } = references;
+
 function persistenceError(e: unknown): void {
   notices.report({ id: `storage:${++noticeSequence}`, operation: 'Save local data', message: String(e) });
 }
 function draftPersistenceError(e: unknown): void {
   notices.report({ id: 'draft-storage', cause: 'draft-storage', operation: 'Save drafts', message: String(e) });
-}
-function save(key: string, value: unknown): void {
-  localState.set(key, value);
-  void preferences.saveStateIfChanged(key, value)?.catch(persistenceError);
 }
 let nativeDrafts: NativeDrafts | undefined;
 function makeDrafts(values: Record<string, unknown> = {}): SessionDrafts {
@@ -328,12 +248,15 @@ const sidebarResize = installSidebarResize(window, {
 }, { side: uiTemplates.sidebarSide });
 let drafts = makeDrafts();
 function lastSession() { return harnesses.get(harnesses.primaryId).saved.last(); }
-const previewResponse = notificationPreview(window);
-const notifySession = sessionNotifications({
-  focused: () => getCurrentWindow().isFocused(),
-  prepare: () => invoke('prepare_notifications'),
-  send: (kind, target) => invoke<NotificationDispatch>('notify_session', { kind, session: target.session, target: target.target, selected: target.selected(), ...(target.preview ? { preview: target.preview } : {}) }),
-}, () => preferences.notificationsEnabled(), notificationError, notificationProgress);
+const notifications = projectNotifications(scope, {
+  enabled: () => preferences.notificationsEnabled(), error: notificationError, progress: notificationProgress,
+  updateTab, beginNavigation,
+  show: tab => {
+    // Dismiss shell navigation, never resolve/cancel pending harness input.
+    palette.close(); settings.close();
+    activate(tab, 'notification');
+  },
+});
 const selectedConnection = new SessionConnection<Tab>({
   selected: () => presentation.current,
   eligibility: tab => {
@@ -346,7 +269,7 @@ const selectedConnection = new SessionConnection<Tab>({
 let registryConstructed = false, deletionCoordinatorReady = false;
 const harnesses = createBundledHarnessRegistry({
   project: () => workspace, current: () => !unloading, applicationReady: () => ready, deletionPending: () => deletionCoordinatorReady && deletions.pending,
-  runtime: () => ({ ...runtime.current() }), store: { read: stored, save }, recency: () => recency,
+  runtime: () => ({ ...runtime.current() }), store: { read: stored, save }, recency: bookkeeping.recency,
   open: () => tabs.map(sessionRow), drafts: () => drafts, transcriptLog: settingsSurface.transcriptLog,
   participants: () => tabs.map<HarnessDeletionParticipant>(tab => {
     const composer = restoreComposerState(tab.drafts.read());
@@ -359,95 +282,15 @@ const harnesses = createBundledHarnessRegistry({
   notice: notice => { if (!unloading) notices.report(notice); }, resolve: id => notices.resolve(id),
 });
 registryConstructed = true;
-function blocked(tab: Tab): boolean { return tab.project.saved.blocked(tab.lifecycle.key); }
-function locked(tab: Tab): boolean { return tab.project.saved.locked(tab.lifecycle.key); }
-const deletions = new SessionDeletionCoordinator({
-  canRun: (reference, target) => {
-    if (!ready || unloading || settings.isOpen) return false;
-    const tab = tabs.find(tab => tab.lifecycle.key === target.key);
-    return !tab || !!tab.lifecycle.identity && savedSessionKey(tab.lifecycle.identity) === savedSessionKey(reference)
-      && !tab.deleting && !tab.starting && !tab.closing && !tab.reloading;
-  },
-  participants: key => tabs.filter(tab => tab.lifecycle.key === key).map(tab => ({
-    lock: (locked, executing) => {
-      if (!tabs.includes(tab)) return;
-      tab.deleting = locked; tab.deletionExecuting = executing;
-      tab.receive?.({ type: 'deletionLock', locked }); updateTab(tab);
-    },
-    stop: async () => {
-      tab.awaitingSelection = true;
-      tab.cancelPreference?.();
-      if (tab.token) dialogs.cancel(tab.token);
-      await tab.lifecycle.stop();
-      tab.ended = true;
-      tab.lifecycle.disconnect('Session stopped for deletion');
-      tab.receive?.({ type: 'sessionDisconnected' });
-    },
-  })),
-  review: { loadingReview: deletionReview.loading, review: async data => {
-    const noteCount = data.noteCount ?? await invoke<number>('count_session_notes', { keys: data.sessions.map(session => session.key) }).catch(() => null);
-    return deletionReview.review({ ...data, noteCount });
-  }, progress: deletionReview.progress, closeReview: deletionReview.cancel },
-  deleted: removeDeletedSessions,
-  changed: () => {
-    publishAllRows();
-    controls(); selectedConnection.barriersChanged();
-  },
-  error: message => { notices.report({ id: `delete:${++noticeSequence}`, operation: 'Delete session', message }); },
-});
+const { deletions, tabDeletion, deletable, deleteSession, deleteSavedSession } =
+  sessionDeletion(scope, windowNotices, {
+    deletionReview, cancelDialogs: token => dialogs.cancel(token), updateTab, closeTab,
+    deleted: removeDeletedSessions,
+    changed: () => { publishAllRows(); controls(); selectedConnection.barriersChanged(); },
+  });
 deletionCoordinatorReady = true;
 for (const project of harnesses.projects) deletions.register(context => project.deletion(context));
-type SessionDeleteAction = Pick<SessionDeletionOperation, 'label' | 'detail' | 'unavailableReason' | 'available' | 'run'>;
-function tabDeletion(tab: Tab | undefined): SessionDeleteAction | undefined {
-  if (!tab || !tab.project.availability.available()) return;
-  const intent = tab.integration.deletion.current();
-  if (!intent) return;
-  if (intent.kind === 'saved') {
-    const operation = deletions.operation(intent.reference, tab.title);
-    if (!operation) return;
-    return {
-      label: operation.label, detail: operation.detail, unavailableReason: operation.unavailableReason,
-      available: () => operation.available(),
-      async run() {
-        if (!operation.available()) return;
-        // Serialize the read-only classification with this row's other lifecycle actions.
-        tab.closing = true; updateTab(tab);
-        let retention: SessionRetentionState;
-        try { retention = await checkSessionRetention(tab.integration.retention); }
-        finally { tab.closing = false; if (tabs.includes(tab)) updateTab(tab); }
-        if (!tabs.includes(tab) || !operation.available()) return;
-        if (retention === 'absent') await closeTab(tab, true);
-        else await operation.run();
-      },
-    };
-  }
-  return {
-    label: 'Delete session…', detail: 'Close this session; it has no saved history to delete',
-    available: () => ready && !unloading && !settings.isOpen && !deletions.pending && tabs.includes(tab)
-      && !tab.deleting && !tab.starting && !tab.closing && !tab.reloading
-      && tab.integration.deletion.current()?.kind === 'close',
-    run: () => closeTab(tab, true),
-  };
-}
-// A global (Any-target) listener also receives emit_to events for OTHER windows.
-let notificationNavigation = 0;
-const unlistenNotificationClicks = await listen<NotificationClick>('nimrod-notification-click', event => {
-  const target = event.payload;
-  const tab = tabs.find(tab => tab.id === target?.session && tab.token === target?.token);
-  const valid = () => ready && !unloading && !!tab && tabs.includes(tab) && tab.token === target.token &&
-    !tab.starting && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab) && !blocked(tab);
-  if (!valid()) return;
-  const navigation = ++notificationNavigation;
-  void (async () => {
-    try { await invoke('focus_notification_window'); }
-    catch (error) { notificationError(`Could not focus notification window: ${String(error)}`); }
-    if (navigation !== notificationNavigation || !valid() || !tab) return;
-    // Dismiss shell navigation, never resolve/cancel Pi's pending input dialogs.
-    palette.close(); settings.close();
-    activate(tab, 'notification');
-    tab.view.scrollToBottom();
-  })();
-}, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
+const unlistenNotificationClicks = await notifications.listenForClicks();
 let creationDefaultId = preferences.defaultHarness();
 preferences.subscribe(() => {
   void reloadCardPlugins(); refreshShortcutHints();
@@ -470,7 +313,8 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); customizationDialog.dispose(); dialogs.dispose();
-  projectExtensions.dispose(); extensionSidebar.dispose(); disposeExtensionSettings(required('project-extension-settings')); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose(); popouts.dispose(); unlistenPopoutErrors(); unlistenLinkErrors(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
+  extensions.dispose(); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
+  references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   shell.dispose();
   keybindingDispatch.dispose(); unlistenProjectSettings();
@@ -499,16 +343,6 @@ function controls(): void {
   sidebarResize.refresh();
   renderSidebar(); reloadControl();
 }
-function needsAttention(tab: Tab): boolean { return !!tab.inputCount || tab.unread || tab.failed; }
-function isWorking(tab: Tab): boolean {
-  const state = tab.integration.conversation.state;
-  return !tab.starting && !tab.closing && !tab.reloading && !tab.deleting && !tab.ended && !tab.inputCount &&
-    !!state && !state.sessionUnavailable && tab.integration.presentation.snapshot().working;
-}
-function isConnected(tab: Tab): boolean {
-  return tab.lifecycle.connection === 'connected' &&
-    !tab.closing && !tab.reloading && !tab.deleting && !blocked(tab);
-}
 function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snapshot(sidebarView, presentation.current, active); }
 function sidebarTabs(): readonly Tab[] { return navigationSnapshot().visible; }
 function touchTab(tab: Tab): void {
@@ -527,7 +361,7 @@ function touchTab(tab: Tab): void {
   persistTabs();
 }
 function canPin(tab: Tab): boolean {
-  return ready && !unloading && extensionTabs.get(tab.id) === tab && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab);
+  return ready && !unloading && extensions.has(tab) && !tab.closing && !tab.reloading && !tab.deleting && !locked(tab);
 }
 function canClose(tab: Tab): boolean {
   return canPin(tab) && !tab.starting;
@@ -580,7 +414,7 @@ function reconcileSidebar(moved?: HTMLElement): void {
 }
 function selectSidebarView(view: SessionView): void {
   extensionSidebar.leave();
-  notificationNavigation++;
+  navigationRevision++;
   const returningToAll = view === 'all' && sidebarView !== 'all';
   sidebarView = view;
   if (workspace) save(`nimrod.sidebar.view:${workspace}`, view);
@@ -595,10 +429,6 @@ function deletionBusy(tab: Tab): boolean {
   return tab.starting || tab.closing || tab.reloading || !!tab.inputCount || tab.integration.presentation.snapshot().destructiveBusy;
 }
 function reloadable(tab: Tab): boolean { return tab.project.availability.available() && tab.integration.reload.available(); }
-function deletable(tab: Tab | undefined): boolean {
-  return ready && !deletions.pending && !!tab && tabs.includes(tab) && !!tabDeletion(tab)?.available() &&
-    !tab.deleting && !tab.starting && !tab.closing && !tab.reloading;
-}
 function reloadControl(): void {
   const active = presentation.current;
   const operation = tabDeletion(active);
@@ -615,58 +445,15 @@ function reloadControl(): void {
   });
   customizationDialog.refresh();
 }
-function paintTabExtensionIndicators(tab: Tab): void {
-  paintExtensionIndicators(tab.extensionIndicator, projectExtensions.row(tab.id), openIndicatorLink);
-  const count = tab.extensionIndicator.childElementCount;
-  tab.rowNode.style.setProperty('--indicator-space', (18 * count + 4) + 'px');
-}
-function manageExtension(enable: boolean) {
-  const choices = projectExtensions.available(enable);
-  if (choices.length === 1) return projectExtensions.toggle(choices[0]);
-  settings.open();
-  settingsSurface.settingsNavigation.select('extensions');
-}
-function layoutKey(): string { return `nimrod.tabs.v1:${workspace}`; }
-function recencyKey(): string { return `nimrod.recency.v1:${workspace}`; }
 function persistTabs(): void {
-  measureWork(settingsSurface.performanceProbe, 'bookkeeping-prepare', prepareTabBookkeeping);
+  measureWork(settingsSurface.performanceProbe, 'bookkeeping-prepare', () => bookkeeping.persist(tabs, active));
 }
-function prepareTabBookkeeping(): void {
-  if (!workspace) return;
-  let changed = false;
-  for (const tab of tabs) {
-    const identity = tab.lifecycle.identity;
-    if (identity && recency.record(identity, tab.lastUsed)) changed = true;
-  }
-  if (changed) save(recencyKey(), recency.dump());
-  save(layoutKey(), { tabs: tabs.flatMap<SavedSidebarSession>(tab => {
-    const identity = tab.lifecycle.identity;
-    return identity ? [{ ...identity, name: tab.title, lastUsed: tab.lastUsed, ...(tab.pinned ? { pinned: true } : {}) }] : [];
-  }), active: active?.lifecycle.key });
-}
-function recentWorkspaces(): string[] { const raw = stored(recentKey); return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string') : []; }
-function renderRecents(): void { shell.setRecent(recentWorkspaces()); }
-async function openWorkspace(path: string): Promise<boolean> {
-  if (!ready || settings.isOpen) return false;
-  if (opening) return opening;
-  opening = (async () => {
-    try {
-      const result = await invoke<{ cwd: string; current: boolean }>('open_workspace', { cwd: path });
-      save(recentKey, [result.cwd, ...recentWorkspaces().filter(p => p !== result.cwd)].slice(0, 30));
-      renderRecents();
-      if (!result.current) return false;
-      if (!workspace) await enterWorkspace(result.cwd);
-      return workspace === result.cwd;
-    } catch (e) { error.textContent = String(e); return false; }
-  })();
-  try { return await opening; } finally { opening = undefined; }
-}
+
 async function enterWorkspace(path: string): Promise<void> {
   workspace = path; cwd.value = path;
   await preferences.refresh();
   refreshShortcutHints();
-  recency = new SessionRecency(stored(recencyKey()));
-  if (recency.delete(Object.keys(recency.dump()).filter(key => harnesses.projects.some(project => project.saved.removed(key))))) save(recencyKey(), recency.dump());
+  bookkeeping.loadRecency(key => harnesses.projects.some(project => project.saved.removed(key)));
   ready = false; controls();
   sidebarResize.reload();
   const savedView = stored(`nimrod.sidebar.view:${path}`);
@@ -677,8 +464,8 @@ async function enterWorkspace(path: string): Promise<void> {
   const { name, parent } = projectPathParts(path);
   uiTemplates.update({ 'project.name': name, 'project.parent': abbreviateHome(parent, homeDirectory), 'project.path': path });
   save(settingsKey, { cwd: path });
-  save(recentKey, [path, ...recentWorkspaces().filter(p => p !== path)].slice(0, 30)); renderRecents();
-  const layout = stored(layoutKey()) as { tabs?: unknown[]; active?: string } | null;
+  projects.remember(path);
+  const layout = bookkeeping.layout();
   for (const value of Array.isArray(layout?.tabs) ? layout.tabs : []) {
     const entry = readSavedSidebarSession(value);
     if (!entry) continue;
@@ -705,83 +492,12 @@ async function enterWorkspace(path: string): Promise<void> {
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }
 async function ensureWorkspace(): Promise<boolean> { return !!workspace || await openWorkspace(cwd.value.trim()); }
-function openSessionPicker(): PalettePage {
-  return {
-    notice: tabs.length ? undefined : 'No open sessions.',
-    items: navigation.all().map(tab => ({
-      ...sessionListItem(sessionRow(tab)),
-      id: tab.id,
-      keywords: tab === presentation.current ? 'Current' : undefined,
-      run: () => activate(tab),
-    })),
-  };
-}
-function historyError(source: string, label: string, message: string): void {
-  if (!unloading) notices.report({ id: `history:${source}`, operation: `Read ${label} history`, message });
-}
-function sessionListItem(entry: SessionListEntry) {
-  return {
-    id: entry.reference ? deletions.operation(entry.reference, entry.title)?.target.key || entry.key : entry.key,
-    label: sessionListLabel(entry), detail: entry.harnessLabel, keywords: entry.keywords,
-    sessionRow: entry,
-  };
-}
-async function paletteSessions(signal: AbortSignal, publish: (page: PalettePage) => void, kind: 'resume' | 'delete' = 'resume'): Promise<PalettePage> {
-  if (!workspace) return { items: [], notice: 'Open a project first.' };
-  const sources = harnesses.projects.filter(project => project.availability.available()).flatMap(project => { const source = project.history.source({ discover: true }); return source ? [source] : []; });
-  const project = workspace;
-  const page = (snapshot: SessionHistorySnapshot): PalettePage => {
-    const open = tabs.map(sessionRow);
-    const entries = snapshot.entries.map(entry => resolveSessionListEntry({ ...entry, timestamp: Math.max(lastUsed(entry.timestamp), entry.reference ? recency.get(entry.reference) : 0) || undefined }, open))
-      .filter(entry => !deletions.removed(sessionListItem(entry).id))
-      .filter(entry => kind !== 'delete' || !!entry.reference && !!deletions.operation(entry.reference, entry.title)?.supported);
-    return {
-      notice: snapshot.pending.length ? `Loading ${snapshot.pending.join(' and ')} history…` : undefined,
-      items: sortByRecency(entries, entry => entry.timestamp).map(entry => ({
-        ...sessionListItem(entry),
-        run: () => {
-          if (workspace !== project || unloading) throw new Error('The history project is no longer open');
-          const reference = entry.reference;
-          if (!reference) throw new Error('This session has no saved identity');
-          if (kind === 'delete') {
-            return deleteSavedSession(reference, entry.title);
-          }
-          return openSavedSession(entry);
-        },
-      })),
-    };
-  };
-  const update = (snapshot: SessionHistorySnapshot) => {
-    if (signal.aborted || unloading || workspace !== project) return;
-    publishAllRows();
-    controls();
-    for (const source of sources) {
-      const issue = snapshot.issues.find(issue => issue.source === source.id);
-      if (issue) historyError(source.id, source.label, `${issue.message}\nUse Refresh to retry. Other history sources remain available.`);
-      else if (!snapshot.pending.includes(source.label)) notices.resolve(`history:${source.id}`);
-    }
-    publish(page(snapshot));
-  };
-  const snapshot = await loadSessionHistory(sources, signal, update);
-  return page(snapshot);
-}
-async function openProjectDirectory(path: string): Promise<void> {
-  const result = await invoke<{ cwd: string }>('open_project_directory', { cwd: path });
-  save(recentKey, [result.cwd, ...recentWorkspaces().filter(p => p !== result.cwd)].slice(0, 30));
-  renderRecents();
-}
-async function paletteProjects(): Promise<PalettePage> {
-  const projects = await invoke<{ cwd: string; open: boolean }[]>('list_projects');
-  return { items: projects.map(project => {
-    const { name, parent } = projectPathParts(project.cwd);
-    return {
-      id: project.cwd, label: name, projectParent: parent,
-      detail: project.cwd, projectOpen: project.open,
-      run: () => openProjectDirectory(project.cwd),
-    };
-  }) };
-}
-const palette = installCommandPalette(window, required<HTMLDialogElement>('command-palette'), {
+const opening = sessionOpening(scope, harnesses, windowNotices, {
+  palette: () => palette, defaultHarness: () => preferences.defaultHarness(), ensureWorkspace,
+  nextRecency: () => navigation.nextRecency(), createTab, activate,
+});
+const { newSession, requestCreation, openSavedReference } = opening;
+const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(window, required<HTMLDialogElement>('command-palette'), {
   canOpen: () => ready,
   error: (message, operation) => notices.report({ id: `palette:${operation}:${++noticeSequence}`, operation, message }),
   shortcuts: false,
@@ -795,11 +511,12 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
       });
     },
   },
-  sessions: (signal, publish) => paletteSessions(signal, publish),
-  deleteSessions: (signal, publish) => paletteSessions(signal, publish, 'delete'),
-  sessionDeleted: id => deletions.removed(id),
-  openSessions: openSessionPicker,
-  projects: paletteProjects,
+  ...sessionPages(scope, windowNotices, {
+    projects: harnesses.projects, deletions, recency: bookkeeping.recency,
+    ordered: () => navigation.all(), activate, openSavedReference, deleteSavedSession,
+    changed: () => { publishAllRows(); controls(); },
+  }),
+  projects: projects.paletteProjects,
   commands: () => {
     const active = presentation.current;
     return [
@@ -811,11 +528,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(canRecoverDraft() ? [{ id: 'recover-draft', label: 'Recover draft…', detail: 'Copy a retained draft into a new session without sending it', run: recoverDraft }] : []),
     { id: 'resume', label: 'Resume session…', detail: 'Open a saved conversation in this project', next: true, run: () => palette.sessions() },
     { id: 'delete-sessions', label: 'Delete sessions…', detail: 'Repeatedly review and delete supported saved sessions in this project', next: true, run: () => palette.deleteSessions() },
-    ...creationActions().filter(action => creationChoices(harnesses.projects, action.kind).length).map(action => ({
-      id: action.id, label: actionDefinition(action.id).label,
-      detail: action.picker ? 'Choose a harness for this session only' : `${harnesses.projects.find(project => project.id === preferences.defaultHarness())?.label ?? preferences.defaultHarness()} · ${action.kind === 'temporary' ? 'Conversation without saved history' : action.kind === 'named' ? 'Choose a name before starting' : 'Persistent conversation'}`,
-      next: action.picker || action.kind === 'named', run: () => requestCreation(action.kind, action.picker),
-    })),
+    ...opening.commands(),
     ...harnesses.projectActions().filter(action => action.available()).map(action => ({ ...action, run: () => runProjectAction(action.id) })),
     ...(tabs.length ? [{ id: 'switch-session', label: 'Switch session…', detail: 'All open sessions, regardless of sidebar view', next: true, run: () => palette.openSessions() }] : []),
     ...(active ? sessionCommands(active) : []),
@@ -827,14 +540,7 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ...(active && tabDeletion(active)?.available() ? [{
       id: 'delete', label: tabDeletion(active)!.label, detail: tabDeletion(active)!.detail, run: () => runSessionRowAction(active, 'delete'),
     }] : []),
-    ...projectExtensions.actions(active?.id).filter(action => action.enabled),
-    ...[true, false].flatMap(enable => {
-      const choices = projectExtensions.available(enable);
-      if (!choices.length) return [];
-      const id = enable ? 'enable-project-extension' : 'disable-project-extension';
-      return [{ id, label: actionDefinition(id).label, detail: choices.length === 1 ? choices[0].found.manifest.name : 'Choose in Project settings → Extensions', run: () => manageExtension(enable) }];
-    }),
-    ...(projectExtensions.active ? [{ id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', detail: 'Customize shortcuts shared by projects using these extensions', run: () => settingsSurface.openKeybindings() }] : []),
+    ...extensions.commands(active),
     ...(active && supportsRename(active) ? [{ id: 'rename', label: 'Rename session…', detail: 'Change this conversation’s harness-owned name', run: () => runSessionRowAction(active, 'rename') }] : []),
     ...(active ? [
       { id: 'pin', label: active.pinned ? 'Unpin session' : 'Pin session', detail: 'Keep this session above unpinned sessions in the sidebar', run: () => runSessionRowAction(active, 'pin') },
@@ -847,51 +553,13 @@ const palette = installCommandPalette(window, required<HTMLDialogElement>('comma
     ].map(item => ({ ...item, shortcut: ACTIONS.some(action => action.id === item.id) ? shortcutHint(item.id as ActionId) : undefined }));
   },
 });
-function canBrowseNotes(tab: Tab): boolean { return canPin(tab) && !settings.isOpen && !blocked(tab); }
-async function showSessionNotes(tab: Tab, refresh = false): Promise<void> {
-  if (!canBrowseNotes(tab)) return;
-  const project = workspace;
-  const valid = () => workspace === project && canBrowseNotes(tab);
-  const browser = palette.startBrowse(`Session notes — ${tab.title}`, () => { void showSessionNotes(tab, true); }, refresh);
-  if (!browser) return;
-  const report = (operation: string, error: unknown) => {
-    if (!unloading && workspace === project) notices.report({ id: `note:${++noticeSequence}`, operation, message: String(error) });
-  };
-  try {
-    await popouts.settled();
-    if (!browser.isCurrent()) return;
-    if (!valid()) { browser.cancel(); return; }
-    const notes = await invoke<SessionNote[]>('list_session_notes', { session: tab.id });
-    if (!valid()) { browser.cancel(); return; }
-    browser.show({
-      notice: notes.length ? undefined : 'No notes yet. Pop out a response or code block to capture one.',
-      items: notes.map(note => ({
-        id: note.id, label: note.title, detail: note.preview, badge: note.open ? 'Open' : undefined,
-        run: async () => {
-          if (!valid()) return;
-          if (presentation.current !== tab) activate(tab);
-          await popouts.settled();
-          if (!valid() || presentation.current !== tab) return;
-          try { await invoke('open_session_note', { session: tab.id, id: note.id }); }
-          catch (error) { report('Open note', error); }
-        },
-        remove: async () => {
-          if (!valid() || !await dialogs.confirm('Delete note?', `Permanently delete “${note.title}”? The source conversation is unchanged.`, tab.id, 'Delete note') || !valid()) return;
-          try { await invoke('delete_session_note', { session: tab.id, id: note.id }); }
-          catch (error) { report('Delete note', error); }
-        },
-      })),
-    });
-  } catch (error) { browser.error(`Could not list notes: ${String(error)}`); }
-}
+const { sessionCommands, sessionActions, runSessionAction, cancelConfiguration } =
+  sessionActionDispatch(scope, windowNotices, palette);
+
 const pickTheme = createThemeSelection(palette, preferences, themes);
 settingsSurface.onSelectTheme(pickTheme);
 settingsSurface.onChooseSetting(settingsChoicePage(palette, required<HTMLDialogElement>('settings-page')));
-async function takeProjectPickerRequest(): Promise<void> {
-  if (!ready || unloading) return;
-  if (await invoke<boolean>('take_project_picker_request')) await palette.projects();
-}
-const unlistenProjectPicker = await listen('nimrod-open-project', () => { void takeProjectPickerRequest(); }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
+const unlistenProjectPicker = await projects.listenForRequests();
 
 function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost {
   const project = workspace ?? '';
@@ -931,8 +599,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
       identified: () => {
         if (!current()) return;
         harnesses.assertIdentity(tab.project, tab.integration);
-        metadata.identified(tab);
-        extensionSidebar.linksChanged();
+        extensions.identified(tab);
         persistTabs(); syncPopouts();
       },
       retire: () => { tab.cancelPreference?.(); if (tab.token) dialogs.cancel(tab.token); },
@@ -941,15 +608,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
         if (current() && tab.token === token && isConnected(tab) && !tab.ended && !tab.inputCount)
           projectExtensions.event('settled', tab.id);
       },
-      attention: (kind, token, label, response, signal) => {
-        const valid = () => current() && tab.token === token && !tab.closing && !tab.reloading && !tab.deleting && !signal?.aborted && (kind === 'failed' || !tab.ended);
-        if (!valid()) return;
-        if (kind === 'failed') tab.failed = true;
-        else if (kind === 'completed' && (!selected() || settings.isOpen)) tab.unread = true;
-        updateTab(tab);
-        void notifySession(kind, { valid, selected: () => selected() && !settings.isOpen, session: label,
-          target: { session: tab.id, token }, preview: kind === 'completed' ? previewResponse(response) : undefined });
-      },
+      attention: notifications.attention(tab, current, selected),
       notice: notice => { if (current() && !tab.closing) notices.report({ ...notice, id: `${tab.id}:${notice.id}`, owner: tab.id }); },
       resolve: id => notices.resolve(`${tab.id}:${id}`),
       connection: (message, retry, details) => { if (current() && !tab.closing && !tab.deleting) showNotice(tab, message, retry, details); },
@@ -1097,10 +756,10 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
   tab.view.setActive(false);
-  if (link) metadata.set(tab, link.extension, link.item);
-  navigation.add(tab); extensionTabs.set(tab.id, tab); updateTab(tab);
-  extensionSidebar.linksChanged(link && { extension: link.extension, item: link.item, session: tab.id });
-  projectExtensions.event('opened', tab.id); return tab;
+  if (link) extensions.link(tab, link);
+  navigation.add(tab); extensions.register(tab); updateTab(tab);
+  extensions.opened(tab, link);
+  return tab;
 }
 function revealSelection(tab: Tab, intent: 'prefer-top' | 'nearest' = 'nearest'): void {
   shell.scrollSidebar(panel => {
@@ -1114,7 +773,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   // Selection policy belongs to the application, not individual harnesses.
   // Only deletion teardown sets this guard; startup must not release it.
   if (intent !== 'startup') tab.awaitingSelection = false;
-  notificationNavigation++;
+  navigationRevision++;
   if (plan.view !== sidebarView) {
     sidebarView = plan.view;
     if (workspace) save(`nimrod.sidebar.view:${workspace}`, sidebarView);
@@ -1130,21 +789,6 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
 }
 function refreshTime(tab: Tab): void {
   tab.sidebar.time(tab.lastUsed);
-}
-function status(tab: Tab) {
-  const state = tab.integration.conversation.state, projection = tab.integration.presentation.snapshot();
-  // A preview lock is not activity; show Deleting only after confirmation.
-  return sessionStatus({ ...tab, deleting: tab.deletionExecuting, blocked: blocked(tab),
-    inactive: tab.ended || !state || state.sessionUnavailable, compacting: projection.compacting,
-    busy: projection.working, pending: projection.pending });
-}
-function sessionRow(tab: Tab): SessionListEntry {
-  const reference = tab.lifecycle.identity;
-  return {
-    key: reference ? savedSessionKey(reference) : tab.id,
-    title: tab.title, harnessLabel: tab.integration.presentation.snapshot().harnessLabel,
-    timestamp: tab.lastUsed || undefined, open: true, status: status(tab), reference,
-  };
 }
 // A shared transition publishes each affected row, then controls() reconciles
 // the list once. Streaming events only invalidate the list on membership changes.
@@ -1214,251 +858,16 @@ function requestCustomization(tab: Tab): void {
     report,
   });
 }
-function sessionCommands(tab: Tab) {
-  return sessionActions(tab).filter(action => ACTIONS.some(registered => registered.id === action.id))
-    // A permission command owns its own argument picker. Release the palette
-    // before dispatch, just as for a shortcut or a bare slash command.
-    .map(action => ({ ...action, next: action.id !== 'cancel-configuration' && action.id !== 'permissions',
-      run: () => runSessionAction(tab, action.id) }));
-}
-function cancelConfiguration(tab: Tab, key?: string): void {
-  if (!tabs.includes(tab) || tab.ended || tab.closing || tab.reloading || tab.deleting || blocked(tab)) return;
-  const configuration = sessionConfiguration(tab);
-  const target = key ?? configuration?.operations.find(operation => operation.cancellable)?.key;
-  if (target) {
-    if (tab.integration.commands.operations.some(operation => operation.key === target)) tab.integration.commands.cancel(target);
-    else configuration?.cancel?.(target);
-  }
-}
-async function pickConfigurationCancellation(tab: Tab): Promise<void> {
-  const configuration = sessionConfiguration(tab);
-  const operations = configuration?.operations.filter(operation => operation.cancellable) || [];
-  if (operations.length <= 1) { if (operations[0]) cancelConfiguration(tab, operations[0].key); return; }
-  const request = palette.startSelection('Cancel pending configuration change', () => { void pickConfigurationCancellation(tab); });
-  if (!request) return;
-  tab.cancelPreference?.(); tab.cancelPreference = request.cancel;
-  try {
-    const key = await request.chooseItems(operations.map(operation => ({ id: operation.key, label: operation.title, detail: operation.text })));
-    if (key && tab.cancelPreference === request.cancel && sessionConfiguration(tab) === configuration) cancelConfiguration(tab, key);
-  } finally { request.finish(); if (tab.cancelPreference === request.cancel) tab.cancelPreference = undefined; }
-}
 async function runProjectAction(id: `harness-${string}`): Promise<void> {
   if (!ready || unloading || !workspace || settings.isOpen) return;
   const action = harnesses.projectActions().find(action => action.id === id);
   if (!action?.available()) throw new Error('This project action is no longer available');
   await action.run();
 }
-function sessionConfiguration(tab: Tab) { return tab.integration.configuration.current(); }
-function sessionActions(tab: Tab): readonly SessionAction[] {
-  if (!tab.project.availability.available()) return [];
-  const actions = availableSessionActions(tab.integration, () => pickConfigurationCancellation(tab));
-  if (!isConnected(tab)) return actions;
-  const mcp = tab.integration.mcp;
-  return [...actions,
-    ...(mcp && !locked(tab) ? [{ ...mcpAction, run: mcp.run }] : []),
-    ...(invocableSkills(tab).length ? [{ id: 'browse-skills' as const, label: 'Browse skills…', detail: 'Find a skill and insert it before your draft text', run: () => browseSkills(tab) }] : []),
-  ];
-}
-function invocableSkills(tab: Tab) {
-  return invocableSkillCommands(tab.integration.commands.catalog());
-}
-async function browseSkills(tab: Tab): Promise<void> {
-  const token = tab.token, lifetime = tab.view.userTextLifetime;
-  const valid = () => !unloading && presentation.current === tab && tabs.includes(tab) && isConnected(tab)
-    && !settings.isOpen && !locked(tab) && token === tab.token && lifetime === tab.view.userTextLifetime;
-  if (!valid()) return;
-  const request = palette.startSelection('Browse skills', () => { void browseSkills(tab); }, message => {
-    if (valid()) notices.report({ id: `${tab.id}:browse-skills:${++noticeSequence}`, owner: tab.id, operation: 'Browse skills', message });
-  });
-  if (!request) return;
-  tab.cancelPreference?.(); tab.cancelPreference = request.cancel;
-  try {
-    const skills = invocableSkills(tab).sort((a, b) => a.name.localeCompare(b.name));
-    const name = await request.chooseItems(skills.map(skill => ({ id: skill.name, label: `/${skill.name}`, detail: skill.description })),
-      undefined, skills.length ? undefined : 'No invocable skills are currently reported by this session.');
-    if (!name || !valid() || tab.cancelPreference !== request.cancel) return;
-    if (!invocableSkills(tab).some(skill => skill.name === name)) {
-      request.error('This skill is no longer available. Your draft was kept.');
-      return;
-    }
-    const error = tab.view.stageSlashCommand(`/${name}`);
-    if (error) request.error(error);
-  } finally {
-    request.finish();
-    if (tab.cancelPreference === request.cancel) tab.cancelPreference = undefined;
-  }
-}
-async function runSessionAction(tab: Tab, id: SessionAction['id']): Promise<void> {
-  if (!tabs.includes(tab) || tab.closing || tab.reloading || tab.deleting) return;
-  const action = sessionActions(tab).find(action => action.id === id);
-  if (!action) return;
-  if (action.run) return action.run();
-  if (typeof action.configurationSetting === 'string') return pickConfigurationSetting(tab, action.configurationSetting, action.label.replace(/…$/, ''));
-  throw new Error('Advertised session action has no implementation');
-}
-async function pickConfigurationSetting(tab: Tab, setting: string, operation: string): Promise<void> {
-  const request = palette.startSelection(operation, () => { void pickConfigurationSetting(tab, setting, operation); }, message => {
-    if (tabs.includes(tab) && !tab.closing) notices.report({ id: `${tab.id}:preference:${++noticeSequence}`, owner: tab.id, operation, message });
-  });
-  if (!request) return;
-  const configuration = sessionConfiguration(tab);
-  if (!configuration || tab.ended || tab.closing || tab.reloading || tab.deleting || blocked(tab)) { request.error('Resume this session before changing its configuration.'); return; }
-  tab.cancelPreference?.(); tab.cancelPreference = request.cancel;
-  const valid = () => tabs.includes(tab) && sessionConfiguration(tab) === configuration && tab.cancelPreference === request.cancel
-    && !tab.ended && !tab.closing && !tab.reloading && !tab.deleting;
-  try {
-    await pickConfiguration(configuration, setting,
-      (options, current) => request.chooseItems(options.map(option => ({ id: option.value, label: option.label, detail: option.detail, keywords: option.keywords })), current), valid);
-  } catch (error) { if (valid()) request.error(String(error)); }
-  finally { request.finish(); if (tab.cancelPreference === request.cancel) tab.cancelPreference = undefined; }
-}
 function cycleTab(direction: 1 | -1): void {
   if (!active || !tabs.length || (tabs.length < 2 && presentation.current)) return;
   const next = navigation.adjacent(active, direction);
   if (next) activate(next);
-}
-function creationActions() {
-  return [
-    { id: 'new', kind: 'saved', picker: false },
-    { id: 'new-named', kind: 'named', picker: false },
-    { id: 'temporary', kind: 'temporary', picker: false },
-    { id: 'new-with-harness', kind: 'saved', picker: true },
-    { id: 'temporary-with-harness', kind: 'temporary', picker: true },
-  ] as const;
-}
-async function requestCreation(kind: SessionCreationKind, pick = false, copyDraft?: string): Promise<void> {
-  if (!ready || unloading || settings.isOpen) return;
-  const choices = creationChoices(harnesses.projects, kind);
-  const preferred = preferences.defaultHarness(), resolved = creationDefault(harnesses.projects, preferred, kind);
-  const picker = pick || !resolved.project;
-  if (kind === 'named') {
-    palette.namedSession((name, id) => {
-      const project = choices.find(project => project.id === id);
-      if (project) return newHarnessSession(project, 'saved', copyDraft, name);
-    }, { harnesses: choices, current: preferred, notice: resolved.notice });
-    return;
-  }
-  if (!picker) return newHarnessSession(resolved.project!, kind, copyDraft);
-  const request = palette.startSelection(kind === 'temporary' ? 'New temporary session with harness' : 'New session with harness', () => {}, undefined, true);
-  if (!request) return;
-  const id = await request.chooseItems(choices.map(project => ({ id: project.id, label: project.label })), preferred, resolved.notice, 'selection');
-  request.finish();
-  const project = choices.find(project => project.id === id);
-  if (project) return newHarnessSession(project, kind, copyDraft);
-}
-async function newSession(mode: 'saved' | 'temporary' = 'saved', copyDraft?: string): Promise<void> {
-  return requestCreation(mode, false, copyDraft);
-}
-interface ItemLink { extension: string; item: string; current(): boolean }
-/** Open rows win over saved metadata. Do not start any harness or history discovery to draw a collection. */
-function extensionLinks(extension: string): LinkedSession[] {
-  const links: LinkedSession[] = [], open = new Set<string>();
-  for (const tab of tabs) {
-    if (tab.lifecycle.key) open.add(tab.lifecycle.key);
-    const item = metadata.read(tab, extension);
-    if (typeof item !== 'string') continue;
-    links.push({ id: tab.id, item, entry: sessionRow(tab), lastUsed: tab.lastUsed, pinned: tab.pinned });
-  }
-  for (const saved of metadata.saved(extension)) {
-    if (open.has(saved.key)) continue;
-    const reference = saved.reference ?? recency.reference(saved.key);
-    const project = reference && harnesses.projects.find(candidate => candidate.saved.accepts(reference));
-    const timestamp = (reference && recency.get(reference)) || saved.reference?.lastUsed || 0;
-    const entry: SessionListEntry = {
-      key: saved.key, title: saved.reference?.name || 'Saved session', harnessLabel: project?.label ?? 'Unavailable',
-      timestamp, reference, open: false, status: 'closed',
-    };
-    links.push({ id: saved.key, item: saved.item, entry, lastUsed: timestamp });
-  }
-  return links;
-}
-async function openExtensionItem(extension: string, item: SidebarItem, target: LinkedSession | undefined, stillSelected: () => boolean) {
-  if (!workspace || !ready || unloading || settings.isOpen) return;
-  if (deletions.pending) throw new Error('Wait for session deletion to finish.');
-  notices.resolve('extension-item');
-  const intent = ++notificationNavigation;
-  const current = () => intent === notificationNavigation && stillSelected() && !deletions.pending && !unloading && !settings.isOpen;
-  if (target) {
-    if (target.entry.open) {
-      const tab = extensionTabs.get(target.id);
-      if (!tab || metadata.read(tab, extension) !== item.id) throw new Error('This session is no longer linked.');
-      if (tab.closing || tab.deleting || locked(tab)) throw new Error('Linked session is busy. Try again after the operation finishes.');
-      activate(tab); return;
-    }
-    const { reference, title, key } = target.entry;
-    if (!reference) throw new Error('Could not identify the linked session. Resume it from history to check its association.');
-    const project = harnesses.forReference(reference);
-    if (!project.availability.available() || project.saved.key(reference) !== key || project.saved.removed(key))
-      throw new Error('Linked session unavailable. No replacement was created.');
-    const associated = () => metadata.saved(extension, item.id).some(saved => {
-      const exact = saved.reference ?? recency.reference(saved.key);
-      return saved.key === key && exact && savedSessionKey(exact) === savedSessionKey(reference);
-    });
-    return openSavedReference(reference, title, target.lastUsed, () => current() && associated());
-  }
-
-  const choices = creationChoices(harnesses.projects, 'saved');
-  if (!choices.length) throw new Error('No harness is ready to create a saved session.');
-  const preferred = preferences.defaultHarness();
-  const request = palette.startSelection('New linked session', () => {}, undefined, true);
-  if (!request) return;
-  const { notice } = creationDefault(harnesses.projects, preferred, 'saved');
-  const choice = await request.chooseItems(choices.map(({ id, label }) => ({ id, label })), preferred, notice || item.title, 'selection');
-  request.finish();
-  const project = choices.find(option => option.id === choice);
-  if (!project || !current()) return;
-  await newHarnessSession(project, 'saved', undefined, project.creation.named ? item.sessionName : undefined,
-    { extension, item: item.id, current });
-}
-async function newHarnessSession(project: HarnessProject, mode: 'saved' | 'temporary' = project.creation.defaultMode, copyDraft?: string, initialName?: string, link?: ItemLink): Promise<void> {
-  if (!ready || settings.isOpen) return;
-  if (initialName !== undefined) {
-    try {
-      if (!project.creation.named) throw new Error(`${project.label} does not support named creation.`);
-      initialName = project.creation.validateName(initialName);
-    } catch (error) {
-      notices.report({ id: `create-session:${++noticeSequence}`, operation: 'Create session', message: String(error) });
-      return;
-    }
-  }
-  if (!await ensureWorkspace()) return;
-  if (!ready || unloading || settings.isOpen || link && !link.current()) return;
-  if (!project.availability.available() || !project.initialization.ready() || !supportsCreation(project, initialName === undefined ? mode : 'named')) {
-    notices.report({ id: `create-session:${++noticeSequence}`, operation: 'Create session', message: `${project.label} is no longer available for this session type. Choose New session again; nothing was created.` });
-    return;
-  }
-  project.history.associate();
-  let tab: Tab;
-  try { tab = createTab({ mode, initialName }, project, link ? initialName : undefined, navigation.nextRecency(), false, copyDraft, link); }
-  catch (error) { notices.report({ id: `create-session:${++noticeSequence}`, operation: 'Create session', message: String(error) }); return; }
-  activate(tab); await tab.lifecycle.connect({ acceptedAction: true });
-}
-async function openSavedSession(entry: SessionListEntry): Promise<void> {
-  if (!entry.reference) throw new Error('This session has no saved identity');
-  if (deletions.removed(sessionListItem(entry).id)) throw new Error('The selected session was deleted. Refresh history and choose another session.');
-  await openSavedReference(entry.reference, entry.title, lastUsed(entry.timestamp));
-}
-async function openSavedReference(reference: SavedSessionIdentity, title = 'Session', timestamp = 0, current = () => true): Promise<void> {
-  if (!ready || settings.isOpen || !await ensureWorkspace() || unloading || !current()) return;
-  const project = harnesses.forReference(reference), key = project.saved.key(reference);
-  if (!project.availability.available()) return;
-  const existing = () => tabs.find(tab => tab.project === project && tab.lifecycle.key === key);
-  const selectExisting = (tab: Tab) => {
-    if (!tab.lifecycle.identity || savedSessionKey(tab.lifecycle.identity) !== savedSessionKey(reference)) throw new Error('This session is open with a different saved session identity. Close it and refresh history before resuming it.');
-    activate(tab);
-  };
-  project.history.associate();
-  const open = existing();
-  if (open && (!open.lifecycle.identity || savedSessionKey(open.lifecycle.identity) !== savedSessionKey(reference)))
-    throw new Error('This session is open with a different saved session identity. Close it and refresh history before resuming it.');
-  // Explicit Resume must cross the integration's validation/recovery boundary
-  // even when its mounted row can be reused (e.g. Pi quarantine recovery).
-  const prepared = await project.saved.prepare(reference, { title, lastUsed: timestamp }, false);
-  if (!ready || unloading || settings.isOpen || !current()) return;
-  const concurrent = existing(); if (concurrent) { selectExisting(concurrent); return; }
-  const tab = createTab(prepared.request, project, prepared.title, prepared.lastUsed);
-  tab.receive?.({ type: 'sessionReset', composerState: tab.drafts.read() });
-  activate(tab); await tab.lifecycle.connect({ acceptedAction: true });
 }
 const renamingSessions = new WeakSet<Tab>();
 async function renameSession(tab: Tab): Promise<void> {
@@ -1495,25 +904,12 @@ async function reloadSession(tab: Tab): Promise<void> {
     if (resumed && presentation.current === tab && tab.lifecycle.connection === 'connected' && !document.querySelector('dialog[open]')) tab.root.querySelector<HTMLTextAreaElement>('[data-pi-id="prompt"]')?.focus({ preventScroll: true });
   }
 }
-async function deleteSavedSession(saved: SavedSessionIdentity, title: string): Promise<void> {
-  if (unloading || settings.isOpen || !ready || deletions.pending) throw new Error('Session deletion is currently unavailable.');
-  const operation = deletions.operation(saved, title);
-  if (!operation?.available()) throw new Error(operation?.unavailableReason || 'Deletion is unavailable for this session. Refresh history or finish its pending lifecycle operation.');
-  await operation.run();
-}
-async function deleteSession(tab: Tab): Promise<void> {
-  if (settings.isOpen || !deletable(tab)) return;
-  await tabDeletion(tab)!.run();
-}
 function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void {
   const keys = targets.map(target => target.key);
-  if (workspace && keys.length) void invoke('purge_session_notes', { keys }).catch(error => {
-    if (!unloading) notices.report({ id: `delete-notes:${++noticeSequence}`, operation: 'Remove deleted session notes', message: String(error) });
-  });
-  if (workspace) metadata.removeSessions(keys);
-  extensionSidebar.linksChanged();
+  references.purgeNotes(keys);
+  extensions.removeSessions(keys);
   const deleted = new Set(keys), before = navigationSnapshot(), selected = active;
-  if (recency.delete(keys) && workspace) save(recencyKey(), recency.dump());
+  bookkeeping.remove(keys);
   const removed = tabs.filter(tab => tab.lifecycle.key !== undefined && deleted.has(tab.lifecycle.key));
   // Dispose the entire subtree before selecting or persisting a replacement.
   for (const tab of removed) { disposeTab(tab); tab.drafts.discard(); }
@@ -1530,27 +926,9 @@ function selectCleanupReplacement(before: NavigationSnapshot<Tab>): void {
   if (replacement.target) activate(replacement.target, 'cleanup');
   else presentation.show(undefined);
 }
-function disposeTab(tab: Tab): void {
-  if (!tabs.includes(tab)) return;
-  tab.closing = true;
-  tab.root.dispatchEvent(new Event('nimrod-dispose-images'));
-  projectExtensions.event('closed', tab.id); extensionTabs.delete(tab.id);
-  navigation.remove(tab);
-  if (active === tab) active = undefined;
-  presentation.remove(tab);
-  tab.integration.interactions.dispose();
-  tab.notices.dispose(); notices.store.resolveOwner(tab.id);
-  if (tab.token) dialogs.cancel(tab.token);
-  tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
-  dialogs.cancel(tab.id);
-  tab.view.dispose();
-  try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
-  tab.root.remove(); tab.sidebar.dispose();
-}
-function detachTab(tab: Tab): void {
-  if (!tabs.includes(tab)) return;
-  tab.closing = true;
-  const before = navigationSnapshot();
+// Deletion removes membership before teardown for the entire batch. Ordinary
+// close keeps it through the close hook and remembers the saved association.
+function deactivateTab(tab: Tab): void {
   // Deactivate while its interaction/notices/view ports are still alive.
   presentation.remove(tab);
   tab.integration.interactions.dispose();
@@ -1558,11 +936,30 @@ function detachTab(tab: Tab): void {
   if (tab.token) dialogs.cancel(tab.token);
   tab.cancelPreference?.(); tab.receive?.({ type: 'sessionDisconnected' }); tab.lifecycle.disconnect('Session closed');
   dialogs.cancel(tab.id);
-  projectExtensions.event('closed', tab.id); extensionTabs.delete(tab.id);
-  metadata.rememberClosed(tab);
-  navigation.remove(tab); extensionSidebar.linksChanged(); tab.view.dispose();
+}
+function releaseTabView(tab: Tab): void {
+  tab.view.dispose();
   try { tab.drafts.discardTemporary(); } catch (e) { persistenceError(e); }
   tab.root.remove(); tab.sidebar.dispose();
+}
+function disposeTab(tab: Tab): void {
+  if (!tabs.includes(tab)) return;
+  tab.closing = true;
+  tab.root.dispatchEvent(new Event('nimrod-dispose-images'));
+  extensions.closed(tab, 'deleted');
+  navigation.remove(tab);
+  if (active === tab) active = undefined;
+  deactivateTab(tab);
+  releaseTabView(tab);
+}
+function detachTab(tab: Tab): void {
+  if (!tabs.includes(tab)) return;
+  tab.closing = true;
+  const before = navigationSnapshot();
+  deactivateTab(tab);
+  extensions.closed(tab, 'detached');
+  navigation.remove(tab); extensionSidebar.linksChanged();
+  releaseTabView(tab);
   if (active === tab) {
     active = undefined;
     selectCleanupReplacement(before);
@@ -1615,11 +1012,6 @@ async function closeTab(tab: Tab, deletingUnsaved = false): Promise<void> {
       detachTab(tab);
     }
   } catch (e) { tab.closing = false; showNotice(tab, `Could not stop ${tab.lifecycle.label}: ${e}`); updateTab(tab); }
-}
-async function pickWorkspace(): Promise<void> {
-  if (!ready || settings.isOpen) return;
-  try { const path = await open({ directory: true, multiple: false, title: 'Open project directory' }); if (typeof path === 'string') await openWorkspace(path); }
-  catch (e) { error.textContent = String(e); }
 }
 async function resumeLast(): Promise<void> {
   const last = lastSession();
@@ -1710,7 +1102,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     if (id === 'reload-customizations') return ready;
     if (actionDefinition(id).context === 'application') return true;
     if (!ready) return false;
-    const creation = creationActions().find(action => action.id === id);
+    const creation = creationActions.find(action => action.id === id);
     if (creation) return !!creationChoices(harnesses.projects, creation.kind).length;
     const projectAction = harnesses.projectActions().find(action => action.id === id);
     if (projectAction) return projectAction.available();
@@ -1724,7 +1116,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
   },
   run: (id: ActionId) => {
     if (isApplicationAction(window, id)) return runApplication(id);
-    const creation = creationActions().find(action => action.id === id);
+    const creation = creationActions.find(action => action.id === id);
     if (creation) return requestCreation(creation.kind, creation.picker);
     const projectAction = harnesses.projectActions().find(action => action.id === id);
     if (projectAction) return runProjectAction(projectAction.id);
@@ -1767,7 +1159,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
 });
 refreshShortcutHints();
 async function boot(): Promise<void> {
-  controls(); renderRecents();
+  controls(); projects.renderRecents();
   try {
     await zoom.ready;
     const defaults = await invoke<{ pi: string; node: string; cwd: string; home?: string }>('runtime_defaults');
@@ -1781,7 +1173,7 @@ async function boot(): Promise<void> {
     if (path) { await enterWorkspace(path); syncPopouts(); }
     controls();
     await takeProjectSettingsRequest();
-    await takeProjectPickerRequest();
+    await projects.takeProjectPickerRequest();
   } catch (e) { error.textContent = `Could not initialize the native host: ${e}`; }
 }
 void boot();
