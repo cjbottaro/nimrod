@@ -13,12 +13,12 @@ Explicit labels always win; only user text opts into strong unambiguous inferenc
   trim/case for explicit labels in Markdown and `renderCode` snapshots.
   `render(markdown, { detectUnlabeledCode: true })` opts into conservative inference;
   default Markdown and snapshot rendering never infer a language.
-- `src/pi/webview-client.ts`: only `renderUserText` opts into inference, including
+- `src/transcript-renderer.ts` calls `src/transcript-media.ts` for Markdown; only `renderUserText` opts into inference, including
   string content, text blocks, incremental updates, pending steering, and user
   skill invocations. Assistant, reasoning and other Markdown remain explicit-only.
   Exact code-source extraction and delegated Copy/Pop out actions are unchanged.
   Fence labels or the existing detected header fallback supply snapshot language.
-- `src/popout.ts`: code snapshots call `renderCode`; Markdown snapshots call
+- `src/popout-presentation.ts`: code snapshots call `renderCode`; Markdown snapshots call
   `render` without detection. No snapshot fingerprints/schema/storage changes.
 - `src/pi/transcript.css`: existing `hljs-*` token styles using theme variables.
 - [User guide](../../../../docs/syntax-highlighting.md).
@@ -62,7 +62,7 @@ source preservation, HTML safety and actions. `test/native-view.test.ts` verifie
 user vs assistant/reasoning policy across strings and blocks, pending steering,
 incremental label changes and detected-language snapshot payloads.
 
-Run `mise run test` and offline `npm run test:browser`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow).
+When validation is explicitly requested, run `mise run test` and offline `npm run test:browser`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow).
 
 Shared portable frontend behavior, not a native integration: macOS visual
 acceptance and Linux/Windows webview verification remain user/platform checks;

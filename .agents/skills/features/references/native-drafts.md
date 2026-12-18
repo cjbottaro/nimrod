@@ -12,7 +12,7 @@ Persistence-error routing and wording follow the [error presentation policy](err
 - `src-tauri/src/main.rs`: store setup, command registration, shutdown/window flushes while preserving owned-child shutdown.
 - `src-tauri/src/session_deletion.rs`: only confirmed successful session files tombstone draft scopes across closed projects as well as open ones.
 - `src/attachment-store.ts`: native persisted+staged image-reference query replaces localStorage scanning; failed queries disable GC. 24h grace and transactional IndexedDB quota remain.
-- `src/pi/composer-dom.ts`, `transcript.css`, `webview-client.ts`: feature-detected native field-sizing; fallback preserves shell-height hold and coalesced pre-paint geometry; immutable draft-only updates skip status/control rebuilds.
+- `src/pi/composer-dom.ts`, `src/pi/transcript.css`, `src/conversation-view.ts`: feature-detected native field-sizing; fallback preserves shell-height hold and coalesced pre-paint geometry; immutable draft-only updates skip status/control rebuilds.
 
 On unknown-history Close, a nonempty saved draft may carry the `recoverableAfterClose` marker in its original native value. Recover draft copies composer data (not the marker) into a fresh scope and never sends. Open owners are excluded; exact Resume retains the original scope. Confirmed absence still discards it.
 
@@ -21,7 +21,7 @@ On unknown-history Close, a nonempty saved draft may carry the `recoverableAfter
 Built-in [Copilot SDK](copilot-sdk.md) and [Codex](../../codex-integration/SKILL.md) use `copilot-sdk:<JSON ID>` and `codex:<JSON ID>` scopes in the same native store/dirty-record writer. Frontend promotion, confirmed deletion and native staging use the structural [draft-scope contract](#draft-scope-contract), not a harness whitelist. Lifecycle-interface conformance alone does not prove that binding works: Codex's initial frontend whitelist omission broke startup despite successful native thread creation. See [startup binding](../../codex-integration/references/startup.md) and its real-draft-store fixture. Draft files from the removed integration
 remain on disk but have no current binding/staging path; SDK deletion never purges them.
 New SDK identities promote only their own unassigned draft; existing scopes
-must be resumed explicitly. Source/fixtures are authored **unrun**.
+must be resumed explicitly.
 
 No migration: legacy `nimrod.sessions.v1*` and `nimrod.poc.composer` are neither read nor deleted by the product draft path. Settings/layout migration remains separate. Legacy pending submissions are not reconstructed or replayed. Pi files are unaffected. Legacy image references no longer protect orphans from 24h collection.
 
@@ -64,6 +64,6 @@ Rust fixtures: read/stage without disk writes, debounced vs forced flush, maximu
 
 `test/browser/native-drafts.spec.ts`: actual app bundle + offline child verifies immediate clearing and draft-only persistence without submission recovery. Shell fixtures cover dispatch despite failed/deferred storage flush, Stop without delayed replay, transport-derived lifecycle guards and restored-state sanitization. Typing fixtures cover empty/160-message transcript/200 retained drafts/combined/temporary with no localStorage writes, manual geometry reads or status mutations on supported WebKit; timings remain coarse handler diagnostics, not input-to-paint/native latency. Existing fractional-zoom, shrink/cap, reading/follow, image, sidebar and focus suites remain required.
 
-Run `mise run test` and the offline WebKit suite for composer/layout regressions. Fixture evidence does not establish native send/typing acceptance; no build/package or user-app launch is implied.
+When validation is explicitly requested, run `mise run test` and the offline WebKit suite for composer/layout regressions. Fixture evidence does not establish native send/typing acceptance; no build/package or user-app launch is implied.
 
 User guide: [Drafts](../../../../docs/drafts.md). Verification results: [verification](verification.md). No app build unless explicitly requested.

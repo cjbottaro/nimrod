@@ -9,8 +9,8 @@ Read the [human guide](../../../../docs/notifications.md) and [architecture](arc
 Copilot SDK reuses the existing notification consumer for native session idle,
 error and permission/user-input requests. Only live owned turns/decisions can
 alert; replay, Stop and stale window/token callbacks cannot. SDK emits no
-synthetic Pi/ACP events. Source wiring and offline fixtures are authored/unrun;
-native notification acceptance is not established by this migration.
+synthetic Pi/ACP events. Native
+notification acceptance is not established by this migration.
 
 Live background completion/input/failure triggers passive delivery; only an explicit valid click navigates the exact still-open runtime target to bottom. Native focus/lifecycle/preferences revalidate at dispatch, and historical/stale events never replay.
 
@@ -22,7 +22,7 @@ Live background completion/input/failure triggers passive delivery; only an expl
 - `src/preferences.ts`, `src-tauri/src/preferences.rs`: validated boolean `notifications.enabled`, default true, existing JSONC/CAS writer and cross-window synchronization.
 - `index.html`: Settings → Notifications, Enabled checkbox, Send test notification and Refresh notification diagnostics buttons plus last-attempt/native-policy status. Errors also use the existing project error area.
 - `src-tauri/src/notifications.rs`: narrow native command; project-window registry authorization, native settings/exit/focus checks, bounded labels, completion preview validation/truncation and generic input/failure bodies; process-local click envelope and project-authorized focus command.
-- `src/pi/transcript-scroll.ts`, `src/pi/webview-client.ts`: explicit bottom-navigation API, restores follow intent and reconciles selection/layout without changing ordinary switching.
+- `src/pi/transcript-scroll.ts`, `src/conversation-view.ts`: explicit bottom-navigation API, restores follow intent and reconciles selection/layout without changing ordinary switching.
 - `src-tauri/src/linux_notifications.rs`: direct notify-rust submission, literal/escaped preview body, default open action and async action waiter.
 - `src-tauri/src/macos_notifications.rs`: macOS-only UserNotifications backend, real bundle validation, main-thread operations, retained foreground/click delegate, authorization handling and awaited submission callbacks (errors identify authorization versus submission).
 - `src-tauri/tauri.conf.json`, `mise.toml`, `scripts/verify-macos-bundle.ts`: whole-bundle local macOS ad-hoc signing and post-build signature/identity/Info.plist/resource verification. Pure signature fixtures live in `test/bundle-signature.test.ts`.

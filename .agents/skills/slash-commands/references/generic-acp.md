@@ -12,7 +12,7 @@ advertised-command completion and native `session/prompt` command dispatch throu
 the [required command consumer port](../../features/references/session-commands.md),
 with one retained command transition and no synthetic ordinary user preview.
 It must not invent Pi or Copilot semantics; terminal-turn completion does not prove
-arbitrary configuration effects. New fixtures remain unrun.
+arbitrary configuration effects.
 
 | Command class | Discovery | Execution/UI | Compatibility status |
 | --- | --- | --- | --- |

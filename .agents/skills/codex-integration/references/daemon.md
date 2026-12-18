@@ -1,6 +1,6 @@
 # Codex shared-daemon connections
 
-**Status: source-implemented against Codex 0.169.0; new offline fixtures authored but unrun. Installed-runtime and native macOS/Linux acceptance pending.** [Verification](../../features/references/verification.md#codex-integration) owns executed evidence; [Codex guide](../../../../docs/codex.md) owns user behavior.
+**Status: source-implemented against Codex 0.169.0. Installed-runtime and native macOS/Linux acceptance pending.** [Verification](../../features/references/verification.md#codex-integration) owns executed evidence; [Codex guide](../../../../docs/codex.md) owns user behavior.
 
 ## Decision and motivating evidence
 
@@ -86,4 +86,4 @@ A detached catalog cannot cancel a delete already sent to the daemon. Native boo
 
 Authored fixtures: `src-tauri/src/codex_daemon_tests.rs` covers ready lifecycle response decoding, foreign ingress and catalog request isolation, pending-ID bounds, single-use replies, and a fake CLI/local WebSocket daemon remaining available after client detach. `test/codex-daemon-replay.test.ts` covers pre-response approval replay, another client's resolution, detach without answers/interrupt/replay, and shared startup bounds. Existing shell reload fixtures preserve exact-ID ordering, mounted drafts, sibling focus and no replay; Codex confirmation assertions qualify shared work. Native deletion fixtures cover retained uncertainty fences.
 
-These fixtures are **unrun**. Required post-merge TypeScript/Rust compile evidence belongs in verification. No user-session probes, provider calls, tests, browser runs, builds or app launches were performed for this transport change. Before claiming native acceptance, verify CLI↔Nimrod attachment, active-stream/history races, replayed approvals and another client's resolution, Close/Reload/window quit, daemon restart/version mismatch, scoped deletion/unknown outcomes, and macOS/Linux behavior. Windows daemon transport remains unavailable in Nimrod; upstream Windows support alone is not acceptance here.
+See [offline validation](../../features/references/verification.md#offline-test-gate) for executed scope. Before claiming native acceptance, verify CLI↔Nimrod attachment, active-stream/history races, replayed approvals and another client's resolution, Close/Reload/window quit, daemon restart/version mismatch, scoped deletion/unknown outcomes, and macOS/Linux behavior. Windows daemon transport remains unavailable in Nimrod; upstream Windows support alone is not acceptance here.

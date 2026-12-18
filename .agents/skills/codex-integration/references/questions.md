@@ -1,6 +1,6 @@
 # Codex experimental protocol and structured questions
 
-**Status: RPC question batches and async follow-up questions source-implemented. Async fixtures authored but unrun; post-change native acceptance pending.** [Verification](../../features/references/verification.md#codex-questions) owns executed evidence. [Dismiss-and-resume](../../features/references/dismiss-and-resume.md) owns shared interaction behavior. This page owns Codex's request/response mapping, opt-in policy and limitations.
+**Status: RPC question batches and async follow-up questions source-implemented. Post-change native acceptance pending.** [Verification](../../features/references/verification.md#codex-questions) owns executed evidence. [Dismiss-and-resume](../../features/references/dismiss-and-resume.md) owns shared interaction behavior. This page owns Codex's request/response mapping, opt-in policy and limitations.
 
 ## Decision
 
@@ -16,7 +16,7 @@ The reviewed blocking/request method is **`item/tool/requestUserInput`** from th
 - `src/codex/question-interaction.ts`: maps one native batch to ordered shared question presentations and returns **one** keyed batch response only after every question is answered. Partly completed batches remain local until then.
 - `src/codex/client.ts`: common request/turn ownership and abort machinery for approvals/questions, explicit unsupported errors and rejection diagnostics. `serverRequest/resolved`, terminal turns and disconnect cancel pending scopes; late answers never write stale replies.
 - `src/codex/session-history.ts::CodexHistoryDiagnostics`: optional logging/interaction-failure port for the separate catalog. It reports unsupported catalog requests without creating a conversation; capture uses a catalog connection identity.
-- `src/codex/session.ts`, `src/main.ts`: concrete session hook composition, session-local question banner/input attention and notifications, unsupported-interaction notice/details and raw logging. No unknown-request modal or arbitrary JSON approval editor.
+- `src/codex/session.ts` and `src/codex/integration-ui.ts` own request handling, session-local question actions, unsupported-interaction diagnostics and logging. `src/main.ts` binds session effects; `src/app/session-notifications.ts` handles attention and notification routing. No unknown-request modal or arbitrary JSON approval editor.
 
 ## Native mapping
 
@@ -62,4 +62,4 @@ No live prompt, mode change, app launch, user-session load or build was performe
 
 `test/codex-questions.test.ts` covers batched native IDs, retained actual palette, descriptions/freeform restrictions, nested cancellation, blank/oversized input, background/abort/stale child replies, strict schema/secret/duplicate handling and own-key safety. `test/codex-client.test.ts` covers opt-in handshake, exact response shape, scope, resolution/terminal/disconnect and explicit unsupported diagnostics. `test/codex-session.test.ts` asserts raw request/response/rejection capture without a new prompt. Existing Copilot question fixtures remain the shared UI regression base.
 
-Fixtures are **authored unrun**. Installed CLI payload/flags, default-versus-Plan availability, native WKWebView/WebKitGTK focus/layout and timing, nonblocking request behavior, timeout expectations and actual log persistence still need acceptance. Changes are not a blanket experimental-feature compatibility promise. Use observed packets to add narrow adapters or improve cards while preserving request authority and lifetime.
+See [offline validation](../../features/references/verification.md#offline-test-gate). Installed CLI payload/flags, default-versus-Plan availability, native WKWebView/WebKitGTK focus/layout and timing, nonblocking request behavior, timeout expectations and actual log persistence still need acceptance. Changes are not a blanket experimental-feature compatibility promise. Use observed packets to add narrow adapters or improve cards while preserving request authority and lifetime.

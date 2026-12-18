@@ -1,5 +1,11 @@
 # Verification status
 
+## Offline test gate
+
+The latest recorded full offline gate is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
+
+Read area-specific entries below as evidence at the time of each change. “Unrun” or a failing suite in an older entry describes that checkpoint, not the current gate. Keep explicit skips, ignored probes, native observations and [remaining acceptance](#remaining-acceptance-by-area) separate. [Historical records](history/verification.md) preserve superseded investigations.
+
 ## Solid frontend
 
 Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.md): `test/conversation-solid.test.ts`, `test/solid-*.test.ts`, `test/settings-solid.test.ts`, `test/extension-presentation.test.ts`, `test/slash-presentation.test.ts`, `test/codex-web-search-retention.test.ts` and the existing shell and WebKit suites. Compilation, offline tests, WebKit and installed-window acceptance are separate gates. Native focus, IME, multi-window shutdown and platform-specific integration require manual verification.
@@ -78,7 +84,7 @@ The earlier Phase 3 tool number measures replacement output, not cumulative appe
 
 The higher ANSI cost appears on both revisions. Every run preserved the plain text node and initial ANSI style span, rendered the full expected output, and produced zero hidden Transcript mutations. After timing, all 28 background sessions were activated and matched their own complete 36-delta responses. Keep this workload for Phase 4 comparisons; do not compare the new pooled input metric directly to the shorter Phase 3 protocol.
 
-## Offline test gate
+### Pre-Claude compatibility gate (historical)
 
 On macOS, the full pre-merge `mise run test` gate passed before the Claude compatibility overhaul was integrated: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.
 
@@ -283,6 +289,8 @@ macOS/Linux interaction/focus/scroll acceptance remain outstanding.
 
 ## Registered harness application contract
 
+These are migration checkpoints. The [offline test gate](#offline-test-gate) supersedes their suite, formatting and Clippy failure status, not their native acceptance limits.
+
 **Unified Codex Delete follow-up:** the same deletion operation handles exact native absence as reviewed local removal, using a local-only native writer fence, mounted/native owned stop and post-stop absence recheck. A saved root hidden by listing still receives native review; history appearing during shutdown upgrades to guarded native deletion, and native-to-local downgrade is forbidden. Added client/catalog, adapter, native guard/metadata and shared-shell fixtures cover absent/saved-hidden/error/cancel/stop/upgrade paths and draft cleanup; these changes are authored **unrun**. No live native session or user data was queried/deleted, no provider work, build, app launch or native visual acceptance was performed. Only the required post-merge compile check is automatic. [Product Delete semantics](session-deletion.md#product-delete-semantics) and [Codex local removal](../../codex-integration/references/deletion.md#native-absence-and-local-removal) own the contract.
 
 **Disconnected Close/Delete and owned-group follow-up:** required lifecycle/deletion port documentation now explicitly separates teardown, catalog-validated removal and conversation/Reload readiness. Codex no longer suppresses its deletion candidate when local history confirmation is absent. Shared shell regressions cover disconnected shortcut Close, catalog-only Delete/review/cancel, missing-root handling (superseded by the unified local-removal follow-up above) and failed-stop retry without Resume; native fixtures cover exited-leader reaping after group EPERM, live denial retention and remaining members without re-signaling. All new fixtures are authored **unrun**. Apple's kernel source supports the zombie-only group mechanism; no live reproduction, app build/launch, user-session deletion, model request or native/platform acceptance was performed for this change. Only the mandatory post-merge TypeScript/Rust compile check is automatic. [Session contracts](consumer-interfaces.md#lifecycle-guarantees), [Codex deletion](../../codex-integration/references/deletion.md#disconnected-session-contract) and [owned teardown](../../codex-integration/references/startup.md#owned-group-teardown-after-graceful-exit) own behavior.
@@ -300,12 +308,11 @@ retained-ACP ownership, registered action/card presentation and generic tagged
 identity/recency handling. Normal typechecking now includes the architectural
 dependency gate and negative contract assertions.
 
-The migration is merged locally into `main`; `refactor/harness-contract` and its
-worktree are retained for review and incremental follow-ups. The required
+The migration was merged locally into `main` from `refactor/harness-contract`. The required
 post-merge `mise run check` passed: the architectural dependency gate,
 TypeScript (including negative contract assertions) and Rust compilation.
 
-User-authorized offline validation compared the migration to `c7573e6`:
+Historical offline comparison of the migration to `c7573e6`:
 - Docs checks pass (107 Markdown files); the architectural gate and TypeScript,
   including required/negative contract assertions, pass.
 - Baseline Node run: **1,373 passed / 45 failed**. Initial migration run:
@@ -314,7 +321,7 @@ User-authorized offline validation compared the migration to `c7573e6`:
   stale error-wording assertion, now aligned with generic target validation.
 - After fixes, the full Node rerun has **1,438 passed / 44 failed**; every
   remaining failure name also occurs on the baseline. The aggregate
-  `mise run test` remains red and stops at Node; it is not a whole-suite pass.
+  `mise run test` stopped at Node in that comparison; it was not a whole-suite pass.
 - Independent review found four P2 issues: existing-row Resume bypassing
   preparation/recovery, a false connection notice from local mount `ready`,
   missing owning sources on retained standalone/embedded tool updates, and
@@ -329,8 +336,8 @@ User-authorized offline validation compared the migration to `c7573e6`:
   read an empty PID marker before its contents were published. Test-only repairs
   permit **195 Rust tests passed / 2 explicit installed-Pi smokes ignored**.
   No real provider/installed-agent smoke was enabled.
-- Formatting remains red in the same 14 source files as the baseline; the
-  migration's new draft-fixture formatting delta was fixed. Clippy remains red
+- Formatting failed in the same 14 source files as the baseline; the
+  migration's new draft-fixture formatting delta was fixed. Clippy failed
   on three unchanged baseline diagnostics (`result_large_err` in SDK/Codex
   supervision and `too_many_arguments` in Codex supervision). No unrelated
   production refactor or warning suppression was made to claim a green gate.
@@ -468,6 +475,8 @@ macOS/Linux appearance, interaction and installed-CLI acceptance remain pending.
 See the [skill disclosure contract](transcript-cards.md#skill-disclosures).
 
 ## Evidence boundaries
+
+The notes in this section describe individual changes, not the latest [offline test gate](#offline-test-gate). In particular, do not infer execution of platform-specific or opt-in cases from a later general suite pass.
 
 **Linux title-bar seam:** the user reports a thin dark line between the native title bar and Project bar. The window-scoped GTK stylesheet now suppresses bottom borders on both the titlebar host and nested HeaderBar, alongside the existing shadow reset. A pure stylesheet regression fixture is authored **unrun**. Native visual confirmation remains pending for focused/backdrop windows, dark/light themes, opaque/translucent backgrounds and Settings/pop-outs. No build or app launch was performed; the mandatory post-merge compile check is separate. [Native title bars](translucency.md#native-title-bars-and-first-presentation) owns the styling boundary.
 
@@ -629,6 +638,8 @@ native macOS/Linux modal/focus/dismissal remain user acceptance work.
 owns the contract and fixture map.
 
 ## Current automated validation
+
+See the [offline test gate](#offline-test-gate) for the latest revision and scope. The following component notes record earlier validation checkpoints, not a list of current failures.
 
 Copilot context-picker alignment: unknown current tiers now stay undefined in the
 Copilot adapter, both tier details use the existing advertised prompt-budget helper,
@@ -893,7 +904,7 @@ Use current [user guides](../../../../docs/README.md) for available actions. The
 
 Repository-required merge validation is owned by `AGENTS.md`. Requested broader validation uses `mise run test`; scrolling validation also includes offline `npm run test:browser`. Build only when explicitly requested, following [publication policy](build-cache.md). Do not launch/quit/restart the user's app automatically.
 
-Keep current test coverage and outstanding acceptance in the relevant feature reference. Update this matrix only when native evidence changes. Significant regression investigations may be archived under `history/` with source revision/platform, actual scope and explicit supersession; avoid adding every intermediate run/test count to living specifications.
+Keep contracts and fixture locations in the relevant feature reference. Record executed automated gates, their revisions, native observations and outstanding acceptance here. Significant regression investigations may be archived under `history/` with source revision/platform, actual scope and explicit supersession; avoid adding every intermediate run/test count to living specifications.
 
 ## Translucent Subtle motion feedback
 

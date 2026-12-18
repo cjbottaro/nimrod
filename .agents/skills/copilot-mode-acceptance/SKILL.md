@@ -18,7 +18,7 @@ Read repository `AGENTS.md`, `README.md`, the
   [verified mode API behavior and remaining handoff limits](../features/references/copilot-sdk.md#verified-mode-api-behavior-and-remaining-handoff-limits)
 - [Model/thinking](../features/references/model-thinking.md)
 - [Error presentation](../features/references/error-presentation.md)
-- [UI vocabulary](../nimrod-ui-vocabulary/SKILL.md)
+- [UI vocabulary](../nimrod-ui-vocabulary/SKILL.md) and [Solid presentation ownership](../features/references/solid-frontend.md) for picker, Status area and decision changes
 - [User guide](../../../docs/copilot.md#plan-and-autopilot)
 
 Those references own current behavior and protocol details. This skill owns the

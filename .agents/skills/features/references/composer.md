@@ -12,7 +12,7 @@ command invocation rather than ordinary prompts or Nimrod action aliases;
 metadata drives argument suggestions and returned choices use a session-bound
 modal. Advertised command intents queue locally during work and execute FIFO at terminal idle; they are not SDK prompt queues. Commands clear immediately with pending operation cards, without literal previews, recency or forced navigation. Ordinary local submission effects still clear/preview immediately; ambiguous results disconnect
 without replay/restoring sent text/images. The shared composer uses the [message-input port](image-paste.md#message-input-interface) for text/image messages; clipboard/draft storage is independent of transport support. [SDK events](copilot-sdk.md#send-events-controls-and-decisions)
-own echo reconciliation, cancellation and decisions. New fixtures are unrun.
+own echo reconciliation, cancellation and decisions.
 
 The detailed delivery/queue/compaction contract below is Pi-specific. The [shared view boundary](harness-presentation.md) requires an integration-owned interaction policy; there is no `ViewHost.acp` switch. `src/pi/view-policy.ts` owns Pi slash interception, busy steering/queue mapping, skill interpretation and compaction hints. `src/acp/view-policy.ts` owns advertised-only completion, text-only sending and agent-labeled Stop; busy Enter keeps the newer draft. ACP configuration/turn lifecycle stays in `src/acp/session.ts`, not Pi's controller. `mountPiView` remains a compatibility entry supplying Pi policy/projection. Mixed-shell/browser and new/updated extraction fixtures pass in the full offline gates; native acceptance remains separate.
 
@@ -117,7 +117,7 @@ Authored fixtures: `test/inline-argument-completion.test.ts`, updated
 `test/browser/inline-argument-completion.spec.ts`. They cover insertion versus
 submission, aliases/raw delimiters, optional hints, ambiguous prefixes, keyboard
 and lifecycle guards, accessibility, typography/wrapped-prefix/scroll geometry
-and unchanged draft text. These fixtures are unrun; native appearance and
+and unchanged draft text. Native appearance and
 accessibility acceptance remain pending.
 
 ## Shared modifier feedback
@@ -128,7 +128,7 @@ While the prompt field is focused and editable, holding exactly a hint's nonempt
 
 Hint nodes are rebuilt only when contribution content changes. Modifier changes toggle only affected classes; ordinary/repeated typing with unchanged modifiers performs no hint DOM mutations, geometry reads, transcript/status rendering or draft/storage work.
 
-Authored, **unrun** fixtures: `test/composer-hints.test.ts` covers exact/custom combinations, literal labels, stable nodes/mutation counts, focus/release/window/visibility/IME/lock/disposal; `test/conversation-view.test.ts` exercises Pi, Copilot and retained ACP contributions through the real mounted view, including snapshot transitions, hidden-session reset and unchanged drafts/submission. Native macOS appearance/focus and Linux keyboard acceptance remain pending user/platform validation.
+Fixtures: `test/composer-hints.test.ts` covers exact/custom combinations, literal labels, stable nodes/mutation counts, focus/release/window/visibility/IME/lock/disposal; `test/conversation-view.test.ts` exercises Pi, Copilot and retained ACP contributions through the real mounted view, including snapshot transitions, hidden-session reset and unchanged drafts/submission. Native macOS appearance/focus and Linux keyboard acceptance remain pending user/platform validation.
 
 ## Contract
 
@@ -164,8 +164,7 @@ empty and showing its placeholder (WebKitGTK can otherwise expose a horizontal
 scrollbar). Vertical scrolling remains available at the composer height cap;
 native content sizing and the coalesced measurement fallback are unchanged.
 `test/browser/composer-layout.spec.ts` covers empty/typed/cleared states, narrow
-widths, long wrapped text and vertical overflow. The fixture is authored but
-unrun; native Linux appearance still requires user validation.
+widths, long wrapped text and vertical overflow. Native Linux appearance still requires user validation.
 
 ## Typing hot path
 

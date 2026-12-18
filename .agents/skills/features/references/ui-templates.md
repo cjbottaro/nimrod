@@ -49,6 +49,6 @@ HTML is an allowlist of structural/text elements, buttons and inline SVG primiti
 - `src-tauri/src/ui_templates.rs`: fixed user-config reads and window authorization.
 - `test/ui-templates.test.ts`: real bundled/default/custom pipelines, literal values, stable nodes/focus, omitted actions and invalid-input fallback.
 - `test/shell.test.ts`: custom header through real presentation/Settings/sidebar consumers and I/O-error recovery.
-- `test/browser/ui-templates.spec.ts`: authored offline custom-layout/sidebar geometry and draft preservation; not executed.
+- `test/browser/ui-templates.spec.ts`: authored offline custom-layout/sidebar geometry and draft preservation.
 
 Follow [performance guardrails](../../performance-optimizations/SKILL.md#maintaining-and-using-the-catalogue). Broader requested validation is `mise run test`, plus `npm run test:browser` for this layout change. Do not equate jsdom or compile checks with native visual/platform acceptance.

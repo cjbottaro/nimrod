@@ -1,6 +1,6 @@
 # Permission command shortcut
 
-**Status: source-implemented; updated fixtures unrun.** Native active-turn,
+[Offline evidence](verification.md#offline-test-gate) is distinct from native acceptance. Native active-turn,
 picker/focus and platform acceptance remain pending. User guide: [Copilot
 permission changes](../../../../docs/copilot.md#change-permissions-during-work).
 
@@ -63,7 +63,7 @@ retains an honest unknown outcome.
 
 ## Code and evidence
 
-- `src/harness-contract.ts`, `session-actions.ts`: registered actions require a session-bound runner or explicit configuration target; permission actions are never inferred from configuration names.
+- `src/harness-contract.ts`, `src/session-actions.ts`, `src/app/session-actions.ts`: registered actions require a session-bound runner or explicit configuration target; permission actions are never inferred from configuration names.
 - `src/copilot/view-policy.ts`: contributes **Set permissions…** from the fresh
   advertised builtin command.
 - `src/copilot/session.ts`, `command-queue.ts`, `commands.ts`: generic command
@@ -73,5 +73,4 @@ retains an honest unknown outcome.
 - `test/copilot-commands.test.ts`, `test/copilot-sdk.test.ts`,
   `test/browser/live-permissions.spec.ts`: action/composer convergence on the
   generic command owner, live and idle-only readiness, retained old approvals,
-  newer drafts and no prompt/native-action substitution. Updated fixtures are
-  authored but unrun.
+  newer drafts and no prompt/native-action substitution.

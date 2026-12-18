@@ -18,7 +18,7 @@ positively identified skills and concrete integration opt-ins.
 Read repository `AGENTS.md`, `README.md`, the
 [features skill](../features/SKILL.md), and:
 
-- [Architecture](../features/references/architecture.md)
+- [Architecture](../features/references/architecture.md) and [Solid ownership](../features/references/solid-frontend.md) for presentation changes
 - [Required session command port](../features/references/session-commands.md)
 - [Harness command ownership](../features/references/harness-presentation.md#harness-command-ownership)
 - [Composer](../features/references/composer.md)
@@ -46,7 +46,7 @@ and known built-ins; do not pretend a snapshot is exhaustive forever.
 | Claude Code | [Claude SDK command mapping](../features/references/claude-sdk.md#commands) | Session-scoped SDK reports and positively identified custom commands |
 | Pi | [Pi slash commands](references/pi.md) | Current flagship integration |
 | Copilot | [Copilot slash commands](references/copilot.md) | Current built-in SDK integration |
-| Antigravity | [Antigravity ACP commands](references/antigravity.md) | No opted-in commands |
+| Antigravity | [Antigravity ACP commands](references/antigravity.md) | Advertised, argument-free `/usage` only |
 | Codex | [Codex client commands](references/codex.md), [optional full native inventory](references/codex-audit.md) | Bounded app-server-backed client catalog |
 | Generic ACP | [Generic ACP command baseline](references/generic-acp.md) | Retained internal baseline; no current product entry point |
 

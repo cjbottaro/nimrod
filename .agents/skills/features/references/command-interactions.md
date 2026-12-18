@@ -54,7 +54,7 @@ Existing one-shot selections and post-close application actions are unchanged.
 
 ### Question row presentation
 
-The shared `src/question-interaction.ts` marks offered answers with a typographic bullet, **Enter your own answer…** with a pencil, and the adapter-opted-in **Ignore question** with a circle-slash. All use the same muted 14px leading gutter; selected markers inherit the selection foreground. Offered answers and utility actions have distinct `PaletteItem.group` values. `command-palette.ts` computes spacing between adjacent visible groups after filtering, so utility-only/free-text-only lists have no leading gap and Ignore does not acquire a second divider. No headings, extra listbox options, destructive colors or numeric shortcuts are added.
+The shared `src/question-interaction.ts` marks offered answers with a typographic bullet, **Enter your own answer…** with a pencil, and the adapter-opted-in **Ignore question** with a circle-slash. All use the same muted 14px leading gutter; selected markers inherit the selection foreground. Offered answers and utility actions have distinct `PaletteItem.group` values. `src/solid-palette-row.tsx` computes spacing between adjacent visible groups after filtering, so utility-only/free-text-only lists have no leading gap and Ignore does not acquire a second divider. No headings, extra listbox options, destructive colors or numeric shortcuts are added.
 
 When the adapter allows freeform input, the custom-answer action opts into `PaletteItem.alwaysVisible`: filtering never removes it, even with no offered choices or no matching choices. Activating it opens the existing nested input prefilled with the exact query; it does not submit until **Submit answer** (or Enter in the input). Cancelling retains the parent query and pending request. Literal choices still filter normally, and adapters that forbid freeform do not gain it. Copilot and Codex integration UI forward the prefill to `Dialogs.input`; response semantics remain adapter-owned.
 
@@ -70,7 +70,7 @@ without registering app actions or ranking usage. The shell checks exact session
 connection, presentation, Settings/modal state and the command's AbortSignal;
 background/late results never open or replace a modal. Switching away, Stop and
 disconnect cancel the owning command interaction. Existing palette model actions
-remain independent. Authored command/palette/shell fixtures are unrun.
+remain independent. See [offline validation](verification.md#offline-test-gate).
 
 ## ACP POC commands
 
@@ -94,7 +94,7 @@ The [presentation extraction rationale](harness-presentation.md) documents this 
 
 Creation pickers use the same aria-hidden 14px typographic-dot gutter as configuration choices, but their dot tracks the **highlighted candidate**, not an applied/default value. Normal/temporary creation opts into `chooseItems(..., current, guidance, 'selection')`; named creation uses this policy intrinsically. The effective default only initializes navigation. Keyboard navigation, filtering and pointer movement/clicks keep dot and `aria-selected` together, with one dot among the visible rows (none for an empty list). Marker changes patch the mounted row spans; pointer navigation preserves name/filter focus and does not auto-scroll the list. Pointer movement in named creation changes the candidate only; it never creates or modifies the typed name. Acceptance, cancellation, preference storage and capabilities are unchanged.
 
-Selection-tracking choices publish no `aria-current` or fixed Current search alias; `aria-selected` and the existing active-descendant/selected-harness live status expose the candidate. Page entry and ordinary choices reset marker policy to `current`, preserving model/thinking/Settings applied-value dots, configuration pointer behavior, project membership markers, preview and retained-choice semantics. New marker-policy, named-list, shell routing and offline browser fixtures are authored, unrun; compilation alone is not native visual acceptance.
+Selection-tracking choices publish no `aria-current` or fixed Current search alias; `aria-selected` and the existing active-descendant/selected-harness live status expose the candidate. Page entry and ordinary choices reset marker policy to `current`, preserving model/thinking/Settings applied-value dots, configuration pointer behavior, project membership markers, preview and retained-choice semantics. Marker-policy, named-list, shell routing and offline browser fixtures do not establish native visual acceptance.
 
 ## Model and thinking-level selection markers
 
@@ -108,4 +108,4 @@ Selection-tracking choices publish no `aria-current` or fixed Current search ali
 - `test/browser/keybindings.spec.ts`: direct shortcuts dismiss in one press and retain composer focus/draft.
 - `test/browser/workspace-tabs.spec.ts`: offline streaming continues under the palette; explicit Back retains the command query and one Escape from Resume restores the untouched composer. Naming cancellation retains the live session.
 
-Run `mise run test` and offline `npm run test:browser`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow). Fixture/WebKit coverage does not establish native Tauri focus acceptance or Linux/Windows parity. Do not launch or interrupt the user's app for validation.
+When validation is explicitly requested, run `mise run test` and offline `npm run test:browser`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow). Fixture/WebKit coverage does not establish native Tauri focus acceptance or Linux/Windows parity. Do not launch or interrupt the user's app for validation.

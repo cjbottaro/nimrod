@@ -1,7 +1,6 @@
 # Codex slash-command compatibility
 
-**Status: source-implemented bounded client adapters; new offline fixtures authored,
-not run; installed-CLI/native acceptance pending.**
+Bounded client adapters. See [offline validation](../../features/references/verification.md#offline-test-gate); installed-CLI/native acceptance is separate.
 
 ## Provenance and boundary
 
@@ -71,7 +70,7 @@ invalid mutation variants, cursor cycles, compaction event-before/after-response
 canonical marker/terminal confirmation, failures, disconnect and no replay.
 `test/codex-command-reports.test.ts` covers report validation and the source-only
 audit diff using synthetic source. Rust fixtures cover parameter allowlists,
-exact native ownership and deletion gates. They are authored **unrun**.
+exact native ownership and deletion gates.
 [Verification](../../features/references/verification.md#codex-command-audit) owns
 executed evidence and remaining installed-runtime/macOS/Linux acceptance.
 

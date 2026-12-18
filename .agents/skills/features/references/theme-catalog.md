@@ -183,5 +183,5 @@ font/layout import or Highlight.js replacement.
 
 `test/theme-catalog.test.ts` checks generated shapes, pinned provenance/licenses and no collection in normal tasks. `tools/theme-bundler/src/lib.rs`/`open_vsx.rs` and CLI integration tests use local fixtures for path/include/archive/checksum/license bounds, offline reproduction and failure preservation.
 
-Run `mise run themes-check` and `mise run test`; no registry access is authorized by routine validation. Historical explicit collection evidence is in [theme records](history/feature-records.md#themes). Native color/focus acceptance belongs to runtime theme work.
+When explicitly requested, run `mise run themes-check` and `mise run test`; no registry access is authorized by routine validation. Historical explicit collection evidence is in [theme records](history/feature-records.md#themes). Native color/focus acceptance belongs to runtime theme work.
 

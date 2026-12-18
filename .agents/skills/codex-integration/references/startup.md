@@ -48,8 +48,7 @@ narrowly:
 
 Authored `owned_process.rs` fixtures cover a gracefully exited unreaped leader,
 live-leader EPERM retention, and an exited/reaped leader with a remaining exact
-fixture member that must survive the denied-stop path. These are **unrun** for
-this change. Actual macOS Close and Linux behavior remain acceptance work.
+fixture member that must survive the denied-stop path. Actual macOS Close and Linux behavior remain acceptance work.
 The shared shell's disconnected Close/Delete fixtures exercise consumer routing,
 not native permission behavior. [Verification](../../features/references/verification.md#registered-harness-application-contract)
 separates this source change from runtime evidence.
@@ -58,7 +57,7 @@ separates this source change from runtime evidence.
 
 The failed attempts received native thread IDs; that does not prove durable history was created. Nothing here deletes those threads, migrates an unassigned draft into an arbitrary saved identity, changes credentials/configuration, automatically reconnects or repeats `thread/start`. The user can inspect/Resume existing history explicitly after updating; failed native reservations still require observed exit before replacement of that owner.
 
-Authored, unrun regressions in `test/session-drafts.test.ts` exercise actual Codex promotion/deletion, same-identity binding, dirty-record callbacks, namespace isolation, collision preservation and unsupported-scope refusal. `test/codex-session.test.ts` now uses the **real shared draft store** in a sanitized 0.164-shaped startup fixture through model-catalog readiness, and checks original/cleanup error correlation without another thread or prompt. Earlier session fixtures stubbed identity binding and missed this cross-layer contract.
+Regression fixtures in `test/session-drafts.test.ts` exercise actual Codex promotion/deletion, same-identity binding, dirty-record callbacks, namespace isolation, collision preservation and unsupported-scope refusal. `test/codex-session.test.ts` now uses the **real shared draft store** in a sanitized 0.164-shaped startup fixture through model-catalog readiness, and checks original/cleanup error correlation without another thread or prompt. Earlier session fixtures stubbed identity binding and missed this cross-layer contract.
 
 The follow-up `test/codex-connection.test.ts` exercises the actual lifecycle connection owner with real draft staging, coordinator-driven reconnect, previous-stop refusal, late retired startup, primary/cleanup failures and no prompt replay. Dependency fixtures guard the extracted shell/native boundary. [Verification](../../features/references/verification.md#integration-consumer-boundaries) owns their execution status.
 

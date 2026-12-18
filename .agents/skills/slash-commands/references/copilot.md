@@ -75,7 +75,7 @@ now carries registered composer discovery/validation/invocation/cancellation.
 Generic text/Markdown output stays inside the same retained Command card;
 agent-prompt transitions retain their card separately from native user/assistant
 history. Shared queue/modal mechanics are extracted; SDK results and adapters
-remain Copilot-owned. New/updated fixtures are authored, not run.
+remain Copilot-owned.
 
 ## Presentation compatibility
 
@@ -91,13 +91,13 @@ without a value. The terminal-client descriptions/type registry is not copied;
 generic rows are labelled as Copilot settings and writes remain SDK-authoritative.
 The reported new-session Manual Approval gap is addressed by the
 [creation-time permission-default adapter](../../features/references/copilot-sdk.md#harness-owned-configuration-discovery).
-Offline regressions are authored, not run; native acceptance remains pending.
+Native acceptance remains pending.
 
 Known rejected commands use a compact red-accent operation card with the
 actionable harness error inline and wrapping. SDK transport prefixes and
 Nimrod retry/fallback boilerplate are removed, with no redundant **Failed**
 label or disclosure. Unknown/not-applied outcomes retain explicit status and
-full diagnostic Details. Source fixtures are authored and unrun; native visual
+full diagnostic Details. Native visual
 acceptance remains pending.
 
 ## Next audit order
@@ -127,8 +127,7 @@ made no model request and needed no output adapter. `/skills info` instead
 reported its missing required skill name, establishing the nested-picker gap.
 Permission callbacks were fail-closed and unexpected user input aborted the
 probe. Sanitized successful shapes are retained in
-`test/fixtures/copilot-read-only-commands.json`; their offline fixtures are
-authored but unrun. This evidence does not cover busy/native UI behavior or
+`test/fixtures/copilot-read-only-commands.json`; see [offline validation](../../features/references/verification.md#offline-test-gate). This evidence does not cover busy/native UI behavior or
 unlisted subcommands.
 
 An authorized isolated local-state audit additionally exercised `/rename`,
@@ -137,5 +136,4 @@ An authorized isolated local-state audit additionally exercised `/rename`,
 suppress`. It used disposable Copilot home/project/SessionFS storage and sent no
 model prompt. Generic text/events/settings covered all except `/session rename`,
 whose omitted free-form name established the input-adapter gap. Bare `/init`
-returned `agent-prompt`; the probe did not submit it. Sanitized local-state
-fixtures are authored and unrun.
+returned `agent-prompt`; the probe did not submit it. Sanitized local-state fixtures preserve these observations.

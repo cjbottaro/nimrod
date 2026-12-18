@@ -9,6 +9,8 @@ This specification defines the action, modal, generated instruction brief and us
 
 This is repository agent-facing guidance, **not** a runtime harness skill to install, register or inject into an existing conversation. This skill owns the workflow decisions below. The [UI customization skill](../ui-customization/SKILL.md) owns customization surfaces, template direction and default-template dogfooding. The [request contract](../features/references/customize-nimrod.md) owns message framing, packaged references, modal lifetime, consumer ports and fixture locations. Read the [features skill](../features/SKILL.md), [architecture](../features/references/architecture.md) and [UI vocabulary](../nimrod-ui-vocabulary/SKILL.md) before implementation.
 
+For host UI changes, follow [Solid ownership](../features/references/solid-frontend.md). The modal is application-owned; user templates are not TSX. Keep the installed brief scoped to its documented customization surfaces, distinct from [project extension packages](../project-extensions/SKILL.md).
+
 ## Product intent and boundary
 
 A user should be able to ask an existing Nimrod session to customize Nimrod, regardless of which supported harness owns it. Nimrod supplies an explicit, inspectable authoring brief alongside the user's request; the agent performs the work using that session's normal tools and permissions.
