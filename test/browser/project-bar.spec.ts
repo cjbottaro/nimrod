@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { demoFixture } from './demo-fixture';
 
-test('project settings sit beside the project name and the session controls stay grouped on the right', async ({ page }) => {
+test('session title stays centered, with project settings on the left and compact session controls on the right', async ({ page }) => {
   const f = await demoFixture(page);
   try {
     await page.evaluate(() => {
@@ -29,9 +29,13 @@ test('project settings sit beside the project name and the session controls stay
           color: style.color, parentColor: parentStyle.color,
           truncated: session.scrollWidth > session.clientWidth,
           nameTruncated: name.scrollWidth > name.clientWidth,
-          gearGap: settings.left - name.getBoundingClientRect().right,
-          parentGap: parent.getBoundingClientRect().left - settings.right,
-          sessionGap: (badge.width ? badge.left : reload.left) - session.getBoundingClientRect().right,
+          parentGap: parent.getBoundingClientRect().left - name.getBoundingClientRect().right,
+          gearGap: settings.left - parent.getBoundingClientRect().right,
+          centerDelta: Math.abs((session.getBoundingClientRect().left + session.getBoundingClientRect().right
+            - bar.getBoundingClientRect().left - bar.getBoundingClientRect().right) / 2),
+          leftClearance: session.getBoundingClientRect().left - settings.right,
+          rightClearance: (badge.width ? badge.left : reload.left) - session.getBoundingClientRect().right,
+          actionGap: trash.left - reload.right,
           badgeVisible: badge.width > 0,
           actionsOrdered: (!badge.width || badge.right <= reload.left) && reload.right <= trash.left,
           rightGutter: bar.getBoundingClientRect().right - trash.right,
@@ -43,9 +47,12 @@ test('project settings sit beside the project name and the session controls stay
       expect(layout.color).not.toBe(layout.parentColor);
       expect(layout.truncated).toBe(true);
       expect(layout.nameTruncated).toBe(false);
-      expect(layout.gearGap).toBeCloseTo(8);
-      expect(layout.parentGap).toBeCloseTo(8);
-      expect(layout.sessionGap).toBeCloseTo(width > 640 ? 16 : width > 480 ? 6 : 4);
+      expect(layout.parentGap).toBeCloseTo(width > 640 ? 8 : 4);
+      expect(layout.gearGap).toBeCloseTo(width > 640 ? 8 : 4);
+      expect(layout.centerDelta).toBeLessThan(1);
+      expect(layout.leftClearance).toBeGreaterThanOrEqual(0);
+      expect(layout.rightClearance).toBeGreaterThanOrEqual(0);
+      expect(layout.actionGap).toBeCloseTo(4);
       expect(layout.badgeVisible).toBe(width > 640);
       expect(layout.actionsOrdered).toBe(true);
       expect(layout.rightGutter).toBeCloseTo(width > 640 ? 18 : 8);
