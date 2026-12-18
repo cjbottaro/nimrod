@@ -13,7 +13,9 @@ test('startup remembers only clicked extension decisions, including after an edi
   try {
     const modal = page.getByRole('dialog', { name: 'Review extensions' });
     await expect(modal).toBeVisible();
-    await expect(modal.getByRole('heading', { name: 'Review extensions' })).toBeFocused();
+    const heading = modal.getByRole('heading', { name: 'Review extensions' });
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveCSS('outline-style', 'none');
     await modal.getByRole('button', { name: 'Approve Alpha' }).click();
     await modal.getByRole('button', { name: 'Deny Beta' }).click();
     await page.keyboard.press('Escape');
