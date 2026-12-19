@@ -21,7 +21,7 @@ import { claudeSessionName } from './name';
 import { ClaudeTranscript, type ClaudeMessage } from './transcript';
 import { id, label, scope, type ClaudeCatalog } from './catalog';
 import { skillUserText } from '../skill-invocation';
-import { ClaudeClient, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
+import { ClaudeClient, ClaudeHistoryUnavailable, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
 import { controls } from './controls';
 import { permissions, inspect } from './interactions';
 
@@ -43,7 +43,8 @@ export function createClaudeSession(
     busyInput = false,
     streaming = false,
     compacting = false,
-    savedEvidence = false;
+    savedEvidence = false,
+    historyUnavailable = false;
   let followup: string | undefined, backgroundTasks: number | undefined;
   const tasks = new Set<string>();
   const taskCount = () => backgroundTasks ?? tasks.size;
@@ -172,11 +173,11 @@ export function createClaudeSession(
     publish();
     effects.publish({ type: 'sessionDisconnected' });
     if (!retiring && !lifetime.closing() && !lifetime.deleting() && !effects.hasConnectionOutcome())
-      effects.connection(message, !!ref || !attempted);
+      effects.connection(message, !historyUnavailable && (!!ref || !attempted));
     effects.changed();
   }
   const canConnect = (options: ConnectSessionOptions) =>
-    available() && lifetime.current() && lifetime.available(options) && !lifetime.closing() && !lifetime.deleting();
+    !historyUnavailable && available() && lifetime.current() && lifetime.available(options) && !lifetime.closing() && !lifetime.deleting();
   async function connect(options: ConnectSessionOptions = {}) {
     if (!canConnect(options) || owner.starting || ready || (attempted && !ref)) return;
     if (ref && lifetime.conflicts(ref)) {
@@ -461,7 +462,13 @@ export function createClaudeSession(
       effects.changed({ title: result.title || effects.title(), persist: !!ref });
     } catch (error) {
       if (attempt) {
-        if (valid(attempt)) disconnect(String(error));
+        if (valid(attempt)) {
+          if (error instanceof ClaudeHistoryUnavailable) {
+            historyUnavailable = true;
+            savedEvidence = false;
+            disconnect('No saved Claude Code conversation found. Use Delete session to review removing the local entry.');
+          } else disconnect(String(error));
+        }
         await attempt.stop();
       } else effects.connection(`Could not release previous Claude Code agent: ${error}`, !!ref);
     } finally {
@@ -488,7 +495,7 @@ export function createClaudeSession(
         ? 'blocked'
         : ready || owner.starting
           ? 'connected'
-          : attempted && !ref
+          : historyUnavailable || attempted && !ref
             ? 'unavailable'
             : 'connectable',
     connect,

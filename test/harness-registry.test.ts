@@ -75,6 +75,7 @@ test('registration alone connects an unknown harness through real input, draft, 
     participants: () => [{ lock() {}, stop: () => session.lifecycle.stop() }],
     review: { loadingReview() {}, review: async () => true, progress() {}, closeReview() {} },
     deleted: targets => { for (const target of targets) { removed.push(target.key); library.deleteScope(target.draftScope); } },
+    async detachLocalEntry() { assert.fail('Unexpected local entry removal'); },
     changed() {}, error: message => errors.push(message),
   });
   deletion.register(context => project.deletion(context));

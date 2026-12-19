@@ -13,6 +13,7 @@ interface DeletionHost {
   updateTab(tab: Tab): void;
   closeTab(tab: Tab, deletingUnsaved: boolean): Promise<void>;
   deleted(targets: readonly SessionDeletionTarget[]): void;
+  detachLocalEntry(target: SessionDeletionTarget): Promise<void>;
   changed(): void;
 }
 
@@ -47,10 +48,11 @@ export function sessionDeletion(scope: ProjectWindow, notices: WindowNotices, ho
       },
     })),
     review: { loadingReview: deletionReview.loading, review: async data => {
+      if (data.kind === 'local-entry') return deletionReview.review(data);
       const noteCount = data.noteCount ?? await invoke<number>('count_session_notes', { keys: data.sessions.map(session => session.key) }).catch(() => null);
       return deletionReview.review({ ...data, noteCount });
     }, progress: deletionReview.progress, closeReview: deletionReview.cancel },
-    deleted: host.deleted, changed: host.changed,
+    deleted: host.deleted, detachLocalEntry: host.detachLocalEntry, changed: host.changed,
     error: message => { notices.report({ id: notices.nextId('delete'), operation: 'Delete session', message }); },
   });
 

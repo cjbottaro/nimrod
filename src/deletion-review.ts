@@ -3,7 +3,7 @@ import { showModal, closeModal } from './modal-motion';
 import { confirmationKey, labelDialogAction } from './dialog-actions';
 
 export interface DeletionReviewNode { key: string; title: string; parentKey?: string | null; cwd?: string; }
-export interface DeletionReviewData { id: string; sessions: DeletionReviewNode[]; title?: string; description?: string; noteCount?: number | null; }
+export interface DeletionReviewData { id: string; sessions: DeletionReviewNode[]; title?: string; description?: string; noteCount?: number | null; kind?: 'local-entry'; }
 
 function sessionIcon(doc: Document): SVGSVGElement {
   const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -40,7 +40,7 @@ function createDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (
   let preview: 'idle' | 'loading' | 'cancelled' = 'idle';
   let loadingTimer: number | undefined;
   let loadingInteracted = false;
-  type ReviewBody = { kind: 'loading' } | { kind: 'review'; list: HTMLUListElement; title: string; description: string; count: number };
+  type ReviewBody = { kind: 'loading' } | { kind: 'review'; list: HTMLUListElement; title: string; description: string; count: number; localEntry: boolean };
   type Phase = 'stopping' | 'deleting';
   const [body, setBody] = createSignal<ReviewBody>();
   const [executing, setExecuting] = createSignal(false);
@@ -95,7 +95,7 @@ function createDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (
     if (!current) return;
     confirm.disabled = current.kind === 'loading' || showingProgress();
     const label = current.kind === 'loading' ? 'Delete sessions'
-      : `Delete ${current.count} ${current.count === 1 ? 'session' : 'sessions'}`;
+      : current.localEntry ? 'Remove local entry' : `Delete ${current.count} ${current.count === 1 ? 'session' : 'sessions'}`;
     labelDialogAction(confirm, label, confirm.disabled ? undefined : 'Enter');
   });
   createRenderEffect(() => {
@@ -104,7 +104,10 @@ function createDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (
   });
   createRenderEffect(() => {
     const value = phase();
-    const text = value === 'stopping' ? 'Stopping sessions…' : value === 'deleting' ? 'Deleting sessions…' : '';
+    const current = body();
+    const local = current?.kind === 'review' && current.localEntry;
+    const text = value === 'stopping' ? 'Stopping sessions…' : value === 'deleting'
+      ? local ? 'Removing local entry…' : 'Deleting sessions…' : '';
     progressText.textContent = bodyProgressText.textContent = text;
   });
 
@@ -218,11 +221,12 @@ function createDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (
       if (seen.size !== keys.size) { close(); return Promise.resolve(false); }
       const focusReadyAction = preview === 'loading' && dialog.open && !loadingInteracted && doc.activeElement === cancel;
       preview = 'idle';
-      const notes = data.noteCount === null ? 'Session notes will also be deleted.'
+      const localEntry = data.kind === 'local-entry';
+      const notes = localEntry ? '' : data.noteCount === null ? 'Session notes will also be deleted.'
         : data.noteCount ? `${data.noteCount} session ${data.noteCount === 1 ? 'note' : 'notes'} will also be deleted.` : '';
       batch(() => {
         setPhase(undefined);
-        setBody({ kind: 'review', list, count: data.sessions.length, title: data.title || reviewTitle,
+        setBody({ kind: 'review', list, count: data.sessions.length, localEntry, title: data.title || reviewTitle,
           description: [data.description || reviewDescription, notes].filter(Boolean).join(' ') });
       });
       // Loading's automatic Cancel focus is not a user choice. Give untouched

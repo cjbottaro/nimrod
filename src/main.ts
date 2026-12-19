@@ -319,7 +319,7 @@ registryConstructed = true;
 const { deletions, tabDeletion, deletable, deleteSession, deleteSavedSession } =
   sessionDeletion(scope, windowNotices, {
     deletionReview, cancelDialogs: token => dialogs.cancel(token), updateTab, closeTab,
-    deleted: removeDeletedSessions,
+    deleted: removeDeletedSessions, detachLocalEntry,
     changed: () => { publishAllRows(); controls(); selectedConnection.barriersChanged(); },
   });
 deletionCoordinatorReady = true;
@@ -946,6 +946,19 @@ function removeDeletedSessions(targets: readonly SessionDeletionTarget[]): void 
   void nativeDrafts?.flush().catch(draftPersistenceError);
   if (selected && removed.includes(selected)) selectCleanupReplacement(before);
   controls(); persistTabs(); syncPopouts();
+}
+/** Forget local membership and extension associations, not any saved content. */
+async function detachLocalEntry(target: SessionDeletionTarget): Promise<void> {
+  const tab = tabs.find(tab => tab.lifecycle.key === target.key && tab.lifecycle.draftScope === target.draftScope);
+  if (!tab?.deletionExecuting) throw new Error('The local session entry is no longer available.');
+  await nativeDrafts?.flush();
+  if (unloading || !tabs.includes(tab) || !tab.deletionExecuting) return;
+  const before = navigationSnapshot(), selected = active === tab;
+  extensions.removeSessions([target.key]);
+  disposeTab(tab);
+  extensionSidebar.linksChanged();
+  if (selected) selectCleanupReplacement(before);
+  publishAllRows(); controls(); persistTabs(); syncPopouts();
 }
 function selectCleanupReplacement(before: NavigationSnapshot<Tab>): void {
   const replacement = navigation.replacement(before, navigationSnapshot());

@@ -110,6 +110,13 @@ test(
     assert.equal((await f.request('retention', { sessionId })).value, 'unknown');
   },
 );
+test('resume reports a typed missing-history outcome without launching a replacement', { timeout: 8000 }, async (t) => {
+  const f = await fixture(t, false, `export function query() { throw Error('A missing session must not launch'); }`);
+  const response = await f.request('open', { mode: 'resume', sessionId: 'missing' });
+  assert.equal(response.code, 'history-unavailable');
+  assert.match(response.error, /Exact saved session not found/);
+  assert.equal((await f.request('retention', { sessionId: 'missing' })).value, 'unknown');
+});
 test('skill body comes only from the correlated native meta row', { timeout: 8000 }, async (t) => {
   const f = await fixture(t, false, `
     import { writeFile } from 'node:fs/promises';

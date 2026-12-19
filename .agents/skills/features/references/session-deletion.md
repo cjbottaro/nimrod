@@ -24,7 +24,7 @@ those errors separate and retain local state. Recheck after owned shutdown, whic
 can finish persistence; if history appears, continue through guarded native
 deletion rather than leaving it behind. Never silently downgrade a native delete
 failure to local cleanup. The shell consumes one target-bound operation and does
-not branch on harness persistence or ask the user to select another action.
+not branch on harness persistence or ask the user to select another action. An adapter may explicitly review **Remove local entry** as a separate outcome before any native mutation (currently Claude Code on successful exact lookup with no metadata). The coordinator requires locked, stopped participants; the shell removes mounted layout and extension associations without tombstoning the identity, purging notes, or discarding drafts. Revalidation failure or newly found history leaves the entry in place.
 
 ## Consumer interface and Copilot deletion
 

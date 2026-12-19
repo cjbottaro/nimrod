@@ -614,6 +614,55 @@ async function createWithHarness(f: Awaited<ReturnType<typeof fixture>>, harness
   await f.tick(); await f.tick();
 }
 
+for (const savesDuringStop of [false, true]) test(`missing Claude history offers local-only removal${savesDuringStop ? ' unless history becomes available' : ''}`, async () => {
+  const ref = { kind: 'claude-code', sessionId: '11111111-2222-4333-8444-555555555555' };
+  const key = 'claude-code:' + JSON.stringify(ref.sessionId);
+  const linkKey = 'nimrod.extension-metadata.v2:' + JSON.stringify(['/project', key]);
+  const layoutKey = 'nimrod.tabs.v1:/project';
+  const methods: string[] = [];
+  let afterConfirmation = false;
+  const f = await fixture(undefined, {
+    windowWorkspace: '/project',
+    nativeDrafts: { [key]: { draft: 'Keep this draft', recovered: [] } },
+    appState: { [layoutKey]: { tabs: [{ ...ref, name: 'Linked Claude' }], active: key },
+      [linkKey]: { 'pr-fixture': 'https://github.com/example/project/pull/42', '@session': ref } },
+    claudeWrite(request, send) {
+      methods.push(String(request.method));
+      assert.equal(request.sessionId, ref.sessionId);
+      if (request.method === 'open') {
+        assert.equal(request.mode, 'resume');
+        send({ kind: 'response', id: request.id, code: 'history-unavailable', error: 'Exact saved session not found in this project' });
+      } else {
+        assert.equal(request.method, 'retention');
+        send({ kind: 'response', id: request.id, value: afterConfirmation && savesDuringStop ? 'saved' : 'unknown' });
+      }
+    },
+  });
+  try {
+    await f.tick(); await f.tick();
+    assert.match(f.win.document.body.textContent!, /No saved Claude Code conversation found/);
+    assert.doesNotMatch(f.win.document.body.textContent!, /Retry connection/);
+    const remove = f.element<HTMLButtonElement>('delete-session');
+    remove.click(); await f.tick(); await f.tick();
+    assert.equal(f.element('deletion-confirm').textContent, 'Remove local entry');
+    assert.match(f.element('deletion-description').textContent!, /Drafts, notes and any Claude Code history will be kept/);
+    f.element<HTMLButtonElement>('deletion-cancel').click(); await f.tick();
+    assert.equal(f.rows().length, 1);
+    assert.ok(f.preferences.value.state[linkKey]);
+    remove.click(); await f.tick(); await f.tick();
+    afterConfirmation = true;
+    f.element<HTMLButtonElement>('deletion-confirm').click(); await f.tick(); await f.tick();
+    assert.equal(f.rows().length, savesDuringStop ? 1 : 0);
+    assert.equal(!!f.preferences.value.state[linkKey], savesDuringStop);
+    assert.equal((f.preferences.value.state[layoutKey] as { tabs: unknown[] }).tabs.length, savesDuringStop ? 1 : 0);
+    assert.equal(f.saved().drafts[key].draft, 'Keep this draft');
+    assert.equal(methods.filter(method => method === 'open').length, 1);
+    assert.ok(!methods.includes('delete'));
+    assert.ok(!f.calls.some(call => call.command === 'count_session_notes' || call.command === 'purge_session_notes'));
+    if (savesDuringStop) assert.match(f.element('application-notices').textContent!, /saved history may now be available/);
+  } finally { f.win.close(); }
+});
+
 test('registered Claude composer keeps rejected idle-only delivery on its preview and withdraws an undispatched skill on Stop', async () => {
   const methods: string[] = [], ref = {kind:'claude-code',sessionId:'11111111-2222-4333-8444-555555555555'};
   let sendEvent: ((value:JsonRecord)=>void) | undefined, second: unknown, reject = true;

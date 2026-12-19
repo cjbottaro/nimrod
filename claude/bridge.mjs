@@ -54,12 +54,13 @@ function close() {
 }
 async function exact(id) {
   const info = await (await sdk).getSessionInfo(id, project);
-  if (info && (info.cwd !== cwd || info.sessionId !== id)) throw new Error('Session identity or project did not match');
+  if (info !== undefined && (!info || info.cwd !== cwd || info.sessionId !== id)) throw new Error('Session identity or project did not match');
   return info;
 }
+class SavedHistoryUnavailable extends Error {}
 async function saved(id) {
   const info = await exact(id);
-  if (!info) throw new Error('Exact saved session not found in this project');
+  if (!info) throw new SavedHistoryUnavailable('Exact saved session not found in this project');
   return info;
 }
 function decision(packet, signal, settle) {
@@ -665,6 +666,7 @@ reader.on('line', (line) => {
         void pump();
       }
     },
-    (error) => send({ kind: 'response', id: r.id, error: String(error) }),
+    (error) => send({ kind: 'response', id: r.id, error: String(error),
+      ...(r.method === 'open' && error instanceof SavedHistoryUnavailable ? { code: 'history-unavailable' } : {}) }),
   );
 });
