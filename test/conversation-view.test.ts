@@ -178,13 +178,13 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     const summary = group.querySelector('summary')!;
     const indicator = summary.querySelector('.tool-card-spinner');
     assert.ok(indicator);
-    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash');
-    assert.equal(summary.getAttribute('aria-label'), 'Activity · 2 tool calls · Read, Bash · 2 running');
+    assert.equal(summary.textContent, '2 tool calls · Read, Bash');
+    assert.equal(summary.getAttribute('aria-label'), '2 tool calls · Read, Bash · 2 running');
     const finished = [{ ...read, toolStatus: 'result' as const }, { ...bash, content: [{ ...bash.content[0], toolStatus: 'result' as const, isError: true }] }];
     f.snapshot({ busy: true, messages: finished });
     assert.equal(group.open, true, 'the gap after a result is not a group boundary');
     assert.equal(summary.querySelector('.tool-card-spinner'), indicator);
-    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash · 1 failed');
+    assert.equal(summary.textContent, '2 tool calls · Read, Bash · 1 failed');
     assert.match(summary.getAttribute('aria-label')!, /Working$/);
     f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
       { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
@@ -220,12 +220,12 @@ test('mixed activity retains cards in order and collapses before visible respons
     assert.deepEqual(Array.from(group.querySelectorAll('.transcript-activity-body > article'), node => node.getAttribute('data-key')),
       ['thought', 'read', 'next']);
     const summary = group.querySelector('summary')!;
-    assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps');
+    assert.equal(summary.textContent, '1 tool call · 2 reasoning steps');
     f.snapshot({ busy: true, messages: [thought, { ...read, isError: true }, next,
       { key: 'progress', role: 'assistant', content: [{ type: 'text', text: 'Here is what I found.' }] },
       { ...next, key: 'later' }] });
     assert.equal(group.open, false);
-    assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps · 1 failed');
+    assert.equal(summary.textContent, '1 tool call · 2 reasoning steps · 1 failed');
     assert.equal(group.nextElementSibling?.querySelector('p')?.textContent, 'Here is what I found.');
     assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.\n');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .reasoning-card'));
@@ -248,7 +248,7 @@ test('reasoning becomes eligible on its first visible delta, then streams withou
     const card = group.querySelector('[data-key="second"] .reasoning-card');
     assert.ok(card);
     assert.equal(group.open, true);
-    assert.equal(group.querySelector('summary')?.textContent, 'Activity · 2 reasoning steps');
+    assert.equal(group.querySelector('summary')?.textContent, '2 reasoning steps');
     f.receive({ type: 'snapshot', state: { busy: true, get messages(): never { throw new Error('unexpected history read'); } },
       transcript: { base: 2, revision: 3, rows: [thought('second', 'Compare details')] } });
     f.flush();
@@ -265,8 +265,8 @@ test('tool activity lists every distinct tool name in first-seen order', () => {
       key: `call-${index}`, role: 'tool', toolCallId: `call-${index}`, toolName, toolStatus: 'result',
     })) });
     const summary = f.win.document.querySelector('.transcript-activity > summary')!;
-    assert.equal(summary.textContent, 'Activity · 5 tool calls · view, rg, bash, apply_patch');
-    assert.equal(summary.getAttribute('aria-label'), 'Activity · 5 tool calls · view, rg, bash, apply_patch · Completed');
+    assert.equal(summary.textContent, '5 tool calls · view, rg, bash, apply_patch');
+    assert.equal(summary.getAttribute('aria-label'), '5 tool calls · view, rg, bash, apply_patch · Completed');
   } finally { f.dom.window.close(); }
 });
 
