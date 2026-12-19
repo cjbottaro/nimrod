@@ -39,6 +39,9 @@ export class QuestionInteraction {
       const preview = this.ui.document.createElement('div');
       preview.textContent = question;
       if (header) { const heading = this.ui.document.createElement('h3'); heading.textContent = header; preview.prepend(heading); }
+      if (freeform && !choices.length && !allowIgnore) {
+        return this.directAnswer(control, preview, question, maxAnswerLength);
+      }
       const canChoose = () => !this.inputActive && control.current();
       return { preview, choices: () => ({ items: [
         ...choices.map((choice, index): PaletteItem => ({ id: String(index), label: choice.label, marker: 'bullet', group: 'answers',
@@ -54,6 +57,29 @@ export class QuestionInteraction {
   setActive(active: boolean): void { this.picker.setActive(active); }
   review(): void { this.picker.review(); }
 
+  private directAnswer(control: DecisionControls<QuestionAnswer>, preview: HTMLElement, question: string, maxAnswerLength?: number) {
+    const field = this.ui.document.createElement('textarea');
+    field.className = 'question-answer-input';
+    field.rows = 2;
+    field.setAttribute('aria-label', question);
+    field.placeholder = 'Type your answer…';
+    preview.append(field);
+    const submit = () => {
+      if (!field.isConnected || !control.current()) return;
+      const answer = field.value;
+      field.setCustomValidity(answerError(answer, maxAnswerLength) ?? '');
+      if (!field.reportValidity()) { field.focus(); return; }
+      control.finish({ answer, wasFreeform: true });
+    };
+    field.addEventListener('input', () => field.setCustomValidity(''));
+    field.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) submit();
+    });
+    return { preview, choices: () => ({ presentation: 'form' as const, items: [{ id: 'submit', label: 'Submit answer', run: submit }] }) };
+  }
+
   private async enterAnswer(control: DecisionControls<QuestionAnswer>, question: string, maxAnswerLength?: number): Promise<void> {
     if (this.inputActive || !control.current()) return;
     this.inputActive = true;
@@ -64,8 +90,9 @@ export class QuestionInteraction {
       this.inputActive = false;
       if (!control.current()) return;
       if (answer === undefined) { control.page()?.focus(); return; }
-      if (!answer.trim() || maxAnswerLength !== undefined && answer.length > maxAnswerLength) {
-        this.ui.error(!answer.trim() ? 'Enter a non-empty answer. The question is still waiting.' : `Use at most ${maxAnswerLength} characters. The question is still waiting.`);
+      const error = answerError(answer, maxAnswerLength);
+      if (error) {
+        this.ui.error(error);
         control.page()?.focus(); return;
       }
       control.finish({ answer, wasFreeform: true });
@@ -76,4 +103,9 @@ export class QuestionInteraction {
     }
   }
   dispose(): void { this.picker.dispose(); }
+}
+
+function answerError(answer: string, maxAnswerLength?: number): string | undefined {
+  if (!answer.trim()) return 'Enter a non-empty answer. The question is still waiting.';
+  if (maxAnswerLength !== undefined && answer.length > maxAnswerLength) return `Use at most ${maxAnswerLength} characters. The question is still waiting.`;
 }

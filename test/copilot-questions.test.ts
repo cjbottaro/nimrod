@@ -69,11 +69,42 @@ test('Copilot questions share decorative choice bullets and a separated custom-a
   } finally { owner.abort(); f.dispose(); }
 });
 
-for (const choices of [undefined, [], ['Default repository']]) test(`typed custom answers stay available with ${choices === undefined ? 'omitted' : choices.length ? 'offered' : 'empty'} choices`, async () => {
+for (const choices of [undefined, []]) test(`Copilot focuses the answer in the first modal with ${choices ? 'empty' : 'omitted'} choices`, async () => {
+  const f = fixture(), owner = new AbortController();
+  try {
+    const pending = f.interaction.request({ question: 'Which PR?', choices }, owner.signal);
+    const field = f.dialog.querySelector<HTMLTextAreaElement>('.question-answer-input')!;
+    const win = f.document.defaultView!;
+    const key = (init: KeyboardEventInit) => field.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
+    assert.equal(f.document.activeElement, field);
+    assert.equal(f.document.querySelector<HTMLElement>('#palette-list')!.hidden, true);
+    assert.equal(f.child.open, false);
+    key({}); assert.match(field.validationMessage, /non-empty/);
+    field.value = '  7159\nwith detail  ';
+    const next = f.interaction.request({ question: 'Next?', choices: ['Done'] }, owner.signal);
+    assert.equal(f.document.activeElement, field);
+    assert.equal(key({ shiftKey: true }), true);
+    key({ isComposing: true }); key({ repeat: true });
+    assert.equal(f.interaction.pendingCount, 2);
+    f.nativeCancel(); await tick();
+    assert.equal(f.dialog.open, false); assert.equal(f.interaction.pendingCount, 2);
+    f.reviewBanner();
+    assert.equal(f.document.activeElement, field);
+    assert.equal(field.value, '  7159\nwith detail  ');
+    key({});
+    assert.deepEqual(await pending, { answer: '  7159\nwith detail  ', wasFreeform: true });
+    assert.equal(f.dialog.open, true); assert.equal(f.counts().closes, 1, 'advancing does not close the reopened shell');
+    assert.equal(f.document.activeElement, f.input);
+    f.click('Done'); await next;
+    assert.equal(f.draft.value, 'keep draft');
+  } finally { owner.abort(); f.dispose(); }
+});
+
+test('typed custom answers stay available with offered choices', async () => {
   const f = fixture(), owner = new AbortController();
   const path = '  /Users/example/Work/awardmanagement-plans  ';
   try {
-    const pending = f.interaction.request({ question: 'What is the local repository path?', ...(choices === undefined ? {} : { choices }) }, owner.signal);
+    const pending = f.interaction.request({ question: 'What is the local repository path?', choices: ['Default repository'] }, owner.signal);
     f.query(path);
     assert.equal(f.document.querySelectorAll('#palette-list > [role=option]').length, 1);
     assert.equal(f.document.querySelector('#palette-list .palette-item-label')!.textContent, 'Enter your own answer…');
@@ -186,7 +217,7 @@ test('background and obscured questions stay pending; navigation and abort inval
   const f = fixture(), owner = new AbortController(), newer = new AbortController();
   try {
     f.setSelected(false);
-    const one = f.interaction.request({ question: 'Old?' }, owner.signal);
+    const one = f.interaction.request({ question: 'Old?', choices: ['Default'] }, owner.signal);
     assert.equal(f.dialog.open, false); assert.equal(f.document.activeElement, f.draft);
     f.child.showModal(); f.setSelected(true); assert.equal(f.dialog.open, false);
     f.child.close('cancel'); f.interaction.review(); f.click('Enter your own answer…');
@@ -197,7 +228,7 @@ test('background and obscured questions stay pending; navigation and abort inval
     const two = f.interaction.request({ question: 'New?', choices: ['Safe'] }, newer.signal);
     await tick(); assert.equal(f.interaction.pendingCount, 1);
     f.click('Safe'); assert.deepEqual(await two, { answer: 'Safe', wasFreeform: false });
-    const three = f.interaction.request({ question: 'Dispose?' }, newer.signal);
+    const three = f.interaction.request({ question: 'Dispose?', choices: ['Default'] }, newer.signal);
     f.click('Enter your own answer…'); f.interaction.dispose();
     assert.equal(await three, undefined); assert.equal(f.child.open, false); assert.equal(f.counts().bannerCount, 0);
   } finally { owner.abort(); newer.abort(); f.dispose(); }

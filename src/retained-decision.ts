@@ -1,5 +1,5 @@
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, on, onCleanup, untrack } from 'solid-js';
-import type { PalettePage, RetainedSelectionRequest } from './command-palette';
+import type { RetainedPalettePage, RetainedSelectionRequest } from './command-palette';
 
 export interface RetainedDecisionUi {
   canPresent(): boolean;
@@ -15,7 +15,7 @@ export interface DecisionControls<T> {
 interface DecisionView {
   preview: HTMLElement;
   /** Reactive content for this entry only; changes may replace its displayed choices. */
-  choices(): PalettePage;
+  choices(): RetainedPalettePage;
 }
 
 /** Retained picker presentation, independent of the adapter's native decision semantics. */

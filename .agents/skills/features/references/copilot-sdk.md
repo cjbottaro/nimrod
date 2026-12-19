@@ -370,11 +370,11 @@ Codex without sharing response semantics. The **Question picker** uses `startRet
 same shared palette lifecycle as permissions, not an inline form above the
 composer. The question is the context above searchable literal SDK choices;
 choosing one returns `{answer: choice, wasFreeform:false}` without rewriting it. Visual markers/grouping follow the shared [question row presentation](command-interactions.md#question-row-presentation); Ignore is not contributed by Copilot.
-When `allowFreeform !== false`, **Enter your own answer…** opens `Dialogs.input`
+When `allowFreeform !== false` and SDK choices are omitted or empty, the first modal uses the shared [direct-answer form](command-interactions.md#question-row-presentation). With offered choices, **Enter your own answer…** opens `Dialogs.input`
 above the unchanged picker, with the question as title and **Submit answer**.
-The shared [question row presentation](command-interactions.md#question-row-presentation) keeps that action available during filtering and carries typed text into the input, including when SDK choices are omitted or empty.
+The shared [question row presentation](command-interactions.md#question-row-presentation) keeps that action available during filtering and carries typed filter text into the nested input.
 Submitting non-whitespace text returns the exact input with `wasFreeform:true`.
-Blank input reports a session-owned notice and keeps the question pending.
+Blank input keeps the question pending (field validation in the direct form, session notice from the nested input).
 Cancel/Escape in the child returns to the same picker/filter without answering.
 
 The queue follows permission presentation rules: oldest first, **N more** or

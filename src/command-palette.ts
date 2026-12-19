@@ -60,9 +60,10 @@ export interface InspectionRequest {
   isCurrent(): boolean;
   cancel(): void;
 }
+export interface RetainedPalettePage extends PalettePage { presentation?: 'form'; }
 /** Explicitly retained interaction: selection updates its page instead of closing the shell. */
 export interface RetainedSelectionRequest {
-  show(page: PalettePage, context: HTMLElement): void;
+  show(page: RetainedPalettePage, context: HTMLElement): void;
   query(): string;
   remaining(text: string): void;
   focus(): void;
@@ -339,9 +340,10 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     back.hidden = true; retry.hidden = true;
     dismissRetained = onDismiss; dialog.dataset.retained = presentation === 'form' ? 'form' : 'true';
     const current = () => isCurrent(request);
+    let isForm = presentation === 'form';
     const focus = () => {
       if (!current() || anotherDialog()) return;
-      const target = presentation === 'form'
+      const target = isForm
         ? context.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') || formActions.querySelector('button')
         : input;
       target?.focus({ preventScroll: true });
@@ -350,8 +352,10 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
       isCurrent: current,
       show(page, details) {
         if (!current()) return;
-        setRetainedBody({ details, current, focus, formItems: presentation === 'form' ? page.items : undefined });
-        if (presentation !== 'form') {
+        isForm = presentation === 'form' || page.presentation === 'form';
+        dialog.dataset.retained = isForm ? 'form' : 'true';
+        setRetainedBody({ details, current, focus, formItems: isForm ? page.items : undefined });
+        if (!isForm) {
           const items = page.items.map(item => ({ ...item, next: true, run: () => { if (current()) return item.run(); } }));
           input.value = '';
           showPage({ items, notice: page.notice }, false, null);

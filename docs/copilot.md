@@ -125,14 +125,10 @@ acceptance after a requested build.
 
 ### Answer agent questions
 
-After Copilot reports your answer, a compact [question/answer card](reading-conversations.md#copilot-questionanswer-cards) records the exchange in the transcript. It is read-only; answering still happens in the picker and nested input below.
+After Copilot reports your answer, a compact [question/answer card](reading-conversations.md#copilot-questionanswer-cards) records the exchange in the transcript. It is read-only; answering happens in the Question picker.
 
 Agent questions use the **Question picker**, not an inline form above the
-composer. Offered answers and custom input use the shared [question-picker markers](command-palette.md#question-pickers). Choose an answer with arrows/Enter, filtering or a click. If Copilot
-allows a custom answer, choose **Enter your own answer…** to open a separate input
-modal above the unchanged picker, then **Submit answer**. Cancel/Escape in that
-input modal returns to the picker without answering; blank input leaves the
-question pending.
+composer. Offered answers and custom input use the shared [question-picker markers](command-palette.md#question-pickers). Choose an offered answer with arrows/Enter, filtering or a click. If free text is the only option, type into the focused field and submit directly. If Copilot offers choices and also allows a custom answer, choose **Enter your own answer…** to open a separate input modal. Cancel/Escape in that nested input returns to the picker without answering; blank input leaves the question pending.
 
 Escape in the picker dismisses it **without answering or cancelling the turn**.
 A non-dismissable **Waiting for input · N questions** banner remains in that

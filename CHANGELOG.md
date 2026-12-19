@@ -198,6 +198,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Free-text-only agent questions open directly with a focused answer field and **Submit answer**, skipping the one-option picker.
+
 - Claude Code sessions with no resumable history now explain that state without offering futile retries. Delete can remove the local sidebar entry and extension links without touching drafts, notes, or Claude history.
 
 - Extension collection search no longer requests text suggestions, and the compact edit icon sits beside the title in standard collection rows.

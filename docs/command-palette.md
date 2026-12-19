@@ -43,7 +43,7 @@ Nested dialogs are different: a key recorder, Pi dialog or deletion review owns 
 
 [Copilot](copilot.md#answer-agent-questions) and [Codex](codex.md#structured-questions-and-experimental-protocol) share the same visual distinction: offered answers have **•** bullets, **Enter your own answer…** has a pencil icon, and supported **Ignore question** actions have a circle-slash icon. Utility actions are spaced slightly apart from the offered answers. These are visual markers, not keyboard shortcuts; filtering and arrows/Enter work as usual. Escape hides a pending question without answering it; its session banner lets you reopen it.
 
-When custom answers are allowed, **Enter your own answer…** stays available even if your text matches no offered answers or the question has no choices. You can type your answer into the picker, choose that action (or press Enter when it is the only result), then confirm the prefilled text with **Submit answer**.
+When entering your own answer is the only action, the first modal opens with the answer field focused. Press **Enter** or click **Submit answer**; **Shift+Enter** inserts a newline. If there are other actions, **Enter your own answer…** remains available even when no offered answers match the filter. Choosing it opens a separate input prefilled with what you typed.
 
 Custom-answer and other text-input dialogs start at one line and grow as you type, scrolling for longer text. **Enter** submits; **Shift+Enter** inserts a newline. **Cancel** or **Escape** closes the input without submitting; a nested custom answer returns to its Question picker.
 

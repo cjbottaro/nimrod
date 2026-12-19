@@ -48,17 +48,17 @@ test('Codex question batches keep exact native IDs/labels and send no partial an
   } finally { owner.abort(); f.dispose(); }
 });
 
-test('Codex options constrain custom answers; free text uses the shared nested input and keeps exact text', async () => {
+test('Codex options constrain custom answers; free text opens directly and keeps exact text', async () => {
   const f = fixture(), owner = new AbortController();
   try {
     const pending = f.interaction.request(request([question('text', null)]), owner.signal);
-    f.input.value = '/work/repository'; f.input.dispatchEvent(new f.document.defaultView!.Event('input'));
-    f.click('Enter your own answer…'); assert.equal(f.child.open, true); assert.equal(f.dialog.open, true);
-    assert.equal(f.answer.value, '/work/repository');
-    f.child.close('cancel'); await tick(); assert.equal(f.count(), 1);
-    f.click('Enter your own answer…'); f.answer.value = ' '; f.child.close('ok'); await tick(); assert.match(f.errors.at(-1)!, /non-empty/);
-    f.click('Enter your own answer…'); f.answer.value = 'x'.repeat(CODEX_ANSWER_LIMIT + 1); f.child.close('ok'); await tick(); assert.match(f.errors.at(-1)!, /at most/);
-    f.click('Enter your own answer…'); f.answer.value = '  Exact answer\nwith detail  '; f.child.close('ok');
+    const field = f.dialog.querySelector<HTMLTextAreaElement>('.question-answer-input')!;
+    const submit = f.dialog.querySelector<HTMLButtonElement>('.modal-actions button')!;
+    assert.equal(f.document.activeElement, field); assert.equal(f.child.open, false);
+    field.value = ' '; submit.click(); assert.match(field.validationMessage, /non-empty/);
+    field.value = 'x'.repeat(CODEX_ANSWER_LIMIT + 1); submit.click(); assert.match(field.validationMessage, /at most/);
+    assert.equal(f.count(), 1);
+    field.value = '  Exact answer\nwith detail  '; submit.click();
     assert.deepEqual(await pending, { text: { answers: ['  Exact answer\nwith detail  '] } });
     const next = f.interaction.request(request([question('choice', ['Only'], false)]), owner.signal);
     assert.doesNotMatch(f.document.querySelector('#palette-list')!.textContent!, /Enter your own answer/);
@@ -74,7 +74,9 @@ test('Codex background and server-aborted batches do not steal focus or transmit
   try {
     f.selected(false); const pending = f.interaction.request(request([question('one'), question('two', null)]), owner.signal);
     assert.equal(f.dialog.open, false); assert.equal(f.document.activeElement, f.draft);
-    f.selected(true); f.click('A'); f.click('Enter your own answer…'); owner.abort();
+    f.selected(true); f.click('A');
+    assert.equal(f.document.activeElement, f.dialog.querySelector('.question-answer-input'));
+    owner.abort();
     assert.equal(await pending, undefined); assert.equal(f.child.open, false); assert.equal(f.dialog.open, false);
     const next = f.interaction.request(request([question('new', ['Safe'])]), newer.signal);
     await tick(); f.click('Safe'); assert.deepEqual(await next, { new: { answers: ['Safe'] } });
