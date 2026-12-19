@@ -96,7 +96,7 @@ its matching open row or immediately creates/selects a saved representation, res
 the normal draft scope and requests connection through the existing coordinator.
 Pi keeps native file/cwd/identity/deletion validation. Copilot reconnects its exact
 SDK ID, never a replacement. Missing history/binary or failed loading retains the
-row/identity/draft for explicit retry. History discovery does not resume conversations; [startup selection](session-navigation.md) is a separate connection boundary.
+row/identity/draft for explicit retry. History discovery does not resume conversations; [explicit session selection](session-navigation.md) is a separate connection boundary.
 
 Listing, selection and replay never send prompts, restore in-flight work, stamp
 Send recency, emit completion alerts or change another session's draft/focus.

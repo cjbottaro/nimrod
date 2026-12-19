@@ -112,6 +112,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Opening a project restores session rows, pins and drafts without selecting or connecting a conversation. Sidebar collections hide unrelated conversations, and Reload customizations keeps the selected collection when it remains available.
+
 - The Project bar places the settings gear after the project path, centers the session title, and groups the harness indicator with Reload and Delete on the right.
 
 - **Review extensions** asks about undecided extensions when opening a project. Approve or deny each package once for that project; decisions persist across edits, and dismissed entries return on the next project open.

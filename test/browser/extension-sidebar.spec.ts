@@ -30,6 +30,12 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     const before = starts().length;
     const original = await page.locator('#open-sessions .session-row[aria-current=true]').getAttribute('id');
     await tab.click();
+    await expect(page.locator('#conversation')).toBeHidden();
+    await page.locator('#sidebar-all').click();
+    await expect(page.locator('#' + original)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('#conversation')).toBeVisible();
+    await tab.click();
+    await expect(page.locator('#conversation')).toBeHidden();
     const refresh = page.getByRole('button', { name: 'Refresh inbox' });
     await refresh.click();
     const parents = page.locator('.extension-parent');
@@ -78,6 +84,11 @@ test('collection subtabs, explicit harness choice, multiple linked children and 
     await expect(children.first()).toHaveAttribute('aria-current', 'true');
     await expect(children.first()).toContainText('Address feedback');
     await expect.poll(() => starts().length).toBe(before + 1);
+    await expect(page.locator('#conversation')).toBeVisible();
+    await search.fill('no matching item');
+    await expect(parents).toHaveCount(0);
+    await expect(page.locator('#conversation')).toBeVisible();
+    await search.fill('');
     await parents.click();
     await expect(children.first()).toBeHidden();
     // The row is published optimistically, before the named Pi handshake

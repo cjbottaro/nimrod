@@ -60,9 +60,9 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
     await query.fill('Reload customizations');
     await query.press('Enter');
     await expect(custom).toHaveCount(0);
-    const tab = page.getByRole('tab', { name: 'Whole view (0)' });
-    await expect(tab).toBeVisible();
-    if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+    const tab = page.getByRole('tab', { name: /^Whole view/ });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#conversation')).toBeVisible();
     await expect(custom).toHaveCount(0);
     await expect(page.locator('.extension-parent')).toContainText(item.title);
     expect(starts()).toBe(before + 1);

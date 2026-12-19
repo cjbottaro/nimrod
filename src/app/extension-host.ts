@@ -34,6 +34,7 @@ interface LinkedNavigation {
   recency(): SessionRecency;
   deletionPending(): boolean;
   beginNavigation(): () => boolean;
+  collectionPresentationChanged(intent: 'navigation' | 'inventory'): void;
   activate(tab: Tab): void;
 }
 
@@ -81,9 +82,9 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     presentationChanged: surface.presentationChanged,
     revokeCards: surface.revokeCards,
     paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
-    collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections()),
+    collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections(), projectExtensions.reloading),
     changed: () => {
-      extensionSidebar.sync(projectExtensions.collections());
+      extensionSidebar.sync(projectExtensions.collections(), projectExtensions.reloading);
       for (const tab of tabs) paintTabExtensionIndicators(tab);
       settingsSurface.reloadExtensionKeybindings(projectExtensions.active);
       projectExtensions.render(settingsRoot);
@@ -159,7 +160,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     nativeTab: surface.nativeTab,
     links: extensionLinks,
     currentSession: () => scope.presented?.id,
-    navigation: navigation.beginNavigation,
+    navigation: navigation.beginNavigation, presentationChanged: navigation.collectionPresentationChanged,
     link: openIndicatorLink, open: openExtensionItem,
     error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
   });
@@ -186,6 +187,11 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
 
   return {
     projectExtensions, extensionSidebar, manageExtension, commands,
+    presentInCollection(tab: Tab) {
+      const id = extensionSidebar.activeId;
+      const item = id && metadata.read(tab, id);
+      return typeof item === 'string' && extensionSidebar.includes(item);
+    },
     async reviewAtStartup() {
       if (startupReviewed) return;
       startupReviewed = true;

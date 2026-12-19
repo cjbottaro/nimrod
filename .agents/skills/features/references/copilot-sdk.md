@@ -187,8 +187,7 @@ The SDK owns conversation files. Nimrod stores only sidebar membership, title,
 recency/selection and its separate draft. Discovery association is
 `nimrod.history.copilot-sdk.v1:<canonical cwd>`; it survives closing all rows.
 
-Opening/restoring a project never prompts a conversation. Its restored selected
-Copilot row reconnects automatically; restored background rows remain disconnected.
+Opening/restoring a project neither prompts nor connects a conversation. Restored rows remain disconnected until selected.
 Associated projects can also warm up one **discovery-only** SDK client. Explicit
 Resume/Delete pickers discover Copilot even without that association; the
 [shared history contract](session-history.md) owns source eligibility, independent

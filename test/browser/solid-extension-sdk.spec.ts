@@ -174,7 +174,7 @@ test('approved Solid SDK snapshots compose the sidebar under CSP and retire on r
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.sdkRetired?.trim().split(/\s+/).sort()))
       .toEqual(['abort', 'dispose', 'item', 'session', 'toolbar']);
     await expect.poll(sdkStyles).toBe(0);
-    await sdkTab.click();
+    await expect(sdkTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('Replacement toolbar', { exact: true })).toBeVisible();
     await expect(toolbar).toHaveCount(0);
     await expect(parent.getByText('Fallback item', { exact: true })).toBeVisible();
@@ -186,6 +186,8 @@ test('approved Solid SDK snapshots compose the sidebar under CSP and retire on r
     await runPaletteCommand(page, 'Switch session');
     await page.getByRole('dialog', { name: 'Switch session', exact: true })
       .getByRole('option').filter({ hasNotText: 'Updated linked name' }).click();
+    await sdkTab.click();
+    await expect(page.locator('#conversation')).toBeHidden();
     await expect(linked).not.toHaveAttribute('aria-current', 'true');
     await linked.click();
     await expect(linked).toHaveAttribute('aria-current', 'true');

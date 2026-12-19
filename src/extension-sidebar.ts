@@ -19,6 +19,7 @@ interface SidebarHost {
   open(extension: string, item: SidebarItem, target: LinkedSession | undefined, current: () => boolean): Promise<void>;
   link(href: string): void;
   navigation(): void;
+  presentationChanged?(intent: 'navigation' | 'inventory'): void;
   error(message: string): void;
 }
 
@@ -29,6 +30,8 @@ function linkPlacement(link: LinkedSession) {
   return { id, item, lastUsed, pinned, key, open, reference: reference && { ...reference }, target: link };
 }
 type LinkPlacement = ReturnType<typeof linkPlacement>;
+
+type SidebarCollection = ExtensionCollection & { reloading?: boolean };
 
 interface LinkedRow {
   item: SidebarItem;
@@ -67,7 +70,9 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   sessions.after(panel);
   const defaultBody = doc.createElement('div'); defaultBody.className = 'extension-collection-body';
   const customBody = doc.createElement('div'); customBody.className = 'extension-collection-body'; customBody.hidden = true;
-  panel.append(defaultBody, customBody);
+  const reloadingBody = doc.createElement('p'); reloadingBody.setAttribute('role', 'status');
+  reloadingBody.textContent = 'Reloading collection…'; reloadingBody.hidden = true;
+  panel.append(defaultBody, customBody, reloadingBody);
   const toolbarLine = doc.createElement('div'); toolbarLine.className = 'extension-toolbar-line';
   const toolbar = doc.createElement('div'); toolbar.className = 'extension-toolbar';
   const search = doc.createElement('input'); search.type = 'search'; search.className = 'extension-search'; search.hidden = true;
@@ -80,7 +85,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
   const list = doc.createElement('div'); scroller.append(status, list); defaultBody.append(toolbarLine, filters.bar, scroller);
 
-  const [collections, setCollections] = createSignal(new Map<string, ExtensionCollection>());
+  const [collections, setCollections] = createSignal(new Map<string, SidebarCollection>());
   const [selected, setSelected] = createSignal<string>();
   const [group, setGroup] = createSignal('');
   const [query, setQuery] = createSignal('');
@@ -89,6 +94,10 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   const activeTab = createSelector(selected), currentSession = createSelector(session);
   const view = createMemo(() => collections().get(selected()!));
   const items = createMemo(() => view()?.items);
+  const itemIds = createMemo(() => new Set(items()?.map(item => item.id)));
+  const reloading = createMemo(() => !!view()?.reloading);
+  // Membership survives the gap between retiring a package and its first successful list.
+  const retainedItems = new Map<string, readonly SidebarItem[]>();
   const listRevision = createMemo(() => view()?.listRevision);
   const counts = createMemo(() => {
     const data = items() ?? [];
@@ -156,13 +165,14 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     return owner && !failed.has(owner) ? view()?.views?.Collection : undefined;
   });
   let whole: ReturnType<typeof mountCollectionView> | undefined;
-  createRenderEffect(on([toolbarOwner, custom], ([owner, component]) => {
-    defaultBody.hidden = !!component; customBody.hidden = !component;
-    if (!component || !owner) return;
+  createRenderEffect(on([toolbarOwner, custom, reloading], ([owner, component, pending]) => {
+    defaultBody.hidden = !!component || pending; customBody.hidden = !component || pending;
+    reloadingBody.hidden = !pending;
+    if (!component || !owner || pending) return;
     const id = selected()!;
     let mounted = true;
     onCleanup(() => { mounted = false; whole = undefined; customBody.replaceChildren(); });
-    const current = () => mounted && !disposed && selected() === id && toolbarOwner() === owner && !failed.has(owner);
+    const current = () => mounted && !disposed && selected() === id && toolbarOwner() === owner && !failed.has(owner) && !reloading();
     whole = mountCollectionView(customBody, view()?.scope, component, {
       collection: () => current() ? view() : undefined, linksRevision, selectedSession: session,
       current,
@@ -212,10 +222,10 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   function reportViewError(message: string) {
     if (lastViewError !== message) { lastViewError = message; host.error(message); }
   }
-  createRenderEffect(on([toolbarOwner, custom], ([owner, component]) => {
+  createRenderEffect(on([toolbarOwner, custom, reloading], ([owner, component, pending]) => {
     lastViewError = undefined;
     toolbar.replaceChildren();
-    if (!owner || component) return;
+    if (!owner || component || pending) return;
     const data = view()!;
     mountSlot(toolbar, data.scope, { toolbar: view, error: host.error }, data.views?.Toolbar, {
       get loading() { return loading(); },
@@ -379,8 +389,8 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
   let children = new Map<string, ReturnType<typeof mountChild>>();
   let previousLinks: LinkPlacement[] = [];
   const [layout, setLayout] = createSignal<() => void>();
-  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision, query, custom], ([id, filter, inventory, , owner, , text, component], previous) => {
-    const switched = id !== previous?.[0] || owner !== previous?.[4] || component !== previous?.[7];
+  createRenderEffect(on([selected, group, items, linksRevision, toolbarOwner, listRevision, query, custom, reloading], ([id, filter, inventory, , owner, , text, component, loadingView], previous) => {
+    const switched = id !== previous?.[0] || owner !== previous?.[4] || component !== previous?.[7] || loadingView !== previous?.[8];
     if (switched) {
       // Item and session IDs are scoped to one collection. Group changes keep
       // overlapping rows mounted, but switching extensions must retire them.
@@ -388,7 +398,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       rows = reconcileItems(new Map());
       previousLinks = [];
     }
-    if (!id || !inventory || component) { setLayout(undefined); return; }
+    if (!id || !inventory || component || loadingView) { setLayout(undefined); return; }
     const searchChanged = text !== previous?.[6];
     const reset = switched || filter !== previous?.[1] || searchChanged;
     const { collapsed, scroll } = state();
@@ -456,7 +466,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     state().group = next;
     setGroup(next);
   }
-  function select(id?: string) {
+  function select(id?: string, notify = true) {
     if (disposed || selected() === id) return;
     if (selected()) state().scroll.set(group(), scroller.scrollTop);
     host.navigation(); cancel();
@@ -469,6 +479,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       search.value = id ? state().query : '';
       setQuery(search.value);
     });
+    if (notify) host.presentationChanged?.('navigation');
   }
   list.onkeydown = event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
@@ -500,13 +511,19 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       const native = host.nativeTab();
       native.setAttribute('aria-selected', 'true'); native.tabIndex = 0;
     }
-    rows.clear(); children.clear(); controls.clear();
+    rows.clear(); children.clear(); controls.clear(); retainedItems.clear();
   });
   return {
     dispose,
     get active() { return !disposed && !!selected(); },
     get activeTab() { return disposed ? undefined : controls.get(selected()!); },
-    leave: () => select(), mark,
+    get activeId() { return disposed ? undefined : selected(); },
+    includes(itemId: string) {
+      const data = view();
+      return !disposed && !!data && (itemIds().has(itemId) ||
+        data.listRevision === undefined && retainedItems.get(data.id)?.some(item => item.id === itemId) === true);
+    },
+    leave: () => select(undefined, false), mark,
     linksChanged(created?: { extension: string; item: string; session: string }) {
       if (disposed || !selected()) return;
       if (created && created.extension === selected()) {
@@ -521,6 +538,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       queueMicrotask(() => {
         scheduled = false;
         if (disposed || !selected()) return;
+        host.presentationChanged?.('inventory');
         invalidateLinks(n => n + 1);
         const linked = wholeReveal; wholeReveal = undefined;
         if (linked && selected() === linked.extension && host.currentSession() === linked.session) whole?.reveal(linked.item, linked.session);
@@ -538,17 +556,31 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       whole?.refreshTimes();
       for (const row of children.values()) updateSessionRowTime(row.rowTime, Date.parse(row.rowTime.dateTime));
     },
-    sync(next: readonly ExtensionCollection[]) {
+    sync(next: readonly ExtensionCollection[], reload = false) {
       if (disposed) return;
-      const tabs = new Map(next.map(data => [data.id, { ...data }]));
+      const tabs = new Map<string, SidebarCollection>(next.map(data => [data.id, { ...data }]));
       const id = selected();
+      if (reload) for (const [key, previous] of collections()) {
+        if (tabs.has(key)) continue;
+        if (previous.listRevision !== undefined) retainedItems.set(key, previous.items);
+        if (key === id && !previous.reloading) {
+          state().scroll.set(group(), scroller.scrollTop);
+          if (panel.contains(doc.activeElement) && !doc.querySelector('dialog[open]')) controls.get(key)?.focus({ preventScroll: true });
+        }
+        // Never keep a retired renderer or callable action alive during reload.
+        tabs.set(key, { id: key, label: previous.label, items: previous.items, loading: true, reloading: true });
+      }
+      for (const [key] of retainedItems) {
+        if (!tabs.has(key) || tabs.get(key)?.listRevision !== undefined) retainedItems.delete(key);
+      }
       if (id && !tabs.has(id)) {
         const focus = panel.contains(doc.activeElement) || doc.activeElement === controls.get(id);
-        select();
+        select(undefined, false);
         if (focus) host.nativeTab().focus({ preventScroll: true });
       }
       for (const owner of failed) if (!next.some(data => (data.scope ?? data.id) === owner)) failed.delete(owner);
       setCollections(tabs);
+      if (id) host.presentationChanged?.('inventory');
     },
   };
 }
