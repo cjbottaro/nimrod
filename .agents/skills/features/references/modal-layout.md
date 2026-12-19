@@ -70,6 +70,8 @@ dismissal semantics; it adds no modal geometry or motion override.
 
 ## Host text input
 
+The answer textarea in a retained Question picker or recovery form draws focus on its own border, so the scrollable form body cannot clip the focus indicator. The nested host input is unchanged.
+
 `Dialogs.input` uses a one-row textarea for custom answers, feedback and ordinary
 host inputs. It grows with wrapped text/newlines up to 160 CSS px, then scrolls;
 manual resizing is disabled. Enter submits the exact text, Shift+Enter inserts a
