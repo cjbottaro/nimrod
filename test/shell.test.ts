@@ -652,7 +652,7 @@ for (const savesDuringStop of [false, true]) test(`missing Claude history offers
   });
   try {
     assert.equal(f.element('conversation').hidden, true);
-    assert.deepEqual(methods, []);
+    assert.equal(methods.length, 0);
     f.rows()[0].click(); await f.tick(); await f.tick();
     assert.match(f.win.document.body.textContent!, /No saved Claude Code conversation found/);
     assert.doesNotMatch(f.win.document.body.textContent!, /Retry connection/);
