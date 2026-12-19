@@ -1740,6 +1740,45 @@ test('Copilot slash commands discover arguments, open harness choice modals and 
   } finally { f.win.close(); }
 });
 
+test('Copilot reopens the unanswered question after restart and sends only the explicit new reply', async () => {
+  const first = await fixture(undefined, { windowWorkspace: '/project' });
+  let appState: Record<string, unknown>, nativeDrafts: Record<string, unknown>;
+  try {
+    await createWithHarness(first, 'copilot-sdk');
+    const target = [...first.sdkSessions.values()].find(session => session.sessionId === 'sdk-fixture')!;
+    const event = (id: string, type: string, data: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { kind: 'event', event: { id, type, data } } });
+    event('saved-user', 'user.message', { content: 'Saved Copilot question' });
+    event('saved-assistant', 'assistant.message', { messageId: 'saved-assistant', content: 'Saved Copilot answer' });
+    const draft = first.element<HTMLTextAreaElement>('prompt');
+    draft.value = 'Keep draft'; draft.dispatchEvent(new first.win.Event('input'));
+    target.channel.onmessage({ kind: 'rpc', value: { kind: 'input', id: 'old-connection-only', request: { question: 'Which PR?' } } });
+    await first.tick(); await first.tick();
+    appState = structuredClone(first.preferences.value.state);
+    nativeDrafts = structuredClone(first.saved().drafts);
+    assert.doesNotMatch(JSON.stringify(nativeDrafts), /old-connection-only/);
+    assert.match(JSON.stringify(nativeDrafts), /Which PR/);
+  } finally { first.win.close(); }
+
+  const next = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts });
+  try {
+    const picker = next.element<HTMLDialogElement>('command-palette');
+    const writes = () => next.calls.filter(call => call.command === 'write_copilot').map(call => call.args.message as JsonRecord);
+    assert.equal(picker.open, true);
+    assert.match(picker.textContent!, /Which PR\?/);
+    assert.equal(writes().some(message => ['prompt', 'decision'].includes(String(message.method))), false);
+    const field = picker.querySelector<HTMLTextAreaElement>('.question-answer-input')!;
+    assert.equal(next.win.document.activeElement, field);
+    field.value = '7159';
+    picker.querySelector<HTMLButtonElement>('.modal-actions button:last-child')!.click();
+    await next.tick(); await next.tick();
+    assert.deepEqual(writes().filter(message => message.method === 'prompt').map(message => message.text),
+      ['Reply to your earlier question:\nWhich PR?\n\nMy answer:\n7159']);
+    assert.equal(writes().some(message => message.method === 'decision'), false);
+    assert.equal(next.element<HTMLTextAreaElement>('prompt').value, 'Keep draft');
+    assert.doesNotMatch(JSON.stringify(next.saved().drafts), /Which PR/);
+  } finally { next.win.close(); }
+});
+
 test('SDK sidebar identity, title, recency and draft survive reopening with selected-session connection and no prompt replay', async () => {
   const key = 'nimrod.tabs.v1:/project', scope = copilotSdkScope('sdk-fixture');
   const first = await fixture(undefined, { windowWorkspace: '/project' });

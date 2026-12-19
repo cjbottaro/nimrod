@@ -125,6 +125,8 @@ acceptance after a requested build.
 
 ### Answer agent questions
 
+On Resume, Nimrod can reopen an unanswered question it showed before shutdown when the saved conversation still matches. **Send reply** sends a new message with the question and your answer, not a reply to the old tool call. Nothing is sent on Resume. Escape leaves the question available in the session banner; **Discard question** removes it. Your Composer draft stays untouched.
+
 After Copilot reports your answer, a compact [question/answer card](reading-conversations.md#copilot-questionanswer-cards) records the exchange in the transcript. It is read-only; answering happens in the Question picker.
 
 Agent questions use the **Question picker**, not an inline form above the

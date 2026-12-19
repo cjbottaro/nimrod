@@ -648,6 +648,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
       connection: (message, retry, details) => { if (current() && !tab.closing && !tab.deleting) showNotice(tab, message, retry, details); },
       hasConnectionOutcome: () => !!tab.view.hasConnectionOutcome?.(),
       storageFailure: persistenceError,
+      flushDrafts: async () => { await nativeDrafts?.flush(); },
     },
     ui: { document, root: tab.root, palette, dialogs, focusComposer,
       canPresent: () => current() && selected() && !tab.closing && !tab.reloading && !tab.deleting && !tab.ended
@@ -739,7 +740,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     getState: () => tab.drafts.read(),
     setState: value => {
       const previous = tab.drafts.read() as { draft?: string; recovered?: unknown; attachments?: unknown } | undefined;
-      try { tab.drafts.write(value); } catch (e) { persistenceError(e); }
+      try { tab.drafts.writeComposer(value); } catch (e) { persistenceError(e); }
       const next = value as typeof previous;
       temporary?.retainDraft(tab.drafts.read());
       // Best-effort durability of cleared drafts, not a gate on prompt dispatch.

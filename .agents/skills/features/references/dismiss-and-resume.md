@@ -35,6 +35,12 @@ Use the shared retained palette and modal helpers; [command interactions](comman
 
 Prefer **permission request** and **agent question** in discussion: permissions ask for authorization, while agent questions ask for an answer. “Harness-owned” identifies request authority; it does not imply that all harnesses currently implement this workflow. Completed **Question/answer cards** are read-only transcript records, not the pending interaction or its reopen control.
 
+## Interrupted question recovery
+
+Copilot can reopen a checkpointed question after exact-session Resume. This is separate from pending request presentation: the former callback is not resumable. `src/recovered-question.ts` uses the retained form shell and an **Unanswered question** banner, with **Send reply** (an explicit ordinary message including the question context) and **Discard question**. Escape hides the form without discarding it. No Composer state, permission grant, or old prompt is submitted or replayed. Native fresh questions take precedence.
+
+Checkpoint data is session-scoped host metadata in the native draft record, separate from Composer fields. Only question text and offered answers plus the adapter's history cursor are retained, never entered answers, prefills or callback IDs. Composer writes preserve the current checkpoint, copied drafts exclude it, and session draft deletion retires it. Recovery clears and flushes the checkpoint before sending. Other harnesses retain their current live presentation; no history-only recovery is implied by the shared renderer.
+
 ## Form questions
 
 ACP form elicitation and Claude Code MCP forms/AskUserQuestion multi-select use

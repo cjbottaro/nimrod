@@ -362,6 +362,8 @@ retain the shared mounted decision surface and their existing native choices/can
 
 ### Questions and custom answers
 
+**Restart recovery.** `src/copilot/session.ts` supplies a cursor derived from the latest persisted root user event and subsequent root assistant/tool-start activity. `src/copilot/integration.ts` checkpoints only the newest supported live question and restores it only after exact-ID Resume with a matching cursor and no live decision. Later native activity, a locally submitted message, Stop, or a live answer retires the checkpoint. This is intentionally conservative if the history was compacted or reordered. A recovered question is not a native pending callback; see [interrupted question recovery](dismiss-and-resume.md#interrupted-question-recovery).
+
 Agent questions implement the shared [dismiss-and-resume workflow](dismiss-and-resume.md), with SDK user-input semantics retained below.
 
 `src/copilot/question-interaction.ts` maps SDK user-input callbacks into the
