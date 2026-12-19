@@ -75,10 +75,11 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
     catch (error) { effects.storageFailure(error); }
   };
   const flushQuestion = () => effects.flushDrafts?.().catch(effects.storageFailure);
-  const forgetQuestion = () => {
+  const forgetQuestion = (cursor?: string) => {
     hideRecovery();
-    if (host.drafts.readQuestion() === undefined) return;
-    saveQuestion(undefined);
+    const previous = host.drafts.readQuestion() as { dismissedCursor?: unknown } | undefined;
+    if (cursor ? previous?.dismissedCursor === cursor : previous === undefined) return;
+    saveQuestion(cursor ? { dismissedCursor: cursor } : undefined);
     void flushQuestion();
   };
   const inspection = createMcpInspector(host, () => backend.session, copilotMcpPage);
@@ -126,7 +127,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
         saveQuestion(question && { cursor, ...question });
         void flushQuestion();
       },
-      forgetQuestion: () => { if (valid()) forgetQuestion(); },
+      forgetQuestion: suppressHistory => { if (valid()) forgetQuestion(suppressHistory && session.questionFromHistory ? session.questionCursor : undefined); },
       trustFolder: signal => valid() ? ui.trustFolder(signal) : Promise.resolve(undefined),
       commandChoice: (title, choices, signal) => valid() ? ui.commandChoice(title, choices, signal) : Promise.resolve(undefined),
       disconnected: message => {
@@ -154,21 +155,22 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       try { await stopToken(token); } catch (error) { if (valid()) effects.connection(String(error), !!savedId); }
     } finally { if (owner.token === token) { owner.starting = false; if (valid()) effects.changed(); } }
     if (initialized && savedId && valid() && !owner.ended && session.canSendRecoveredReply) {
-      const saved = host.drafts.readQuestion() as { cursor?: unknown; question?: unknown; choices?: unknown; freeform?: unknown } | undefined;
-      if (saved) {
-        const question = typeof saved.cursor === 'string' && saved.cursor === session.questionCursor
-          ? recoverableQuestion(saved.question, saved.choices, saved.freeform) : undefined;
+      const cursor = session.questionCursor;
+      const saved = host.drafts.readQuestion() as { cursor?: unknown; dismissedCursor?: unknown; question?: unknown; choices?: unknown; freeform?: unknown } | undefined;
+      if (cursor && saved?.dismissedCursor !== cursor) {
+        const checkpoint = saved?.cursor === cursor ? recoverableQuestion(saved.question, saved.choices, saved.freeform) : undefined;
+        const question = session.questionFromHistory ?? checkpoint;
         if (!question) forgetQuestion();
         else {
           hideRecovery(); const controller = new AbortController(); recovered = controller;
           void recovery.request(question, controller.signal).then(async answer => {
             if (answer === undefined || controller.signal.aborted || !valid()) return;
             // Retire durably before any possible delivery. Never replay a reply after restart.
-            host.drafts.writeQuestion(undefined);
+            host.drafts.writeQuestion({ dismissedCursor: cursor });
             hideRecovery();
             await effects.flushDrafts?.();
             if (!answer) return;
-            if (!valid() || lifetime.closing() || lifetime.reloading() || lifetime.deleting() || !session.canSendRecoveredReply || session.questionCursor !== saved.cursor)
+            if (!valid() || lifetime.closing() || lifetime.reloading() || lifetime.deleting() || !session.canSendRecoveredReply || session.questionCursor !== cursor)
               throw new Error('The session is no longer ready. Nothing was sent.');
             await session.messageInput.submit({ id: crypto.randomUUID(), mode: 'normal', text: recoveredReply(question.question, answer) });
           }).catch(error => { if (valid()) effects.notice({ id: 'recovered-reply', operation: 'Send reply', message: String(error) }); });

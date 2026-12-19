@@ -50,6 +50,7 @@ interface ShellOptions {
   copilotDeleteGate?: Promise<void>;
   copilotHistory?: JsonRecord[];
   copilotReplayTitle?: string;
+  copilotReplayTail?: JsonRecord[];
   copilotSavedName?: string;
   codexHistory?: JsonRecord[];
   codexSavedThread?: JsonRecord;
@@ -463,6 +464,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
               ...(options.copilotReplayTitle ? [{ id: 'saved-title', type: 'session.title_changed', data: { title: options.copilotReplayTitle } }] : []),
               { id: 'saved-user', type: 'user.message', data: { content: 'Saved Copilot question' } },
               { id: 'saved-assistant', type: 'assistant.message', data: { messageId: 'saved-assistant', content: 'Saved Copilot answer' } },
+              ...(options.copilotReplayTail ?? []),
             ] : [] });
           send({ kind: 'commands', commands: options.sdkCommands ?? [] });
         } else if (request.method === 'rename') {
@@ -1777,6 +1779,39 @@ test('Copilot reopens the unanswered question after restart and sends only the e
     assert.equal(next.element<HTMLTextAreaElement>('prompt').value, 'Keep draft');
     assert.doesNotMatch(JSON.stringify(next.saved().drafts), /Which PR/);
   } finally { next.win.close(); }
+});
+
+test('Copilot recovers a historical ask_user without a checkpoint; discard survives another restart', async () => {
+  const scope = copilotSdkScope('sdk-fixture');
+  const appState = { 'nimrod.tabs.v1:/project': {
+    tabs: [{ kind: 'copilot-sdk', sessionId: 'sdk-fixture', name: 'Interrupted question', lastUsed: 1 }],
+    active: scope,
+  } };
+  const question = { id: 'ask', type: 'tool.execution_start', data: { toolCallId: 'ask-call', toolName: 'ask_user', arguments: { question: 'Which PR?' } } };
+  const tail = [question, { id: 'turn-end', type: 'assistant.turn_end', data: {} }, { id: 'shutdown', type: 'session.shutdown', data: {} }];
+  const first = await fixture(undefined, { windowWorkspace: '/project', appState, copilotReplayTail: tail });
+  let drafts: Record<string, unknown>;
+  try {
+    const picker = first.element<HTMLDialogElement>('command-palette');
+    assert.equal(picker.open, true);
+    assert.ok(picker.textContent!.includes('Which PR?'));
+    assert.equal(first.win.document.activeElement, picker.querySelector('.question-answer-input'));
+    picker.querySelector<HTMLButtonElement>('.modal-actions button')!.click();
+    await first.tick(); await first.tick();
+    assert.equal(picker.open, false);
+    assert.equal(first.calls.some(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'prompt'), false);
+    drafts = structuredClone(first.saved().drafts);
+  } finally { first.win.close(); }
+
+  for (const [nativeDrafts, copilotReplayTail] of [
+    [drafts, tail],
+    [undefined, [...tail, { id: 'answered', type: 'tool.execution_complete', data: { toolCallId: 'ask-call', success: true, result: { content: 'User responded: 123' } } }]],
+    [undefined, [...tail, { id: 'new-turn', type: 'user.message', data: { content: 'Use PR 123' } }]],
+  ] as const) {
+    const resumed = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts, copilotReplayTail: [...copilotReplayTail] });
+    try { assert.equal(resumed.element<HTMLDialogElement>('command-palette').open, false); }
+    finally { resumed.win.close(); }
+  }
 });
 
 test('SDK sidebar identity, title, recency and draft survive reopening with selected-session connection and no prompt replay', async () => {

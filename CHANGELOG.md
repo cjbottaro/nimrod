@@ -22,7 +22,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Copilot can reopen an unanswered question on Resume when its saved history still matches. **Send reply** sends a new message without replacing your Composer draft or replaying the old prompt.
+- Copilot can reopen an unanswered question directly from saved history on Resume, including questions asked before this feature. **Send reply** sends a new message without replacing your Composer draft or replaying the old prompt.
 
 - V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.
 

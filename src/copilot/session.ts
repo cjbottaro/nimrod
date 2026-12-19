@@ -11,6 +11,7 @@ import type { DisplayMessage } from '../conversation-model';
 import type { ConversationViewMessage, ConversationViewState } from '../conversation-view-host';
 import type { TranscriptLogSink } from '../transcript-logs';
 import { copilotToolResult } from './tool-result';
+import { recoverableQuestion, type RecoverableQuestion } from '../recovered-question';
 import { createCopilotStatusArea } from './status-area';
 import { presentCopilotQuota } from './quota';
 import { advertisedCopilotContextLimit, CopilotUsageController } from './usage';
@@ -34,6 +35,13 @@ interface Model extends CopilotImageModel {
 const usageWorkEvents = new Set(['user.message', 'assistant.turn_start', 'assistant.turn_end', 'assistant.message_delta', 'assistant.message',
   'assistant.reasoning_delta', 'assistant.reasoning', 'assistant.tool_call_delta', 'assistant.usage', 'tool.execution_start',
   'tool.execution_partial_result', 'tool.execution_progress', 'tool.execution_complete', 'tool.shell_output', 'session.error']);
+/** Only the reviewed built-in simple ask_user shape, not MCP or schema elicitation. */
+function questionFromToolStart(data: Record<string, unknown>): RecoverableQuestion | undefined {
+  const args = data.arguments;
+  if (data.mcpServerName !== undefined || data.mcpToolName !== undefined || !record(args) ||
+    Object.keys(args).some(key => !['question', 'choices', 'allowFreeform'].includes(key))) return;
+  return recoverableQuestion(args.question, args.choices ?? [], args.allowFreeform === undefined ? true : args.allowFreeform);
+}
 function commandErrorMessage(error: unknown): string {
   let message = error instanceof Error ? error.message : String(error);
   while (message.startsWith('Error: ')) message = message.slice('Error: '.length);
@@ -52,7 +60,7 @@ export interface CopilotSessionUi {
   notice(message: string): void;
   decision(kind: 'permission' | 'input' | 'plan', request: Record<string, unknown>, signal: AbortSignal): Promise<CopilotDecision | undefined>;
   rememberQuestion?(cursor: string, request: Record<string, unknown>): void;
-  forgetQuestion?(): void;
+  forgetQuestion?(suppressHistory?: boolean): void;
   trustFolder?(signal: AbortSignal): Promise<boolean | undefined>;
   commandChoice?(title: string, choices: readonly CommandChoice[], signal: AbortSignal): Promise<string | undefined>;
   transcriptLog?: TranscriptLogSink;
@@ -96,6 +104,8 @@ export class CopilotSession {
   private sessionId = '';
   private rootUserEvent?: string;
   private rootQuestionBoundary?: string;
+  private openQuestionTool?: { id: string; question: RecoverableQuestion | undefined };
+  get questionFromHistory() { return this.rootUserEvent ? this.openQuestionTool?.question : undefined; }
   get questionCursor(): string | undefined { return this.rootUserEvent && JSON.stringify([this.rootUserEvent, this.rootQuestionBoundary]); }
   get canSendRecoveredReply(): boolean { return this.canSubmit && this.pendingDecisions.size === 0; }
   private echo?: { key: string; skill?: { id: string; command: string; position: number } };
@@ -242,7 +252,7 @@ export class CopilotSession {
     this.capture('ui.action', message);
     if (message.type === 'renderError') { this.ui.notice(String(message.error)); return; }
     if (message.type === 'stop') {
-      this.ui.forgetQuestion?.();
+      this.ui.forgetQuestion?.(true);
       this.cancelCommands();
       if (this.state.busy) { this.stopped = true; this.acceptedCompletion = undefined; this.cancelDecisions(); await this.connection.request('cancel'); }
       return;
@@ -256,7 +266,7 @@ export class CopilotSession {
     if (invalid || !id || text.length > 1_000_000 || !text.trim() && !images.length || images.length && text.trimStart().startsWith('/')) {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: invalid || 'Invalid Copilot message. Images require a message, not a slash command.' }); return;
     }
-    this.ui.forgetQuestion?.();
+    this.ui.forgetQuestion?.(true);
     if (text.trimStart().startsWith('/')) {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
       const invocation = parseCopilotCommand(text);
@@ -530,7 +540,7 @@ export class CopilotSession {
       void this.ui.decision(packet.kind, packet.request, signal).then(async choice => {
         if (signal.aborted) return;
         this.pendingDecisions.delete(id); this.updateWaitingStatus(); this.publish([]);
-        if (packet.kind === 'input') this.ui.forgetQuestion?.();
+        if (packet.kind === 'input') this.ui.forgetQuestion?.(true);
         if (!choice && packet.kind === 'input') {
           this.stopped = true;
           await this.connection.request('cancel');
@@ -548,9 +558,12 @@ export class CopilotSession {
     if (this.events.has(raw.id)) return;
     this.events.add(raw.id);
     const data = raw.data, type = raw.type;
-    if (!raw.agentId && ['user.message', 'assistant.message', 'tool.execution_start'].includes(type) && raw.ephemeral !== true) {
+    const questionCompleted = type === 'tool.execution_complete' && this.openQuestionTool && data.toolCallId === this.openQuestionTool.id;
+    if (!raw.agentId && raw.ephemeral !== true && (questionCompleted || type === 'user.message' || type === 'assistant.message' || type === 'tool.execution_start')) {
       if (type === 'user.message') this.rootUserEvent = raw.id;
       this.rootQuestionBoundary = raw.id;
+      this.openQuestionTool = type === 'tool.execution_start' && data.toolName === 'ask_user' && typeof data.toolCallId === 'string'
+        ? { id: data.toolCallId, question: questionFromToolStart(data) } : undefined;
       if (!this.replaying && (type === 'user.message' || ![...this.pendingDecisions.values()].includes('input'))) this.ui.forgetQuestion?.();
     }
     // A completion review belongs only to the live root work preceding it.
