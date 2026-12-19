@@ -14,19 +14,27 @@ test('console-style live and final output retains selectable text, raw bytes and
     }, { token, values });
     await emit([
       { type: 'agent_start' },
-      ...ids.flatMap(id => [
-        { type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command: id } },
-        { type: 'tool_execution_update', toolCallId: id, partialResult: { content: [{ type: 'text', text: source }] } },
-      ]),
+      ...ids.map(id => ({ type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command: id } })),
     ]);
     const cards = ids.map(id => page.locator(`details[data-detail-key="tool:${id}"]`));
+    const activity = page.locator('details.transcript-activity').filter({ has: cards[0] });
+    await expect(activity).toHaveAttribute('open', '');
+    // Open explicitly before output can trigger the automatic open/close lifecycle.
     for (const card of cards) {
-      await card.evaluate(node => { if (!(node as HTMLDetailsElement).open) node.querySelector('summary')!.click(); });
-      await expect(card.locator('.card-plugin-body .tool-output')).toContainText('progress 10%');
-      await expect(card.locator('.card-plugin-body .tool-output')).toHaveCount(1);
+      await card.locator(':scope > summary').click();
+      await expect(card).toHaveAttribute('open', '');
+    }
+    await emit(ids.map(id => ({ type: 'tool_execution_update', toolCallId: id, partialResult: { content: [{ type: 'text', text: source }] } })));
+    for (const card of cards) {
+      const output = card.locator('.card-plugin-body .tool-output');
+      await expect(output).toBeVisible();
+      await expect(output).toContainText('progress 10%');
+      await expect(output).toHaveCount(1);
+      // The first live paint defers bottom alignment to the next frame.
+      await expect.poll(() => output.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(2);
       await expect(card.locator('.card-plugin-body .tool-label')).toBeHidden();
-      expect(await card.locator('.card-plugin-body .tool-output').evaluate(node => ({
-        wraps: getComputedStyle(node).whiteSpace === 'pre-wrap', fits: node.scrollWidth <= node.clientWidth + 1,
+      expect(await output.evaluate(node => ({
+        wraps: getComputedStyle(node).whiteSpace === 'pre-wrap', fits: node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1,
       }))).toEqual({ wraps: true, fits: true });
       await expect(card.locator(':scope > .card-plugin-body + .tool-raw-inputs + .tool-raw-output')).toHaveCount(1);
     }
@@ -36,6 +44,7 @@ test('console-style live and final output retains selectable text, raw bytes and
       output.scrollTop = 30 + i * 30;
       return output.scrollTop;
     }), ids);
+    expect(positions).toEqual([30, 60]);
     const updated = `${source}\r\x1b[2K\x1b[1mprogress 90%\x1b[0m`;
     await emit([{ type: 'tool_execution_update', toolCallId: ids[0], partialResult: { content: [{ type: 'text', text: updated }] } }]);
     const output = cards[0].locator('.card-plugin-body .tool-output');
@@ -46,11 +55,13 @@ test('console-style live and final output retains selectable text, raw bytes and
     for (let i = 0; i < cards.length; i++) expect(await cards[i].locator('.card-plugin-body .tool-output').evaluate(node => node.scrollTop)).toBe(positions[i]);
     const final = `${updated}\ndone`;
     await emit([{ type: 'tool_execution_end', toolCallId: ids[0], toolName: 'bash', result: { content: [{ type: 'text', text: final }] }, isError: false }]);
+    await expect(cards[0]).toHaveAttribute('open', '');
+    await expect(cards[0].locator('.card-plugin-body [data-output-kind="result"] .tool-output-final')).toBeVisible();
     await expect(cards[0].locator('.card-plugin-body [data-output-kind="result"] .tool-output-final')).toContainText('done');
     expect(await cards[0].locator('.card-plugin-body [data-output-kind="result"] .tool-output').evaluate(node => node.scrollTop)).toBe(positions[0]);
     await expect(cards[0].locator('.card-plugin-body .tool-output')).toHaveCount(1);
     await page.setViewportSize({ width: 800, height: 900 });
-    expect(await output.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect(await output.evaluate(node => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     const raw = cards[0].locator(':scope > .tool-raw-output');
     await raw.locator(':scope > summary').click();
     expect(await raw.locator('[data-output-kind="result"] pre').textContent()).toBe(final);

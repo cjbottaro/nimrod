@@ -1,4 +1,5 @@
-import catalog from './catalog.json' with { type: 'json' };
+import { catalogEntry } from './catalog';
+import { extensionTheme } from './extension-themes';
 import dracula from './dracula.json' with { type: 'json' };
 import tokyoNight from './tokyo-night.json' with { type: 'json' };
 import osakaJade from './osaka-jade.json' with { type: 'json' };
@@ -11,13 +12,11 @@ export const TOKYO_NIGHT = importTheme(JSON.stringify(tokyoNight), 'tokyo-night.
 export const OSAKA_JADE = importTheme(JSON.stringify(osakaJade), 'osaka-jade.json', 'osaka-jade').theme;
 export const BUILTIN_THEMES = [DRACULA, TOKYO_NIGHT, OSAKA_JADE] as const;
 
-export const CATALOG_THEMES = catalog.themes.map(entry => ({
-  theme: importTheme(JSON.stringify(entry.theme), `${entry.id}.json`, entry.id).theme,
-  author: catalog.sources[entry.source as keyof typeof catalog.sources].author,
-}));
+export { CATALOG_THEMES } from './catalog';
 
 export function selectedTheme(library: ThemeLibrary): ColorTheme | undefined {
   return BUILTIN_THEMES.find(theme => theme.id === library.selected)
-    ?? CATALOG_THEMES.find(entry => entry.theme.id === library.selected)?.theme
-    ?? library.imports.find(theme => theme.id === library.selected);
+    ?? catalogEntry(library.selected)?.theme
+    ?? library.imports.find(theme => theme.id === library.selected)
+    ?? extensionTheme(library.selected);
 }

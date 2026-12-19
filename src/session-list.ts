@@ -10,6 +10,7 @@ export interface SessionListEntry {
   readonly key: string;
   readonly title: string;
   readonly harnessLabel: string;
+  readonly model?: string;
   readonly timestamp?: number;
   readonly open: boolean;
   readonly status: SessionStatus;

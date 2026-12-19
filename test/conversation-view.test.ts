@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { buildSync } from 'esbuild';
+import { build } from 'esbuild';
+import { solidTransform } from './solid-transform';
 import { webviewHtml } from './view-fixture';
 import { createPiViewProjection, piInteraction, piSessionActions } from '../src/pi/view-policy';
 import { acpInteraction, acpSessionActions } from '../src/acp/view-policy';
@@ -9,8 +10,13 @@ import { antigravityAssistantImage } from '../src/antigravity/assistant-image';
 import { isStandaloneImageLink } from '../src/image-link';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
-import { customizationMessage } from '../src/customization-message';
+import { parseCustomizationMessage } from '../src/customization-message';
+import { unsupportedCommands } from '../src/session-commands';
+import { genericInteraction } from '../src/harness-defaults';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
+import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
+import { initialConversationState, messagesToDisplay, reduceRpcEvent } from '../src/pi/reducer';
+import subagentsCards from '../plugins/pi-subagents';
 import type { ConversationView, ConversationViewHost, ConversationViewMessage, ConversationViewState } from '../src/conversation-view-host';
 
 const enter = { key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 };
@@ -65,7 +71,10 @@ test('session action contributions expose only the owning integration operations
   assert.deepEqual(acpSessionActions(undefined), []);
 });
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'commands' | 'promptSubmitted'> = {}) {
+const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
+  bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
+
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief'> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
@@ -80,13 +89,77 @@ function fixture(interaction: ConversationViewHost['interaction'] = acpInteracti
     onMessage: listener => { receive = listener; },
   };
   Object.assign(win, { testHost: host });
-  const bundle = buildSync({ entryPoints: ['src/conversation-view.ts'], bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false }).outputFiles[0].text;
   win.eval(bundle + '\nwindow.testView = Conversation.mountConversationView(window.testHost);');
   const flush = () => { while (frames.size) { const [id, callback] = frames.entries().next().value!; frames.delete(id); callback(0); } };
   const snapshot = (state: ConversationViewState) => { receive({ type: 'snapshot', state }); flush(); };
   const view = (win as unknown as { testView: ConversationView }).testView;
   return { dom, win, sent, snapshot, receive, view, flush };
 }
+
+test('optional Pi notification cards match live and saved messages with one retained disclosure', async () => {
+  const catalog = new CardPluginCatalog();
+  const report = await catalog.reload({ files: [], overrides: {} }, async () => '', error => assert.equal(error, ''), {
+    readModule: async () => '',
+    loadPersonal: async () => ({ entries: ['pi-subagents.ts'], plugins: [{ entry: 'pi-subagents.ts', source: 'fixture', cacheHit: false }], warnings: [] }),
+    importModule: async () => ({ default: subagentsCards }),
+  });
+  assert.equal(report?.personalLoaded, 1);
+  const event = {
+    role: 'custom', timestamp: 5, customType: 'subagent-notification', display: true,
+    content: '<task-notification><task-id>opaque-id</task-id></task-notification>',
+    details: { description: 'Trace serialization', status: 'completed', durationMs: 105000, toolUses: 73, resultPreview: '**Check found**' },
+  };
+  const saved = messagesToDisplay([event]).at(0)!;
+  assert.ok(saved.customMessage);
+  for (const backend of ['claude-code', 'antigravity', 'copilot-sdk', 'codex']) {
+    assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, source: { backend } }), undefined);
+  }
+  assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, customType: 'SUBAGENT-NOTIFICATION' }), undefined);
+  assert.equal(catalog.selectCustomMessage({ ...saved.customMessage, details: null }), undefined);
+  const hidden = { ...event, display: false };
+  assert.deepEqual(messagesToDisplay([hidden]), []);
+  const initial = initialConversationState();
+  assert.equal(reduceRpcEvent(initial, { type: 'message_start', message: hidden }).messages, initial.messages);
+  const first = reduceRpcEvent(initial, { type: 'message_start', message: event });
+  const last = reduceRpcEvent(first, { type: 'message_end', message: event });
+  assert.deepEqual(last.messages[0].customMessage, saved.customMessage);
+  const f = fixture(piInteraction, { customMessageRenderer: data => catalog.selectCustomMessage(data) });
+  try {
+    const doc = f.win.document;
+    f.snapshot(createPiViewProjection()(first));
+    const card = doc.querySelector<HTMLDetailsElement>('.custom-message-card')!;
+    assert.equal(card.open, false);
+    const summary = card.querySelector('summary')!;
+    assert.equal(summary.querySelector('.tool-card-title')?.textContent, 'Trace serialization · Subagent · 1m 45s · 73 tool uses');
+    assert.equal(summary.querySelector('.tool-card-preview'), null);
+    const indicator = summary.querySelector('.tool-card-summary > .tool-card-succeeded');
+    assert.ok(indicator);
+    assert.equal(summary.getAttribute('aria-label'), 'Trace serialization · Subagent · 1m 45s · 73 tool uses · Completed');
+    assert.equal(card.classList.contains('tool-card'), false);
+    assert.doesNotMatch(card.textContent!, /opaque-id|Result preview/);
+    card.open = true;
+    summary.focus();
+    f.snapshot(createPiViewProjection()(last));
+    assert.equal(doc.querySelector('.custom-message-card'), card);
+    assert.equal(card.open, true);
+    assert.equal(doc.activeElement, summary);
+    assert.equal(summary.querySelector('.tool-card-succeeded'), indicator);
+    assert.equal(card.querySelector('.markdown strong')?.textContent, 'Check found');
+    const raw = card.querySelector<HTMLDetailsElement>('details')!;
+    raw.open = true;
+    raw.dispatchEvent(new f.win.Event('toggle'));
+    assert.equal(JSON.parse(raw.querySelector('pre')!.textContent!).content, event.content);
+    f.snapshot({ messages: [{ ...last.messages[0], customMessage: { ...saved.customMessage, details: { ...event.details, status: 'error' } } }] });
+    assert.equal(doc.querySelector('.custom-message-card > summary'), summary);
+    assert.ok(summary.querySelector('.tool-card-failed'));
+    assert.match(summary.getAttribute('aria-label') ?? '', /Failed/);
+    f.snapshot({ messages: [saved] });
+    assert.ok(doc.querySelector('.custom-message-card > summary .tool-card-succeeded'));
+    f.snapshot({ messages: [{ ...saved, key: 'other', customMessage: { ...saved.customMessage, customType: 'other-ext' }, content: 'Available without a plugin' }] });
+    assert.equal(doc.querySelector('.custom-message-card'), null);
+    assert.match(doc.querySelector('article.custom')?.textContent ?? '', /Available without a plugin/);
+  } finally { f.view.dispose(); f.dom.window.close(); catalog.dispose(); }
+});
 
 test('tool activity promotes a singleton in place and compacts around visible prose', () => {
   const f = fixture();
@@ -105,13 +178,13 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     const summary = group.querySelector('summary')!;
     const indicator = summary.querySelector('.tool-card-spinner');
     assert.ok(indicator);
-    assert.equal(summary.textContent, '2 tool calls · Read, Bash');
-    assert.equal(summary.getAttribute('aria-label'), '2 tool calls · Read, Bash · 2 running');
+    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash');
+    assert.equal(summary.getAttribute('aria-label'), 'Activity · 2 tool calls · Read, Bash · 2 running');
     const finished = [{ ...read, toolStatus: 'result' as const }, { ...bash, content: [{ ...bash.content[0], toolStatus: 'result' as const, isError: true }] }];
     f.snapshot({ busy: true, messages: finished });
     assert.equal(group.open, true, 'the gap after a result is not a group boundary');
     assert.equal(summary.querySelector('.tool-card-spinner'), indicator);
-    assert.equal(summary.textContent, '2 tool calls · Read, Bash · 1 failed');
+    assert.equal(summary.textContent, 'Activity · 2 tool calls · Read, Bash · 1 failed');
     assert.match(summary.getAttribute('aria-label')!, /Working$/);
     f.snapshot({ busy: true, messages: [...finished, { key: 'answer', role: 'assistant', content: 'Answer' },
       { ...read, key: 'last', toolCallId: 'last', toolStatus: 'result' }] });
@@ -119,7 +192,9 @@ test('tool activity promotes a singleton in place and compacts around visible pr
     assert.equal(group.open, false);
     assert.match(summary.textContent!, /1 failed/);
     assert.equal(summary.querySelector('.tool-card-failed'), indicator);
-    assert.equal(group.nextElementSibling?.textContent, 'Answer');
+    // Marked emits a block separator outside the paragraph; check both nodes.
+    assert.equal(group.nextElementSibling?.querySelector('p')?.textContent, 'Answer');
+    assert.equal(group.nextElementSibling?.textContent, 'Answer\n');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .tool-card'));
     group.querySelector('summary')!.click();
     f.snapshot({ busy: false, messages: finished });
@@ -151,7 +226,8 @@ test('mixed activity retains cards in order and collapses before visible respons
       { ...next, key: 'later' }] });
     assert.equal(group.open, false);
     assert.equal(summary.textContent, 'Activity · 1 tool call · 2 reasoning steps · 1 failed');
-    assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.');
+    assert.equal(group.nextElementSibling?.querySelector('p')?.textContent, 'Here is what I found.');
+    assert.equal(group.nextElementSibling?.textContent, 'Here is what I found.\n');
     assert.ok(group.nextElementSibling?.nextElementSibling?.querySelector(':scope > .reasoning-card'));
   } finally { f.dom.window.close(); }
 });
@@ -189,8 +265,8 @@ test('tool activity lists every distinct tool name in first-seen order', () => {
       key: `call-${index}`, role: 'tool', toolCallId: `call-${index}`, toolName, toolStatus: 'result',
     })) });
     const summary = f.win.document.querySelector('.transcript-activity > summary')!;
-    assert.equal(summary.textContent, '5 tool calls · view, rg, bash, apply_patch');
-    assert.equal(summary.getAttribute('aria-label'), '5 tool calls · view, rg, bash, apply_patch · Completed');
+    assert.equal(summary.textContent, 'Activity · 5 tool calls · view, rg, bash, apply_patch');
+    assert.equal(summary.getAttribute('aria-label'), 'Activity · 5 tool calls · view, rg, bash, apply_patch · Completed');
   } finally { f.dom.window.close(); }
 });
 
@@ -461,54 +537,65 @@ test('Antigravity assistant artifact links retain a preview across streaming tex
     reply(`Here is the concept art:\n\n- ${link}\n\nThe camera is isometric.`);
     assert.equal(f.win.document.querySelector('.tool-image-thumbnail'), preview);
     assert.equal(reads, 1);
-    await Promise.resolve();
+    // The fixture and webview promises live in different realms. Let the
+    // rejection cross the boundary before checking the retained preview.
+    await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(preview.hasAttribute('hidden'), true);
     reply('The artifact link was withdrawn.');
     assert.equal(preview.isConnected, false);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
-for (const interaction of [piInteraction, copilotInteraction(() => undefined), codexInteraction(() => undefined), acpInteraction('Unknown fixture', () => undefined)]) test(`${interaction.label} submits separate-input text through ordinary delivery without consuming the Composer`, () => {
+for (const interaction of [piInteraction, copilotInteraction(() => undefined), genericInteraction('Claude Code'),
+  codexInteraction(() => undefined), acpInteraction('Antigravity', () => undefined)]) test(`${interaction.label} stages and sends a built-in skill as one ordinary user turn`, () => {
   let submissions = 0;
-  const f = fixture(interaction, { promptSubmitted: () => { submissions++; } });
+  const f = fixture(interaction, {
+    commands: unsupportedCommands('No harness commands'), extensionSkillBrief: () => 'Read the bundled installed guide.',
+    promptSubmitted: () => { submissions++; },
+  });
   try {
     f.snapshot({ sessionUnavailable: false, messages: [] });
     const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
-    prompt.value = 'Existing draft'; prompt.dispatchEvent(new f.win.Event('input')); prompt.focus(); prompt.setSelectionRange(2, 5);
-    const text = customizationMessage('Read the bundled installed guide.', 'Move the bar.');
-    assert.equal(f.view.validateUserText(text), undefined);
-    f.view.submitUserText(text); f.flush();
-    const sent = f.sent.filter(message => message.type === 'prompt');
-    assert.equal(sent.length, 1); assert.equal(sent[0].text, text); assert.equal(submissions, 1);
-    assert.equal(prompt.value, 'Existing draft'); assert.equal(prompt.selectionStart, 2); assert.equal(prompt.selectionEnd, 5);
-    const details = f.win.document.querySelector<HTMLDetailsElement>('.customization-request details')!;
-    assert.ok(details); details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
+    const request = '  Move the bar.\nKeep this whitespace.  ';
+    prompt.value = request; prompt.dispatchEvent(new f.win.Event('input'));
+    assert.equal(f.view.stageSlashCommand('/nimrod-extension'), undefined);
+    assert.equal(f.view.stageSlashCommand('/nimrod-extension'), undefined);
+    assert.equal(prompt.value, '/nimrod-extension ' + request);
+    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); f.flush();
+    const [sent, extra] = f.sent.filter(message => message.type === 'prompt');
+    assert.equal(extra, undefined); assert.equal(submissions, 1);
+    const text = String(sent.text);
+    assert.deepEqual(parseCustomizationMessage(text), { instructions: 'Read the bundled installed guide.', request });
+    assert.equal(prompt.value, '');
+    const details = f.win.document.querySelector<HTMLDetailsElement>('.skill-invocation details')!;
+    assert.equal(details.querySelector('summary')?.textContent, '/nimrod-extension');
+    details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
     f.snapshot({ sessionUnavailable: false, messages: [{ key: 'native-user', role: 'user', content: text }] });
-    assert.equal(f.win.document.querySelector('.customization-request details'), details);
+    assert.equal(f.win.document.querySelector('.skill-invocation details'), details);
     assert.equal(details.open, true); assert.equal(f.win.document.querySelectorAll('article.user').length, 1);
-    assert.equal(prompt.value, 'Existing draft');
     const lifetime = f.view.userTextLifetime;
     f.receive({ type: 'sessionDisconnected' }); assert.notEqual(f.view.userTextLifetime, lifetime);
-    const disconnectedLifetime = f.view.userTextLifetime;
-    f.receive({ type: 'sessionReset' }); assert.notEqual(f.view.userTextLifetime, disconnectedLifetime);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
-test('separate-input submission preserves busy policy and never turns a slash command into an ordinary send', () => {
-  const f = fixture(copilotInteraction(() => 'Copilot is busy'));
-  try {
-    f.snapshot({ busy: true, sessionUnavailable: false, messages: [] });
-    assert.match(f.view.validateUserText('Request')!, /busy/);
-    assert.throws(() => f.view.submitUserText('Request'), /busy/);
-    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
-  } finally { f.view.dispose(); f.dom.window.close(); }
-  const pi = fixture(piInteraction);
-  try {
-    pi.snapshot({ busy: true, sessionUnavailable: false, messages: [] });
-    pi.view.submitUserText('Ordinary steering');
-    assert.equal(pi.sent.find(message => message.type === 'prompt')?.mode, 'steer');
-    assert.match(pi.view.validateUserText('/mcp')!, /MCP slash commands are unavailable/);
-  } finally { pi.view.dispose(); pi.dom.window.close(); }
+test('bare built-in skill asks for intent; a conflicting native alias keeps ownership', () => {
+  for (const collision of [false, true]) {
+    const commands = { ...unsupportedCommands('Fixture'), catalog: () => ({ revision: 1, commands: collision
+      ? [{ name: 'native-skill', aliases: ['nimrod-extension'], source: 'Skill' as const, description: 'Native skill' }] : [] }),
+      validate: () => undefined, invoke: async ({ text }: { text: string }) => { native.push(text); } };
+    const native: string[] = [];
+    const f = fixture(piInteraction, { commands, extensionSkillBrief: () => 'Ask for intent if blank.' });
+    try {
+      f.snapshot({ sessionUnavailable: false, messages: [] });
+      const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+      prompt.value = '/nimrod-extension'; prompt.dispatchEvent(new f.win.Event('input'));
+      prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const sent = f.sent.find(message => message.type === 'prompt');
+      if (collision) { assert.equal(sent, undefined); assert.deepEqual(native, ['/nimrod-extension']); }
+      else { assert.equal(parseCustomizationMessage(String(sent?.text))?.request, ''); assert.deepEqual(native, []); }
+    } finally { f.view.dispose(); f.dom.window.close(); }
+  }
 });
 
 test('registered slash consumer bypasses legacy policy and ordinary Send effects, retaining its card and newer draft', async () => {

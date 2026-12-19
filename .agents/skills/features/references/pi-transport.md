@@ -20,7 +20,7 @@ Ordinary RPC result timeout is 20 seconds. Explicit rejection, successful result
 - `src/pi/transport.ts`: correlation, synchronous response callbacks, deadlines, disconnect invalidation and hasPendingRequest queries over the existing RPC map for lifecycle/model/compaction guards.
 - `src/pi/session.ts`: launch metadata, history, queue/control semantics, Pi capabilities and identity guards.
 - `src/pi/reducer.ts`: validated event state.
-- `src/pi/webview-client.ts`: ordered snapshots before coalesced paint; receipts update steering presentation/report errors but never mutate drafts.
+- `src/pi/integration.ts` projects Pi state; `src/conversation-view.ts` processes ordered snapshots before coalesced paint; receipts update steering presentation/report errors but never mutate drafts.
 - `src-tauri/src/process.rs`: bounded LF framing, pipes, ordered `Channel<Packet>`, observed shutdown.
 - `src-tauri/src/workspaces.rs`: window/token ownership and file reservations.
 - `src-tauri/src/sessions.rs`: exact-file validation and literal launch arguments.
@@ -36,8 +36,8 @@ Ordinary RPC result timeout is 20 seconds. Explicit rejection, successful result
 
 ## Tests and remaining acceptance
 
-`test/pi-session-startup.test.ts` adds ordered buffer release, bind-before-replay, live-generation filtering and failure-before-effects fixtures for the startup extraction; these additions have not been run.
+`test/pi-session-startup.test.ts` adds ordered buffer release, bind-before-replay, live-generation filtering and failure-before-effects fixtures for the startup extraction.
 
 Use `test/transport.test.ts`, `test/session.test.ts`, `test/native-view.test.ts`, native process/workspace/session fixtures and optional isolated installed-Pi metadata smokes. Validate ordering, late old callbacks, acknowledgement races, strict identity, malformed framing and shutdown-before-relaunch with fixtures.
 
-Run `mise run test`; no live models, compaction or user-session mutation. Native provider-generated first-save, queue consumption and platform process behavior remain distinct from fixture evidence. See [verification](verification.md).
+When validation is explicitly requested, run `mise run test`; no live models, compaction or user-session mutation. Native provider-generated first-save, queue consumption and platform process behavior remain distinct from fixture evidence. See [verification](verification.md).

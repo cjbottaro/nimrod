@@ -51,6 +51,7 @@ Without installation, use `./bin/nimrod .`. Directory launches open or focus a p
 - [Claude Code sessions](docs/claude-code.md) — saved and temporary sessions, permissions, model selection, MCP inspection and project history through the Agent SDK and your installed CLI.
 - [Codex sessions](docs/codex.md) — native app-server, explicit create/Resume, project history, drafts, text steering/Stop, image input, approvals and structured questions, result-confirmed model/effort controls, bounded [slash commands](docs/codex.md#slash-commands) for configuration, compaction and read-only reports and reviewed spawned-thread tree deletion; native acceptance pending.
 - [Copilot sessions](docs/copilot.md) — official SDK, separate saved identity/drafts, history/Resume, pasted images, permissions, model/thinking, estimated USD/AIC and compact context usage, supported permanent deletion and [harness-owned slash commands](docs/copilot.md#slash-commands) with argument suggestions and modal choices.
+- [Nimrod extensions](docs/project-extensions.md) — opt-in actions, sidebar collections, Transcript cards, workspace layout, styles and themes; authoring help via `nimrod extension`.
 - [Session sidebar](docs/session-sidebar.md) — pinning, native session-row menus, All/Unread/Working views, activity indicators and resizing.
 - [Drafts](docs/drafts.md) — native per-session storage, debounced saves and recovery.
 - [Writing messages](docs/writing-messages.md) — send, steer, queue, Stop, slash commands and recovery. [Error messages](docs/error-messages.md) describes session-local notices and the application notice strip.
@@ -70,7 +71,7 @@ Without installation, use `./bin/nimrod .`. Directory launches open or focus a p
 - [Themes](docs/themes.md) and [Syntax highlighting](docs/syntax-highlighting.md) — bundled palettes, local imports and labeled code.
 - [Translucency](docs/translucency.md) — whole-window background opacity and independently adjustable macOS blur; Linux blur is compositor-owned.
 
-See the [user-guide index](docs/README.md). [Card plugins](docs/card-plugins.md) power bundled cards, requested-edit previews and automatically loaded/cached personal TypeScript tool customization (with compiled-JS compatibility). Use the [built-in card cookbook](docs/builtin-card-cookbook.md) for real-session prompts and expected presentations. See [plugin authoring](docs/card-plugin-api.md) for the mounted DOM API, or try the optional [Pi Web Access cards](docs/pi-web-access-plugin.md).
+See the [user-guide index](docs/README.md). [Card plugins](docs/card-plugins.md) power bundled cards, requested-edit previews and automatically loaded/cached personal TypeScript tool customization (with compiled-JS compatibility). Use the [built-in card cookbook](docs/builtin-card-cookbook.md) for real-session prompts and expected presentations. See [plugin authoring](docs/card-plugin-api.md) for the mounted DOM API, or try the optional [Pi Web Access cards](docs/pi-web-access-plugin.md) and [Pi subagent notification cards](docs/pi-subagents-plugin.md).
 
 ## Platform status and limitations
 

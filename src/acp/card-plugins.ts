@@ -1,5 +1,5 @@
-import type { CardPlugin, ToolCardData } from '../card-plugin-api';
-import { definePresentationPlugin, rawToolPresentation, shellPresentation, argumentRecord, firstString } from '../card-plugin-ui';
+import { definePresentationPlugin, rawToolPresentation, shellPresentation, argumentRecord, firstString,
+  type CardPlugin, type ToolCardData } from '@nimrod/cards';
 
 export function acpToolPresentation(data: Readonly<ToolCardData>) {
   const raw = rawToolPresentation(data);
@@ -10,8 +10,8 @@ export function acpToolPresentation(data: Readonly<ToolCardData>) {
 /** Standards-based fallback without agent-specific schemas or installation. */
 export const acpToolPlugin = acpToolRenderer('acp');
 export function acpToolRenderer(backend: string): CardPlugin {
-  return definePresentationPlugin<ToolCardData>({
+  return Object.assign(definePresentationPlugin<ToolCardData>({
     id: `nimrod.${backend}.tool`, supports: data => data.source?.backend === backend,
     mount: () => ({ update: acpToolPresentation, dispose() {} }),
-  });
+  }), { allTools: true as const, targets: [{ backend }] });
 }

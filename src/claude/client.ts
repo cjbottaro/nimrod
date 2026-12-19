@@ -37,9 +37,11 @@ export type ClaudeEvent =
 type Packet =
   | ClaudeEvent
   | { kind: 'fatal'; message: string }
-  | { kind: 'response'; id: string; value?: unknown; error?: string };
+  | { kind: 'response'; id: string; value?: unknown; error?: string; code?: 'history-unavailable' };
 /** The bridge rejected before enqueue; unlike transport failure this is definitive. */
 export class ClaudeRequestRejected extends Error {}
+/** Exact SDK lookup yielded no resumable metadata; not proof of disk absence. */
+export class ClaudeHistoryUnavailable extends ClaudeRequestRejected {}
 
 export class ClaudeClient {
   readonly token = crypto.randomUUID();
@@ -68,7 +70,8 @@ export class ClaudeClient {
         const task = this.pending.get(p.id);
         if (!task) return;
         this.pending.delete(p.id);
-        if (p.error !== undefined) task.reject(new ClaudeRequestRejected(p.error));
+        if (p.error !== undefined) task.reject(p.code === 'history-unavailable'
+          ? new ClaudeHistoryUnavailable(p.error) : new ClaudeRequestRejected(p.error));
         else task.resolve(p.value);
       } else this.event(p);
     };

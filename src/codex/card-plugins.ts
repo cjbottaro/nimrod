@@ -1,26 +1,19 @@
-import type { CardPlugin, CardPresentation, ToolCardData } from '../card-plugin-api';
-import { definePresentationPlugin, rawToolPresentation, shellPresentation, displayFilePath } from '../card-plugin-ui';
-import { isRecord } from '../json-rpc-connection';
-import { toolImagePreview } from '../tool-image-preview';
+import { argumentRecord, definePresentationPlugin, rawToolPresentation, shellPresentation, displayFilePath,
+  type CardPlugin, type CardPresentation, type ToolCardData } from '@nimrod/cards';
 import { mountWebSearchCard } from './web-search-card';
 
-export function codexImagePath(data: Readonly<ToolCardData>): string | undefined {
-  const native = data.native;
-  if (!data.isError && data.uiPhase !== 'stopped' && data.toolStatus === 'result'
-    && isRecord(native) && native.type === 'imageView' && typeof native.completedAtMs === 'number'
-    && typeof native.path === 'string') return native.path;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && argumentRecord(value) !== undefined;
 /** Native Codex tool records use the same public presentation components as plugins. */
-export const codexToolPlugin: CardPlugin = definePresentationPlugin<ToolCardData>({
+export const codexToolPlugin: CardPlugin = Object.assign(definePresentationPlugin<ToolCardData>({
   id: 'nimrod.codex.tool', supports: data => data.source?.backend === 'codex',
   mount(context) {
-    const preview = toolImagePreview(context);
-    return { update: data => preview.update(codexImagePath(data)) ?? codexToolPresentation(data, context.projectDirectory), dispose: preview.dispose };
+    const preview = context.toolImagePreview?.();
+    return { update: data => preview?.update() ?? codexToolPresentation(data, context.projectDirectory), dispose() { preview?.dispose(); } };
   },
-});
+}), { allTools: true as const, targets: [{ backend: 'codex' }] });
 
-const codexWebSearchPlugin: CardPlugin = {
-  apiVersion: 2, id: 'nimrod.codex.web-search', supports: data => data.source?.backend === 'codex',
+export const codexWebSearchPlugin: CardPlugin = {
+  apiVersion: 2, id: 'nimrod.codex.web-search', tools: ['websearch'], targets: [{ backend: 'codex' }], supports: data => data.source?.backend === 'codex',
   mount(context) {
     let search: ReturnType<typeof mountWebSearchCard> | undefined;
     return {

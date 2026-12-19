@@ -5,6 +5,8 @@ import { JSDOM } from "jsdom";
 import { parseSkillInvocation } from "../src/pi/skill-invocation";
 import { webviewHtml, rendererBundle } from "./view-fixture";
 
+const piBundle = await rendererBundle();
+
 const body = "References are relative to /skills/review.\n\n# Review instructions\n\nRead every changed file.";
 const block = `<skill name="review" location="/skills/review/SKILL.md">\n${body}\n</skill>`;
 const invocation = `${block}\n\nCheck the **diff**.`;
@@ -22,7 +24,7 @@ function fixture() {
   const win = dom.window;
   const frames: FrameRequestCallback[] = [];
   win.requestAnimationFrame = callback => { frames.push(callback); return frames.length; };
-  win.eval(rendererBundle() + `\nPiView.mountPiView({ getState: () => undefined, setState: () => {}, postMessage: () => {}, onMessage: listener => window.addEventListener('message', event => listener(event.data)) });`);
+  win.eval(piBundle + `\nPiView.mountPiView({ getState: () => undefined, setState: () => {}, postMessage: () => {}, onMessage: listener => window.addEventListener('message', event => listener(event.data)) });`);
   const snapshot = (messages: unknown[]) => {
     win.dispatchEvent(new win.MessageEvent("message", { data: { type: "snapshot", state: { status: "Ready", messages } } }));
     while (frames.length) frames.shift()!(0);

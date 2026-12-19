@@ -1,0 +1,17 @@
+.task-board-panel { flex:1; min-height:0; overflow:auto; }
+.task-board-panel select { width:auto; }
+.task-board-item { display:grid; gap:4px; padding:4px; }
+
+.task-board-toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 2px 4px;
+}
+
+.task-board-focus {
+  color: var(--vscode-textLink-foreground);
+}
+
+.task-board-session {
+  flex: 1;
+}

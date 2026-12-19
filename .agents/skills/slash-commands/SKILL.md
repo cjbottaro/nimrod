@@ -18,7 +18,7 @@ positively identified skills and concrete integration opt-ins.
 Read repository `AGENTS.md`, `README.md`, the
 [features skill](../features/SKILL.md), and:
 
-- [Architecture](../features/references/architecture.md)
+- [Architecture](../features/references/architecture.md) and [Solid ownership](../features/references/solid-frontend.md) for presentation changes
 - [Required session command port](../features/references/session-commands.md)
 - [Harness command ownership](../features/references/harness-presentation.md#harness-command-ownership)
 - [Composer](../features/references/composer.md)
@@ -46,7 +46,7 @@ and known built-ins; do not pretend a snapshot is exhaustive forever.
 | Claude Code | [Claude SDK command mapping](../features/references/claude-sdk.md#commands) | Session-scoped SDK reports and positively identified custom commands |
 | Pi | [Pi slash commands](references/pi.md) | Current flagship integration |
 | Copilot | [Copilot slash commands](references/copilot.md) | Current built-in SDK integration |
-| Antigravity | [Antigravity ACP commands](references/antigravity.md) | No opted-in commands |
+| Antigravity | [Antigravity ACP commands](references/antigravity.md) | Advertised, argument-free `/usage` only |
 | Codex | [Codex client commands](references/codex.md), [optional full native inventory](references/codex-audit.md) | Bounded app-server-backed client catalog |
 | Generic ACP | [Generic ACP command baseline](references/generic-acp.md) | Retained internal baseline; no current product entry point |
 
@@ -64,11 +64,17 @@ composers use that port for catalog, validation, invocation and cancellation;
 compatibility path, not a way to bypass the required product-session port.
 Extract shared UI/queue mechanics, not a universal native result protocol.
 Use an explicit rejecting empty-catalog implementation when unsupported.
+Keep invocable metadata immutable per revision. Publish a new revision for
+changes to aliases, choices, hints or availability. Reconnect-safe autocomplete
+uses the session port revision, not a global counter or per-token serialization.
+Keep arrow selection only for a surviving choice on the same connection;
+a fallback candidate must not inherit it. Keep live invocation validation
+independent of the suggestion cache.
 
 ## Non-negotiable ownership
 
 Harness slash commands and Nimrod actions are separate entry points even when
-they have the same visible purpose.
+they have the same visible purpose. The [built-in `/nimrod-extension` skill](../features/references/customize-nimrod.md) is a Composer prompt expansion, not a harness command or a precedent for wrapping native commands. Native names and aliases keep ownership on collision.
 
 - Execute slash commands through the owning harness command interface.
 - Never replace `/model`, `/permissions`, `/mcp` or another harness command with

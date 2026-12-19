@@ -1,6 +1,5 @@
-import type { CardPresentation, ToolCardData } from '../../card-plugin-api';
-import { argumentRecord, fileInputPreview } from './tool-input';
-import { rawToolPresentation, toolPlugin } from './tool-shared';
+import { defineToolPlugin, argumentRecord, rawToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
+import { fileInputPreview } from '@nimrod/cards';
 
 export const writeInputPreview = fileInputPreview;
 
@@ -14,4 +13,4 @@ export function writePresentation(data: Readonly<ToolCardData>): CardPresentatio
       : value.sections };
 }
 
-export default toolPlugin('nimrod.write', ['write'], writePresentation);
+export default defineToolPlugin('nimrod.write', ['write'], writePresentation);

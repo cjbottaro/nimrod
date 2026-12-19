@@ -45,13 +45,13 @@ The complete [command-summary example](../examples/card-plugins/command-summary/
 
 ### Ready-made external plugin
 
-[Pi Web Access cards](pi-web-access-plugin.md) is a normal personal TS plugin for `pi-web-access` search, fetch, stored content and source checking, with source links and read-only Copy/Open/Pop out controls. It is optional and not registered as a built-in.
+[Pi Web Access cards](pi-web-access-plugin.md) is a normal personal TS plugin for `pi-web-access` search, fetch, stored content and source checking, with source links and read-only Copy/Open/Pop out controls. [Pi subagent notification cards](pi-subagents-plugin.md) renders Pi custom messages rather than tool results. Both are optional.
 
 ## Startup, reload and caching
 
 Plugins load in the background at window startup; unrelated boot, draft restoration and session controls do not wait for compilation. Before a plugin finishes loading, new cards may use bundled rendering. Those already-mounted cards keep their renderer; later cards use the refreshed catalog.
 
-Run **Reload customizations** in the command palette after edits/additions/removals. The same action also reloads [layout and Project bar templates](ui-templates.md). It is bindable in Settings → Keybindings with no default shortcut. Settings shows loading status, loaded/cache-hit counts and errors. Reload does not restart Pi, send/replay prompts, change drafts, navigate or rebuild cards you're inspecting. Start a new tool invocation/window when you need to see a refreshed renderer. File changes are not watched continuously.
+Run **Reload customizations** in the command palette after edits/additions/removals. The same action also reloads [layout and Project bar templates](ui-templates.md) and approved [project extensions](project-extensions.md). It is bindable in Settings → Keybindings with no default shortcut. Settings shows loading status, loaded/cache-hit counts and errors. Reload does not restart Pi, send/replay prompts, change drafts, navigate or rebuild cards you're inspecting. Start a new tool invocation/window when you need to see a refreshed renderer. File changes are not watched continuously.
 
 First load transpiles TypeScript and bundles static local imports and already-installed browser-compatible dependencies using Nimrod's native esbuild helper. No Node daemon, npm install, package lifecycle script or download runs during loading. Node builtins, external runtime imports, extra CSS/asset outputs and implicit tsconfig/alias configuration are unsupported; output is fixed browser ESM targeting ES2022. Compilation is not type checking.
 

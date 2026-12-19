@@ -31,7 +31,8 @@ fn paths(
     if !bridge.is_file() || !sdk.join("sdk.mjs").is_file() {
         return Err("Nimrod's bundled Claude Agent SDK resources are missing".into());
     }
-    let meta = std::fs::read(sdk.join("package.json")).ok()
+    let meta = std::fs::read(sdk.join("package.json"))
+        .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     if meta.as_ref().and_then(|v| v["version"].as_str()) != Some("0.3.336") {
         return Err("Unexpected bundled Claude Agent SDK version".into());
@@ -39,17 +40,19 @@ fn paths(
     let node = node
         .or_else(|| crate::find_program("node"))
         .ok_or("Node was not found")?;
-    let cli = cli.filter(|p| p != std::path::Path::new("claude")).or_else(|| crate::find_program("claude"))
+    let cli = cli
+        .filter(|p| p != std::path::Path::new("claude"))
+        .or_else(|| crate::find_program("claude"))
         .or_else(|| which::which(app.path().home_dir().ok()?.join(".local/bin/claude")).ok())
         .ok_or("Claude Code was not found")?;
-    Ok((
-        crate::executable(&node)?,
-        crate::executable(&cli)?,
-        bridge,
-    ))
+    Ok((crate::executable(&node)?, crate::executable(&cli)?, bridge))
 }
 #[tauri::command]
-pub fn claude_runtime_available(app: tauri::AppHandle, node: Option<PathBuf>, cli: Option<PathBuf>) -> bool {
+pub fn claude_runtime_available(
+    app: tauri::AppHandle,
+    node: Option<PathBuf>,
+    cli: Option<PathBuf>,
+) -> bool {
     paths(&app, node, cli).is_ok()
 }
 // Keep the Tauri IPC arguments flat; the shared launcher receives a typed config.
@@ -113,7 +116,10 @@ pub async fn write_claude(
             Some("resume") => uuid("sessionId") && message.get("title").is_none(),
             Some("saved" | "temporary") => {
                 message.get("sessionId").is_none()
-                    && (message.get("guidance").is_none() || message["guidance"].as_str().is_some_and(|s| s.len() <= 8192))
+                    && (message.get("guidance").is_none()
+                        || message["guidance"]
+                            .as_str()
+                            .is_some_and(|s| s.len() <= 8192))
                     && (message.get("title").is_none() || string("title", 512))
             }
             _ => false,
@@ -127,7 +133,10 @@ pub async fn write_claude(
             // The CLI refuses bypass unless the session launched with it enabled.
             Some("default" | "plan" | "acceptEdits" | "auto" | "dontAsk" | "bypassPermissions")
         ),
-        Some("effort") => matches!(message["value"].as_str(), Some("low" | "medium" | "high" | "xhigh" | "max")),
+        Some("effort") => matches!(
+            message["value"].as_str(),
+            Some("low" | "medium" | "high" | "xhigh" | "max")
+        ),
         Some("model") => string("value", 256),
         Some("rename") => string("title", 512),
         Some("skill") => {
@@ -137,8 +146,10 @@ pub async fn write_claude(
                 && message.get("images").is_none()
         }
         Some("prompt") => {
-            matches!(message["mode"].as_str(), Some("normal" | "steer" | "followUp"))
-                && crate::sdk_prompt::validate_prompt(&message).is_ok()
+            matches!(
+                message["mode"].as_str(),
+                Some("normal" | "steer" | "followUp")
+            ) && crate::sdk_prompt::validate_prompt(&message).is_ok()
                 && !message["text"]
                     .as_str()
                     .unwrap_or("")

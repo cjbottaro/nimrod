@@ -5,12 +5,18 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "prepare:extension-sdk": "node scripts/prepare-extension-sdk.mjs",
     "prepare:copilot": "node scripts/prepare-copilot.mjs",
+    "themes:generate": "node --import tsx scripts/generate-theme-catalog.ts",
+    "predev": "npm run themes:generate",
+    "prebuild": "npm run themes:generate",
+    "pretypecheck": "npm run themes:generate",
+    "pretest:browser": "npm run themes:generate",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "typecheck": "node scripts/check-harness-boundaries.mjs && tsc --noEmit",
-    "test": "npm run typecheck && tsx --test --test-concurrency=6 test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs test/claude-bridge.test.mjs",
+    "test": "npm run typecheck && node --import tsx --import ./test/solid-client.mjs --test --test-concurrency=6 test/*.test.ts test/release.test.mjs test/harness-boundaries.test.mjs test/claude-bridge.test.mjs",
     "test:browser": "playwright test",
     "verify:bundle": "tsx scripts/verify-macos-bundle.ts",
     "check:docs": "node --test test/check-docs.test.mjs && node scripts/check-docs.mjs",
@@ -18,25 +24,34 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.336",
+    "@babel/standalone": "^7.29.20",
+    "@csstools/css-tokenizer": "^3.0.4",
     "@microsoft/copilot-sdk": "2.0.0",
     "@tauri-apps/api": "~2.11.0",
     "@tauri-apps/plugin-clipboard-manager": "~2.3.0",
     "@tauri-apps/plugin-dialog": "~2.7.0",
+    "babel-preset-solid": "^1.9.19",
     "dompurify": "^3.4.16",
     "highlight.js": "^11.12.0",
     "jsonc-parser": "^3.3.1",
     "marked": "^15.0.12",
-    "mermaid": "12.4.1"
+    "mermaid": "12.4.1",
+    "solid-js": "^1.9.21"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.20",
+    "@babel/preset-typescript": "^7.29.17",
     "@playwright/test": "^1.63.0",
     "@tauri-apps/cli": "^2",
+    "@types/babel__core": "^7.20.5",
+    "@types/babel__standalone": "^7.1.9",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^25",
     "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
     "tsx": "^4",
     "typescript": "^5.9",
-    "vite": "^7"
+    "vite": "^7",
+    "vite-plugin-solid": "^2.11.17"
   }
 }

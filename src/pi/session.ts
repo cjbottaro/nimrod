@@ -37,6 +37,7 @@ export interface SessionUi {
   openLink(href: string): Promise<void>;
   copy(text: string): Promise<void>;
   changed(state: ConversationState): void;
+  settled?(): void;
   attention?(kind: 'completed' | 'input' | 'failed', response?: string): void;
   notice?(message: string, severity?: 'error' | 'warning' | 'info', cause?: string): void;
   disconnected?(message?: string): void;
@@ -384,6 +385,7 @@ export class PiSession {
     this.publish();
     if (event.type === 'agent_settled' && this.notificationRun && !this.state.busy) {
       this.notificationRun = false;
+      if (this.notificationOutcome !== 'aborted') this.ui.settled?.();
       if (this.notificationOutcome !== 'aborted') this.ui.attention?.(this.notificationOutcome, this.notificationOutcome === 'completed' ? this.notificationResponse : undefined);
     }
     if (event.type === 'agent_settled' || event.type === 'compaction_end' || (!this.state.temporary && event.type === 'message_end')) this.stats.refresh();

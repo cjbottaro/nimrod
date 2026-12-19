@@ -1,6 +1,6 @@
 # Limit tool-output scroll work to affected viewports
 
-**Status: implemented alongside [incremental transcript updates](incremental-transcript.md); fixtures authored, not run. Native acceptance pending.**
+Implemented alongside [incremental transcript updates](incremental-transcript.md). See [offline evidence](../../features/references/verification.md#offline-test-gate) for execution scope.
 
 ## What changed and why
 
@@ -14,7 +14,7 @@ Full hide captures all inspection positions while geometry is visible. Reveal re
 
 Eliminates unrelated card/viewport work and callbacks, including completed-card no-op frames. This is confirmed avoided work, not a measured native layout/latency speedup. Affected cards can still perform both synchronous plugin-output and deferred core-output restoration. Browser geometry/layout reads and writes remain necessary; plugin-owned async mutations must use managed ownership. Layout changes from width/zoom/disclosure continue through existing owners.
 
-Canonical contracts: [interaction](../../features/references/transcript-interaction.md), [cards](../../features/references/transcript-cards.md), [plugins](../../features/references/card-plugins.md). Code: `webview-client.ts`, `card-shell.ts`, `dom-card-renderer.ts`, `transcript-scroll.ts`.
+Canonical contracts: [interaction](../../features/references/transcript-interaction.md), [cards](../../features/references/transcript-cards.md), [plugins](../../features/references/card-plugins.md). `src/transcript-paint.ts` identifies affected tool keys; `src/transcript-renderer.ts` captures and restores their positions with `src/pi/card-shell.ts`. `src/pi/dom-card-renderer.ts` owns registered plugin viewports; `src/pi/transcript-scroll.ts` separately owns the Transcript viewport.
 
 ## Regression risks and maintenance guardrails
 
@@ -27,4 +27,4 @@ Canonical contracts: [interaction](../../features/references/transcript-interact
 
 `test/native-view.test.ts` adds simultaneous/coalesced updates with zero unrelated geometry reads, retained plugins/focus and hidden catch-up/completion. `test/browser/incremental-streaming.spec.ts` checks plain text-node identity, independent inspected/following/untouched outputs, zero unrelated-card mutations and final terminal-style replacement. Existing console, hidden-session, tool-card/DOM-renderer and native-view scroll fixtures remain required.
 
-No tests/checks/builds or new native report were run for this implementation. Requested validation uses `mise run test` plus `npm run test:browser`; fixtures do not establish native trackpad, zoom, macOS/Linux/possible Windows acceptance.
+Requested validation uses `mise run test` plus `npm run test:browser`; fixtures do not establish native trackpad, zoom, macOS/Linux/possible Windows acceptance.

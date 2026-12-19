@@ -33,6 +33,10 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
         reply({}); break;
       case 'thread/turns/list': reply({ data: [], nextCursor: null }); break;
       case 'model/list': reply({ data: [model], nextCursor: null }); break;
+      case 'account/rateLimits/read':
+        assert.deepEqual(params, {});
+        reply({ rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null });
+        break;
       case 'thread/read': reply({ thread: { ...thread(), name: 'Fixture thread', model: 'fixture-model', reasoningEffort: 'low' } }); break;
       case 'mcpServerStatus/list': case 'thread/backgroundTerminals/list': reply({ data: [], nextCursor: null }); break;
       case 'skills/list': reply({ data: [{ cwd, skills: [], errors: [] }] }); break;
@@ -66,6 +70,7 @@ test('native saved-history evidence is separate from zero-message readiness and 
     await f.session.initialize(cwd); await flush();
     assert.equal(f.session.state.sessionUnavailable, false);
     assert.equal(confirmations, 0);
+    assert.deepEqual(f.sent.filter(packet => packet.method === 'account/rateLimits/read').map(packet => packet.params), [{}]);
     assert.deepEqual(f.sent.find(packet => packet.method === 'thread/turns/list')?.params,
       { threadId: 'thread', sortDirection: 'asc', itemsView: 'notLoaded', limit: 1 });
     assert.deepEqual(f.notices, [], 'an unavailable optional history read is not a startup error');

@@ -1,8 +1,45 @@
-import type { ToolCardData } from './card-plugin-api';
+import type { CardSource, ParallelCardData, ParallelCardPlugin, ReasoningCardPlugin, ToolCardData } from './card-plugin-api';
+import { reasoningDomRenderer } from './pi/card-plugins/reasoning';
+import { parallelDomRenderer } from './pi/card-plugins/parallel';
 import type { ToolCardRenderer } from './pi/tool-card';
 import type { CardRenderer } from './pi/card-renderer';
 import { immutableSnapshot } from './pi/immutable-snapshot';
+import { createCardSummary } from './pi/card-shell';
 import { defaultToolRenderer } from './pi/card-plugins/tool';
+
+/** View-local selection. The shared defaults never hold installed extension state. */
+export interface TranscriptCardRenderers {
+  selectReasoning(text: string, source?: Readonly<CardSource>): ReasoningCardPlugin;
+  selectParallel(data: ParallelCardData, source?: Readonly<CardSource>): ParallelCardPlugin;
+}
+export const defaultCardRenderers: TranscriptCardRenderers = {
+  selectReasoning: () => reasoningDomRenderer,
+  selectParallel: () => parallelDomRenderer,
+};
+
+/** Overrides can omit the original content. Keep a lazy, host-owned disclosure
+ * outside both mounted slots and independent of renderer failure/retirement. */
+export function mountRawCardData(details: HTMLDetailsElement, label: string) {
+  const doc = details.ownerDocument;
+  const raw = doc.createElement('details');
+  raw.className = 'tool-raw-inputs';
+  const output = doc.createElement('pre');
+  output.tabIndex = 0;
+  output.setAttribute('aria-label', label);
+  raw.append(createCardSummary(doc, label), output);
+  details.append(raw);
+  let data: string | ParallelCardData | undefined;
+  function refresh() {
+    if (!raw.open || data === undefined) return;
+    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    if (output.textContent !== text) output.textContent = text;
+  }
+  raw.addEventListener('toggle', refresh);
+  return {
+    update(value: string | ParallelCardData) { data = value; refresh(); },
+    dispose() { raw.removeEventListener('toggle', refresh); },
+  };
+}
 
 export type HarnessCardRenderer = (data: Readonly<ToolCardData>) => ToolCardRenderer;
 const renderers = new Map<string, HarnessCardRenderer>();

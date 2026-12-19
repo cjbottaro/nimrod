@@ -17,6 +17,39 @@ export interface ToolCardData {
   isError?: boolean;
   toolStatus?: 'running' | 'finished' | 'result';
 }
+/** A visible custom transcript message supplied by the owning harness. */
+export interface CustomMessageCardData {
+  source: CardSource;
+  customType: string;
+  /** Original harness content (e.g. a Pi string or content blocks). */
+  content?: unknown;
+  details?: unknown;
+}
+/** Personal source plugin for exact custom message types, independent of tools. */
+export interface CustomMessageCardPlugin extends Omit<CardPlugin<CustomMessageCardData>, 'tools' | 'kinds'> {
+  readonly customTypes: readonly string[];
+}
+/** Mounted reasoning receives the exact thinking text; streaming is update state. */
+export interface ReasoningCardPlugin extends Omit<CardPlugin<string>, 'tools' | 'kinds'> {
+  readonly kind: 'reasoning';
+}
+/** An overview supplements, never replaces, the individual invocation cards. */
+export interface ParallelCardData {
+  readonly id: string;
+  readonly tools: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments?: unknown;
+    /** Host-formatted input preview when available. */
+    readonly preview?: string;
+    readonly parentToolCallId?: string;
+    readonly status: 'running' | 'done' | 'failed' | 'stopped';
+  }[];
+}
+export interface ParallelCardPlugin extends Omit<CardPlugin<ParallelCardData>, 'tools' | 'kinds'> {
+  readonly kind: 'parallel';
+}
+export type ExtensionCard = CardPlugin | CustomMessageCardPlugin | ReasoningCardPlugin | ParallelCardPlugin;
 export interface CardSection {
   key: string; label: string; text: string; format?: 'text' | 'markdown' | 'diff' | 'console';
   /** Keep the accessible label without displaying a redundant heading. */
@@ -30,6 +63,8 @@ export interface CardSection {
 export interface CardPresentation {
   title: string;
   preview?: string;
+  /** Custom-message summary indicator and accessible outcome. Tool status stays harness-owned. */
+  status?: { kind: 'succeeded' | 'failed' | 'stopped' | 'neutral'; label: string };
   /** Display-only line counts; adapters distinguish requested from confirmed changes. */
   diffStats?: { added: number; removed: number };
   /** Read-only question/reply summary; title is the question. No decision controls. */
@@ -62,6 +97,8 @@ export interface CardPluginContext {
   markdown(source: string): HTMLElement;
   renderPresentation(presentation: CardPresentation): void;
   registerOutput(key: string, element: HTMLElement): () => void;
+  /** Mount a preview of the current harness-reported image, if any. Takes no path. */
+  toolImagePreview?(): { update(): CardPresentation | undefined; dispose(): void };
   /** Synchronous mutation wrapper; captures scroll intent before later layout changes. */
   mutate(change: () => void): void;
   /** Managed handlers may be async; their rejected promises are contained by the host. */
@@ -75,9 +112,11 @@ export interface CardPluginInstance<Data = ToolCardData> {
 export interface CardPlugin<Data = ToolCardData> {
   readonly apiVersion: 2;
   readonly id: string;
-  /** Normalized tool names, not ACP categories. Personal sources need tools and/or kinds. */
+  /** Normalized tool names, not ACP categories. Personal tool plugins need tools and/or kinds. */
   readonly tools?: readonly string[];
-  /** ACP categories (execute, edit, etc.), independent of the optional native tool name. */
+  /** Explicit fallback for the named targets, below name/kind matches. */
+  readonly allTools?: true;
+  /** Categories (execute, edit, etc.), independent of the optional native tool name. */
   readonly kinds?: readonly string[];
   /** Omitted targets preserve legacy Pi-only matching. An ACP target may name an exact negotiated agent. */
   readonly targets?: readonly CardPluginTarget[];

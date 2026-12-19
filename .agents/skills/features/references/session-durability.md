@@ -66,7 +66,7 @@ explicit removal, never on typing or routine sidebar updates.
 Mounted Delete uses the same port to route absent targets through local Close
 cleanup, regardless of harness. Recheck after shutdown; if it saves history, use
 the native deletion review rather than silently abandoning it. Native deletion
-failures/uncertain acknowledgements never fall back to local cleanup. Ordinary
+failures/uncertain acknowledgements never fall back to local cleanup. A separate, explicitly reviewed **Remove local entry** can retire only mounted membership and extension associations when an adapter reports a successful exact lookup without resumable metadata. It stops scoped owned work, rechecks, does not mark the native identity deleted, and preserves drafts, notes, recency and history. See [Claude’s exact lookup](claude-sdk.md) for the concrete trigger. Ordinary
 Close never deletes native history and needs no destructive tombstone.
 
 Concrete evidence: Pi uses a window-project-bound exact file/ID check independent
@@ -104,7 +104,7 @@ post-stop materialization are covered by concrete history/deletion fixtures.
    persisting prompts or introducing replay or private delivery checkpoints.
 4. A confirmed saved-history reference always resumes that exact identity.
    Missing, unreadable, corrupt, inaccessible or ambiguously persisted history
-   fails visibly while preserving local state. Never turn arbitrary Resume errors
+   fails visibly while preserving local state. A typed no-metadata outcome can suppress retries for that mounted entry, without asserting absence. Never turn arbitrary Resume errors
    into New session. All legacy candidates take this exact-ID path, including
    records with retired untouched-session markers.
 5. Keep Reload, saved-history Resume and deletion eligibility truthful. A local

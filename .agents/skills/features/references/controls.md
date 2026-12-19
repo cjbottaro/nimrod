@@ -1,6 +1,6 @@
 # App-owned control patterns
 
-**Status: source implemented; new fixtures authored, unrun.** This reference owns shared value/action and secondary-action affordances. [Settings layout](settings-layout.md), [typography](typography.md), [command interactions](command-interactions.md), [model/thinking](model-thinking.md) and [error presentation](error-presentation.md) retain their concrete semantics.
+This reference owns shared value/action and secondary-action affordances. [Settings layout](settings-layout.md), [typography](typography.md), [command interactions](command-interactions.md), [model/thinking](model-thinking.md) and [error presentation](error-presentation.md) retain their concrete semantics.
 
 ## Roles
 
@@ -8,7 +8,7 @@
 - **Binary preference:** use a labelled native checkbox, not a two-option dropdown or a modal. Background session alerts, transcript logging and performance diagnostics retain their existing scope, persistence, failure reconciliation and disabled-state semantics. Privacy/content warnings remain visible.
 - **Utility button:** an app-owned secondary action gets a visible boundary before hover. Settings actions, font-picker Refresh, Keybindings controls, actionable notices, operation-card Cancel and edit-preview Copy/Wrap opt in.
 - **Ghost button:** a low-emphasis action embedded in an existing surface has no resting border or fill, a subtle hover background and a visible keyboard-focus outline. All Status-area buttons—including configuration, actionable metrics and recovered-message Restore—use this treatment.
-- **Exceptions:** navigation/Close, category/session tabs and rows, disclosures, picker options, dismiss icons, native OS controls, sliders/steppers, Runtime text fields, primary Send/Stop/confirmation actions and already-recognizable code-action icon controls keep their existing presentation. Noninteractive metrics remain text. Dormant ACP UI and external personal-plugin-owned controls are not blanket-restyled.
+- **Exceptions:** navigation/Close, category/session tabs and rows, disclosures, picker options, dismiss icons, native OS controls, sliders/steppers, Runtime text fields, primary Send/Stop/confirmation actions and already-recognizable code-action icon controls keep their existing presentation. Noninteractive metrics remain text. ACP-specific UI and external personal-plugin-owned controls are not blanket-restyled.
 
 ## Shared utility styling
 
@@ -24,9 +24,9 @@ Each existing setting owner still commits through its existing callback: autocom
 
 ## Fixtures and acceptance
 
-- `test/conversation-view.test.ts` and `test/native-view.test.ts`: Status-area configuration/actionable metrics and recovered-message Restore opt into ghost styling while retaining dispatch and recovery behavior. These assertions are authored, unrun; native visual acceptance remains pending.
+- `test/conversation-view.test.ts` and `test/native-view.test.ts`: Status-area configuration/actionable metrics and recovered-message Restore opt into ghost styling while retaining dispatch and recovery behavior. Native visual acceptance remains pending.
 - `test/settings-choice-controls.test.ts`: plain values, current marker, accepted choice/focus, Escape/native cancellation, unrelated-dialog priority and disposed late acceptance.
 - Existing shell/Zoom/typography fixtures retain persistence, version/error, cross-window provenance, disabled state and mounted conversation contracts; binary assertions use checked state.
 - Offline browser fixtures select through the actual picker or native checkbox rather than synthetic dropdown events. Shared utility CSS is included in demo/reference/standalone fixtures. Existing Settings layout coverage remains separate from native acceptance.
 
-New/updated fixtures are authored, not run for this task. Only the mandatory post-merge compile check is automatic. Native macOS/Linux layout, contrast across palettes, focus/keyboard behavior and possible future Windows acceptance remain unverified; ask the user to validate the packaged app. Tests/builds require explicit authorization.
+See [offline validation](verification.md#offline-test-gate). Native macOS/Linux layout, contrast across palettes, focus/keyboard behavior and possible future Windows acceptance remain unverified; ask the user to validate the packaged app. Tests/builds require explicit authorization.

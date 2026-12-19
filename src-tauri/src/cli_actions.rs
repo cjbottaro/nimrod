@@ -44,7 +44,15 @@ pub struct CardResult {
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExtensionResult {
+    pub discovered: usize,
+    pub active: usize,
+    pub error: Option<String>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReloadResult {
+    pub project_extensions: ExtensionResult,
     pub ui_templates: TemplateResult,
     pub card_plugins: CardResult,
 }
@@ -62,13 +70,18 @@ impl ReloadResult {
     fn ok(&self) -> bool {
         self.ui_templates.applied
             && self.ui_templates.error.is_none()
+            && self.project_extensions.error.is_none()
             && self.card_plugins.report.is_some()
             && self.card_plugins.error.is_none()
     }
     fn bound_errors(&mut self) {
-        for error in [&mut self.ui_templates.error, &mut self.card_plugins.error]
-            .into_iter()
-            .flatten()
+        for error in [
+            &mut self.ui_templates.error,
+            &mut self.card_plugins.error,
+            &mut self.project_extensions.error,
+        ]
+        .into_iter()
+        .flatten()
         {
             *error = bounded_message(std::mem::take(error));
         }
@@ -322,9 +335,17 @@ pub fn client(request: ActionRequest, json: bool) -> i32 {
                 report.personal_loaded, report.cache_hits, report.manifest_loaded
             );
         }
-        for error in [&result.ui_templates.error, &result.card_plugins.error]
-            .into_iter()
-            .flatten()
+        println!(
+            "Project extensions: {} active of {} discovered",
+            result.project_extensions.active, result.project_extensions.discovered
+        );
+        for error in [
+            &result.ui_templates.error,
+            &result.card_plugins.error,
+            &result.project_extensions.error,
+        ]
+        .into_iter()
+        .flatten()
         {
             eprintln!("nimrod: {error}");
         }

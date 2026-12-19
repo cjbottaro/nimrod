@@ -6,12 +6,16 @@ import ts from 'typescript';
 // Pi's inherited presentation implementation is still shared. These protocol/
 // lifecycle entry points are not. For new implementation directories there are
 // no legacy shared-file exceptions: expose a consumer port instead.
-const privatePi = /^(?:session|transport|client|protocol|native|integration(?:-.+)?|view-policy|session-(?:lifecycle|startup|history|deletion|file))\.ts$/;
+const privatePi = /^(?:session|transport|client|protocol|native|integration(?:-.+)?|view-policy|session-(?:lifecycle|startup|history|deletion|file))\.tsx?$/;
 const presentationConsumers = ['src/pi/tool-card.ts', 'src/pi/card-plugins/catalog.ts'];
 export function checkHarnessBoundaries(root) {
   const src = resolve(root, 'src');
   const implementations = readdirSync(src, { withFileTypes: true }).filter(entry => entry.isDirectory() && existsSync(resolve(src, entry.name, 'integration.ts'))).map(entry => resolve(src, entry.name));
-  const consumers = [...readdirSync(src).filter(name => name.endsWith('.ts') && !['bundled-harnesses.ts', 'bundled-card-renderers.ts'].includes(name)).map(name => resolve(src, name)),
+  const app = resolve(src, 'app');
+  const coordinators = existsSync(app) ? readdirSync(app, { recursive: true })
+    .filter(name => /\.tsx?$/.test(name)).map(name => resolve(app, name)) : [];
+  const shell = new Set([resolve(src, 'main.ts'), ...coordinators]);
+  const consumers = [...coordinators, ...readdirSync(src).filter(name => /\.tsx?$/.test(name) && !['bundled-harnesses.ts', 'bundled-card-renderers.ts'].includes(name)).map(name => resolve(src, name)),
     ...presentationConsumers.map(path => resolve(root, path)).filter(existsSync)];
   const failures = [];
   const report = (file, node, message) => { const position = file.getLineAndCharacterOfPosition(node.getStart(file)); failures.push(`${relative(root, file.fileName)}:${position.line + 1}: ${message}`); };
@@ -25,7 +29,7 @@ export function checkHarnessBoundaries(root) {
       if (dependency !== undefined) {
         const specifier = dependency;
         if (specifier.startsWith('.') && !/\.(?:css|html)(?:\?.*)?$/.test(specifier)) {
-          const target = resolve(dirname(path), specifier.replace(/\?.*$/, '')) + (specifier.endsWith('.ts') ? '' : '.ts');
+          const target = resolve(dirname(path), specifier.replace(/\?.*$/, '')) + (/\.tsx?$/.test(specifier) ? '' : '.ts');
           const implementation = implementations.find(directory => target.startsWith(directory + sep));
           if (implementation) {
             const owned = relative(implementation, target);
@@ -34,7 +38,7 @@ export function checkHarnessBoundaries(root) {
         }
       }
       if (ts.isPropertyAccessExpression(node) && node.name.text === 'kind' && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'backend') report(file, node, 'shared consumer discriminates a concrete backend');
-      if (path === resolve(src, 'main.ts') && ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && /^(?:start|write|stop)_/.test(node.arguments[0].text)) report(file, node, 'shell bypasses registered native ownership');
+      if (shell.has(path) && ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && /^(?:start|write|stop)_/.test(node.arguments[0].text)) report(file, node, 'shell bypasses registered native ownership');
       ts.forEachChild(node, visit);
     }
     visit(file);

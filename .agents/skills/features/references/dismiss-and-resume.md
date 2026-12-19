@@ -46,15 +46,15 @@ actions do not participate in filtering or selection; only explicit, valid
 until the form is submitted, declined, cancelled or retired. Replies retain the
 schema’s typed values; show labels and descriptions without sending them in
 place of native option values. Claude’s single-choice/custom-answer path still
-uses the shared Question picker; mixed batches wait for native close before
+uses the shared Question picker (including its direct-answer form); mixed batches wait for native close before
 opening the next question. The offline mounted fixtures are in
 `test/command-palette.test.ts`; field validation is in `test/acp-forms.test.ts`.
 
 ## Implementation and regression review
 
-- `src/question-interaction.ts` owns the retained question presentation/FIFO, dismissal, nested input and stale-reply mechanics consumed by concrete Copilot/Codex question adapters. Their native callback/batch semantics stay separate. Copilot permission/plan and Codex approval owners retain their separate queues and decision schemas.
+- `src/retained-decision.ts` owns FIFO, suspension, remaining-count and entry lifetimes. `src/question-interaction.ts` supplies the direct-answer form, question choices and the nested editor. Concrete adapters retain independent queues, validation and native response semantics.
 - `src/command-palette.ts` owns `startRetainedSelection`, Escape/native dismissal and guarded focus restoration; it does not own harness callback settlement.
-- `src/main.ts` routes concrete SDK requests, publishes stable `pending-action` session notices and connects each reopen action to its owning interaction. Session navigation suspends/reveals presentation separately from pending requests.
+- `src/copilot/integration-ui.ts`, `src/codex/integration-ui.ts`, `src/claude/interactions.ts` and `src/acp/permissions.ts` bind concrete requests and reopen actions to session-local notices. `src/main.ts` supplies the effects; `SessionPresenter` suspends/reveals presentation without settling requests.
 - `src/copilot/session.ts` keeps waiting state until the decision promise settles; question-picker dismissal must leave that promise pending so it cannot enter the undefined-answer cancellation path.
 - `test/copilot-questions.test.ts`, `test/copilot-permissions.test.ts`, `test/command-palette.test.ts` and `test/shell.test.ts` contain offline coverage for dismissal/reopen, queued arrivals, nested cancellation, ownership and guarded settlement. Review both keyboard Escape and native `cancel`, banner action routing, explicit dismissal across navigation, no decision/cancel writes on dismissal, and final banner retirement.
 

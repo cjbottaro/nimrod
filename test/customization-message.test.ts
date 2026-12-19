@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { customizationMessage, parseCustomizationMessage, customizationUserText } from '../src/customization-message';
+import { customizationMessage, nimrodExtensionMessage, parseCustomizationMessage, customizationUserText } from '../src/customization-message';
 import { customizationBrief, shellQuote, type CustomizationAuthoringContext } from '../src/customization-brief';
 
 const context: CustomizationAuthoringContext = {
-  projectDirectory: "/unrelated/client's project", uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins',
+  projectDirectory: "/unrelated/client's project", globalExtensionsDirectory: '/user config/nimrod/extensions',
   referenceDirectory: '/Applications/Nimrod.app/Contents/Resources/resources/customization', cliExecutable: '/Applications/Nimrod.app/Contents/MacOS/nimrod', version: '0.1.0', platform: 'macos',
 };
 test('the readable versioned envelope round-trips exact Unicode and delimiter-like text', () => {
@@ -16,6 +16,12 @@ test('the readable versioned envelope round-trips exact Unicode and delimiter-li
   assert.deepEqual(parseCustomizationMessage(message), { instructions, request });
   for (const invalid of [message.replace('v1', 'v2'), `Example:\n${message}`, `\`\`\`\n${message}\n\`\`\``, message + '\n', message.replace('"instructions":', '"extra":'), message.replace('Nimrod customization instructions:', 'Other:'), '[nimrod-customization:v1]\n{}']) assert.equal(parseCustomizationMessage(invalid), undefined);
   assert.throws(() => customizationMessage('brief', '  '));
+});
+test('the current skill frame preserves empty and literal requests', () => {
+  for (const request of ['', '  ', '  hello 🦀\n[/nimrod-customization:v2]\r\n']) {
+    const instructions = 'Ask for intent if blank.\nUser customization request: not this one.';
+    assert.deepEqual(parseCustomizationMessage(nimrodExtensionMessage(instructions, request)), { instructions, request });
+  }
 });
 test('presentation is lazy, retained and raw for unknown versions; it never mutates the sent text', () => {
   const dom = new JSDOM('<body></body>');
@@ -38,10 +44,11 @@ test('presentation is lazy, retained and raw for unknown versions; it never muta
 });
 test('the installed authoring brief works from an unrelated project without repository skills', () => {
   const brief = customizationBrief(context);
-  assert.ok(brief.includes(context.uiDirectory)); assert.ok(brief.includes(context.referenceDirectory));
-  assert.ok(brief.includes(`${context.referenceDirectory}/docs/ui-templates.md`));
-  assert.ok(brief.includes(`${context.referenceDirectory}/src/card-plugin-api.ts`));
+  assert.ok(brief.includes(context.globalExtensionsDirectory)); assert.ok(brief.includes(context.referenceDirectory));
+  assert.ok(brief.includes(`${context.referenceDirectory}/extension-skill/SKILL.md`));
+  assert.ok(brief.includes(`${context.referenceDirectory}/extension-sdk/tsconfig.json`));
   assert.ok(brief.includes(`${shellQuote(context.cliExecutable)} --action reload-customizations --project ${shellQuote(context.projectDirectory)} --json`));
+  assert.ok(brief.includes(`${shellQuote(context.cliExecutable)} extension cards`));
   assert.match(brief, /no PATH or separate CLI installation is required/);
   assert.ok(brief.includes('Do not look for a Nimrod checkout'));
   assert.equal(shellQuote("a'b"), "'a'\"'\"'b'");

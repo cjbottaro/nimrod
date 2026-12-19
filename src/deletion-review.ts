@@ -1,8 +1,9 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import { showModal, closeModal } from './modal-motion';
 import { confirmationKey, labelDialogAction } from './dialog-actions';
 
 export interface DeletionReviewNode { key: string; title: string; parentKey?: string | null; cwd?: string; }
-export interface DeletionReviewData { id: string; sessions: DeletionReviewNode[]; title?: string; description?: string; noteCount?: number | null; }
+export interface DeletionReviewData { id: string; sessions: DeletionReviewNode[]; title?: string; description?: string; noteCount?: number | null; kind?: 'local-entry'; }
 
 function sessionIcon(doc: Document): SVGSVGElement {
   const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -18,6 +19,10 @@ function sessionIcon(doc: Document): SVGSVGElement {
 
 /** App-owned HTML dialog; no native alert, prompts, or filesystem operations. */
 export function installDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (other: HTMLDialogElement) => boolean } = {}) {
+  return createRoot(dispose => createDeletionReview(dialog, options, dispose));
+}
+
+function createDeletionReview(dialog: HTMLDialogElement, options: { canCover?: (other: HTMLDialogElement) => boolean }, disposeView: () => void) {
   const doc = dialog.ownerDocument;
   const win = doc.defaultView!;
   const tree = dialog.querySelector<HTMLElement>('#deletion-tree')!;
@@ -34,10 +39,77 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
   let disposed = false;
   let preview: 'idle' | 'loading' | 'cancelled' = 'idle';
   let loadingTimer: number | undefined;
-  let executing = false;
   let loadingInteracted = false;
-  let progressText: HTMLSpanElement | undefined;
-  let bodyProgressText: HTMLSpanElement | undefined;
+  type ReviewBody = { kind: 'loading' } | { kind: 'review'; list: HTMLUListElement; title: string; description: string; count: number; localEntry: boolean };
+  type Phase = 'stopping' | 'deleting';
+  const [body, setBody] = createSignal<ReviewBody>();
+  const [executing, setExecuting] = createSignal(false);
+  const [phase, setPhase] = createSignal<Phase>();
+  const showingProgress = createMemo(() => phase() !== undefined);
+  const makeSpinner = () => {
+    const spinner = doc.createElement('span');
+    spinner.className = 'activity-spinner deletion-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    return spinner;
+  };
+  const loadingBody = doc.createElement('div'); loadingBody.className = 'deletion-loading'; loadingBody.setAttribute('role', 'status');
+  loadingBody.append(makeSpinner(), 'Loading session tree…');
+  const executionBody = doc.createElement('div'); executionBody.className = 'deletion-execution';
+  // The description's live status announces the phase once.
+  executionBody.setAttribute('aria-hidden', 'true');
+  const bodyProgressText = doc.createElement('span'); executionBody.append(makeSpinner(), bodyProgressText);
+  const reservedDescription = doc.createElement('span'); reservedDescription.className = 'deletion-description-reserved';
+  reservedDescription.setAttribute('aria-hidden', 'true');
+  const progressText = doc.createElement('span'); progressText.className = 'deletion-progress';
+
+  createRenderEffect(() => {
+    const current = body();
+    if (!current) return;
+    if (title) title.textContent = current.kind === 'review' ? current.title : reviewTitle;
+    const rendered = current.kind === 'review' ? current.list : loadingBody;
+    tree.replaceChildren(rendered);
+    if (current.kind === 'review') tree.scrollTop = 0;
+  });
+  createRenderEffect(() => {
+    const current = body(), running = showingProgress();
+    if (!current) return;
+    const copy = current.kind === 'review' ? current.description : reviewDescription;
+    if (running && current.kind === 'review') {
+      // Preserve responsive geometry while progress is the visible body.
+      current.list.classList.add('deletion-tree-reserved');
+      current.list.setAttribute('aria-hidden', 'true');
+      tree.dataset.executing = 'true';
+      tree.append(executionBody); tree.scrollTop = 0;
+      reservedDescription.textContent = copy;
+      description.replaceChildren(reservedDescription, progressText);
+      description.setAttribute('role', 'status');
+    } else {
+      delete tree.dataset.executing;
+      description.textContent = copy;
+      description.removeAttribute('role');
+    }
+    tree.setAttribute('aria-busy', String(current.kind === 'loading' || running));
+  });
+  createRenderEffect(() => {
+    const current = body();
+    if (!current) return;
+    confirm.disabled = current.kind === 'loading' || showingProgress();
+    const label = current.kind === 'loading' ? 'Delete sessions'
+      : current.localEntry ? 'Remove local entry' : `Delete ${current.count} ${current.count === 1 ? 'session' : 'sessions'}`;
+    labelDialogAction(confirm, label, confirm.disabled ? undefined : 'Enter');
+  });
+  createRenderEffect(() => {
+    cancel.disabled = executing();
+    labelDialogAction(cancel, 'Cancel', cancel.disabled ? undefined : 'Escape');
+  });
+  createRenderEffect(() => {
+    const value = phase();
+    const current = body();
+    const local = current?.kind === 'review' && current.localEntry;
+    const text = value === 'stopping' ? 'Stopping sessions…' : value === 'deleting'
+      ? local ? 'Removing local entry…' : 'Deleting sessions…' : '';
+    progressText.textContent = bodyProgressText.textContent = text;
+  });
 
   function clearLoadingTimer(): void {
     if (loadingTimer !== undefined) win.clearTimeout(loadingTimer);
@@ -57,50 +129,19 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
     request?.resolve(answer);
   }
   function close(): void {
-    executing = false;
-    cancel.disabled = false; labelDialogAction(cancel, 'Cancel', 'Escape');
+    setExecuting(false);
     preview = 'idle';
     if (dialog.open) closeModal(dialog, 'cancel'); else finish();
   }
-  function progress(phase: 'stopping' | 'deleting'): void {
-    if (!executing || disposed) return;
-    const text = phase === 'stopping' ? 'Stopping sessions…' : 'Deleting sessions…';
-    if (progressText) progressText.textContent = text;
-    if (bodyProgressText) bodyProgressText.textContent = text;
+  function progress(phase: Phase): void {
+    if (executing() && !disposed) setPhase(phase);
   }
   function activate(button: HTMLButtonElement): void {
-    if (executing || button.disabled) return;
+    if (!dialog.open || executing() || button.disabled) return;
     if (button === cancel) { closeModal(dialog, 'cancel'); return; }
     if (!pending) return;
-    executing = true;
-    labelDialogAction(confirm, confirm.textContent || 'Delete sessions');
-    cancel.disabled = true; confirm.disabled = true;
-    labelDialogAction(cancel, 'Cancel');
-    tree.setAttribute('aria-busy', 'true');
-    tree.dataset.executing = 'true';
-    // Reserve the reviewed tree's responsive footprint without presenting it
-    // as the current body. This feedback happens before resolving confirmation.
-    const reviewedTree = tree.firstElementChild!;
-    reviewedTree.classList.add('deletion-tree-reserved');
-    reviewedTree.setAttribute('aria-hidden', 'true');
-    const status = doc.createElement('div'); status.className = 'deletion-execution';
-    // The description's live status announces the same phase once.
-    status.setAttribute('aria-hidden', 'true');
-    const spinner = doc.createElement('span'); spinner.className = 'activity-spinner deletion-spinner';
-    bodyProgressText = doc.createElement('span');
-    status.append(spinner, bodyProgressText); tree.append(status); tree.scrollTop = 0;
-    // Keep the reviewed copy in layout so progress cannot shrink the modal.
-    // Both spans share a grid cell, preserving responsive wrapping without
-    // freezing viewport-dependent shell dimensions in pixels.
-    const reservedDescription = doc.createElement('span');
-    reservedDescription.className = 'deletion-description-reserved';
-    reservedDescription.setAttribute('aria-hidden', 'true');
-    reservedDescription.textContent = description.textContent;
-    progressText = doc.createElement('span'); progressText.className = 'deletion-progress';
-    description.replaceChildren(reservedDescription, progressText);
-    description.setAttribute('role', 'status');
-    // Resolve the answer without closing the dialog or restoring underlying focus.
-    progress('stopping');
+    // Render feedback before resolving the answer; keep native modality/focus.
+    batch(() => { setExecuting(true); setPhase('stopping'); });
     tree.focus({ preventScroll: true });
     finish(true);
   }
@@ -113,7 +154,7 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
     onLoadingInteraction();
     confirmationKey(event, dialog, cancel, confirm, activate);
   };
-  const onCancel = (event: Event) => { event.preventDefault(); if (!executing) activate(cancel); };
+  const onCancel = (event: Event) => { event.preventDefault(); if (!executing()) activate(cancel); };
   const onClick = (event: Event) => { event.preventDefault(); activate(event.currentTarget as HTMLButtonElement); };
   const onSubmit = (event: SubmitEvent) => { event.preventDefault(); activate(event.submitter === cancel ? cancel : confirm); };
   dialog.addEventListener('close', onClose);
@@ -122,26 +163,23 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
   dialog.addEventListener('pointerdown', onLoadingInteraction, true);
   cancel.addEventListener('click', onClick); confirm.addEventListener('click', onClick);
   form.addEventListener('submit', onSubmit);
+  onCleanup(() => {
+    dialog.removeEventListener('close', onClose); dialog.removeEventListener('cancel', onCancel); dialog.removeEventListener('keydown', onKey);
+    dialog.removeEventListener('pointerdown', onLoadingInteraction, true);
+    cancel.removeEventListener('click', onClick); confirm.removeEventListener('click', onClick); form.removeEventListener('submit', onSubmit);
+  });
   return {
     loading(): void {
-      if (disposed || pending || executing || preview === 'loading') return;
+      if (disposed || pending || executing() || preview === 'loading') return;
       preview = 'loading'; loadingInteracted = false;
-      if (title) title.textContent = reviewTitle;
-      progressText = undefined; bodyProgressText = undefined;
-      delete tree.dataset.executing;
-      cancel.disabled = false; description.textContent = reviewDescription; description.removeAttribute('role');
-      confirm.disabled = true; labelDialogAction(confirm, 'Delete sessions');
-      tree.setAttribute('aria-busy', 'true');
-      const status = doc.createElement('div'); status.className = 'deletion-loading'; status.setAttribute('role', 'status');
-      const spinner = doc.createElement('span'); spinner.className = 'activity-spinner deletion-spinner'; spinner.setAttribute('aria-hidden', 'true');
-      status.append(spinner, 'Loading session tree…'); tree.replaceChildren(status);
+      batch(() => { setPhase(undefined); setBody({ kind: 'loading' }); });
       doc.addEventListener('close', onOtherClose, true);
       // Local previews normally finish before this: show a populated review
       // directly instead of flashing an intermediate loading modal.
       loadingTimer = win.setTimeout(() => { loadingTimer = undefined; tryShow(); }, 150);
     },
     review(data: DeletionReviewData): Promise<boolean> {
-      if (disposed || pending || executing || preview === 'cancelled') return Promise.resolve(false);
+      if (disposed || pending || executing() || preview === 'cancelled') return Promise.resolve(false);
       clearLoadingTimer();
       if (!data.sessions.length) { close(); return Promise.resolve(false); }
       const projects = new Set(data.sessions.map(session => session.cwd).filter(Boolean));
@@ -182,17 +220,15 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
       }
       if (seen.size !== keys.size) { close(); return Promise.resolve(false); }
       const focusReadyAction = preview === 'loading' && dialog.open && !loadingInteracted && doc.activeElement === cancel;
-      preview = 'idle'; cancel.disabled = false; confirm.disabled = false;
-      bodyProgressText = undefined; delete tree.dataset.executing;
-      if (title) title.textContent = data.title || reviewTitle;
-      progressText = undefined;
-      const notes = data.noteCount === null ? 'Session notes will also be deleted.'
+      preview = 'idle';
+      const localEntry = data.kind === 'local-entry';
+      const notes = localEntry ? '' : data.noteCount === null ? 'Session notes will also be deleted.'
         : data.noteCount ? `${data.noteCount} session ${data.noteCount === 1 ? 'note' : 'notes'} will also be deleted.` : '';
-      description.textContent = [data.description || reviewDescription, notes].filter(Boolean).join(' ');
-      description.removeAttribute('role');
-      tree.setAttribute('aria-busy', 'false');
-      tree.replaceChildren(list); tree.scrollTop = 0;
-      labelDialogAction(confirm, `Delete ${data.sessions.length} ${data.sessions.length === 1 ? 'session' : 'sessions'}`, 'Enter');
+      batch(() => {
+        setPhase(undefined);
+        setBody({ kind: 'review', list, count: data.sessions.length, localEntry, title: data.title || reviewTitle,
+          description: [data.description || reviewDescription, notes].filter(Boolean).join(' ') });
+      });
       // Loading's automatic Cancel focus is not a user choice. Give untouched
       // reviews the same default as fast previews, but preserve active interaction.
       // Fresh populated reviews focus Delete in tryShow().
@@ -204,9 +240,12 @@ export function installDeletionReview(dialog: HTMLDialogElement, options: { canC
     progress,
     cancel: close,
     dispose() {
-      disposed = true; close(); dialog.removeEventListener('close', onClose); dialog.removeEventListener('cancel', onCancel); dialog.removeEventListener('keydown', onKey);
-      dialog.removeEventListener('pointerdown', onLoadingInteraction, true);
-      cancel.removeEventListener('click', onClick); confirm.removeEventListener('click', onClick); form.removeEventListener('submit', onSubmit);
+      if (disposed) return;
+      disposed = true;
+      close();
+      // Native close can be queued; settle before removing listeners.
+      finish();
+      disposeView();
     },
   };
 }

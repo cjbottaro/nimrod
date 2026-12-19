@@ -6,10 +6,13 @@ test('Hologram preserves pixel position and velocity when a visible modal grows 
   try {
     await fixture.editPreferences('{"appearance.modalAnimation":"hologram","appearance.modalScanSpeed":1000}');
     const settings = await fixture.settingsWindow(); await settings.setViewportSize({ width: 1000, height: 900 }); await settings.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(settings.getByRole('button', { name: 'Preview animation', exact: true })).toBeVisible();
     await expect(settings.locator('#modal-animation-duration')).toHaveValue('1000');
     const result = await settings.evaluate(async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const dialog = document.querySelector<HTMLDialogElement>('#modal-animation-preview-dialog')!; dialog.style.height = '300px';
-      document.getElementById('modal-animation-preview')!.click(); await Promise.resolve();
+      const launch = document.querySelector<HTMLButtonElement>('#settings-page #modal-animation-preview')!;
+      launch.focus(); launch.click(); await Promise.resolve();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const panelAnimation = () => dialog.getAnimations().find(animation => (animation.effect as KeyframeEffect).getKeyframes().some(frame => 'clipPath' in frame))!;
       const beam = () => document.querySelector<HTMLElement>('[data-modal-motion=enter] [data-modal-hologram-line]')!;

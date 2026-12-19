@@ -82,24 +82,31 @@ export function installRuntimeSettings(elements: {
   fields.disabled = true;
   if (host.error) form.noValidate = true;
   const message = (text: string, error = false) => {
-    if (error && host.error) { host.error(text); status.textContent = ''; status.classList.remove('error'); }
-    else { status.textContent = text; status.classList.toggle('error', error); }
+    const external = error && !!host.error;
+    if (external) host.error?.(text);
+    const visible = external ? '' : text;
+    if (status.textContent !== visible) status.textContent = visible;
+    status.classList.toggle('error', error && !external);
   };
+  message('');
   const displayValue = (paths: RuntimePaths, key: RuntimeField) => host.project && !host.project.overridden(key) ? '' : effective(paths, key);
   const dirtyKeys = () => [...inputs].filter(([key, input]) => committed && (input.value !== savedValues.get(key) || edited.has(key))).map(([key]) => key);
   const show = (dirty = new Set<RuntimeField>()) => {
     if (!committed) return;
     const inherited = host.project?.inherited();
+    // Native inputs own selection, composition and uncommitted text. The
+    // saved baseline advances even when a dirty field keeps its local value.
     for (const [key, input] of inputs) {
-      const value = displayValue(committed, key);
-      savedValues.set(key, value);
-      input.placeholder = inherited ? effective(inherited, key) : '';
-      if (!dirty.has(key)) input.value = value;
+      const saved = displayValue(committed, key);
+      const placeholder = inherited ? effective(inherited, key) : '';
+      savedValues.set(key, saved);
+      if (input.placeholder !== placeholder) input.placeholder = placeholder;
+      if (!dirty.has(key) && input.value !== saved) input.value = saved;
     }
   };
   const reportFailures = () => {
     if (host.error) {
-      if (failures.size) { status.textContent = ''; status.classList.remove('error'); }
+      if (failures.size) message('');
       for (const key of inputs.keys()) host.error(failures.get(key), key);
       if (!failures.size) host.error();
     } else if (failures.size) message([...failures.values()].join(' '), true);
@@ -153,8 +160,14 @@ export function installRuntimeSettings(elements: {
   const submit = (event: Event) => { event.preventDefault(); for (const key of dirtyKeys()) void commit(key); };
   form.addEventListener('submit', submit); form.addEventListener('input', input);
   form.addEventListener('change', change); form.addEventListener('blur', change, true); form.addEventListener('keydown', keydown);
+  const dispose = () => {
+    disposed = true;
+    form.removeEventListener('submit', submit); form.removeEventListener('input', input);
+    form.removeEventListener('change', change); form.removeEventListener('blur', change, true); form.removeEventListener('keydown', keydown);
+  };
   return {
-    initialize(defaults, legacy) {
+    initialize(defaults: RuntimePaths, legacy?: unknown) {
+      if (disposed) return;
       committed = runtimePaths(defaults);
       try {
         const old = legacy && typeof legacy === 'object' ? legacy as Partial<RuntimePaths> : {};
@@ -182,8 +195,8 @@ export function installRuntimeSettings(elements: {
       show(dirty);
       if (!failures.size) message(dirty.size ? 'Saved paths changed. Your unfinished edits are retained.' : 'Updated from settings.json. Applies to new sessions.');
     },
-    resetField(key) {
-      if (!committed) return;
+    resetField(key: RuntimeField) {
+      if (disposed || !committed) return;
       const dirty = new Set(dirtyKeys()); dirty.delete(key);
       show(dirty);
       edited.delete(key); versions.set(key, (versions.get(key) ?? 0) + 1);
@@ -191,10 +204,6 @@ export function installRuntimeSettings(elements: {
       reportFailures(); if (!failures.size) message('Applies to new sessions.');
     },
     current() { if (!committed) throw new Error('Runtime paths are not ready.'); return { ...committed }; },
-    dispose() {
-      disposed = true;
-      form.removeEventListener('submit', submit); form.removeEventListener('input', input);
-      form.removeEventListener('change', change); form.removeEventListener('blur', change, true); form.removeEventListener('keydown', keydown);
-    },
+    dispose,
   };
 }

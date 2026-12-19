@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createTranscriptLog, type TranscriptLogRecord } from '../src/transcript-logs';
 import { PiTranscriptLog } from '../src/pi/transcript-logs';
@@ -242,6 +244,61 @@ test('Pi transcript logs preserve native prose, reasoning, partial inputs and au
   assert.equal(JSON.stringify(records).includes('private reasoning'), true);
   assert.equal(JSON.stringify(records).includes('private prose'), true);
   assert.deepEqual((records[6].payload as Record<string, unknown>).result, { customMetadata: { arbitrary: true } });
+});
+
+test('Codemode snapshots compact and decode across dropped deltas, but never borrow missing checkpoints', async () => {
+  const f = fixture();
+  const pi = new PiTranscriptLog(f.capture);
+  const observe = (payload: Record<string, unknown>) => pi.observe(payload, 'pi-session');
+  const update = (calls: unknown[]) => ({ type: 'tool_execution_update', toolName: 'codemode', toolCallId: 'call',
+    partialResult: { content: [{ type: 'text', text: 'progress' }], details: { calls, extra: true } } });
+  const a = { id: 'a', args: { text: 'a'.repeat(8000) } };
+  const b = { id: 'b', args: { text: 'b'.repeat(8000) } };
+  const original = update([a, b, { id: 'progress', status: 'running' }]);
+  const later = update([a, b]);
+  const end = { type: 'tool_execution_end', toolName: 'codemode', toolCallId: 'call', result: { calls: [a, b] } };
+  try {
+    f.capture.setEnabled(true);
+    observe(original);
+    observe(update([a, b, { id: 'progress', status: 'done' }]));
+    observe(later);
+    observe(end);
+    await f.capture.flush();
+    const lines = f.batches.flat();
+    assert.deepEqual(lines.map(line => JSON.parse(line).event), [
+      'capture.pi_codemode_checkpoint', 'capture.pi_codemode_delta', 'capture.pi_codemode_delta', 'tool_execution_end',
+    ]);
+    assert.ok(lines[1].length < 1024 && lines[2].length < 1024);
+    const decode = (input: string[]) => spawnSync(process.execPath, [
+      fileURLToPath(new URL('../scripts/decode-transcript-logs.mjs', import.meta.url)),
+    ], { input: input.join('\n'), encoding: 'utf8' });
+    const output = decode([lines[0], lines[2], lines[3]]);
+    assert.equal(output.status, 0, output.stderr);
+    assert.deepEqual(output.stdout.trim().split('\n').map(line => JSON.parse(line).payload), [original, later, end]);
+    const missing = decode([lines[2], lines[3]]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /missing Codemode checkpoint/);
+    assert.deepEqual(JSON.parse(missing.stdout).payload, end);
+  } finally { f.capture.dispose(); }
+});
+
+test('Codemode emits periodic full snapshots and starts fresh on capture toggle', async () => {
+  const f = fixture();
+  const pi = new PiTranscriptLog(f.capture);
+  const update = { type: 'tool_execution_update', toolName: 'codemode', toolCallId: 'call',
+    partialResult: { details: { calls: [{ id: 'a', output: 'x'.repeat(8000) }] } } };
+  try {
+    f.capture.setEnabled(true);
+    for (let i = 0; i < 34; i++) pi.observe(update, 'pi-session');
+    await f.capture.flush();
+    f.capture.setEnabled(false);
+    f.capture.setEnabled(true);
+    pi.observe(update, 'pi-session');
+    await f.capture.flush();
+    const checkpoints = f.batches.flat().map(line => JSON.parse(line)).filter(r => r.event === 'capture.pi_codemode_checkpoint');
+    assert.deepEqual(checkpoints.map(r => r.sequence), [1, 33, 1]);
+    assert.notEqual(checkpoints[0].captureId, checkpoints[2].captureId);
+  } finally { f.capture.dispose(); }
 });
 
 test('Pi transport traces requests, history responses and extension choices without issuing work', async () => {

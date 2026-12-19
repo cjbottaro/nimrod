@@ -1,3 +1,4 @@
+import { createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import { PermissionPicker } from './permission-picker';
 import type { HarnessSessionHost } from './harness-host';
 type FormRecord = Record<string, unknown>;
@@ -18,6 +19,13 @@ function options(items: FormRecord): { value: string; label: string; detail?: st
 // The controls stay with the pending request across dismissal/navigation. Only
 // explicit Submit reads them for a wire response; no draft or history storage.
 export function formFields(doc: Document, params: FormRecord, requireAnswer = false) {
+  return createRoot(dispose => {
+    try { return { ...createFields(doc, params, requireAnswer), dispose }; }
+    catch (error) { dispose(); throw error; }
+  });
+}
+
+function createFields(doc: Document, params: FormRecord, requireAnswer: boolean) {
   const schema = params.requestedSchema;
   if (!isRecord(schema) || schema.type !== 'object' || !isRecord(schema.properties)) return invalid();
   const known = (obj: FormRecord, keys: string[]) => Object.keys(obj).every(k => k === '_meta' || keys.includes(k));
@@ -28,6 +36,11 @@ export function formFields(doc: Document, params: FormRecord, requireAnswer = fa
   const entries = Object.entries(schema.properties);
   if (!entries.length || entries.length > 48) return invalid();
   const root = doc.createElement('section'); root.className = 'acp-form';
+  const listen = (node: HTMLElement, type: 'input' | 'change', listener: () => void) => {
+    node.addEventListener(type, listener);
+    onCleanup(() => node.removeEventListener(type, listener));
+  };
+  const [feedbackText, setFeedbackText] = createSignal('');
   const heading = doc.createElement('p'); heading.textContent = string(params.message) ?? ''; root.append(heading);
   heading.hidden = !heading.textContent;
   const guidance = doc.createElement('p'); guidance.className = 'modal-description'; guidance.textContent = 'Do not enter credentials.'; root.append(guidance);
@@ -43,6 +56,7 @@ export function formFields(doc: Document, params: FormRecord, requireAnswer = fa
     title.textContent = (string(spec.title) || key) + (needed ? ' (required)' : ''); field.append(title);
     if (typeof spec.description === 'string') { const hint = doc.createElement('span'); hint.textContent = spec.description; field.append(hint); }
     let control: HTMLInputElement, read: () => unknown;
+    const [fieldError, setFieldError] = createSignal('');
     if (isChoice) {
       const multi = spec.type === 'array';
       if (multi && (!isRecord(spec.items) || spec.items.type !== 'string')) return invalid();
@@ -55,7 +69,7 @@ export function formFields(doc: Document, params: FormRecord, requireAnswer = fa
         const text = doc.createElement('div'); text.textContent = label;
         if (detail) { const description = doc.createElement('small'); description.textContent = detail; text.append(description); }
         row.append(input, text); field.append(row);
-        input.addEventListener('change', () => control.setCustomValidity(''));
+        listen(input, 'change', () => setFieldError(''));
         return input;
       }
       const controls = choices.map(({ value, label, detail }) => choice(label,
@@ -98,24 +112,32 @@ export function formFields(doc: Document, params: FormRecord, requireAnswer = fa
       input.required = needed;
       field.append(input);
     }
-    control.addEventListener('input', () => control.setCustomValidity(''));
+    createRenderEffect(() => { control.setCustomValidity(fieldError()); });
+    listen(control, 'input', () => setFieldError(''));
     fields.push(() => {
-      control.setCustomValidity('');
+      // Read exact native values on explicit Submit, including changes made
+      // without input events. Do not write to the control or sync a wire draft.
+      let value: unknown, message = '';
       try {
-        const value = read();
-        if (needed && value === undefined) control.setCustomValidity('Answer this required question.');
-        if (control.reportValidity()) return value === undefined ? undefined : [key, value];
-      } catch (error) { control.setCustomValidity((error as Error).message); control.reportValidity(); }
+        value = read();
+        if (needed && value === undefined) message = 'Answer this required question.';
+      } catch (error) { message = (error as Error).message; }
+      setFieldError(message);
+      // reportValidity is an imperative native widget and must see the
+      // current error even if our caller is already inside a Solid batch.
+      if ((control.validity.customError ? control.validationMessage : '') !== message) control.setCustomValidity(message);
+      if (control.reportValidity()) return value === undefined ? undefined : [key, value];
       throw new Error('Incomplete answer');
     });
     root.append(field);
   }
   const feedback = doc.createElement('p'); feedback.setAttribute('role', 'status'); root.append(feedback);
-  root.addEventListener('input', () => { feedback.textContent = ''; });
+  createRenderEffect(() => { feedback.textContent = feedbackText(); });
+  listen(root, 'input', () => setFeedbackText(''));
   return { root, answers: () => {
     const answers = fields.flatMap(field => { const entry = field(); return entry ? [entry] : []; });
     if (requireAnswer && !answers.some(([, value]) => typeof value === 'string' ? value.trim() : value !== undefined)) {
-      feedback.textContent = 'Choose an option or enter your own answer.';
+      setFeedbackText('Choose an option or enter your own answer.');
       root.querySelector('input')?.focus();
       throw new Error('Incomplete answer');
     }
@@ -149,8 +171,10 @@ export function elicitationForms(host: HarnessSessionHost, label: string) {
       { id: 'submit', label: 'Submit answers', value: 'accept', validate() { try { content = form.answers(); return true; } catch { return false; } } },
     ], signal);
     if (host.ownership.token) effects.attention('input', host.ownership.token, label, undefined, signal);
-    const action = await result;
-    return action === 'accept' && !signal.aborted ? { action, content } : { action: action === 'decline' ? action : 'cancel' };
+    try {
+      const action = await result;
+      return action === 'accept' && !signal.aborted ? { action, content } : { action: action === 'decline' ? action : 'cancel' };
+    } finally { form.dispose(); }
   };
   return { request, setActive: (active: boolean) => picker.setActive(active), dispose: () => picker.dispose() };
 }

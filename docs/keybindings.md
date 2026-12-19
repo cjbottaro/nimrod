@@ -68,6 +68,8 @@ affected action to adopt its new defaults.
 
 Project actions pause while Settings, the command palette, a key recorder, or an extension dialog is open. Settings, zoom and Linux application shortcuts (including Quit and Open project) remain available on the Settings page, but not through another dialog. Repeated keydowns and IME composition never execute these actions. Shortcuts target the visible session, not a session hidden by Unread or Working.
 
+[Project extensions](project-extensions.md) contribute actions while enabled. Edit their shared shortcuts in Project settings → Keybindings. That filtered editor can reset individual actions only.
+
 ## Configuration file
 
 Only user overrides are stored in [settings.json](settings.md#configuration-files):

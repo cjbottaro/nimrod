@@ -4,6 +4,10 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Missing UI template files no longer trigger a false load error. The Application notice strip stays in place when opening or closing a modal.
+
+- Pi/Codemode progress uses compact checkpoints and deltas in [Transcript debug logs](docs/transcript-logs.md), reducing duplicate data during bursts without changing live tool handling. An offline reader reconstructs the native updates.
+
 - Skill disclosures appear as soon as you send the invocation. Opening one while its instructions are loading shows a spinner without changing the disclosure or its focus when the content arrives.
 
 - Claude Code can disclose the labeled local skill source when a live invocation has no saved expansion.
@@ -19,6 +23,15 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 ### Added
 
 - Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
+
+- V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.
+
+- Extension collections can opt into local search and optimistic item title editing, render icon-only refresh buttons, and show known model names in linked-session views.
+
+- Project extensions can now use TypeScript, relative imports, scoped CSS and Solid components for collection toolbars, items and linked sessions. Nimrod compiles approved source offline. Edit the extension and reload customizations without rebuilding Nimrod; changes to scripts or styles require fresh approval. Existing single-file JavaScript extensions still work.
+- Independently approve up to eight JavaScript project extensions in Project settings → Extensions. Extensions can add project and session actions, shortcuts, settings and grouped Session sidebar views. These views offer group subtabs, compact one-line linked sessions with optional short labels, and a refresh button when provided. Linked items sort first; choose a harness for each new linked session. Compact indicators share the age and harness line and can link to external pages. Extensions can also observe session events and run declared executables. Reload customizations reports extension activation alongside templates and card plugins.
+
+- Personal card plugins can render Pi custom messages in live and saved conversations. The optional [Pi subagent notification plugin](docs/pi-subagents-plugin.md) uses the tool card’s summary layout and status dot, with a regular-weight task title, a muted Subagent label and metadata separated by evenly spaced dots, and one disclosure for the inset Markdown result and raw details.
 
 - The Status area shows remaining usage to the right of session usage for Codex, Antigravity, Claude Code, and Copilot. Antigravity refreshes after completed turns; Claude Code updates when it reports measured rate-limit usage. Hover for quota details.
 
@@ -42,7 +55,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - **Diagnostic logs** in global Settings → Diagnostics provides an independent, opt-in metadata-only trace of Copilot startup/Resume, runtime identity, public model snapshots, context reads and Nimrod's context-window display decision. Correlated local files reuse bounded nonblocking logging and rotation without recording prompts, reasoning, tool contents or credentials, fetching extra metadata or persisting session state.
 
-- **Customize Nimrod…** lets a connected session's agent customize the UI from any project, without a Nimrod checkout or repository skills. A separate modal previews installed-app authoring guidance and submits it with the user's request as one ordinary message, preserving the existing Composer draft and normal harness permissions. Bundled guides/defaults/public card examples use resolved installation paths; the supplied brief stays collapsed in the Transcript and reconstructs from history. The action is bindable with no default shortcut; native and packaging acceptance remain pending.
+- **Customize Nimrod…** stages the built-in `/nimrod-extension` skill in the Composer, replacing the separate modal. Type it directly or find it in **Browse skills…**. Explicit Send includes version-matched extension guidance in one ordinary user turn; a bare invocation asks what to create or change. The Transcript uses the existing skill disclosure, and old customization messages remain readable.
 
 - `nimrod --action reload-customizations [--project DIRECTORY] [--json]` reloads templates and card plugins in an already-open project window and waits for actual per-subsystem completion/errors. It never opens/focuses windows or restarts agents; missing targets fail, partial failures are explicit, and uncertain delivery never retries. Implemented for macOS/Linux; native installed-runtime acceptance remains pending.
 
@@ -99,7 +112,21 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
-- Group consecutive reasoning and tool cards into a single transcript disclosure, leaving progress updates and responses visible. Expanding it reveals cards in their original order; the collapsed summary keeps failed or stopped calls visible. Tool-only groups still list distinct tool names.
+- The Project bar places the settings gear after the project path, centers the session title, and groups the harness indicator with Reload and Delete on the right.
+
+- **Review extensions** asks about undecided extensions when opening a project. Approve or deny each package once for that project; decisions persist across edits, and dismissed entries return on the next project open.
+
+- Background refreshes for extension collections keep the last results and refresh button steady. Initial loads and manual refreshes still show progress.
+
+- Creating a session from an extension collection now opens the named-session form with the suggested name selected for editing before you create and link it.
+
+- Claude Code now updates changed Transcript rows while streaming instead of revisiting the full history on every paint. The Composer reuses unchanged slash suggestions, and Session sidebar collections skip layout when refreshed items and links are unchanged.
+
+- Opening **Select theme** or importing a theme no longer parses the complete bundled catalog. Preview remains immediate.
+
+- Keep keyboard focus on an MCP action while its status updates, returning to the filter if the action disappears. Pending decision buttons become available again after a blocking dialog closes.
+
+- Group consecutive reasoning and/or tool cards into an Activity card, leaving progress updates and responses visible. Expanding it reveals cards in their original order. Summaries always start with **Activity**, keep failed or stopped calls visible, and list distinct tool names for tool-only groups.
 
 - Claude Code groups subagent output and background-task outcomes in collapsed Tool cards, showing identical reports only once inside the card and leaving the main assistant’s answer visible.
 - Claude Code supports native steering and queued follow-ups, including image attachments, on compatible CLI versions. Idle sends retain their delivery preview until confirmed; Stop withdraws waiting skill commands without clearing Claude’s native queue. Session diagnostics and background results remain visible after a turn ends.
@@ -172,6 +199,23 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
+
+- Free-text-only agent questions open directly with a focused answer field and **Submit answer**, skipping the one-option picker.
+
+- Claude Code sessions with no resumable history now explain that state without offering futile retries. Delete can remove the local sidebar entry and extension links without touching drafts, notes, or Claude history.
+
+- Extension collection search no longer requests text suggestions, and the compact edit icon sits beside the title in standard collection rows.
+
+- Fixed activity spinners freezing during two-finger scrolling on macOS, even when the pointer was over the Project bar.
+
+- With **Tab or Enter** autocomplete, Enter no longer accepts a replacement argument just because you selected an earlier choice before a catalog refresh or reconnect.
+
+- Closing a temporary session releases its unsent image storage, including when an image is still being prepared. Status area controls, usage actions and queue Restore buttons now respond when mounted into another document.
+
+- Preserve the Session sidebar’s reading position and focus when updates arrive together. The command palette now scrolls to the selected result after the new rows appear, including when a pending decision opens.
+
+- A picker shortcut immediately after closing the command palette no longer gets lost. **Set permissions…** opens the advertised permission choices, and canceling queued configuration returns focus to the prompt.
+- Keep the reading position if you scroll a tool’s output before its first automatic scroll finishes. Align theme descriptions with their titles during live preview.
 
 - Antigravity questions and Claude Code multi-select and MCP form questions now show choices directly, with dedicated answer fields and footer actions instead of a command filter. Escape preserves edits for **Answer question**. Claude Code mixed single- and multi-select batches advance without racing dialog close.
 

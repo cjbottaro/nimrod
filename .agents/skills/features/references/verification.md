@@ -2,9 +2,101 @@
 
 ## Offline test gate
 
+The latest recorded full offline gate is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
+
+Read area-specific entries below as evidence at the time of each change. “Unrun” or a failing suite in an older entry describes that checkpoint, not the current gate. Keep explicit skips, ignored probes, native observations and [remaining acceptance](#remaining-acceptance-by-area) separate. [Historical records](history/verification.md) preserve superseded investigations.
+
+## Solid frontend
+
+Branch-local fixtures cover the [Solid presentation boundaries](solid-frontend.md): `test/conversation-solid.test.ts`, `test/solid-*.test.ts`, `test/settings-solid.test.ts`, `test/extension-presentation.test.ts`, `test/slash-presentation.test.ts`, `test/codex-web-search-retention.test.ts` and the existing shell and WebKit suites. Compilation, offline tests, WebKit and installed-window acceptance are separate gates. Native focus, IME, multi-window shutdown and platform-specific integration require manual verification.
+
+Solid stabilization worktree (macOS): `mise run test` passed the documentation and TypeScript gates, 1,969 JS/TS tests (3 skipped), Rust formatting, Clippy and 256 Rust tests (2 ignored). The final runs of WebKit shards 1–8 passed all 209 cases with tracing off. Re-ran the first and last shards after correcting first-paint scroll timing. These are offline fixtures, not a packaged build or native acceptance.
+
+### Phase 5 targeted performance
+
+[Measurement instructions](../../performance-optimizations/references/phase5.md). Baseline `bbdadd88` includes the image-lifetime and adopted-control fixes. No live model calls, native user sessions, installed extensions or app builds were used.
+
+- Claude adapter + mounted jsdom: median elapsed time for 32 one-delta paints after warmup (five batches) was **12.2 → 10.5 ms** with 20 saved rows and **263.4 → 7.6 ms** with 500. The consumer read full history 64 → 0 times in the final batch at both sizes. These fixture-specific CPU-path timings do not include a native SDK process or WebKit layout. The 4,097-row fixture separately checks lazy past snapshots, stable status/control identity and settlement. Full-vs-incremental fixtures cover revision loss, nested updates, subagents and synchronous hidden reveal.
+- Typed slash metadata: unchanged active publications did not re-expand aliases, hidden revisions collapsed to one expansion at use, and the typed completion fixture observed no serialization. Validation still used the latest concrete owner and reset/reconnect removed stale choices. Legacy raw compatibility is not revisioned.
+- A four-session Pi shell fixture drove 100 status-only updates through the shell without sidebar DOM mutations or panel geometry reads; the next Working transition reconciled immediately. The 2,000-item/160-link equivalent extension refresh went from 2,001 to **zero** row geometry reads and retained zero list mutations. The sparse reorder still produced 12 records. A successful equivalent list still checks changed saved links.
+- Cargo generated a 25,149-byte Rust source table from the 10,914,995-byte theme snapshot. Native parity and rejection fixtures check exact IDs. This is a source payload comparison, not a packaged app size measurement.
+- WebKit/CSP extension retention probe: the first three activations shared one factory. At 9, 17 and 25 distinct imports, those same counts of factory weak references remained live after GC requests. After removal, all 27 activations were disposed, no instance or negative-control weak reference remained live, and there were no active stylesheet nodes or outstanding Blob URLs. Eight cached factories are **not** a document memory bound. This test counts reachable functions, not retained bytes or native leakage.
+
+The macOS task worktree passed `mise run check` and `mise run test` (2,019 Node passes / 3 skips; 264 Rust passes / 2 ignored, formatting, Clippy, boundaries and docs). All 212 regular WebKit cases passed across eight shards and a focused rerun. The Settings resize case initially sent its next key before recorder focus restoration. The fixture now explicitly awaits recorder dismissal and search focus; its blocked-input and persisted width assertions still apply. The six focused extension tests and browser collection case also passed after preserving host link object identity.
+
+All ten [30-session trials](../../performance-optimizations/references/solid-comparison.md) passed against `bbdadd88`, with five scroller mutations on reorder, no hidden Transcript mutations and complete synchronous catch-up. **Timing inconclusive:** substantial load changes during both revisions (within-trial concurrent p95 ranged from 7–132 ms on baseline and 7–178 ms on candidate; equivalent refresh 41–268 ms versus 36–248 ms). Do not claim general latency parity or improvement from this run. Repeat on an idle machine for latency decisions; use the isolated Claude diagnostic and avoided-work assertions for the specific improvements.
+
+### Phase 4 architectural simplification
+
+In the Phase 4 worktree, `mise run check` and `mise run test` passed: docs, dependency boundaries, TypeScript, 2,005 Node tests (3 skipped), Rust formatting, strict Clippy and 262 Rust tests (2 ignored). All 212 regular offline WebKit tests passed in eight shards. The harness boundary gate also covers nested `src/app/` coordinators. Shared rendering, navigation and action paths were exercised offline; no harness protocol changes or claims of native platform acceptance.
+
+[Cross-checkout comparison](../../performance-optimizations/references/solid-comparison.md): 10/10 offline WebKit trials, five alternating rounds per frontend, 30 sessions, using the strengthened visibility and synchronous catch-up checks from `207a27c`. Median across trials in ms, pairs are median / within-trial p95. These are fixture dispatch-to-frame/layout samples, not physical display latency.
+
+| Workload | Phase 3.1 `6317a3d` | Phase 4 `99297bd` |
+| --- | ---: | ---: |
+| Navigation to enabled Composer | 285 | 279 |
+| First Select theme | 18 | 19 |
+| Append 380 messages | 82 | 83 |
+| Typing with text updates | 6 / 7 | 6 / 7 |
+| Replacement output | 9 / 15 | 9 / 17 |
+| Plain append | 8 / 13 | 8 / 9 |
+| ANSI append | 24 / 25 | 24 / 26 |
+| Typing with active + 28 background streams | 6 / 7 | 6 / 7 |
+| Session switching | 23 / 72 | 23 / 72 |
+| 2,000-item reorder | 37 | 37 |
+
+Both revisions recorded five scroller mutations on reorder, zero hidden Transcript mutations and complete catch-up. Tool medians held; replacement p95 ranged from 12–19 ms on the baseline and 16–18 ms on Phase 4. Do not infer a systematic tail change from five overlapping trials. No new native heap or packaged startup measurement.
+
+### Phase 3 stabilization
+
+The macOS task worktree passed `mise run check` and `mise run test`: documentation and boundary checks, 2,000 Node passes / 3 skips, formatting, strict Clippy and 262 Rust passes / 2 ignored. All 212 regular WebKit cases passed across eight shards (33/21/27/28/25/28/28/22). The new sidebar WebKit case uses the host's Solid batch, not a timer, and checks same-order filtering, pin/unpin anchoring, focus, return to All and Send. Palette fixtures cover an enclosing batch, retained decisions, interactive preview and superseded/disposed layouts. The shared presentation path covers Pi, Copilot, Claude, Codex and Antigravity without changing native decision or session semantics.
+
+[Offline comparison protocol](../../performance-optimizations/references/solid-comparison.md), five rotated trials per checkout (15/15), 30 open offline sessions. Columns are vanilla, host port and stabilized host + SDK. Times in ms, medians across trials. Paired times are median / within-trial p95 (12 switches, so its p95 is the maximum). These WebKit timings include mock transport and scheduling, not native launch or physical display latency.
+
+| Workload | `504cd60` | `3eba62b` | `97e7108` |
+| --- | ---: | ---: | ---: |
+| Navigation to enabled Composer | 469 | 389 | 264 |
+| First Select theme through layout | 17 | 90 | 18 |
+| Append 380 messages after initial 20 | 101 | 81 | 80 |
+| Typing with text updates | 6 / 8 | 6 / 7 | 6 / 8 |
+| Typing with streaming tool output | 8 / 15 | 8 / 15 | 8 / 15 |
+| Switching including catch-up | 26 / 74 | 22 / 71 | 22 / 72 |
+| Typing + active and 28 background streams | 6 / 7 | 6 / 8 | 6 / 7 |
+| 2,000-item neighbor swap, elapsed | 79 | 38 | 36 |
+| Same swap, scroller mutation records | 14,011 | 8,005 | 5 |
+
+Hidden Transcript mutations were zero in every trial. Individual concurrent typing p95s ranged from 7–11 ms on the candidate, 7–8 ms on vanilla. No systematic latency regression in these workloads; the sample doesn't rule out rare stalls or establish other harnesses' native performance.
+
+Node 26.13.1 / jsdom, nine post-warmup samples of 1,000 collapsed Pi bash cards per checkout. The SDK initially retained 140,068 KiB versus vanilla's 134,994 KiB. Comparing cheap binding values at commit time instead of giving every field a memo reduced this to 136,862 KiB (+1.4% vs vanilla); median mount 237 vs 298 ms, disposal 29 vs 27 ms. Median post-disposal delta was below 10 KiB on both, not proof of zero leaks. Keep the argument formatting memo: the output update fixture asserts one serialization and zero unchanged summary mutations.
+
+The 2,000-item jsdom sparse refresh produced 12 mutation records (5 attributes), an equivalent fresh inventory 0 (2,001 row geometry reads), and a single status change 3. Status alone did not rerun custom linked item, open or selected prop computations. The catalog tests compare normalized palettes for all 267 entries, guard first preview and import-name lookup, and do not rely on wall-clock limits.
+
+### Phase 3.1 streaming baseline
+
+The earlier Phase 3 tool number measures replacement output, not cumulative appends. With the [expanded comparison](../../performance-optimizations/references/solid-comparison.md), all 10 offline WebKit trials passed (five alternating rounds per frontend, 30 sessions). The portable sidebar batch fixture also passed on macOS. No production change. Times are median / median of within-trial p95 in ms from dispatch through the next animation callback and layout read, not native input-to-screen latency.
+
+| Typing workload | Vanilla `504cd60` | Stabilized Solid `d045dc8` |
+| --- | ---: | ---: |
+| Replacement tool output | 8 / 15 | 8 / 16 |
+| Cumulative plain output | 7 / 8 | 7 / 8 |
+| Cumulative ANSI output | 24 / 26 | 24 / 25 |
+| Active + 28 background streams | 6 / 7 | 6 / 7 |
+
+The higher ANSI cost appears on both revisions. Every run preserved the plain text node and initial ANSI style span, rendered the full expected output, and produced zero hidden Transcript mutations. After timing, all 28 background sessions were activated and matched their own complete 36-delta responses. Keep this workload for Phase 4 comparisons; do not compare the new pooled input metric directly to the shorter Phase 3 protocol.
+
+### Pre-Claude compatibility gate (historical)
+
 On macOS, the full pre-merge `mise run test` gate passed before the Claude compatibility overhaul was integrated: docs checks (3 tests and link validation), TypeScript and harness boundaries, 1,866 JS/TS tests, Rust formatting and strict Clippy, and 248 Rust tests. Three Linux-only JS tests were skipped and the two opt-in installed-Pi Rust smokes were not enabled. There were no failures or cancellations.
 
 The previously failing suite exposed one user-visible regression: Copilot disconnect could mark an undispatched configuration intent Failed. Its regression verifies Not applied and no native dispatch or replay. Most failures were fixture drift: declarative Project bar setup, exact event/request and identity shapes, authoritative replay data, cross-realm IPC assertions, and stale UI expectations. The Claude bridge fixture now uses a canonical temporary path. A follow-up run with unrestricted Node workers hit bridge fixture timeouts under load; the test gate now bounds concurrent Node test files. Rust checks also surfaced format/lint drift and two stale or timing-sensitive fixtures. This is offline fixture evidence, not installed-runtime or native UI acceptance.
+
+## Project extension runtime
+
+Authored fixtures: `test/browser/extension-sidebar.spec.ts` (collection refresh dispatch, subtab filtering, Harness picker cancellation, multi-session selection, compact row geometry, link dispatch and SVG alignment), `test/project-extensions.test.ts` (activation isolation, hung refresh, approval rollback, targeted batching, linked tree ordering, contextual labels, relative time and saved references, shared collection action lifetime, settings revisions, process lifetime, metadata and indicators), `test/shell.test.ts` (reload receipt), `src-tauri/src/project_extensions_tests.rs` (discovery, digest changes, collection action validation, bounds and fixture process), and CLI result tests. Installed-app approval/menu/shortcut behavior, OS subprocess cancellation and live harness settlement require separate validation.
+
+Phase 2 (isolated SDK worktree): the offline Node suite exercised compiler restrictions, activation and module cleanup, cache invalidation/cancellation, CSS scoping, generated editor kit and bounded view data. `test/extension-scale.test.ts` retained focus, scroll, disclosure and row identity across 2,000 items and 160 links (12 mutation records for the measured reorder and 3 for one status change in jsdom). Rust v2 tests cover approval and executable revalidation on imported or unreferenced file changes, withheld source, normalized paths, limits and v1 compatibility.
+
+Fourteen focused WebKit tests passed across extension-sidebar, solid-extension-sdk, session-creation, sidebar-pinning, sidebar-recency and typescript-card-plugins. They include the real Task Board source, approved worker compilation under CSP, linked rename, shared Solid updates, reload cleanup, scoped CSS, render fallback and legacy Pi/Copilot navigation. Pi, Claude, Codex, Copilot and Antigravity use the same host collection/session row projection; creation still checks each harness's saved and named capabilities. No live parity or native acceptance inferred. The browser fixture uses esbuild and mocked discovery; packaged Vite worker loading, resource paths and desktop-specific behavior still need a user build.
 
 ## Claude Code SDK
 
@@ -38,9 +130,15 @@ This is Linux headless WPE rendering evidence, not native Tauri/WebKitGTK or mac
 
 ## Customize Nimrod
 
-Source implementation adds the session-scoped action/modal, installed authoring context and canonical packaged guides/defaults/types/examples, ordinary separate-input view submission, and versioned user-turn disclosure. Authored, unrun fixtures cover exact framing/Unicode/delimiters, lazy retained/raw presentation, an unrelated project with absolute installed paths, resource mappings/missing files, modal cancel/IME/local rejection/stale guidance, four shared interaction policies, busy modes, unchanged draft/selection, echo adoption/lifetime fencing, real-shell palette/shortcut sending and an offline browser scenario.
+The former modal was replaced by the built-in Composer skill. Authored fixtures cover exact framing/Unicode/delimiters, blank request and alias collision, shared harness interaction policies, palette/shortcut staging, installed guidance in an unrelated project, missing context with an intact draft, and retained skill disclosure through user-turn reconciliation.
 
 No tests, live model requests, user customization edits, app builds or app launches were performed. Native macOS/Linux focus/accessibility, packaged reference resolution and installed-harness acceptance remain pending; mocks/jsdom are not native acceptance. Mandatory post-merge `mise run check` passed on primary `main` (TypeScript with the harness-boundary gate and Rust compilation). This is compile evidence only. See [request contract](customize-nimrod.md).
+
+## macOS Quit and Git fsmonitor
+
+User observation on macOS 27.3, Apple Git 2.54.0, Nimrod `530bfd0` (Solid SDK): after ⌘Q the app disappeared from normal LaunchServices lookup and no `nimrod` process remained. Restarting the Dock didn't clear “Running in Background”. The previous app resource coalitions had no outstanding tasks. A subsequent targeted LaunchServices query showed five PIDs in **related** coalitions from older launches. All were detached `git fsmonitor--daemon` processes; their IPC sockets mapped to five linked worktrees of the same monorepo. Its shared local Git config enabled `core.fsmonitor`, `core.untrackedCache` and `feature.manyFiles`. The user stopped those five monitors via Git and confirmed the Dock icon disappeared. This does not identify which harness or tool originally ran Git, or establish a Solid regression.
+
+[Follow-up and diagnostic commands](macos-quit-fsmonitor.md). No automatic fix implemented. For any proposed policy, reproduce with a disposable repository and multiple linked worktrees, including a pre-existing external monitor and two windows sharing a root. Verify ordinary Git performance remains available, external monitors survive, and Quit remains bounded if a worktree disappears or Git hangs. Validate the Dock result on macOS, not just with process fixtures.
 
 ## CLI customization reload
 
@@ -191,6 +289,8 @@ macOS/Linux interaction/focus/scroll acceptance remain outstanding.
 
 ## Registered harness application contract
 
+These are migration checkpoints. The [offline test gate](#offline-test-gate) supersedes their suite, formatting and Clippy failure status, not their native acceptance limits.
+
 **Unified Codex Delete follow-up:** the same deletion operation handles exact native absence as reviewed local removal, using a local-only native writer fence, mounted/native owned stop and post-stop absence recheck. A saved root hidden by listing still receives native review; history appearing during shutdown upgrades to guarded native deletion, and native-to-local downgrade is forbidden. Added client/catalog, adapter, native guard/metadata and shared-shell fixtures cover absent/saved-hidden/error/cancel/stop/upgrade paths and draft cleanup; these changes are authored **unrun**. No live native session or user data was queried/deleted, no provider work, build, app launch or native visual acceptance was performed. Only the required post-merge compile check is automatic. [Product Delete semantics](session-deletion.md#product-delete-semantics) and [Codex local removal](../../codex-integration/references/deletion.md#native-absence-and-local-removal) own the contract.
 
 **Disconnected Close/Delete and owned-group follow-up:** required lifecycle/deletion port documentation now explicitly separates teardown, catalog-validated removal and conversation/Reload readiness. Codex no longer suppresses its deletion candidate when local history confirmation is absent. Shared shell regressions cover disconnected shortcut Close, catalog-only Delete/review/cancel, missing-root handling (superseded by the unified local-removal follow-up above) and failed-stop retry without Resume; native fixtures cover exited-leader reaping after group EPERM, live denial retention and remaining members without re-signaling. All new fixtures are authored **unrun**. Apple's kernel source supports the zombie-only group mechanism; no live reproduction, app build/launch, user-session deletion, model request or native/platform acceptance was performed for this change. Only the mandatory post-merge TypeScript/Rust compile check is automatic. [Session contracts](consumer-interfaces.md#lifecycle-guarantees), [Codex deletion](../../codex-integration/references/deletion.md#disconnected-session-contract) and [owned teardown](../../codex-integration/references/startup.md#owned-group-teardown-after-graceful-exit) own behavior.
@@ -208,12 +308,11 @@ retained-ACP ownership, registered action/card presentation and generic tagged
 identity/recency handling. Normal typechecking now includes the architectural
 dependency gate and negative contract assertions.
 
-The migration is merged locally into `main`; `refactor/harness-contract` and its
-worktree are retained for review and incremental follow-ups. The required
+The migration was merged locally into `main` from `refactor/harness-contract`. The required
 post-merge `mise run check` passed: the architectural dependency gate,
 TypeScript (including negative contract assertions) and Rust compilation.
 
-User-authorized offline validation compared the migration to `c7573e6`:
+Historical offline comparison of the migration to `c7573e6`:
 - Docs checks pass (107 Markdown files); the architectural gate and TypeScript,
   including required/negative contract assertions, pass.
 - Baseline Node run: **1,373 passed / 45 failed**. Initial migration run:
@@ -222,7 +321,7 @@ User-authorized offline validation compared the migration to `c7573e6`:
   stale error-wording assertion, now aligned with generic target validation.
 - After fixes, the full Node rerun has **1,438 passed / 44 failed**; every
   remaining failure name also occurs on the baseline. The aggregate
-  `mise run test` remains red and stops at Node; it is not a whole-suite pass.
+  `mise run test` stopped at Node in that comparison; it was not a whole-suite pass.
 - Independent review found four P2 issues: existing-row Resume bypassing
   preparation/recovery, a false connection notice from local mount `ready`,
   missing owning sources on retained standalone/embedded tool updates, and
@@ -237,8 +336,8 @@ User-authorized offline validation compared the migration to `c7573e6`:
   read an empty PID marker before its contents were published. Test-only repairs
   permit **195 Rust tests passed / 2 explicit installed-Pi smokes ignored**.
   No real provider/installed-agent smoke was enabled.
-- Formatting remains red in the same 14 source files as the baseline; the
-  migration's new draft-fixture formatting delta was fixed. Clippy remains red
+- Formatting failed in the same 14 source files as the baseline; the
+  migration's new draft-fixture formatting delta was fixed. Clippy failed
   on three unchanged baseline diagnostics (`result_large_err` in SDK/Codex
   supervision and `too_many_arguments` in Codex supervision). No unrelated
   production refactor or warning suppression was made to claim a green gate.
@@ -376,6 +475,8 @@ macOS/Linux appearance, interaction and installed-CLI acceptance remain pending.
 See the [skill disclosure contract](transcript-cards.md#skill-disclosures).
 
 ## Evidence boundaries
+
+The notes in this section describe individual changes, not the latest [offline test gate](#offline-test-gate). In particular, do not infer execution of platform-specific or opt-in cases from a later general suite pass.
 
 **Linux title-bar seam:** the user reports a thin dark line between the native title bar and Project bar. The window-scoped GTK stylesheet now suppresses bottom borders on both the titlebar host and nested HeaderBar, alongside the existing shadow reset. A pure stylesheet regression fixture is authored **unrun**. Native visual confirmation remains pending for focused/backdrop windows, dark/light themes, opaque/translucent backgrounds and Settings/pop-outs. No build or app launch was performed; the mandatory post-merge compile check is separate. [Native title bars](translucency.md#native-title-bars-and-first-presentation) owns the styling boundary.
 
@@ -538,6 +639,8 @@ owns the contract and fixture map.
 
 ## Current automated validation
 
+See the [offline test gate](#offline-test-gate) for the latest revision and scope. The following component notes record earlier validation checkpoints, not a list of current failures.
+
 Copilot context-picker alignment: unknown current tiers now stay undefined in the
 Copilot adapter, both tier details use the existing advertised prompt-budget helper,
 and measured limits are cached only under a known exact model/tier. The generic
@@ -638,6 +741,14 @@ Appearance-regression follow-up: TypeScript compilation and Rust formatting/Clip
 | macOS notifications, 27.0.1 | Signed tests reached Notification Center; Persistent style made foreground test alerts visible | Temporary presentation inconsistent; cause unproven; not all event types or click routing |
 
 Detailed provenance is retained in [history](history/verification.md#evidence-boundaries), [deletion acceptance](history/verification.md#native-deletion-integration-with-current-main) and [notification acceptance](history/verification.md#native-macos-foreground-presentation-acceptance).
+
+## Spinner motion
+
+**macOS WKWebView, December 2026.** The user observed direct CSS `transform:rotate()` keyframes freezing during two-finger gestures, including over the non-scrolling Project bar, then recovering roughly a second after lift. The native title bar did not trigger it. Changing to 60 Hz or opaque/unblurred presentation did not resolve it. The related `a87da74` capture reported WebView `22626.1.17.11.6`; JS frame callbacks are not evidence of presented CSS animation frames.
+
+In the Project bar comparison (`6c241b6`, expanded in `0d5a74b`), the original sidebar animation froze while JS-driven rotation and Canvas continued. The user confirmed smooth registered-angle rotation, gradient and SVG probes. The angle variant retains the ring geometry and stays CSS-only; it may require more style work than direct transform animation. This isolates a difference in animation paths, not a proven WebKit root cause or a confirmed regression from Solid. These observations concern the probes, not native acceptance of every production surface or Linux.
+
+**When revisiting after a WebKit update:** compare the typed angle with direct transform keyframes in the same packaged build. For the direct control set `--nimrod-spinner-animation: nimrod-spinner-transform` on the rotating element or `::before` itself (non-inheriting), or use the historical probe. With motion enabled, repeat slow swipes and momentum scrolling over both the Project bar and Transcript, including while sessions stream. Watch the rings during input and for a second after lift. Only retire the workaround when direct rotation stays smooth on supported affected WebViews. Then remove the registrations and angle keyframes, keep one direct animation, and update the motion fixtures. Preserve periods, reduced-motion rules and mounted indicator identity. `test/browser/spinner-motion.spec.ts` samples a paused quarter turn to catch broken angle interpolation or timing. It cannot establish native scroll smoothness.
 
 ## Performance observation
 
@@ -801,7 +912,7 @@ Use current [user guides](../../../../docs/README.md) for available actions. The
 
 Repository-required merge validation is owned by `AGENTS.md`. Requested broader validation uses `mise run test`; scrolling validation also includes offline `npm run test:browser`. Build only when explicitly requested, following [publication policy](build-cache.md). Do not launch/quit/restart the user's app automatically.
 
-Keep current test coverage and outstanding acceptance in the relevant feature reference. Update this matrix only when native evidence changes. Significant regression investigations may be archived under `history/` with source revision/platform, actual scope and explicit supersession; avoid adding every intermediate run/test count to living specifications.
+Keep contracts and fixture locations in the relevant feature reference. Record executed automated gates, their revisions, native observations and outstanding acceptance here. Significant regression investigations may be archived under `history/` with source revision/platform, actual scope and explicit supersession; avoid adding every intermediate run/test count to living specifications.
 
 ## Translucent Subtle motion feedback
 

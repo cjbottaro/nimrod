@@ -51,6 +51,9 @@ export interface SessionDeletionContext {
    * Never infer this from a failed lookup or ambiguous native mutation.
    */
   removed(targets: readonly SessionDeletionTarget[]): void;
+  /** Local-entry recovery never implies native removal or draft/notes cleanup. */
+  hasLocalEntry(target: SessionDeletionTarget): boolean;
+  detachLocalEntry(target: SessionDeletionTarget): Promise<void>;
   recovered(key: string): void;
   error(message: string): void;
 }

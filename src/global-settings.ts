@@ -42,10 +42,12 @@ export async function mountGlobalSettings() {
       sessions: async () => ({ items: [] }), openSessions: () => ({ items: [] }),
       error: (message, operation) => notices.report({ id: 'settings-theme-action', operation, message }),
     });
+    // Own the nested page before wiring it to the retained Settings surface:
+    // partial boot must unwind the palette before disposing its parent.
+    presentation.own(() => palette.dispose());
     const selectTheme = createThemeSelection(palette, preferences, surface.themes);
     surface.onSelectTheme(selectTheme);
     surface.onChooseSetting(settingsChoicePage(palette, document.getElementById('settings-page') as HTMLDialogElement));
-    presentation.own(() => palette.dispose());
     appearanceReady = surface.ready;
     surface.settings.open();
     if (new URLSearchParams(location.search).get('settings') === 'keybindings') surface.openKeybindings();

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Script } from 'node:vm';
 import { build } from 'esbuild';
+import { solidTransform } from './solid-transform';
 import { JSDOM } from 'jsdom';
 import type { Packet } from '../src/pi/transport';
 import type { JsonRecord } from '../src/pi/types';
@@ -23,6 +24,7 @@ import { copilotSdkScope } from '../src/copilot/session-lifecycle';
 interface ShellOptions {
   uiTemplates?: import('../src/ui-templates').UiTemplateFiles;
   uiTemplatesError?: string;
+  extensionErrors?: string[];
   authoringContextError?: string;
   authoringContextGate?: Promise<void>;
   fixtureHarness?: boolean;
@@ -130,7 +132,7 @@ function shellBundle(options: BundleOptions) {
   if (bundle) return bundle;
   bundle = build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
     loader: { '.css': 'empty' },
-    plugins: [{ name: 'raw-fixture', setup(build) {
+    plugins: [solidTransform, { name: 'raw-fixture', setup(build) {
       if (options.fixtureHarness || options.secondAcp) {
         build.onResolve({ filter: /^\.\/bundled-harnesses$/ }, () => ({ path: 'offline-harness-composition', namespace: 'fixture-harness' }));
         build.onLoad({ filter: /.*/, namespace: 'fixture-harness' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: [
@@ -221,9 +223,10 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       if (command === 'customization_authoring_context') {
         await options.authoringContextGate;
         if (options.authoringContextError) throw new Error(options.authoringContextError);
-        return { projectDirectory: workspace, uiDirectory: '/user config/nimrod/ui', cardPluginsDirectory: '/user config/nimrod/card-plugins', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
+        return { projectDirectory: workspace, globalExtensionsDirectory: '/user config/nimrod/extensions', referenceDirectory: '/installed Nimrod/resources/customization', cliExecutable: '/installed Nimrod/bin/nimrod', version: '0.1.0', platform: 'macos' };
       }
       if (command === 'application_action' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
+      if (command === 'discover_project_extension') return { entries: [], errors: options.extensionErrors ?? [] };
       if (command === 'popup_session_menu') {
         await options.menuGate;
         if (options.menuError) throw new Error(options.menuError);
@@ -385,7 +388,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
       }
       if (command === 'write_codex') {
         const target = codexSessions.get(String(args.token)); assert.ok(target);
-        const request = args.message as JsonRecord;
+        const request = structuredClone(args.message) as JsonRecord;
         const send = (value: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value });
         if (request.method === 'initialize') send({ id: request.id, result: { userAgent: 'offline-codex' } });
         else if (request.method === 'thread/list') send({ id: request.id, result: { data: (request.params as JsonRecord).archived === true ? [] : options.codexHistory || [], nextCursor: null } });
@@ -405,7 +408,13 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           send({ method: 'thread/name/updated', params: { threadId: params.threadId, threadName: params.name } });
         }
         else if (options.codexConversation && request.method === 'config/read') {
+          assert.notEqual(target.config.catalog, true, 'display guidance is read for a conversation, not history discovery');
+          assert.deepEqual(request.params, { cwd: target.config.cwd });
           send({ id: request.id, result: { developerInstructions: null } });
+        } else if (options.codexConversation && request.method === 'account/rateLimits/read') {
+          assert.notEqual(target.config.catalog, true, 'quota is read for a conversation, not history discovery');
+          assert.deepEqual(request.params, {});
+          send({ id: request.id, result: { rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null } });
         }
         else if (options.codexConversation && ['thread/start', 'thread/resume'].includes(String(request.method))) {
           if (request.method === 'thread/resume' && options.harnessResumeError) {
@@ -604,6 +613,55 @@ async function createWithHarness(f: Awaited<ReturnType<typeof fixture>>, harness
   f.element('palette-list').querySelector<HTMLElement>(`[data-key="${harness}"]`)!.click();
   await f.tick(); await f.tick();
 }
+
+for (const savesDuringStop of [false, true]) test(`missing Claude history offers local-only removal${savesDuringStop ? ' unless history becomes available' : ''}`, async () => {
+  const ref = { kind: 'claude-code', sessionId: '11111111-2222-4333-8444-555555555555' };
+  const key = 'claude-code:' + JSON.stringify(ref.sessionId);
+  const linkKey = 'nimrod.extension-metadata.v2:' + JSON.stringify(['/project', key]);
+  const layoutKey = 'nimrod.tabs.v1:/project';
+  const methods: string[] = [];
+  let afterConfirmation = false;
+  const f = await fixture(undefined, {
+    windowWorkspace: '/project',
+    nativeDrafts: { [key]: { draft: 'Keep this draft', recovered: [] } },
+    appState: { [layoutKey]: { tabs: [{ ...ref, name: 'Linked Claude' }], active: key },
+      [linkKey]: { 'pr-fixture': 'https://github.com/example/project/pull/42', '@session': ref } },
+    claudeWrite(request, send) {
+      methods.push(String(request.method));
+      assert.equal(request.sessionId, ref.sessionId);
+      if (request.method === 'open') {
+        assert.equal(request.mode, 'resume');
+        send({ kind: 'response', id: request.id, code: 'history-unavailable', error: 'Exact saved session not found in this project' });
+      } else {
+        assert.equal(request.method, 'retention');
+        send({ kind: 'response', id: request.id, value: afterConfirmation && savesDuringStop ? 'saved' : 'unknown' });
+      }
+    },
+  });
+  try {
+    await f.tick(); await f.tick();
+    assert.match(f.win.document.body.textContent!, /No saved Claude Code conversation found/);
+    assert.doesNotMatch(f.win.document.body.textContent!, /Retry connection/);
+    const remove = f.element<HTMLButtonElement>('delete-session');
+    remove.click(); await f.tick(); await f.tick();
+    assert.equal(f.element('deletion-confirm').textContent, 'Remove local entry');
+    assert.match(f.element('deletion-description').textContent!, /Drafts, notes and any Claude Code history will be kept/);
+    f.element<HTMLButtonElement>('deletion-cancel').click(); await f.tick();
+    assert.equal(f.rows().length, 1);
+    assert.ok(f.preferences.value.state[linkKey]);
+    remove.click(); await f.tick(); await f.tick();
+    afterConfirmation = true;
+    f.element<HTMLButtonElement>('deletion-confirm').click(); await f.tick(); await f.tick();
+    assert.equal(f.rows().length, savesDuringStop ? 1 : 0);
+    assert.equal(!!f.preferences.value.state[linkKey], savesDuringStop);
+    assert.equal((f.preferences.value.state[layoutKey] as { tabs: unknown[] }).tabs.length, savesDuringStop ? 1 : 0);
+    assert.equal(f.saved().drafts[key].draft, 'Keep this draft');
+    assert.equal(methods.filter(method => method === 'open').length, 1);
+    assert.ok(!methods.includes('delete'));
+    assert.ok(!f.calls.some(call => call.command === 'count_session_notes' || call.command === 'purge_session_notes'));
+    if (savesDuringStop) assert.match(f.element('application-notices').textContent!, /saved history may now be available/);
+  } finally { f.win.close(); }
+});
 
 test('registered Claude composer keeps rejected idle-only delivery on its preview and withdraws an undispatched skill on Stop', async () => {
   const methods: string[] = [], ref = {kind:'claude-code',sessionId:'11111111-2222-4333-8444-555555555555'};
@@ -2516,7 +2574,7 @@ test('Copilot questions use retained picker and nested input without cancelling 
   } finally { f.win.close(); }
 });
 
-for (const outcome of ['answer', 'custom answer', 'dismiss', 'higher modal'] as const) {
+for (const outcome of ['answer', 'custom answer', 'direct answer', 'dismiss', 'higher modal'] as const) {
   test(`switching to a pending question restores conversation focus before presentation: ${outcome}`, async () => {
     const f = await fixture(undefined, { windowWorkspace: '/project' });
     try {
@@ -2529,7 +2587,7 @@ for (const outcome of ['answer', 'custom answer', 'dismiss', 'higher modal'] as 
       f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
       const siblingDraft = f.element<HTMLTextAreaElement>('prompt');
       siblingDraft.value = 'Keep sibling draft'; siblingDraft.dispatchEvent(new f.win.Event('input')); siblingDraft.focus();
-      target.channel.onmessage({ kind: 'rpc', value: { kind: 'input', id: 'background-question', request: { question: 'What scope?', choices: ['Conversation only'] } } });
+      target.channel.onmessage({ kind: 'rpc', value: { kind: 'input', id: 'background-question', request: { question: 'What scope?', choices: outcome === 'direct answer' ? [] : ['Conversation only'] } } });
       await f.tick();
       const picker = f.element<HTMLDialogElement>('command-palette');
       assert.equal(picker.open, false); assert.equal(f.win.document.activeElement, siblingDraft);
@@ -2555,8 +2613,13 @@ for (const outcome of ['answer', 'custom answer', 'dismiss', 'higher modal'] as 
         assert.equal(decisions().length, 0);
       } else {
         assert.equal(picker.open, true); assert.equal(opener, draft);
-        assert.equal(f.win.document.activeElement, input);
-        if (outcome === 'dismiss') {
+        const field = picker.querySelector<HTMLTextAreaElement>('.question-answer-input');
+        assert.equal(f.win.document.activeElement, outcome === 'direct answer' ? field : input);
+        if (outcome === 'direct answer') {
+          assert.equal(host.open, false);
+          field!.value = 'Custom scope';
+          picker.querySelector<HTMLButtonElement>('.modal-actions button')!.click();
+        } else if (outcome === 'dismiss') {
           input.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         } else if (outcome === 'custom answer') {
           const custom = [...f.element('palette-list').querySelectorAll<HTMLElement>('[role=option]')].find(option => option.textContent?.includes('Enter your own answer'))!;
@@ -2570,7 +2633,7 @@ for (const outcome of ['answer', 'custom answer', 'dismiss', 'higher modal'] as 
         assert.equal(picker.open, false); assert.equal(f.win.document.activeElement, draft);
         assert.equal(decisions().length, outcome === 'dismiss' ? 0 : 1);
         if (outcome !== 'dismiss') assert.deepEqual((decisions()[0].args.message as JsonRecord).value,
-          { answer: outcome === 'custom answer' ? 'Custom scope' : 'Conversation only', wasFreeform: outcome === 'custom answer' });
+          { answer: outcome.endsWith(' answer') ? 'Custom scope' : 'Conversation only', wasFreeform: outcome.endsWith(' answer') });
       }
       assert.equal(draft.value, 'Keep question draft'); assert.equal(siblingDraft.value, 'Keep sibling draft');
       assert.equal(f.calls.some(call => call.command === 'write_copilot' && ['prompt', 'cancel'].includes((call.args.message as JsonRecord).method as string)), false);
@@ -4718,54 +4781,46 @@ test('welcome stays hidden until startup resolves and appears only without a wor
   }
 });
 
-test('Customize Nimrod sends one ordinary turn from an unrelated project without consuming the Composer', async () => {
+test('Customize Nimrod stages the skill in an unrelated project without sending', async () => {
   const f = await fixture(undefined, { windowWorkspace: "/unrelated/client's project" });
   const choose = async () => {
     f.openPalette();
     const query = f.element<HTMLInputElement>('palette-input'); query.value = 'Customize Nimrod'; query.dispatchEvent(new f.win.Event('input', { bubbles: true }));
     query.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick(); await f.tick();
   };
+  const prompts = () => f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt');
   try {
-    f.openPalette(); assert.equal(f.element('palette-list').querySelector('[data-key="customize-nimrod"]'), null);
-    f.element('palette-input').dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await f.tick();
     f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
-    const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.value = 'Keep existing draft'; prompt.dispatchEvent(new f.win.Event('input')); prompt.focus(); prompt.setSelectionRange(2, 6);
-    await choose();
-    const dialog = f.element<HTMLDialogElement>('customize-nimrod'), input = f.element<HTMLTextAreaElement>('customize-nimrod-input');
-    assert.equal(dialog.open, true); assert.equal(f.element<HTMLDetailsElement>('customize-nimrod-instructions').open, false);
-    const request = '  Move the Status area to the top.\nKeep this exact request.  ';
-    input.value = request; input.dispatchEvent(new f.win.Event('input'));
-    const before = f.calls.filter(call => call.command === 'start_pi' || call.command === 'stop_pi').length;
-    dialog.querySelector<HTMLButtonElement>('[value="send"]')!.click(); await f.tick(); await f.tick();
-    assert.equal(dialog.open, false); assert.equal(prompt.value, 'Keep existing draft'); assert.equal(prompt.selectionStart, 2); assert.equal(prompt.selectionEnd, 6);
-    const sent = f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt');
-    assert.equal(sent.length, 1);
-    const message = parseCustomizationMessage(String((sent[0].args.message as JsonRecord).message))!;
-    assert.equal(message.request, request); assert.match(message.instructions, /\/installed Nimrod\/resources\/customization\/docs\/ui-templates.md/);
-    assert.match(message.instructions, /\/user config\/nimrod\/ui/); assert.match(message.instructions, /client.*project/);
-    assert.ok(f.win.document.querySelector('.customization-request details'));
-    assert.equal(f.calls.filter(call => call.command === 'start_pi' || call.command === 'stop_pi').length, before);
-    assert.equal(f.calls.some(call => call.command === 'read_ui_templates' && call !== f.calls.find(item => item.command === 'read_ui_templates')), false, 'request submission does not automatically reload');
-    await choose(); f.element<HTMLTextAreaElement>('customize-nimrod-input').value = 'Cancel this';
-    dialog.querySelector<HTMLButtonElement>('[value="cancel"]')!.click(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt').length, 1);
-    assert.equal(prompt.value, 'Keep existing draft');
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    const request = '  Move the Status area.\nKeep this exact request.  ';
+    prompt.value = request; prompt.dispatchEvent(new f.win.Event('input'));
+    await choose(); await choose();
+    assert.equal(prompt.value, '/nimrod-extension ' + request);
+    assert.equal(f.win.document.activeElement, prompt);
+    assert.equal(prompts().length, 0);
+    assert.equal(f.win.document.querySelector('#customize-nimrod'), null);
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick(); await f.tick();
+    assert.equal(prompts().length, 1);
+    const message = parseCustomizationMessage(String((prompts()[0].args.message as JsonRecord).message))!;
+    assert.equal(message.request, request);
+    assert.match(message.instructions, /extension-skill\/SKILL.md/);
+    assert.match(message.instructions, /client.*project/);
+    assert.ok(f.win.document.querySelector('.skill-invocation details'));
   } finally { f.win.close(); }
 });
 
-test('Customize Nimrod retains unsent input across lost ownership and uses a configurable shortcut', async () => {
-  const f = await fixture(undefined, { windowWorkspace: '/outside/project' });
+test('Customize Nimrod shortcut stages a bare invocation and missing guidance keeps the draft', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/outside/project', authoringContextError: 'fixture unavailable' });
   try {
     f.element<HTMLButtonElement>('start-temporary').click(); await f.tick(); await f.tick();
     f.preferences.external('{"keybindings":{"customize-nimrod":["primary+shift+y"]}}'); await f.tick();
-    f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'y', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); await f.tick(); await f.tick();
-    const dialog = f.element<HTMLDialogElement>('customize-nimrod'), input = f.element<HTMLTextAreaElement>('customize-nimrod-input');
-    input.value = 'Preserve unsent instructions'; input.dispatchEvent(new f.win.Event('input'));
-    const channel = f.captureChannel(); channel.onmessage({ kind: 'disconnected', message: 'Fixture connection closed' }); await f.tick();
-    assert.equal(dialog.open, true); assert.equal(input.value, 'Preserve unsent instructions');
-    const send = dialog.querySelector<HTMLButtonElement>('[value="send"]')!; assert.equal(send.disabled, true); send.click();
+    f.win.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'y', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); await f.tick();
+    const prompt = f.element<HTMLTextAreaElement>('prompt');
+    assert.equal(prompt.value, '/nimrod-extension ');
+    prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
+    assert.equal(prompt.value, '/nimrod-extension ');
     assert.equal(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as JsonRecord).type === 'prompt').length, 0);
-    dialog.querySelector<HTMLButtonElement>('[value="cancel"]')!.click();
   } finally { f.win.close(); }
 });
 
@@ -4839,12 +4894,15 @@ test('window-scoped CLI reload returns actual coalesced results and partial erro
     const result = replies[0].args.result as import('../src/customization-reload').CustomizationReloadResult;
     assert.equal(result.uiTemplates.applied, true); assert.equal(result.cardPlugins.report?.personalLoaded, 0); assert.equal(result.cardPlugins.error, undefined);
     assert.equal(f.calls.filter(call => call.command === 'read_ui_templates').length, readsBefore + 1);
+    assert.equal(result.projectExtensions.active, 0);
+    options.extensionErrors = ['fixture manifest error'];
     options.uiTemplatesError = 'fixture template read error';
     options.personalGate = Promise.resolve({ entries: [], plugins: [], warnings: ['fixture plugin compile error'] });
     f.cliAction('partial', 'project-fixture'); await f.tick(); await f.tick();
     const partial = f.calls.filter(call => call.command === 'complete_cli_action').at(-1)!.args.result as import('../src/customization-reload').CustomizationReloadResult;
     assert.equal(partial.uiTemplates.applied, false); assert.match(partial.uiTemplates.error!, /template read error/);
     assert.match(partial.cardPlugins.error!, /plugin compile error/);
+    assert.match(partial.projectExtensions.error!, /fixture manifest error/);
     assert.equal(f.element('prompt'), prompt); assert.equal(prompt.value, 'Unsent CLI draft');
     assert.equal(f.win.document.activeElement, prompt);
     assert.equal(f.calls.filter(call => ['start_pi', 'stop_pi', 'write_pi'].includes(call.command)).length, harnessBefore);
@@ -5013,6 +5071,40 @@ test('project shell boots without Pi and Settings holds layered preferences, not
     assert.equal(calls.filter(c => (c.args.message as JsonRecord | undefined)?.type === 'prompt').length, 1);
     f.disconnect(); await f.tick(); assert.equal(element<HTMLButtonElement>('send').disabled, true);
   } finally { f.dom.window.close(); }
+});
+
+test('foreground and background status-only publications skip Session sidebar writes and geometry', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project' });
+  try {
+    const channels = [];
+    for (let i = 0; i < 4; i++) {
+      f.element<HTMLButtonElement>(i ? 'sidebar-new' : 'start-pi').click();
+      await f.tick(); await f.tick();
+      channels.push(f.captureChannel());
+    }
+    assert.equal(f.rows().length, 4);
+    const panel = f.element('sidebar-session-panel');
+    let reads = 0;
+    const bounds = panel.getBoundingClientRect.bind(panel);
+    panel.getBoundingClientRect = () => { reads++; return bounds(); };
+    let mutations = 0;
+    const observer = new f.win.MutationObserver(batch => mutations += batch.length);
+    observer.observe(panel, { subtree: true, attributes: true, childList: true, characterData: true });
+    for (const view of f.win.document.querySelectorAll('.session-view'))
+      observer.observe(view, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    // This reaches the shell even when Pi's content-only guard is enabled.
+    for (let i = 0; i < 25; i++) for (const channel of channels)
+      channel.onmessage({ kind: 'rpc', value: { type: 'extension_ui_request', method: 'setStatus', id: 'progress',
+        statusKey: 'note', statusText: 'Reading fixture ' + i } });
+    await f.tick(); await f.tick();
+    assert.match(f.element('extension-activity').textContent!, /Reading fixture 24/);
+    assert.equal(mutations + observer.takeRecords().length, 0);
+    assert.equal(reads, 0);
+    channels[0].onmessage({ kind: 'rpc', value: { type: 'agent_start' } });
+    assert.ok(reads > 0, 'a new Working member immediately reconciles the list');
+    assert.equal(f.element('sidebar-working-count').textContent, '1');
+    observer.disconnect();
+  } finally { f.win.close(); }
 });
 
 test('tool output chunks leave unchanged sidebar, status rows and bookkeeping alone', async () => {
@@ -5890,6 +5982,7 @@ test('the skills browser searches advertised skills and stages without sending o
     };
     prompt.focus(); set(prompt, '/'); prompt.setSelectionRange(1, 1); prompt.dispatchEvent(new f.win.Event('input'));
     assert.match(f.element('slash-suggestions').textContent!, /skill:review/);
+    assert.match(f.element('slash-suggestions').textContent!, /nimrod-extension/);
     assert.doesNotMatch(f.element('slash-suggestions').textContent!, /settings|old-template/);
     prompt.value = '/old-template'; prompt.dispatchEvent(new f.win.Event('input'));
     prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await f.tick();
@@ -5934,8 +6027,8 @@ test('Copilot native skills work in the shared browser and composer slash comple
     const prompt = f.element<HTMLTextAreaElement>('prompt'); prompt.focus(); set(prompt, 'this change');
     f.openPalette(); set(input, 'Browse skills'); key(input, 'Enter'); await f.tick();
     assert.equal(f.element('palette-title').textContent, 'Browse skills');
-    assert.deepEqual([...f.element('palette-list').querySelectorAll<HTMLElement>('[data-key]')].map(row => row.dataset.key), ['review-pr']);
-    key(input, 'Enter'); await f.tick();
+    assert.deepEqual([...f.element('palette-list').querySelectorAll<HTMLElement>('[data-key]')].map(row => row.dataset.key), ['nimrod-extension', 'review-pr']);
+    set(input, 'review-pr'); key(input, 'Enter'); await f.tick();
     assert.equal(String(prompt.value), '/review-pr this change');
     const commands = () => f.calls.filter(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'command');
     assert.equal(commands().length, 0);

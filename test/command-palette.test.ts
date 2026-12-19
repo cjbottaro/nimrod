@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
+import { batch } from 'solid-js';
 import { installCommandPalette, type PalettePage, type PaletteOptions } from '../src/command-palette';
 import { vscodeMruRanking, type CommandRanking } from '../src/command-ranking';
 import { stubDialogs } from './dialog-fixture';
@@ -10,6 +11,7 @@ import { permissions as claudeDecisions } from '../src/claude/interactions';
 import type { ClaudeClient } from '../src/claude/client';
 import type { HarnessSessionHost } from '../src/harness-host';
 import { mountProjectBarFixture } from './project-bar-fixture';
+import { createRetainedDecision } from '../src/retained-decision';
 import { sessionIndicator, sessionTime, type SidebarState } from '../src/session-sidebar';
 
 const namedChoices = { harnesses: [{ id: 'pi', label: 'Pi' }], current: 'pi' };
@@ -48,6 +50,26 @@ function fixture(load: () => Promise<PalettePage> = async () => ({ items: [] }),
   };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// jsdom does not lay out the list. Install geometry as rows mount so reveal
+// can measure the committed DOM in the same Solid update as a publication.
+function revealGeometry(list: HTMLElement, initialTop = 0) {
+  let top = initialTop;
+  const writes: number[] = [];
+  Object.defineProperties(list, {
+    clientHeight: { value: 40 },
+    scrollTop: { get: () => top, set: (value: number) => { top = value; writes.push(value); } },
+  });
+  const insert = list.insertBefore.bind(list);
+  list.insertBefore = <T extends Node>(row: T, before: Node | null): T => {
+    Object.defineProperties(row, {
+      offsetTop: { configurable: true, get: () => Array.from<Node>(list.children).indexOf(row) * 20 },
+      offsetHeight: { configurable: true, value: 20 },
+    });
+    return insert(row, before);
+  };
+  return writes;
+}
 
 function questionFixture() {
   const f = fixture();
@@ -186,6 +208,28 @@ test('retained selections update one open shell, retain context on count changes
   } finally { f.dispose(); }
 });
 
+test('a retained decision effect reveals its choices after they mount', async () => {
+  const f = fixture();
+  const list = f.list() as HTMLElement;
+  const writes = revealGeometry(list, 40);
+  const decisions = createRetainedDecision<void>({
+    canPresent: () => true,
+    start: dismiss => f.palette.startRetainedSelection('Permissions', dismiss),
+    changed() {}, banner() {},
+  }, 'Last request');
+  try {
+    const pending = decisions.request(new f.win.AbortController().signal, () => ({
+      preview: f.win.document.createElement('div'),
+      choices: () => ({ items: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id, run() {} })) }),
+    }));
+    assert.deepEqual(writes, [0], 'the new first choice is revealed in the same update');
+    assert.equal(list.querySelector('[aria-selected="true"]')?.getAttribute('data-key'), 'a');
+    assert.equal(f.input.getAttribute('aria-busy'), 'false');
+    assert.equal(f.win.document.activeElement, f.input);
+    decisions.dispose(); await pending;
+  } finally { decisions.dispose(); f.dispose(); }
+});
+
 test('retained alternative actions remain available when no choices match the query', () => {
   const f = fixture();
   try {
@@ -276,7 +320,12 @@ for (const picker of ['resume', 'delete'] as const) test(`${picker} anchors incr
     const selected = list.children[2] as HTMLElement, content = selected.querySelector('.session-row-label');
     const activeId = f.input.getAttribute('aria-activedescendant');
     const second = { items: [entry('new'), ...first.items] };
-    publish(second); geometry();
+    batch(() => {
+      publish({ items: [entry('transient'), entry('new'), ...first.items] });
+      publish(second);
+      assert.equal(list.children[2], selected, 'the outer batch has not reconciled the rows yet');
+    });
+    geometry();
     assert.equal(list.querySelector('[aria-selected="true"]'), selected);
     assert.equal(selected.querySelector('.session-row-label'), content);
     assert.equal(f.input.getAttribute('aria-activedescendant'), activeId);
@@ -353,6 +402,52 @@ test('inspection shares palette focus/cancellation, shows safe details and ignor
     assert.equal((details() as HTMLElement).hidden, true);
     assert.equal(details().textContent, '');
     f.palette.close(); await tick();
+  } finally { f.dispose(); }
+});
+
+test('batched preview publishes immediately but reveals only the committed row', () => {
+  const f = fixture();
+  const list = f.list() as HTMLElement;
+  const writes = revealGeometry(list);
+  const previews: (string | undefined)[] = [];
+  try {
+    batch(() => {
+      const page = f.palette.startPreviewSelection('Select theme', undefined, item => previews.push(item?.id), () => {})!;
+      page.show({ items: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, label: id, run() {} })) }, 'd');
+      assert.deepEqual(previews, ['d'], 'preview is synchronous even inside the batch');
+      assert.equal(list.children.length, 0);
+      assert.deepEqual(writes, []);
+    });
+    assert.deepEqual(writes, [40]);
+    assert.equal(list.querySelector('[aria-selected="true"]')?.getAttribute('data-key'), 'd');
+    assert.equal(f.input.getAttribute('aria-activedescendant'), list.children[3].id);
+    assert.equal(f.win.document.activeElement, f.input);
+    f.key('ArrowDown');
+    assert.deepEqual(writes, [40, 60], 'explicit keyboard navigation still reveals synchronously');
+    assert.deepEqual(previews, ['d', 'e']);
+  } finally { f.dispose(); }
+});
+
+for (const outcome of ['replace', 'dispose'] as const) test(`coalesced draws do not reveal rows from a palette page retired by ${outcome}`, async () => {
+  const f = fixture();
+  const list = f.list() as HTMLElement;
+  const writes = revealGeometry(list);
+  try {
+    const page = f.palette.startSelection('Options', () => {})!;
+    const values = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, label: id }));
+    const original = page.chooseItems(values, 'd');
+    assert.equal(list.scrollTop, 40);
+    writes.length = 0;
+    let pending!: Promise<string | undefined>;
+    batch(() => {
+      pending = page.chooseItems(values, 'e');
+      if (outcome === 'replace') void f.palette.openSessions();
+      else f.palette.dispose();
+    });
+    assert.deepEqual(writes, outcome === 'replace' ? [0] : []);
+    assert.equal(list.firstElementChild?.getAttribute('data-key'), outcome === 'replace' ? 'open-demo' : undefined);
+    assert.equal(await original, undefined);
+    assert.equal(await pending, undefined);
   } finally { f.dispose(); }
 });
 
@@ -627,6 +722,26 @@ test('selection Back cancels pending choices but retains the interaction and com
   } finally { f.dispose(); }
 });
 
+test('accepted Switch restores focus and runs exactly once before a rapid Resume', async () => {
+  const f = fixture(async () => ({ items: [{ id: 'saved', label: 'Saved', run() {} }] }));
+  try {
+    f.dialog.close = () => { f.dialog.removeAttribute('open'); };
+    await f.palette.openSessions();
+    f.key('Enter'); f.key('Enter');
+    assert.equal(f.dialog.open, false);
+    assert.equal(f.win.document.activeElement, f.opener);
+    assert.deepEqual(f.calls, ['open-demo']);
+
+    const resumed = f.palette.sessions();
+    f.dialog.dispatchEvent(new f.win.Event('close'));
+    await resumed;
+    assert.equal(f.dialog.open, true);
+    assert.equal(f.win.document.activeElement, f.input);
+    assert.match(f.list().textContent!, /Saved/);
+    assert.deepEqual(f.calls, ['open-demo']);
+  } finally { f.dispose(); }
+});
+
 test('dismissal invalidates choices before the native close event is delivered', async () => {
   const f = fixture();
   try {
@@ -637,11 +752,16 @@ test('dismissal invalidates choices before the native close event is delivered',
     assert.equal(await choice, undefined);
     assert.equal(await request.choose(['stale']), undefined);
     request.error('stale'); assert.doesNotMatch(f.status()!, /stale/);
-    assert.equal(f.palette.open(), false, 'wait for native close before a new interaction');
-    assert.equal(f.palette.startSelection('New picker', () => {}), undefined);
-    f.dialog.dispatchEvent(new f.win.Event('close'));
     assert.equal(f.win.document.activeElement, f.opener);
-    assert.equal(f.palette.open(), true);
+    const next = f.palette.startSelection('New picker', () => {})!;
+    const selected = next.choose(['fresh']);
+    assert.equal(f.palette.open(), false, 'a visible palette cannot open twice');
+    f.dialog.dispatchEvent(new f.win.Event('close'));
+    assert.equal(f.win.document.activeElement, f.input);
+    assert.equal(f.dialog.open, true);
+    assert.equal(f.list().textContent, 'fresh');
+    f.key('Enter');
+    assert.equal(await selected, 'fresh');
   } finally { f.dispose(); }
 });
 
@@ -729,6 +849,29 @@ test('combined named creation preserves text while choosing a harness and settle
     assert.equal(f.list().hasAttribute('hidden'), false, 'every named session shows its harness list');
     assert.equal(current(), 'pi', 'reopening uses the configured default, not the previous choice');
     f.key('Escape');
+  } finally { f.dispose(); }
+});
+
+test('linked creation preserves an edited name across harness choices and settles on accept or cancel', async () => {
+  const f = fixture();
+  try {
+    const choices = { harnesses: [{ id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }], current: 'pi',
+      initialName: 'Work on item', title: 'New linked session', unnamedHarnesses: new Set(['acp']) };
+    const created: string[] = [];
+    const run = (name: string, id: string) => { created.push(`${id}:${name}`); };
+    const accepted = f.palette.namedSession(run, choices);
+    assert.equal(f.input.value, choices.initialName);
+    assert.deepEqual([f.input.selectionStart, f.input.selectionEnd], [0, choices.initialName.length]);
+    f.query('Address feedback');
+    f.key('ArrowDown'); assert.equal(f.input.readOnly, true);
+    assert.match(f.status()!, /creates without a name/);
+    f.key('ArrowUp'); assert.equal(f.input.readOnly, false);
+    assert.equal(f.input.value, 'Address feedback');
+    f.key('Enter'); await accepted;
+    assert.deepEqual(created, ['pi:Address feedback']);
+    const cancelled = f.palette.namedSession(run, choices);
+    f.key('Escape'); await cancelled;
+    assert.deepEqual(created, ['pi:Address feedback']);
   } finally { f.dispose(); }
 });
 

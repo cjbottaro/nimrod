@@ -28,6 +28,7 @@ function fixture(extraStop?: () => Promise<void>) {
       closeReview: () => events.push('close'),
     },
     deleted: targets => events.push(`reconcile:${targets.map(target => target.key).join(',')}`),
+    async detachLocalEntry() { assert.fail('Unexpected local entry removal'); },
     changed: () => {},
     error: message => errors.push(message),
   });

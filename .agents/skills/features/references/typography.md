@@ -1,6 +1,6 @@
 # Typography
 
-**Status: source implemented; fixtures authored, unrun.** [User guide](../../../../docs/settings.md#typography). Global Settings → Appearance owns two independent family/size pairs; whole-webview [zoom](transcript-interaction.md#focus-reset-and-zoom) remains separate.
+[User guide](../../../../docs/settings.md#typography). Global Settings → Appearance owns two independent family/size pairs; whole-webview [zoom](transcript-interaction.md#focus-reset-and-zoom) remains separate.
 
 ## Contract
 
@@ -40,6 +40,6 @@ Scanning output viewports is restricted to actual typography changes, not routin
 - `src/typography-controls.ts`, `src/font-picker.ts`, `index.html`, `src/settings-surface.ts`: controls, field-version optimism, modal lifecycle, installed inventory and global scope.
 - `src/preferences.ts`, `src-tauri/src/preferences.rs`: mirrored validation, global-only reads/writes and reset-by-deletion. Native project allowlisting rejects these keys.
 - `src/conversation-view.ts`, `src/popout.ts`: mounted-view geometry preservation and reference synchronization.
-- Authored **unrun** fixtures: `test/typography.test.ts` (bounds, safe quoting, changed-only notifications, independent UI tokens, preview-before-save, version races, rollback/reset, picker samples/filtering/keyboard, parent/focus, missing catalog and cancellation of late results); `test/preferences.test.ts` and native preference fixtures (global JSONC saves/reset, invalid snapshots and boundaries); `test/native-view.test.ts` (follow/reader, mounted identity, drafts/selection/focus and hidden skip); `test/browser/typography.spec.ts` (offline real-layout controls/samples/global synchronization/content-only CSS/reset and inspected-output/follow preservation). Shared offline fixtures include typography CSS and a fixed font catalog; they never enumerate the user's fonts.
+- Fixtures: `test/typography.test.ts` (bounds, safe quoting, changed-only notifications, independent UI tokens, preview-before-save, version races, rollback/reset, picker samples/filtering/keyboard, parent/focus, missing catalog and cancellation of late results); `test/preferences.test.ts` and native preference fixtures (global JSONC saves/reset, invalid snapshots and boundaries); `test/native-view.test.ts` (follow/reader, mounted identity, drafts/selection/focus and hidden skip); `test/browser/typography.spec.ts` (offline real-layout controls/samples/global synchronization/content-only CSS/reset and inspected-output/follow preservation). Shared offline fixtures include typography CSS and a fixed font catalog; they never enumerate the user's fonts.
 
 No app build/launch, native font-panel comparison or macOS/Linux visual acceptance has been performed. Real WKWebView font availability, fixed-pitch classification, long/symbol/non-Latin family samples, fallback glyphs, keyboard/focus, selection and output/reader behavior after large size changes need native acceptance. Linux system discovery/rendering remains unverified; possible Windows is not a parity commitment. Run broader/offline-browser validation only when requested.

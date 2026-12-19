@@ -5,6 +5,7 @@ export interface PrimaryActionState {
   preparing: boolean;
   sessionUnavailable: boolean;
   stopLabel?: string;
+  inputLocked?: boolean;
 }
 
 export type KeyboardSubmissionMode = "normal" | "steer" | "followUp";
@@ -34,16 +35,19 @@ export function keyboardHint(mainBusy: boolean): string {
   return keyboardHints(mainBusy).map(hint => hint.text).join(' · ');
 }
 
-/** Keep the primary composer affordance stable while its main-agent action changes. */
+/** The conversation already tracks these values. Keep the host template's
+ * native button and only replace its SVG on a real action change. */
 export function renderPrimaryAction(button: HTMLButtonElement, state: PrimaryActionState): void {
-  const stopping = state.mainBusy;
-  const action = stopping ? "stop" : "send";
-  const changed = button.dataset.action !== action;
-  button.dataset.action = action;
-  button.disabled = stopping ? false : state.preparing || state.sessionUnavailable;
-  button.setAttribute("aria-label", stopping ? state.stopLabel || "Stop Pi" : "Send message");
-  button.title = stopping ? state.stopLabel || "Stop Pi" : "Send message";
-  if (changed) button.replaceChildren(icon(button.ownerDocument, action));
+  const action = state.mainBusy ? 'stop' : 'send';
+  if (button.dataset.action !== action) {
+    button.dataset.action = action;
+    button.replaceChildren(icon(button.ownerDocument, action));
+  }
+  const disabled = !state.mainBusy && (state.preparing || state.sessionUnavailable);
+  if (button.disabled !== disabled) button.disabled = disabled;
+  const label = state.mainBusy || state.inputLocked ? state.stopLabel || 'Stop Pi' : 'Send message';
+  if (button.title !== label) button.title = label;
+  if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
 }
 
 /** Size the draft field to its contents without allowing it to take over the editor. */

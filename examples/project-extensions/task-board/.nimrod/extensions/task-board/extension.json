@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "id": "task-board",
+  "name": "Task Board",
+  "entry": "extension.tsx",
+  "sidebar": { "label": "Task Board", "refreshAction": "refresh" },
+  "actions": [
+    { "id": "focus-next", "scope": "project", "label": "Focus next task", "detail": "Move the Task Board focus marker to the next task" },
+    { "id": "refresh", "scope": "project", "label": "Refresh board", "detail": "Refresh the Task Board collection" }
+  ]
+}

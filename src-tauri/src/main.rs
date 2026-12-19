@@ -28,6 +28,7 @@ mod popout_windows;
 mod popouts;
 mod preferences;
 mod process;
+mod project_extensions;
 mod project_preferences;
 mod sdk_prompt;
 mod session_catalog;
@@ -470,9 +471,13 @@ fn request_exit(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "extension").is_some() {
+        std::process::exit(cli::extension_skill(args));
+    }
     let initial = match std::env::current_dir()
         .map_err(|e| e.to_string())
-        .and_then(|cwd| cli::parse(std::env::args_os().skip(1), &cwd))
+        .and_then(|cwd| cli::parse(args, &cwd))
     {
         Ok(cli::Request::Action(request, json)) => {
             std::process::exit(cli_actions::client(request, json))
@@ -511,6 +516,7 @@ fn main() {
         .manage(ExitState::default())
         .manage(popouts::Popouts::default())
         .manage(native_menu::ProjectPickerRequests::default())
+        .manage(project_extensions::Activations::default())
         .manage(session_menu::SessionMenus::default())
         .manage(cli::CliRequests::default())
         .manage(cli_actions::CliActions::default());
@@ -643,6 +649,11 @@ fn main() {
             workspace_windows::open_project_directory,
             native_menu::take_project_picker_request,
             session_menu::popup_session_menu,
+            project_extensions::discover_project_extension,
+            project_extensions::trust_project_extension,
+            project_extensions::start_extension_processes,
+            project_extensions::stop_extension_processes,
+            project_extensions::project_extension_exec,
             window_workspace,
             list_workspace_sessions,
             inspect_workspace_session,
@@ -709,6 +720,7 @@ fn main() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
+                project_extensions::forget(window);
             }
             if window.label() == settings_window::LABEL {
                 if matches!(event, tauri::WindowEvent::Destroyed) {

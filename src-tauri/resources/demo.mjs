@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 const text = text => ({ type: 'text', text });
 const model = { provider: 'fixture', id: 'offline-demo', name: 'Offline demo', reasoning: true };
-let active = false, compacting = false, pendingCompaction, name = 'Demo', thinking = 'medium', generation = 0, compactionGeneration = 0, queue = [];
+let active = false, compacting = false, pendingCompaction, name = process.env.NIMROD_DEMO_NAME || 'Demo', thinking = 'medium', generation = 0, compactionGeneration = 0, queue = [];
 const messages = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reply = (request, data) => emit({ type: 'response', id: request.id, command: request.type, success: true, data });
@@ -11,7 +11,7 @@ const queueText = kind => queue.filter(item => item.kind === kind).map(item => i
 const emitQueue = () => emit({ type: 'queue_update', steering: queueText('steer'), followUp: queueText('followUp') });
 async function run(prompt, images = [], dequeued = false) {
   active = true;
-  const run = ++generation;
+  const runId = ++generation;
   const user = { role: 'user', content: images.length ? [text(prompt), ...images] : prompt, timestamp: Date.now() };
   messages.push(user); emit({ type: 'agent_start' });
   if (dequeued) {
@@ -24,22 +24,22 @@ async function run(prompt, images = [], dequeued = false) {
   emit({ type: 'message_start', message: assistant });
   emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } });
   emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Exercising the real Rust transport with synthetic events.' } });
-  await delay(400); if (run !== generation) return;
+  await delay(400); if (runId !== generation) return;
   const tool = process.env.NIMROD_DEMO_TOOL === 'edit'
-    ? { type: 'toolCall', id: `demo-${run}`, name: 'edit', arguments: { path: 'fixture.ts', oldText: 'const count = 1;', newText: 'const count = 2;' } }
-    : { type: 'toolCall', id: `demo-${run}`, name: 'bash', arguments: { command: 'demo: stream fixture output (not executed)' } };
+    ? { type: 'toolCall', id: `demo-${runId}`, name: 'edit', arguments: { path: 'fixture.ts', oldText: 'const count = 1;', newText: 'const count = 2;' } }
+    : { type: 'toolCall', id: `demo-${runId}`, name: 'bash', arguments: { command: 'demo: stream fixture output (not executed)' } };
   emit({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_start', contentIndex: 1, id: tool.id, toolName: tool.name } });
   emit({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_end', contentIndex: 1, toolCall: tool } });
   emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, args: tool.arguments });
   for (let i = 1; i <= 8; i++) {
-    await delay(220); if (run !== generation) return;
+    await delay(220); if (runId !== generation) return;
     emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: tool.name, partialResult: { content: [text(Array.from({ length: i }, (_, n) => `Fixture step ${n + 1}/8`).join('\n'))] } });
   }
   emit({ type: 'tool_execution_end', toolCallId: tool.id, toolName: tool.name, result: { content: [text('Fixture complete. No command was executed.')] }, isError: false });
   const answer = 'Nimrod is talking to its Rust host. **This is fixture output, not a model response.**\n\n```rust\nlet project = "Nimrod";\n```\n\nTry sending while this runs to test steering, or press Stop. [Open this project’s README](README.md:1).';
   emit({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 2 } });
   for (const chunk of answer.match(/.{1,12}/gs) || []) {
-    await delay(35); if (run !== generation) return;
+    await delay(35); if (runId !== generation) return;
     emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 2, delta: chunk } });
   }
   assistant.content = [{ type: 'thinking', thinking: 'Exercising the real Rust transport with synthetic events.' }, tool, text(answer)];

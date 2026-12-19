@@ -323,7 +323,9 @@ fn validate_message(value: &Value) -> Result<(), String> {
             }
         }
         if method.as_str() == Some("account/rateLimits/read")
-            && value["params"].as_object().is_none_or(|params| !params.is_empty())
+            && value["params"]
+                .as_object()
+                .is_none_or(|params| !params.is_empty())
         {
             return Err("Invalid Codex account quota parameters".into());
         }

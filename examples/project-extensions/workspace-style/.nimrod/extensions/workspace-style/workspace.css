@@ -1,0 +1,4 @@
+/* A data-only extension: Nimrod scopes this rule to the project workspace. */
+#workspace-bar {
+  border-bottom: 2px solid currentColor;
+}

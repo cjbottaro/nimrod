@@ -128,13 +128,22 @@ test('fetch/stored/source-check render through the same external source with saf
     await result(page, 'fetch-1', 'fetch_content', { url: 'https://docs.example.test/guide/' }, fetchedText, 101);
     await result(page, 'stored-1', 'get_search_content', { responseId: 'stored', queryIndex: 0 }, storedText, 102);
     await result(page, 'check-1', 'source_check', { claim: 'Example claim' }, checkText, 103);
-    const cards = page.locator(visible('messages')).locator('.tool-card').filter({ has: page.locator('.pi-web-access') }); await expect(cards).toHaveCount(3);
-    const fetch = cards.nth(0); await fetch.locator('summary').first().click();
+    const messages = page.locator(visible('messages'));
+    const webCards = page.locator('.tool-card').filter({ has: page.locator('.pi-web-access') });
+    await expect(messages.locator(webCards)).toHaveCount(3);
+    // Consecutive completed web tools share one Activity disclosure.
+    const activity = messages.locator('.transcript-activity');
+    const cards = activity.locator(webCards);
+    await expect(cards).toHaveCount(3);
+    await expect(activity).not.toHaveAttribute('open', '');
+    await activity.locator(':scope > summary').click();
+    const fetch = cards.nth(0); await fetch.locator(':scope > summary').click();
     await expect(fetch.locator('[aria-label="Web access returned content"] strong')).toContainText('readable');
     await expect(fetch.getByRole('link', { name: 'local guidance' })).toHaveAttribute('href', 'https://docs.example.test/guide/next');
-    const stored = cards.nth(1); await stored.locator('summary').first().click(); await expect(stored.locator('[aria-label="Web access source links"] a')).toHaveCount(2);
-    const check = cards.nth(2); await check.locator('summary').first().click(); await expect(check.locator('[aria-label="Web access returned content"]')).toContainText('needs_review');
-    await expect(check.locator('summary').first()).toContainText('Example claim'); await expect(fetch).toHaveAttribute('open', ''); await expect(stored).toHaveAttribute('open', '');
+    const stored = cards.nth(1); await stored.locator(':scope > summary').click(); await expect(stored.locator('[aria-label="Web access source links"] a')).toHaveCount(2);
+    const check = cards.nth(2); await check.locator(':scope > summary').click(); await expect(check.locator('[aria-label="Web access returned content"]')).toContainText('needs_review');
+    await expect(check.locator(':scope > summary')).toContainText('Example claim');
+    for (const card of [fetch, stored, check]) await expect(card).toHaveAttribute('open', '');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

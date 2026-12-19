@@ -1,5 +1,7 @@
+import { createMemo, createRenderEffect, type Accessor } from 'solid-js';
 import { lastUsed } from './session-recency';
 import type { SessionListEntry, SessionStatus } from './session-list';
+import { arrangeSessionRow, sessionRowFields } from './session-row';
 
 const statusPresentation: Record<SessionStatus, { label: string; mark: string }> = {
   closed: { label: 'Closed', mark: '—' },
@@ -22,16 +24,20 @@ export function sessionStatusPresentation(state: SessionStatus): { state: Sessio
   return { state, ...statusPresentation[state] };
 }
 
+function relativeAge(used: number, now: number): string {
+  const elapsed = Math.max(0, now - used);
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+  return elapsed < minute ? 'Just now'
+    : elapsed < hour ? `${Math.floor(elapsed / minute)}m`
+    : elapsed < day ? `${Math.floor(elapsed / hour)}h`
+    : `${Math.floor(elapsed / day)}d`;
+}
+
 export function sessionTime(timestamp: unknown, now = Date.now(), locale?: string): string {
   const used = lastUsed(timestamp);
   if (!used) return 'No message time';
   const date = new Date(used), current = new Date(now);
-  const elapsed = Math.max(0, now - used);
-  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
-  const relative = elapsed < minute ? 'Just now'
-    : elapsed < hour ? `${Math.floor(elapsed / minute)}m`
-    : elapsed < day ? `${Math.floor(elapsed / hour)}h`
-    : `${Math.floor(elapsed / day)}d`;
+  const relative = relativeAge(used, now);
   const absolute = date.toLocaleDateString(locale, { month: 'short', day: 'numeric', ...(date.getFullYear() !== current.getFullYear() ? { year: 'numeric' } : {}) });
   return `${relative} · ${absolute}`;
 }
@@ -66,43 +72,61 @@ export interface SessionRowContent {
   rowTime: HTMLTimeElement;
   rowHarness: HTMLElement;
 }
-/** Shared content and styling for the sidebar and both session pickers. */
-export function createSessionRowContent(row: HTMLElement, timeId: string): SessionRowContent {
-  const doc = row.ownerDocument;
-  row.classList.add('session-row');
-  const text = doc.createElement('span'); text.className = 'session-row-text';
-  const heading = doc.createElement('span'); heading.className = 'session-row-heading';
-  const rowLabel = doc.createElement('span'); rowLabel.className = 'session-row-label';
-  heading.append(rowLabel);
-  const secondary = doc.createElement('small'), rowTime = doc.createElement('time'), rowHarness = doc.createElement('span');
-  rowTime.id = timeId; rowHarness.id = `${timeId}-harness`; rowHarness.className = 'session-row-harness';
-  row.setAttribute('aria-describedby', `${timeId} ${rowHarness.id}`);
-  secondary.append(rowTime, ' · ', rowHarness); text.append(heading, secondary);
-  const rowIndicator = doc.createElement('span'); rowIndicator.className = 'session-indicator'; rowIndicator.setAttribute('aria-hidden', 'true');
-  row.append(rowIndicator, text);
-  return { row, rowLabel, rowIndicator, rowTime, rowHarness };
-}
 
 export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, now = Date.now()): void {
-  const label = sessionTime(timestamp, now), used = lastUsed(timestamp);
+  const used = lastUsed(timestamp);
+  const label = time.dataset.relative ? (used ? relativeAge(used, now) : '—') : sessionTime(used, now);
   if (time.textContent !== label) time.textContent = label;
-  const datetime = used ? new Date(used).toISOString() : '';
-  if (datetime && time.getAttribute('datetime') !== datetime) time.setAttribute('datetime', datetime);
-  else if (!datetime) time.removeAttribute('datetime');
+  const datetime = used ? new Date(used).toISOString() : null;
+  if (time.getAttribute('datetime') !== datetime) {
+    if (datetime === null) time.removeAttribute('datetime');
+    else time.setAttribute('datetime', datetime);
+  }
 }
 
-export function updateSessionRowContent(content: SessionRowContent, entry: SessionListEntry, showMembership = true): void {
-  const { row, rowLabel, rowIndicator, rowTime, rowHarness } = content;
-  const name = sessionListLabel(entry), status = sessionStatusPresentation(entry.status);
-  if (rowLabel.textContent !== entry.title) rowLabel.textContent = entry.title;
-  if (rowHarness.textContent !== entry.harnessLabel) rowHarness.textContent = entry.harnessLabel;
-  updateSessionRowTime(rowTime, entry.timestamp);
-  if (rowIndicator.dataset.state !== status.state) rowIndicator.dataset.state = status.state;
-  if (rowIndicator.textContent !== status.mark) rowIndicator.textContent = status.mark;
-  row.setAttribute('aria-label', `${name} — ${status.label}${showMembership && entry.open ? ' — Open' : ''}`);
+type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'status' | 'timestamp'>;
+interface RowOptions {
+  compact?: boolean;
+  compose?(content: SessionRowContent, arrange: (status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) => HTMLElement[]): void;
+  label?: Accessor<string | undefined>;
+  pinned?: Accessor<boolean>;
+  membership?: Accessor<boolean>;
 }
 
-export function sessionListLabel(entry: SessionListEntry): string {
+/** Keep the caller's native row and keyed owner. Only its shared contents are
+ * rendered here; extension slots can arrange the same live nodes themselves. */
+export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor<RowSnapshot>, options: RowOptions = {}): SessionRowContent {
+  const doc = row.ownerDocument, compact = options.compact ?? false;
+  const display = createMemo(() => options.label?.() ?? read().title);
+  const status = createMemo(() => read().status);
+  // Formatting age on unrelated snapshots would also advance it ahead of the minute refresh.
+  const timestamp = createMemo(() => read().timestamp);
+  const content = { row, ...sessionRowFields(doc, timeId, compact, {
+    label: display,
+    harness: () => read().harnessLabel,
+    status,
+    mark: () => statusPresentation[status()].mark,
+  }) };
+  if (!row.classList.contains('session-row')) row.classList.add('session-row');
+  row.setAttribute('aria-describedby', `${timeId} ${content.rowHarness.id}`);
+  const arrange = (indicator: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) =>
+    arrangeSessionRow(doc, compact, indicator, name, harness, age);
+  if (options.compose) options.compose(content, arrange);
+  else row.append(...arrange(content.rowIndicator, content.rowLabel, content.rowHarness, content.rowTime));
+
+  createRenderEffect(() => updateSessionRowTime(content.rowTime, timestamp()));
+  createRenderEffect(() => {
+    const { title, harnessLabel } = read();
+    const actual = sessionListLabel({ title, harnessLabel });
+    const label = display();
+    const name = label === title ? actual : label + ' · ' + actual;
+    const accessible = `${name} — ${statusPresentation[status()].label}${options.membership?.() ? ' — Open' : ''}${options.pinned?.() ? ' — Pinned' : ''}`;
+    if (row.getAttribute('aria-label') !== accessible) row.setAttribute('aria-label', accessible);
+  });
+  return content;
+}
+
+export function sessionListLabel(entry: Pick<SessionListEntry, 'title' | 'harnessLabel'>): string {
   return entry.harnessLabel === 'Pi' ? entry.title : `${entry.title} · ${entry.harnessLabel}`;
 }
 /** Text refresh only: callers must not sort, persist, navigate or request history. */

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 // Only disposable files and intercepted exec calls: never invokes open or Nimrod.
@@ -88,6 +88,10 @@ test('Bash launcher canonicalizes aliases and supports directories beginning wit
     const result = f.run(['--', '-project']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.split('\0').at(-2), join(f.workspace, '-project'));
+    mkdirSync(join(f.workspace, 'extension'));
+    const literal = f.run(['--', 'extension']);
+    assert.equal(literal.status, 0, literal.stderr);
+    assert.equal(literal.stdout.split('\0').at(-2), join(f.workspace, 'extension'));
   } finally { f.close(); }
 });
 
@@ -104,6 +108,73 @@ test('Bash launcher rejects invalid input and missing builds before asking the O
     assert.equal(help.status, 0); assert.match(help.stdout, /Usage: nimrod/); assert.match(help.stdout, /Open or focus a project/); assert.doesNotMatch(help.stdout, /workspace|\/usr\/bin\/open/);
     assert.match(f.run(['missing']).stderr, /Not a project directory/);
     assert.match(f.run(['a', 'b']).stderr, /Expected one project directory/);
+  } finally { f.close(); }
+});
+
+test('extension skill launcher reads exact checkout and packaged bytes without an executable', { skip: !posix }, () => {
+  const f = fixture();
+  try {
+    const refs = ['manifest', 'lifecycle', 'sdk', 'ui', 'sidebar', 'actions', 'settings', 'processes', 'cards', 'layout', 'styling', 'themes', 'examples', 'testing'];
+    const source = resolve('.agents/skills/project-extensions/authoring');
+    const sourceLauncher = resolve('bin/nimrod');
+    const resources = join(f.root, 'Moved Nimrod.app/Contents/Resources');
+    const folder = 'resources/customization/extension-skill/';
+    const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+    const staged = config.bundle.resources as Record<string, string>;
+    const input = Object.keys(staged).find(key => staged[key] === folder);
+    assert.ok(input);
+    assert.equal(resolve('src-tauri', input), source);
+    const packaged = join(resources, folder);
+    cpSync(source, packaged, { recursive: true });
+    const packagedLauncher = join(resources, staged['../bin/nimrod']!);
+    mkdirSync(dirname(packagedLauncher), { recursive: true });
+    copyFileSync(sourceLauncher, packagedLauncher);
+    const link = join(f.root, 'installed launcher');
+    symlinkSync('Moved Nimrod.app/Contents/Resources/bin/nimrod', link);
+
+    const run = (launcher: string, args: string[]) => spawnSync('/bin/bash', ['-c', `
+      script=$1; shift
+      uname() { printf '%s\\n' 'Unexpected platform probe' >&2; return 117; }
+      exec() { printf '%s\\n' 'Unexpected exec' >&2; return 117; }
+      nohup() { printf '%s\\n' 'Unexpected launch' >&2; return 117; }
+      source "$script" extension "$@"
+    `, '_', launcher, ...args], { cwd: f.workspace, env: { ...process.env, NIMROD_APP: join(f.root, 'nonexistent override') } });
+    const expectBytes = (launcher: string, args: string[], expected: Buffer) => {
+      const result = run(launcher, args);
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr.toString());
+      assert.equal(result.stderr.length, 0);
+      assert.deepEqual(result.stdout, expected);
+    };
+    for (const ref of [null, ...refs]) {
+      const args = ref === null ? [] : [ref];
+      const file = ref === null ? 'SKILL.md' : `references/${ref}.md`;
+      const expected = readFileSync(join(source, file));
+      expectBytes(sourceLauncher, args, expected);
+      expectBytes(link, args, readFileSync(join(packaged, file)));
+      assert.deepEqual(readFileSync(join(packaged, file)), expected);
+    }
+
+    // Different packaged bytes prove the launcher is not falling back to the checkout.
+    const raw = Buffer.from('---\r\nname: fixture\r\n---\r\n# Unicode: ü\nNo trailing newline');
+    writeFileSync(join(packaged, 'SKILL.md'), raw);
+    expectBytes(link, [], raw);
+    writeFileSync(join(packaged, 'references/unknown.md'), 'not an allowed reference');
+    for (const launcher of [sourceLauncher, link]) {
+      for (const args of [['unknown'], ['../SKILL'], ['references/cards'], ['/cards'], ['cards.md'], [''], ['--'], ['--help'], ['--action'], ['cards', 'layout']]) {
+        const result = run(launcher, args);
+        assert.ifError(result.error);
+        assert.notEqual(result.status, 0, JSON.stringify(args));
+        assert.equal(result.stdout.length, 0);
+        assert.match(result.stderr.toString(), /^nimrod: (Unknown extension reference|Usage:)/);
+      }
+    }
+    rmSync(join(packaged, 'references/cards.md'));
+    const missing = run(link, ['cards']);
+    assert.ifError(missing.error);
+    assert.notEqual(missing.status, 0);
+    assert.equal(missing.stdout.length, 0);
+    assert.match(missing.stderr.toString(), /Cannot read extension skill/);
   } finally { f.close(); }
 });
 

@@ -7,7 +7,7 @@ description: Nimrod feature specifications and implementation guidance. Load for
 
 Skills are specifications: document contracts and decisions directly, without design-versus-implementation status labels unless explicitly requested. Keep execution and verification evidence in its canonical reference.
 
-Read repository `AGENTS.md`, [architecture](references/architecture.md) and the relevant references below before changes. For UI work, load the [shared vocabulary](../nimrod-ui-vocabulary/SKILL.md). Implement directly unless delegation is approved.
+Read repository `AGENTS.md`, [architecture](references/architecture.md) and the relevant references below before changes. For UI work, load the [shared vocabulary](../nimrod-ui-vocabulary/SKILL.md); for frontend implementation or review, follow [Solid ownership and rendering](references/solid-frontend.md). Implement directly unless delegation is approved.
 
 When adding or changing error paths, notices, banners, flash messages or operational notifications, load the [error presentation policy](references/error-presentation.md). It owns ownership-based placement (session conversation notices versus the application notice strip), shared routing, wording, deduplication and lifecycle. Do not invent additional error surfaces.
 
@@ -23,13 +23,13 @@ Apply the [optimistic interaction policy](references/architecture.md#optimistic-
 
 ## Harness integration direction
 
-**Curated harnesses are bespoke-first: Pi native RPC and built-in [Copilot SDK](references/copilot-sdk.md).** The SDK migration is source-implemented; installed-CLI, packaging and native acceptance remain incomplete. [Verification](references/verification.md#offline-test-gate) owns current automated results and remaining gaps. [Generic ACP](references/acp-harnesses.md) is a protocol and session adapter for curated harnesses including [Antigravity](references/antigravity.md), without a generic profile UI. The Copilot-specific ACP integration is removed; old draft files are retained without migration. Its historical POC worktree/abandonment strategy does not govern this separate SDK task.
+**Curated harnesses are bespoke-first.** [Pi RPC](references/pi-transport.md), [Copilot SDK](references/copilot-sdk.md), [Codex app-server](../codex-integration/SKILL.md) and [Claude Code SDK](references/claude-sdk.md) keep distinct native owners. [Verification](references/verification.md#offline-test-gate) owns current automated results and remaining gaps. [Generic ACP](references/acp-harnesses.md) is a protocol and session adapter for curated harnesses including [Antigravity](references/antigravity.md), without a generic profile UI. The Copilot-specific ACP integration is removed; old draft files are retained without migration. The ACP worktree/abandonment notes describe a historical checkpoint, not current integration policy.
 
 **Product scope is Pi-first, not universal harness parity.** Build a small curated set of bespoke integrations plus a capability-driven generic ACP baseline; the [target portfolio and scope rules](references/harness-presentation.md#target-portfolio-and-scope) distinguish intended experience from implemented support. Use supported ACP/SDK/native interfaces where practical. Omit inaccessible capabilities rather than reverse-engineering or emulating them; expose cross-harness equivalents only where their actual semantics make sense. Experience tiers describe richness and polish, never weaker correctness or ownership guarantees. Harness identity is separate from its integration mechanism; Nimrod owns integration correctness, while card plugins enhance presentation.
 
 **Use small, consumer-oriented internal interfaces:** shared contracts describe what a Nimrod consumer needs, while concrete integrations retain protocol and lifecycle meaning. Follow [consumer-oriented interfaces](references/consumer-interfaces.md) for the required registration/session ports, explicit defaults, dependency/type enforcement and definition checklist. Do not replace bespoke integrations with a universal controller, or treat adding an interface as completing responsibility extraction.
 
-Session backends are immutable; model/thinking changes never switch harnesses. Preserve bespoke harness functionality behind a shared transcript/plugin runtime and one Nimrod-owned command palette. Plugin sets may be harness/agent-specific, but shared UI components must be public and dogfooded equally by bundled and external plugins; see the [plugin boundary](references/card-plugins.md#multi-harness-plugin-boundary). [Harness presentation](references/harness-presentation.md) owns the internal interaction/control/action contributions and rationale; these are distinct from public card-content plugins.
+Session backends are immutable; model/thinking changes never switch harnesses. Preserve bespoke harness functionality behind a shared transcript/plugin runtime and one Nimrod-owned command palette. Plugin sets may be harness/agent-specific. Shared plugin-facing components must be available to bundled and external plugins equally; host Solid internals are not a public API. see the [plugin boundary](references/card-plugins.md#multi-harness-plugin-boundary). [Harness presentation](references/harness-presentation.md) owns the internal interaction/control/action contributions and rationale; these are distinct from public card-content plugins.
 
 Generic ACP is not the ceiling or mandatory route for curated harnesses. Use supported bespoke SDK/native interfaces for concrete lifecycle/history, configuration and tool benefits; Copilot now uses the pinned released SDK. Extract shared consumer boundaries from concrete integrations rather than inventing a universal harness framework.
 
@@ -53,15 +53,16 @@ Rapid local development: merge task branches into main and build only when reque
 
 ## Feature index
 
-For workspace layout or Project bar customization, load the [UI customization skill](../ui-customization/SKILL.md). It owns the declarative-template direction and default-template dogfooding requirements.
+For extension work, start with the [unified extension direction](references/unified-extensions.md). For workspace layout or Project bar customization also load [UI customization](../ui-customization/SKILL.md). It routes new work to the unified layout and styling contributions; fixed HTML/CSS templates are compatibility input.
 
 References own specifications, acceptance criteria, code maps, state/lifecycle, invariants and tests. Labels below route work; they do not duplicate specifications.
 
 | Work area | Canonical reference | User guide |
 | --- | --- | --- |
+| Solid UI ownership, retained DOM, lifecycle, render timing and compiler/test boundaries | [Solid frontend](references/solid-frontend.md) | [Contributor tooling](../../../CONTRIBUTING.md#solid-frontend) |
 | Customize Nimrod… action, explicit ordinary user-turn request and instruction disclosure | [Customize Nimrod skill](../customize-nimrod/SKILL.md), [request contract](references/customize-nimrod.md) | [Customize Nimrod](../../../docs/customize-nimrod.md) |
 | Synchronous CLI customization reload, existing-project targeting and structured completion | [CLI actions](references/cli-actions.md) | [CLI actions](../../../docs/cli-actions.md) |
-| Declarative workspace layout and Project bar templates, public bindings/actions and bundled defaults | [UI templates](references/ui-templates.md) | [UI templates](../../../docs/ui-templates.md) |
+| Workspace layout and Project bar, public slots/bindings/actions, retained DOM and legacy templates | [UI templates and retained layout](references/ui-templates.md) | [Extension layout authoring](../project-extensions/authoring/references/layout.md) |
 | Codex app-server, interface mappings, protocol evidence, limitations and policy questions | [Codex integration skill](../codex-integration/SKILL.md) | [Codex](../../../docs/codex.md) |
 | Codex shared-daemon transport, CLI interoperability, client detach/reload and multi-client replay | [Codex daemon](../codex-integration/references/daemon.md) | [Codex lifecycle](../../../docs/codex.md#history-drafts-and-close) |
 | Codex experimental protocol, structured questions, unsupported-interaction diagnostics and log capture | [Codex questions](../codex-integration/references/questions.md) | [Codex questions](../../../docs/codex.md#structured-questions-and-experimental-protocol) |
@@ -86,6 +87,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | All/Unread/Working membership, indicators, recency and [sidebar scroll intent](references/sidebar-attention.md#sidebar-scroll-intent) | [Sidebar views](references/sidebar-attention.md) | [Session sidebar](../../../docs/session-sidebar.md) |
 | Shared sidebar resize mechanics | [Sidebar resizing](references/sidebar-resize.md) | [Resize](../../../docs/session-sidebar.md#resize) |
 | Shared deletion coordinator/review, Pi/Codex tree deletion, Copilot deletion and recovery | [Session deletion](references/session-deletion.md) | [Deletion](../../../docs/sessions.md#delete-session-tree), [Copilot deletion](../../../docs/copilot.md#history-close-and-delete) |
+| macOS Dock “Running in Background” after Quit, Git fsmonitor and linked worktrees | [Diagnosis and pending fix](references/macos-quit-fsmonitor.md) | [Git daemon](https://git-scm.com/docs/git-fsmonitor--daemon) |
 | CLI forwarding and native instance ownership | [Single instance](references/single-instance.md) | [Terminal launches](../../../docs/projects.md#terminal-launches) |
 | Session-local notices and window/application strip, routing, deduplication, wording and lifecycle | [Error presentation](references/error-presentation.md) | [Error messages](../../../docs/error-messages.md) |
 | Pi framing, response order and result correlation | [Pi transport](references/pi-transport.md) | [Writing messages](../../../docs/writing-messages.md) |
@@ -97,7 +99,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Retained internal ACP protocol/adapters and historical POC boundaries | [ACP harnesses](references/acp-harnesses.md) | [ACP sessions (POC)](../../../docs/acp.md) |
 | Native per-session drafts, debounced saves and submission durability | [Native drafts](references/native-drafts.md) | [Drafts](../../../docs/drafts.md) |
 | Send/steer/queue, pending turns and recovery | [Composer](references/composer.md) | [Writing messages](../../../docs/writing-messages.md) |
-| Shared message-input interface, Pi/Copilot image paste, draft bytes and send outcomes | [Image paste](references/image-paste.md) | [Paste images](../../../docs/image-paste.md) |
+| Shared message-input interface, capability-gated image paste, draft bytes and send outcomes | [Image paste](references/image-paste.md) | [Paste images](../../../docs/image-paste.md) |
 | Operation-card title/content, pending stack, settlement, error details and optional cancellation | [Operation cards](references/operation-cards.md) | [Reading conversations](../../../docs/reading-conversations.md#operation-cards) |
 | Completed Copilot question/answer transcript cards, separate from the Question picker | [Question/answer cards](references/card-plugins.md#copilot-questionanswer-cards) | [Reading questions and answers](../../../docs/reading-conversations.md#copilot-questionanswer-cards) |
 | Tool/reasoning identity, lifecycle and disclosures | [Transcript cards](references/transcript-cards.md) | [Reading conversations](../../../docs/reading-conversations.md) |
@@ -120,9 +122,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Palette page lifecycle and cancellation | [Command interactions](references/command-interactions.md) | [Command palette](../../../docs/command-palette.md) |
 | Palette command ranking and usage storage | [Command ranking](references/command-ranking.md) | [Ordering](../../../docs/command-palette.md#ordering) |
 | Shared modal shell, configurable motion and action focus | [Modal layout](references/modal-layout.md) | [Confirmations](../../../docs/command-palette.md#confirmation-dialogs) |
-| Opt-in metadata-only diagnostics, Copilot Resume/context evidence and shared bounded log storage | [Diagnostic logs](references/diagnostic-logs.md) | [Diagnostic logs](../../../docs/diagnostic-logs.md) |
-| Transcript logging | [Transcript debug logging](references/transcript-logs.md) | [Transcript debug logs](../../../docs/transcript-logs.md) |
-| Opt-in timing history, explicit local capture and bounded report storage | [Performance diagnostics](references/performance-diagnostics.md) | [Performance reports](../../../docs/performance-diagnostics.md) |
+| Metadata, transcript and performance capture; investigation and implementation routing | [Diagnostics skill](../diagnostics/SKILL.md) | Linked from the skill |
 | Completed performance work, rationale/results and potential future optimizations (catalogue, not replacement feature contracts) | [Performance optimizations skill](../performance-optimizations/SKILL.md) | Agent-facing only |
 | Shared window creation/focus, presentation readiness/lifetime and explicit theme propagation | [Window presentation](references/window-presentation.md) | [Settings](../../../docs/settings.md), [Translucency](../../../docs/translucency.md) |
 | Independent window opacity/macOS blur, continuous surface hierarchy and accessibility | [Translucency](references/translucency.md) | [Translucency](../../../docs/translucency.md) |
@@ -135,6 +135,8 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Explicit builds, publication and compiler cache | [Build workflow](references/build-cache.md) | [Contributing](../../../CONTRIBUTING.md#app-builds) |
 | Optional external renderer for Pi web search/fetch/stored content/source check | [Pi Web Access cards](references/pi-web-access-plugin.md) | [Pi Web Access cards](../../../docs/pi-web-access-plugin.md) |
 | Built-in Pi/Copilot card inventory, manual prompt recipes and automated coverage map | [Card inventory](references/card-plugins.md#built-in-inventory-and-manual-acceptance), [patches](references/card-plugins.md#copilot-patch-cards), [SQL](references/card-plugins.md#copilot-sql-cards) | [Built-in card cookbook](../../../docs/builtin-card-cookbook.md) |
+| Unified extensions: global/project scope, built-in parity, cards/layout migration and offline skill CLI | [Extension decisions and migration inventory](references/unified-extensions.md) | [Extension guide](../../../docs/project-extensions.md), [offline authoring CLI](../../../docs/cli-actions.md) |
+| Project extension authoring and host: JS/TSX packages, Solid SDK, activation, actions, session metadata, collections, indicators, events, settings and processes | [Project extensions skill](../project-extensions/SKILL.md), [runtime contract](references/project-extensions.md) | [Project extensions](../../../docs/project-extensions.md) |
 | Mounted DOM renderers, cached personal TypeScript discovery/reload and legacy packages | [Card plugins](references/card-plugins.md) | [Card plugins](../../../docs/card-plugins.md), [Authoring](../../../docs/card-plugin-api.md) |
 
 ## Workflow and documentation

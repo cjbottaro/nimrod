@@ -16,10 +16,26 @@ test('new integration directories automatically become private to shared consume
   try { const failures = checkHarnessBoundaries(f.root); assert.equal(failures.length, 2); assert.ok(failures.every(failure => failure.includes('integration authority'))); }
   finally { f.dispose(); }
 });
+test('Solid components use the same registered harness boundary', () => {
+  const f = fixture({ 'src/future/integration.ts': 'export {};', 'src/panel.tsx': "import Agent from './future/agent'; export const View = () => <Agent/>;" });
+  try { assert.equal(checkHarnessBoundaries(f.root).length, 1); }
+  finally { f.dispose(); }
+});
 test('shell-native bypasses and backend discrimination are rejected without a known harness list', () => {
   const f = fixture({ 'src/main.ts': "invoke('start_new_agent');\nconst phase = tab.backend.kind;" });
   try { const failures = checkHarnessBoundaries(f.root); assert.equal(failures.length, 2); }
   finally { f.dispose(); }
+});
+test('extracted project coordinators cannot bypass the shell ownership gate', () => {
+  const f = fixture({ 'src/future/integration.ts': 'export {};',
+    'src/app/session/opening.ts': "import '../../future/client';",
+    'src/app/controls.tsx': "const button = <button onClick={() => invoke('stop_future')}/>;" });
+  try {
+    const failures = checkHarnessBoundaries(f.root);
+    assert.equal(failures.length, 2);
+    assert.ok(failures.some(failure => failure.includes('integration authority')));
+    assert.ok(failures.some(failure => failure.includes('bypasses registered native ownership')));
+  } finally { f.dispose(); }
 });
 test('explicit composition and inherited shared presentation remain permitted', () => {
   const f = fixture({ 'src/pi/integration.ts': 'export {};', 'src/pi/session.ts': 'export {};', 'src/future/integration.ts': 'export {};',

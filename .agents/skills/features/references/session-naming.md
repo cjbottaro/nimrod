@@ -1,6 +1,6 @@
 # Rename session
 
-**Status: source-implemented; new fixtures authored, unrun. Installed-runtime and native macOS/Linux acceptance remain pending.**
+See [offline validation](verification.md#offline-test-gate). Installed-runtime and native macOS/Linux acceptance remain separate.
 
 ## Consumer contract
 
@@ -56,7 +56,7 @@ A connected rename rejection does not enter startup cleanup or stop/delete/recre
 
 The one-shot creation name is not persisted as pending work. Initial failure/uncertain delivery, explicit reconnect, Reload and exact-ID Resume never retry it or rename a replacement. A runtime ID and a naming acknowledgement remain distinct from saved-history/discovery evidence; Codex's empty-thread list limitations still apply.
 
-Fixtures: registry/type preflight assertions; `test/codex-connection.test.ts` covers one-shot ordering, readiness, native rejection, retired completion and exact reconnect; shared shell fixtures cover Copilot/Codex native shapes, held naming with editable drafts, rejection without startup cleanup, explicit retry resolution, no prompt and no Reload replay. Browser named-Copilot fixtures use the production bridge with an offline SDK. These additions are authored, unrun; only the required compile check is automatic.
+Fixtures: registry/type preflight assertions; `test/codex-connection.test.ts` covers one-shot ordering, readiness, native rejection, retired completion and exact reconnect; shared shell fixtures cover Copilot/Codex native shapes, held naming with editable drafts, rejection without startup cleanup, explicit retry resolution, no prompt and no Reload replay. Browser named-Copilot fixtures use the production bridge with an offline SDK.
 
 ## Concrete mappings
 
@@ -75,7 +75,7 @@ source provenance. No live session probes or provider work were performed.
 
 ## Coverage and remaining acceptance
 
-Authored, unrun fixtures cover:
+Fixtures cover:
 - `test/session-naming.test.ts`: normalization and control/multiline rejection.
 - `test/harness-contract.types.ts`, registry fixture: required executable naming
   port and preservation across registration/class binding.

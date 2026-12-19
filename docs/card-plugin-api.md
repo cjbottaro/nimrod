@@ -6,7 +6,7 @@ See [installation and trust](card-plugins.md#personal-typescript-plugins). Bundl
 
 ## Entry point
 
-Default-export a renderer object; personal sources also supply `tools` and/or ACP `kinds` in that export (manifest packages may keep matching in their manifest):
+Default-export a renderer object; personal tool sources supply `tools` and/or ACP `kinds` in that export (manifest packages may keep matching in their manifest). For `customTypes`, see [custom-message cards](#custom-message-cards).
 
 ```ts
 import type { CardPlugin, ToolCardData } from '../path/to/card-plugin-api';
@@ -140,4 +140,12 @@ Use local classes/styles inside your slots and inherited Nimrod theme variables.
 
 Card content plugins do not contribute session commands, permission decisions, configuration controls or transport methods. Those belong to Nimrod's concrete harness integrations; the internal contribution boundary is not a public app-plugin SDK.
 
-External matching currently targets tool cards. Bundled reasoning/parallel renderers use the same DOM API but are not externally selectable yet. Native macOS module loading/actions/focus and Linux behavior still need platform validation; offline WebKit CSP tests are not native Tauri acceptance.
+Bundled reasoning/parallel renderers use the same DOM API but are not externally selectable yet. Native macOS module loading/actions/focus and Linux behavior still need platform validation; offline WebKit CSP tests are not native Tauri acceptance.
+
+## Custom-message cards
+
+A personal source may default-export a `CustomMessageCardPlugin` (API v2) with `customTypes: ['my-extension:notice']` instead of `tools` or `kinds`. Names are exact and case-sensitive (1–50 unique entries, up to 128 characters each, no whitespace or control characters). The legacy manifest schema remains tool-only. `targets` uses the same source matching (Pi by default); specificity outranks catalog order.
+
+Mount, update and dispose use the same DOM API. `matches` and `update` receive immutable `CustomMessageCardData`: `source`, `customType`, and the harness's optional original `content` and `details`. Treat the latter fields as unknown. Returning false from `matches` for unfamiliar payloads lets Nimrod try another plugin or keep the generic message. Selection is fixed for the mounted plugin card. `context.summary` is a content slot inside the core-owned, initially collapsed disclosure; do not make a second disclosure for the primary body. Use `context.renderPresentation({ title, preview, status, sections })` for the standard summary row. Optional `status` pairs a `kind` (`succeeded`, `failed`, `stopped`, or `neutral`) with a human-readable `label` for accessibility and hover. It controls only the custom message’s indicator; a tool card always uses its harness-reported status. Core keeps **Raw message** independently accessible even if rendering fails.
+
+Pi currently supplies visible custom messages to this API for live and saved history. Pi messages with `display: false`, private session entries, tools and extension UI requests are not custom-message cards. Other integrations do not currently publish this card data. See the [Pi subagents example](../plugins/pi-subagents.ts).

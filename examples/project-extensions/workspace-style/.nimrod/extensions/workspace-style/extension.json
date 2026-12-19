@@ -1,0 +1,6 @@
+{
+  "version": 2,
+  "id": "workspace-style",
+  "name": "Workspace style",
+  "contributes": { "styles": ["workspace.css"] }
+}

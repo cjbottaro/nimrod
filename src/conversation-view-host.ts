@@ -42,10 +42,8 @@ export interface ConversationInteraction {
 }
 export interface ConversationView {
   setActive(active: boolean): void; scrollToBottom(): void; dispose(): void;
-  /** Ordinary text from a separate user-owned input; never reads/clears the Composer draft. */
+  /** Originating Composer/session lifetime for staged picker results. */
   readonly userTextLifetime: object;
-  validateUserText(text: string): string | undefined;
-  submitUserText(text: string): void;
   /** Stage a slash command before ordinary draft text without submitting. Returns a rejection reason. */
   stageSlashCommand(command: string): string | undefined;
   /** Error presentation ownership only; never used to infer transport/delivery state. */
@@ -58,10 +56,14 @@ export interface ConversationViewHost {
   messageInput: import('./session-message-input').SessionMessageInput;
   /** Always supplied by registered sessions; optional for legacy standalone views. */
   commands?: import('./session-commands').SessionCommands;
+  /** App-owned authoring context; may reject synchronously if it is unavailable. */
+  extensionSkillBrief?(): string;
   performance?: import('./performance-diagnostics').PerformanceProbe;
   /** Owning registration supplies the source for generic items that omit one. Legacy callers default to Pi. */
   readonly cardSource?: Readonly<CardSource>;
+  readonly cardRenderers?: import('./card-renderers').TranscriptCardRenderers;
   cardRenderer?: (data: Readonly<import('./card-plugin-api').ToolCardData>) => import('./pi/tool-card').ToolCardRenderer;
+  customMessageRenderer?: (data: Readonly<import('./card-plugin-api').CustomMessageCardData>) => import('./card-plugin-api').CustomMessageCardPlugin | undefined;
   cardActions?: Pick<CardPluginContext, 'copy' | 'openLink'> & { popOutCode(text: string, language: string): Promise<void> };
   attachments?: import('./image-attachments').AttachmentHost;
   reportNotice?(notice: import('./application-notices').ApplicationNotice): void;
@@ -142,6 +144,8 @@ export interface RenderMessage {
   toolCallId?: string;
   toolName?: string;
   toolSource?: CardSource;
+  customMessage?: import('./card-plugin-api').CustomMessageCardData;
+  streaming?: boolean;
   toolTitle?: string;
   toolGroup?: import('./conversation-model').ToolGroup;
   toolKind?: string;

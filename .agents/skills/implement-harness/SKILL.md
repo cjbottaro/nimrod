@@ -34,6 +34,21 @@ Persist the checklist as a **capability matrix** in the harness's canonical inte
 
 An honest absent/unsupported value is valid only for a contract that permits it and a documented limitation. Required behavior is not satisfied by a no-op or “unsupported” shim. If the upstream cannot meet a mandatory contract, preserve the contract and report the conflict; do not register a fake implementation. Lack of implementation time, a generic default, or an untested hypothesis is not an upstream limitation.
 
+## Shared presentation and performance
+
+Follow the [unified extension direction](../features/references/unified-extensions.md#dogfooding-is-a-release-criterion) for bundled card content. Map native payloads in the adapter; do not add a private presentation API or a harness-specific extension loader. Until migration, use the [current card contract](../features/references/card-plugins.md).
+
+Read [Solid ownership](../features/references/solid-frontend.md) and the [project coordinator map](../features/references/projects-and-sessions.md#code-map). Wire the registration through the existing consumers, including `src/app/`. Keep transport, reducers, persistence and native lifetimes independent of Solid. Bind presentation to the mounted owner, use stable keys and retire listeners, timers and late continuations with their surface.
+
+Include these checks in the capability matrix and completion review:
+
+- **Transcript:** preserve ordered semantic events and point-in-time history. Publish base/revision and exact changed rows for continuous updates; `[]` is metadata only. Fall back to full reconciliation on insertions, changed grouping/identity, gaps or uncertainty. Demonstrate [no unrelated history work](../performance-optimizations/references/incremental-transcript.md) with a long-history fixture, and compare with forced-full output.
+- **Visibility:** keep reducing events while hidden without painting. Assert [synchronous catch-up](../performance-optimizations/references/hidden-session-painting.md) before focus restoration, preserving disclosures, draft, selection and independent scroll intent.
+- **Status and sidebar:** retain unchanged [control, metric, queue and operation projections](../features/references/harness-presentation.md#status-area-interface). Supply narrow live connection/activity facts for [row updates](../performance-optimizations/references/change-driven-sidebar.md); verify unchanged deltas avoid list geometry while membership, notices and action eligibility still react.
+- **Commands:** follow the [catalog contract](../features/references/session-commands.md#contract). Keep metadata stable per revision, fence replacement owners and revalidate invocation live. Exercise hidden refreshes, changed choices and reconnects without stale acceptance.
+
+Use deterministic work and behavior assertions, not timing alone. Authoring fixtures does not authorize running extra gates or establish native acceptance.
+
 ## Implement and verify end to end
 
 - Work through the matrix in the same task. Implement every supported path through the registered adapter, native boundary, ownership/identity layer, shared consumer and relevant UI. Preserve concrete native semantics; reuse the existing shared mechanisms without backend branches in shared consumers. Do not fake success, fabricate native history or queue semantics, or emulate steering with Stop-then-Send. Validate any supported native alternative before declaring a gap.
@@ -42,6 +57,8 @@ An honest absent/unsupported value is valid only for a contract that permits it 
 - Write user-facing behavior and material limits in the harness's guide; update discovery links and changelog as needed. Store executed results and pending native/platform acceptance in [verification](../features/references/verification.md), not as claims in the feature matrix.
 
 ## Completion gate
+
+Review the [presentation and performance matrix](#shared-presentation-and-performance) against the actual mounted consumers, including hidden delivery and reconnect. Report missing evidence explicitly.
 
 For an SDK-backed harness, account for clean checkout setup, packaged resource resolution independent of user-installed SDKs, covered platform paths, and artifact checks for required files and excluded vendor CLIs. Record missing build/native evidence without performing unauthorized builds, and surface unresolved redistribution rights as release blockers.
 

@@ -2,9 +2,9 @@
 
 **Status: implemented maintenance tooling, not an app feature.** This is the canonical procedure and tool specification. Runtime implementation belongs in [Themes](themes.md); user usage is in the [theme guide](../../../../docs/themes.md).
 
-Theme discovery uses a checked-in VS Code theme catalog. **Normal development
-builds and app startup never fetch or regenerate it.** This is separate from
-building a development app for the `nimrod` CLI.
+The checked-in VS Code snapshot (`src/themes/catalog.json`) is the source of
+truth for native ID validation and offline runtime catalog generation. **Normal
+development builds and app startup never fetch or regenerate the snapshot.**
 
 ## Discovering Open VSX themes
 
@@ -45,6 +45,32 @@ legacy source snapshots are retained rather than silently removed.
    representative theme colors in the app before publishing a real release.
 4. Commit the manifest and generated files together when approved. Future normal
    builds use this snapshot without repeating collection.
+
+## Generating the runtime catalog
+
+Cargo independently derives a sorted Rust slice of exact IDs in
+`OUT_DIR/catalog_theme_ids.rs`. `src-tauri/build.rs` tracks the snapshot,
+skips unrelated JSON fields and rejects malformed or duplicate IDs. Native
+preferences include only this generated table, not the entire catalog. Tests
+read the checked-in snapshot to check parity and reject near misses. No extra
+manual generation, network request or separately maintained ID list.
+
+`npm run themes:generate` reads only the checked-in snapshot, uses the same
+`importTheme` validation and mapping as standalone imports, and emits metadata
+and lazy palette factories into ignored `src/themes/.vite/catalog.ts`. It
+validates and renders the whole output before replacing it atomically; identical
+output is left in place. Do not commit the generated module. The raw snapshot
+and its licenses, extended token rules and semantic data are not bundled into
+the webview.
+
+The npm dev, build, typecheck and browser-test scripts run generation
+automatically; the normal Node suite gets it through typecheck. After
+installing dependencies, run `npm run themes:generate` before invoking direct
+Vite/TypeScript/Node/esbuild/Playwright commands (including
+`scripts/check-themes.mjs`) on a fresh checkout or after changing the snapshot
+or importer. There is no source-cache or network dependency for this step.
+
+## Reproducing the source snapshot offline
 
 No latest-branch fetching occurs implicitly: changing revisions is deliberate.
 To reproduce a bundle using only downloaded source files:
@@ -151,13 +177,11 @@ font/layout import or Highlight.js replacement.
 - Legacy snapshots and publisher variants may duplicate names/palettes; retained
   for ID compatibility and transparency, author subtitle disambiguates. A future
   dedup UX is separate work. Current renderer only broad syntax, not extension CSS.
-- Catalog grew to ~10.9 MB resolved JSON. Rust settings validator caches exact ID
-  set via `OnceLock` rather than reparsing catalog on every selection/snapshot.
-  Registry/assets are consumed only during explicit maintenance, never runtime.
+- Registry/assets are consumed only during explicit maintenance, never runtime.
 
 ## Tests and remaining acceptance
 
 `test/theme-catalog.test.ts` checks generated shapes, pinned provenance/licenses and no collection in normal tasks. `tools/theme-bundler/src/lib.rs`/`open_vsx.rs` and CLI integration tests use local fixtures for path/include/archive/checksum/license bounds, offline reproduction and failure preservation.
 
-Run `mise run themes-check` and `mise run test`; no registry access is authorized by routine validation. Historical explicit collection evidence is in [theme records](history/feature-records.md#themes). Native color/focus acceptance belongs to runtime theme work.
+When explicitly requested, run `mise run themes-check` and `mise run test`; no registry access is authorized by routine validation. Historical explicit collection evidence is in [theme records](history/feature-records.md#themes). Native color/focus acceptance belongs to runtime theme work.
 

@@ -10,6 +10,7 @@ interface Host {
   participants(key: string): readonly SessionDeletionParticipant[];
   review: Pick<SessionDeletionContext, 'loadingReview' | 'review' | 'progress' | 'closeReview'>;
   deleted(targets: readonly SessionDeletionTarget[]): void;
+  detachLocalEntry(target: SessionDeletionTarget): Promise<void>;
   changed(): void;
   error(message: string): void;
 }
@@ -31,6 +32,7 @@ export class SessionDeletionCoordinator {
     this.lifetime.signal.throwIfAborted();
     const owner = Symbol('deletion source');
     const locks = new Map<string, readonly SessionDeletionParticipant[]>();
+    const stoppedKeys = new Set<string>();
     const closeReview = () => {
       if (this.reviewOwner !== owner) return;
       this.reviewOwner = undefined;
@@ -69,6 +71,7 @@ export class SessionDeletionCoordinator {
         const failures = stopped.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : []);
         if (failures.length) throw new Error(`Could not stop sessions for deletion: ${failures.join('; ')}`);
         this.lifetime.signal.throwIfAborted();
+        for (const target of targets) stoppedKeys.add(target.key);
       },
       removed: targets => {
         if (this.lifetime.signal.aborted) return;
@@ -77,6 +80,13 @@ export class SessionDeletionCoordinator {
           this.confirmed.add(target.key); fresh.push(target);
         }
         if (fresh.length) this.host.deleted(fresh);
+      },
+      hasLocalEntry: target => !!locks.get(target.key)?.length,
+      detachLocalEntry: async target => {
+        this.lifetime.signal.throwIfAborted();
+        if (!locks.get(target.key)?.length || !stoppedKeys.has(target.key))
+          throw new Error('A local entry must be locked and its owned session stopped before removal.');
+        await this.host.detachLocalEntry(target);
       },
       recovered: key => { if (!this.lifetime.signal.aborted) this.confirmed.delete(key); },
       error: message => { if (!this.lifetime.signal.aborted) this.host.error(message); },
@@ -107,6 +117,7 @@ export class SessionDeletionCoordinator {
             finally {
               for (const participants of locks.values()) for (const participant of participants) participant.lock(false, false);
               locks.clear();
+              stoppedKeys.clear();
               closeReview();
               if (this.active === owner) this.active = undefined;
               context.changed();

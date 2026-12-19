@@ -19,6 +19,7 @@ function fixture(options: { confirm?: boolean; previews?: (CodexThread[] | null 
     signal: abort.signal, changed() {}, loadingReview: () => { events.push('loading'); },
     review: async data => { reviews.push(data); events.push('review'); return options.confirm !== false; },
     progress: phase => { events.push(phase); }, closeReview() {},
+    hasLocalEntry: () => false, async detachLocalEntry() { assert.fail('Unexpected local entry removal'); },
     lock: (targets, executing) => { events.push(`lock:${executing}:${targets.map(target => target.key).join(',')}`); },
     stop: async targets => { events.push(`stop:${targets.length}`); if (options.stopError) throw new Error('Owned stop failed'); },
     removed: targets => { removed.push(...targets.map(target => target.key)); }, recovered() {}, error: message => { events.push(`error:${message}`); },

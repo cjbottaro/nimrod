@@ -100,7 +100,11 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
         effects.notice({ id: `codex-interaction:${++sequence}`, operation: 'Codex interaction', message: `Codex requested an interaction Nimrod could not handle (${failure.method}). No answer or approval was supplied. ${guidance}`, details: JSON.stringify(failure, null, 2) });
       },
       notice: message => { if (!lifetime.closing()) effects.notice({ id: `codex:${++sequence}`, operation: 'Codex', message }); },
-      completed: (failed, response) => { if (owner.token) effects.attention(failed ? 'failed' : 'completed', owner.token, 'Codex', response); },
+      completed: (failed, response) => {
+        if (!(owner.token)) return;
+        effects.settled?.(owner.token);
+        effects.attention(failed ? 'failed' : 'completed', owner.token, 'Codex', response);
+      },
     },
   });
   return {
@@ -113,7 +117,7 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
     configuration: { current: () => backend.session?.configuration },
     mcp: inspection,
     actions: { current: () => configurationActions(codexSessionActions(backend.session), { model: 'model', thinking: 'effort' }), async control() { throw new Error('This Codex control is no longer available'); } },
-    presentation: { snapshot: () => ({ harnessLabel: 'Codex', badge: 'Codex', badgeTitle: backend.historyConfirmed ? 'Saved Codex history confirmed' : 'Saved Codex history is not yet confirmed; reconnect may be unavailable', busy: backend.session?.state.busy === true,
+    presentation: { snapshot: () => ({ harnessLabel: 'Codex', modelLabel: backend.session?.configuration.get('model'), badge: 'Codex', badgeTitle: backend.historyConfirmed ? 'Saved Codex history confirmed' : 'Saved Codex history is not yet confirmed; reconnect may be unavailable', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.state.busy === true, compacting: backend.session?.state.compacting === true, queuePending: false, destructiveBusy: backend.session?.hasPendingWork === true }) },
     deletion: { current: () => {
       const reference = lifecycle.identity;

@@ -263,6 +263,11 @@ test("streaming output has a dedicated capped viewport and retains inspection po
   const newOutput = updated.querySelector<HTMLElement>(".tool-output-streaming");
   assert.ok(newOutput);
   Object.defineProperties(newOutput, { clientHeight: { value: 100 }, scrollHeight: { value: 600 } });
+  restoreStreamingOutput(updated);
+  assert.equal(newOutput.scrollTop, 600, 'initial output follows by default');
+  newOutput.scrollTop = 35;
+  restoreStreamingOutput(updated);
+  assert.equal(newOutput.scrollTop, 35, 'an inspection begun before the first deferred frame wins');
   restoreStreamingOutput(updated, position);
   assert.equal(newOutput.scrollTop, 120);
 

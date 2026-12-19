@@ -87,6 +87,32 @@ test('same-target refresh updates identity and lifecycle state without activatio
   } finally { f.dom.window.close(); }
 });
 
+test('unchanged row refreshes reuse the projected badge without mutating DOM or skipping action eligibility', () => {
+  const f = fixture();
+  try {
+    const current = f.session('Same title'), other = f.session('Other');
+    f.presenter.show(current);
+    const snapshot = current.integration.presentation.snapshot();
+    current.integration.presentation.snapshot = () => assert.fail('the caller already projected this row');
+    const observer = new f.dom.window.MutationObserver(() => {});
+    observer.observe(f.document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+    const before = f.controls();
+    for (let i = 0; i < 50; i++) {
+      f.presenter.refresh(current, snapshot);
+      f.presenter.refresh(other);
+    }
+    assert.equal(observer.takeRecords().length, 0);
+    assert.equal(f.controls(), before + 50, 'selection alone does not determine reload or delete eligibility');
+    observer.disconnect();
+    f.presenter.refresh(current, { ...snapshot, badgeTitle: 'New identity' });
+    assert.equal(f.badge.title, 'New identity');
+    current.deleting = true;
+    f.presenter.refresh(current, snapshot);
+    assert.equal(current.root.inert, true);
+    assert.equal(f.badge.title, snapshot.badgeTitle);
+  } finally { f.dom.window.close(); }
+});
+
 test('removing a background target preserves presentation; removing the presented target deactivates it before disposal', () => {
   const f = fixture();
   try {

@@ -1,6 +1,6 @@
 # Suppress hidden-session transcript painting
 
-**Status: implemented; regression coverage added but not run, native responsiveness/reveal-latency acceptance pending.**
+See [offline evidence and limits](../../features/references/verification.md#offline-test-gate). Native responsiveness and reveal latency need separate validation.
 
 ## Why we chose it
 
@@ -34,7 +34,7 @@ No new native report, controlled before/after comparison or packaged reveal-late
 
 ## Code and verification targets
 
-- `src/pi/webview-client.ts`: latest pending snapshot, active frame scheduling, guarded cancellation, synchronous reveal, output inspection and live recovery notices.
+- `src/conversation-view.ts`: latest pending snapshot, active frame scheduling, cancellation and live recovery notices. `src/transcript-renderer.ts` suspends output inspection and flushes queued work synchronously on reveal; `src/transcript-media.ts` defers hidden media layout.
 - `src/pi/tool-disclosure.ts`: paused qualifying delay/visible dwell, latest lifecycle on resume.
 - Existing shell reveal ordering and `TranscriptScroll` suspension remain the geometry/intent boundary; ordered Pi transport/reduction are unchanged.
 - `test/native-view.test.ts`: zero hidden render probes/scheduled frames under 100 snapshots, one synchronous catch-up, raced callbacks, independent outputs, reader/follow intent, hidden queue consumption and outcomes, retained plugins/local state, modal focus, notices and hidden reset/disposal.
@@ -42,4 +42,4 @@ No new native report, controlled before/after comparison or packaged reveal-late
 - `test/shell.test.ts`: foreground/background streaming retains zero unchanged-state IPC, background attention stays live, hidden DOM stays stale until synchronous reveal.
 - `test/browser/hidden-session-painting.spec.ts`: offline WebKit DOM-mutation counter, real-layout reader/follow and two inspected outputs, latest hidden content, retained drafts and repeated switching. Existing workspace/steering/queued/plugin suites remain required regressions.
 
-Tests/checks/builds were not run for this implementation. When requested, run `mise run test` and `npm run test:browser`; then compare packaged responsiveness and reveal latency under representative background-session load. No app/window interruption or live model requests are authorized by this catalogue.
+When requested, run `mise run test` and `npm run test:browser`; then compare packaged responsiveness and reveal latency under representative background-session load. No app/window interruption or live model requests are authorized by this catalogue.

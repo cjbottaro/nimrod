@@ -25,6 +25,98 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #sidebar-views [role=tab][aria-selected=true] { color:var(--vscode-foreground); border-bottom-color:var(--vscode-progressBar-background); }
 #sidebar-views [role=tab]:hover { background:var(--nimrod-toolbar-hover-background, var(--vscode-toolbar-hoverBackground)); }
 .sidebar-view-count { display:inline-block; white-space:nowrap; color:var(--vscode-descriptionForeground); font-variant-numeric:tabular-nums; }
+#sidebar-views:has([id^=sidebar-extension-]) { flex-wrap:wrap; }
+#sidebar-views:has([id^=sidebar-extension-]) [role=tab] { flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:2px; }
+#sidebar-views .has-attention { color:var(--vscode-textLink-foreground); font-weight:600; }
+.extension-collection, .extension-collection-body { display:flex; flex-direction:column; flex:1; min-height:0; }
+.extension-toolbar-line { display:flex; flex:none; gap:5px; align-items:center; justify-content:flex-end; }
+.extension-toolbar-line[data-search] { margin:0 3px 4px; }
+.extension-search { flex:1; min-width:0; width:0; font-size:12px; padding:4px 6px; }
+.extension-toolbar-line[data-search] .extension-collection-refresh { margin:0; }
+.extension-refresh-icon { display:grid; place-items:center; }
+.extension-toolbar { flex:none; display:flex; gap:6px; align-items:center; justify-content:flex-end; min-width:0; }
+.extension-ui-row, .extension-ui-column { display:flex; min-width:0; max-width:100%; align-items:center; gap:6px; }
+.extension-ui-column { flex-direction:column; align-items:stretch; }
+.extension-ui-spacer { flex:1; }
+.extension-children .extension-ui-row > :is(.session-row-harness,time,.session-indicator) { flex:none; }
+.extension-ui-row > :is(.session-row-label,.extension-item-title,.extension-item-detail) { min-width:0; flex:1; }
+.extension-ui-badge { flex:none; border-radius:4px; padding:2px 4px; font-size:11px; color:var(--vscode-descriptionForeground); background:var(--vscode-toolbar-hoverBackground); }
+.extension-collection-refresh { flex:none; align-self:flex-end; max-width:100%; margin:2px 3px 4px; padding:4px 8px; font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* The review starts on a static heading, not an actionable tab stop. */
+#extension-review-title:focus { outline:none; }
+.extension-review-entry { display:grid; gap:4px; padding:8px 0; }
+.extension-review-entry + .extension-review-entry { border-top:1px solid var(--vscode-widget-border, var(--vscode-panel-border)); }
+.extension-review-entry button[aria-disabled=true] { opacity:.65; }
+.extension-collection-refresh[aria-disabled=true] { opacity:.7; cursor:progress; }
+.extension-collection-scroll { flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
+.extension-collection p { margin:10px 6px 5px; color:var(--vscode-descriptionForeground); font-size:12px; overflow-wrap:anywhere; }
+.extension-filters { flex:none; display:flex; gap:3px; align-items:center; margin:2px 0 6px; }
+.extension-filters [role=tablist] { display:flex; position:relative; flex:1; min-width:0; gap:3px; overflow-x:auto; scrollbar-width:none; }
+.extension-filters button, .extension-filters label { padding:5px 7px; font-size:11px; color:var(--vscode-descriptionForeground); background:transparent; border-radius:5px; }
+.extension-filters button { flex:none; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.extension-filters button:hover, .extension-filters label:hover { background:var(--vscode-toolbar-hoverBackground); }
+.extension-filters [aria-selected=true] { background:var(--vscode-button-secondaryBackground); color:var(--vscode-button-secondaryForeground); }
+.extension-filters label { position:relative; flex:none; font-size:15px; line-height:14px; }
+.extension-filters select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.extension-filters button:focus-visible, .extension-filters label:focus-within { outline:2px solid var(--vscode-focusBorder); outline-offset:-2px; }
+.extension-item { margin-block:3px; }
+.extension-item-heading { position:relative; --item-bottom:9px; }
+.extension-item-heading:has([aria-expanded=true]) { --item-bottom:4px; }
+.extension-parent { width:100%; display:grid; min-width:0; gap:4px; text-align:left; background:transparent; padding:9px 6px var(--item-bottom) 18px; color:var(--vscode-foreground); }
+.extension-parent:hover, .extension-children .session-row:hover { background:var(--vscode-toolbar-hoverBackground); }
+.extension-parent[aria-expanded]::before { content:""; position:absolute; inset-inline-start:4px; top:15px; width:6px; height:6px; border:solid var(--vscode-descriptionForeground); border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+.extension-parent[aria-expanded=true]::before { transform:translate(1px,-1px) rotate(45deg); }
+.extension-parent > * { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.extension-parent > span { padding-inline-end:23px; }
+.extension-item-title, .extension-item-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.extension-parent > small { padding-inline-end:60px; }
+.extension-parent small { font-size:11px; color:var(--vscode-descriptionForeground); line-height:16px; text-align:left; }
+.extension-item-heading > .session-extension-indicators { position:absolute; inset-inline-end:6px; bottom:var(--item-bottom); }
+.extension-add { position:absolute; top:5px; right:2px; width:24px; height:24px; padding:0; font-size:17px; }
+.extension-title-edit { position:absolute; top:5px; right:27px; width:24px; height:24px; padding:0; }
+.extension-title-edit:not([hidden]) { display:grid; place-items:center; }
+.extension-title-edit[aria-disabled=true] { opacity:.65; }
+.extension-item-heading:has(.extension-title-edit:not([hidden])) .extension-parent > span { padding-inline-end:47px; }
+/* Share the title's capped intrinsic width without putting a button inside a
+ * button. Keep the trailing fallback for layouts without the standard fields. */
+@supports (grid-template-columns: subgrid) {
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])):has(> .extension-parent > .extension-item-title:first-child + .extension-item-detail:last-child) {
+    display:grid;
+    grid-template-columns:minmax(0,max-content) 24px minmax(28px,1fr);
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) {
+    grid-area:1 / 1 / 2 / -1;
+    grid-template-columns:subgrid;
+    column-gap:0;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-item-title {
+    grid-column:1;
+    padding-inline-end:0;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])) > .extension-parent:has(> .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-item-detail {
+    grid-column:1 / -1;
+    contain:inline-size;
+  }
+  .extension-item-heading:has(> .extension-title-edit:not([hidden])):has(> .extension-parent > .extension-item-title:first-child + .extension-item-detail:last-child) > .extension-title-edit {
+    position:relative;
+    inset:auto;
+    grid-area:1 / 2;
+    align-self:start;
+    margin-block-start:5px;
+  }
+}
+.extension-add[aria-busy=true] { opacity:.5; }
+.extension-children { margin:0 0 10px 18px; }
+.extension-children .session-row { padding:4px 6px; gap:5px; font-size:12px; font-weight:450; line-height:16px; border-radius:6px; }
+.extension-children .session-row-text { display:flex; align-items:baseline; gap:8px; }
+.extension-children .session-row-heading { flex:1; }
+.extension-children small { display:flex; align-items:baseline; gap:8px; min-width:0; max-width:58%; font-size:11px; }
+.extension-children .session-row-harness { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.extension-children time { flex:none; min-width:3ch; text-align:end; font-variant-numeric:tabular-nums; }
+.extension-children .session-row[aria-current=true] { background:var(--nimrod-selection-background, var(--vscode-list-activeSelectionBackground)); }
+.extension-children .session-row[aria-current=true] small { color:inherit; opacity:.8; }
+.extension-children .session-row[aria-busy=true] small > * { display:none; }
+.extension-children .session-row[aria-busy=true] small::before { content:"Opening…"; }
 #sidebar-empty { margin:12px 6px; font-size:12px; line-height:1.5; color:var(--vscode-descriptionForeground); }
 #sidebar-empty-dots:not([hidden]) { display:inline-block; animation:sidebar-working-pulse 1.6s ease-in-out infinite; }
 @keyframes sidebar-working-pulse { 0%,100% { opacity:.4; } 50% { opacity:1; } }
@@ -45,11 +137,34 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 .session-indicator[data-state=unread] { color:var(--vscode-progressBar-background); }
 .session-indicator[data-state=input], .session-indicator[data-state=recovery] { color:var(--vscode-editorWarning-foreground,var(--vscode-foreground)); font-weight:700; }
 .session-indicator[data-state=failed] { color:var(--vscode-errorForeground); font-weight:700; }
-.session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; animation:sidebar-indicator-spin .9s linear infinite; }
-@keyframes sidebar-indicator-spin { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce) { .session-indicator::before { animation:none !important; } }
+.session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before { content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid var(--vscode-panel-border); border-top-color:var(--vscode-progressBar-background); border-radius:50%; }
+@media (prefers-reduced-motion:no-preference) {
+  /* Share the WebKit angle workaround in pi/transcript.css; hint only the moving ring. */
+  .session-indicator:is([data-state=working],[data-state=compacting],[data-state=sending],[data-state=starting],[data-state=reloading],[data-state=closing],[data-state=deleting])::before {
+    will-change:transform;
+    transform:rotate(var(--nimrod-spinner-angle, 0deg));
+    animation:var(--nimrod-spinner-animation, nimrod-spinner-transform) .9s linear infinite;
+  }
+}
+.session-extension-indicators:not([hidden]) { display:flex; align-items:center; flex:none; gap:2px; }
+.session-extension-indicators > :is(span,a) { display:grid; place-items:center; inline-size:16px; block-size:16px; font-size:11px; line-height:1; font-weight:700; text-decoration:none; }
+.session-extension-indicators a { cursor:pointer; border-radius:4px; }
+.session-extension-indicators a:hover { background:color-mix(in srgb, currentColor 18%, transparent); }
+.session-extension-indicators a:active { background:color-mix(in srgb, currentColor 28%, transparent); }
+.session-extension-indicators a:focus-visible { outline:2px solid var(--vscode-focusBorder); }
+.open-session { position:relative; --row-control-width:26px; }
+.open-session > .session-extension-indicators { position:absolute; inset-inline-end:calc(2 * var(--row-control-width) + 9px); bottom:10px; }
+.open-session:has(.session-extension-indicators:not([hidden])) small { min-width:0; line-height:16px; padding-inline-end:var(--indicator-space); }
+/* Center the artwork optically on the 11px metadata, not its link's baseline. */
+.session-extension-indicators svg { display:block; inline-size:12px; block-size:12px; transform:translateY(-.5px); fill:currentColor; }
+.session-extension-indicators [data-tone=muted] { color:var(--vscode-descriptionForeground); }
+.session-extension-indicators [data-tone=green] { color:var(--vscode-testing-iconPassed); }
+.session-extension-indicators [data-tone=red] { color:var(--vscode-testing-iconFailed); }
+.session-extension-indicators [data-tone=purple] { color:var(--nimrod-syntax-keyword, var(--vscode-textLink-foreground)); }
+.session-extension-indicators [data-tone=amber] { color:var(--vscode-editorWarning-foreground); }
+
 .open-session.pin-boundary { border-top:1px solid var(--vscode-panel-border); margin-top:7px; padding-top:7px; }
-.session-pin, .session-close { display:flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:26px; height:26px; color:var(--vscode-descriptionForeground); background:transparent; padding:3px 6px; }
+.session-pin, .session-close { display:flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:var(--row-control-width,26px); height:26px; color:var(--vscode-descriptionForeground); background:transparent; padding:3px 6px; }
 .session-close { margin-right:3px; }
 .session-pin svg { width:14px; height:14px; }
 .open-session :is(.session-pin, .session-close) { opacity:0; pointer-events:none; }
@@ -115,6 +230,8 @@ body.resizing-sidebar, body.resizing-sidebar * { cursor:col-resize !important; u
 #command-palette[data-preview=theme] #palette-list { max-height:32vh; }
 #command-palette[data-preview=theme] .palette-item-label { flex:0 1 auto; }
 #command-palette[data-preview=theme] .palette-selection-marker { flex-basis:8px; }
+/* The current dot follows (rather than precedes) the title on preview rows. */
+#command-palette[data-preview=theme] #palette-list .palette-item-description { margin-left:0; }
 #command-palette[data-mode=selection] #palette-list [role=option]:hover:not([aria-selected=true]) { background:var(--nimrod-list-hover-background, var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground))); }
 #palette-list .palette-item-badge { flex:none; border:1px solid var(--vscode-panel-border); border-radius:3px; padding:1px 5px; font-size:10px; color:var(--vscode-descriptionForeground); }
 #palette-list small { color:var(--vscode-descriptionForeground); font-size:11px; }

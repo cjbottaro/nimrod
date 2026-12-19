@@ -31,7 +31,7 @@ Preserve selection/copy across turns, accessible reading order, keyboard focus/n
 
 Estimated heights can cause jumps with variable Markdown, images, code, disclosures and native zoom. Existing follow/reader anchoring remains authoritative. CSS/engine support and behavior must be assessed per platform: macOS is first, Linux next, Windows only a possible future target.
 
-Primary code anchors: `src/pi/webview-client.ts` (message registry and reconciliation), `src/pi/transcript.css`, `src/pi/transcript-scroll.ts`, `src/pi/dom-card-renderer.ts` and session-view lifetime in `src/main.ts`.
+Primary code anchors: `src/transcript-paint.ts` (planning), `src/transcript-renderer.ts` (message registry and reconciliation), `src/transcript-media.ts` (rich output and deferred layout), `src/pi/transcript.css`, `src/pi/transcript-scroll.ts`, `src/pi/dom-card-renderer.ts` and session-view lifetime in `src/main.ts`.
 
 ## Regression risks and maintenance guardrails
 
@@ -46,4 +46,4 @@ This candidate is not implemented; containment and virtualization require distin
 
 Demonstrate a substantial layout/paint or memory reduction on a representative large-history fixture before accepting the added complexity. Compare equivalent visible content and interactions, not an empty transcript against a complete one.
 
-Require long-distance scrolling, resize/zoom, images, multi-turn selection/copy, keyboard/accessibility, relevant find behavior, tool/plugin lifecycle, sticky queues, reset/removal and hidden-session reveal regressions. Run required offline WebKit tests, then obtain packaged native scrolling/memory evidence. Do not claim Linux or Windows parity from macOS/browser fixtures.
+Require long-distance scrolling, resize/zoom, images, multi-turn selection/copy, keyboard/accessibility, relevant find behavior, tool/plugin lifecycle, sticky queues, reset/removal and hidden-session reveal regressions. When authorized, run the required offline WebKit tests, then obtain packaged native scrolling/memory evidence. Do not claim Linux or Windows parity from macOS/browser fixtures.

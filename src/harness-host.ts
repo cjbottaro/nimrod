@@ -52,6 +52,8 @@ export interface HarnessSessionEffects {
   identified(): void;
   retire(): void;
   input(delta: number): void;
+  /** Terminal turn outcome, never UI idleness, interruption or disconnection. */
+  settled?(token: string): void;
   attention(kind: 'completed' | 'failed' | 'input', token: string, label: string, response?: string, signal?: AbortSignal): void;
   notice(notice: Omit<ApplicationNotice, 'owner'>): void;
   resolve(id: string): void;

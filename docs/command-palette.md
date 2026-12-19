@@ -2,7 +2,7 @@
 
 **Capture performance report** saves local timing data for a slowdown, after enabling Settings → Diagnostics. It has no default shortcut; the saved path appears in Diagnostics. See [Performance reports](performance-diagnostics.md).
 
-**Reload customizations** rereads the current window's [layout and Project bar templates](ui-templates.md) and refreshes [card plugins](card-plugins.md#startup-reload-and-caching), using cached bundles when unchanged. It does not restart agents, reload the webview, send prompts or rebuild inspected cards. A template error keeps the current UI without skipping the card refresh; each subsystem reports its own errors. It has no default shortcut; assign one in [Keybindings](keybindings.md). The same operation is available through [CLI actions](cli-actions.md).
+**Reload customizations** rereads the current window's [layout and Project bar templates](ui-templates.md) and reactivates approved [project extensions](project-extensions.md). It refreshes [card plugins](card-plugins.md#startup-reload-and-caching), using cached bundles when unchanged. It does not restart agents, reload the webview, send prompts or rebuild inspected cards. A template error keeps the current UI without skipping the card refresh; each subsystem reports its own errors. It has no default shortcut; assign one in [Keybindings](keybindings.md). The same operation is available through [CLI actions](cli-actions.md).
 
 Open with **⌘/Ctrl+Shift+P**, type an action or description, then press Enter or click a result. Commands show a short description and their effective shortcut; unbound actions leave the shortcut space empty. Every palette command is bindable; actions such as **Select theme…**, **Select mode…** and **Select context window…** have no default shortcut.
 
@@ -12,7 +12,7 @@ Linux uses the command palette instead of a File/Edit/Window/Help menu bar. **Op
 
 ## Customizing Nimrod
 
-**Customize Nimrod…** asks a connected session's agent to customize the UI. Its modal keeps the Composer draft intact and includes inspectable guidance/reference paths from the installed app in one normal user message. It has no default shortcut; see [Customize Nimrod](customize-nimrod.md). Availability follows the session's normal sending rules, without automatically connecting or resuming it.
+**Customize Nimrod…** inserts the built-in `/nimrod-extension` skill before the active Composer draft and focuses it without sending. Press Enter to submit; a bare invocation asks the agent to clarify what to build. It has no default shortcut; see [Customize Nimrod](customize-nimrod.md).
 
 ## Harness-aware commands
 
@@ -35,13 +35,15 @@ Some commands open a picker or name field:
 
 **Escape closes the entire command interaction in one press**, including from a picker opened by a direct shortcut or Status-area button. It restores prior focus without changing your draft or stopping agents. Explicit **Back** returns to commands and retains the command query. Naming has Enter/Create and Escape, not a Back step.
 
+You can invoke a new picker shortcut as soon as the previous one closes, without waiting for its exit animation.
+
 Nested dialogs are different: a key recorder, Pi dialog or deletion review owns its own Escape. Deletion review leaves its picker visible underneath; Cancel returns unchanged, and Escape from the picker then closes it.
 
 ### Question pickers
 
 [Copilot](copilot.md#answer-agent-questions) and [Codex](codex.md#structured-questions-and-experimental-protocol) share the same visual distinction: offered answers have **•** bullets, **Enter your own answer…** has a pencil icon, and supported **Ignore question** actions have a circle-slash icon. Utility actions are spaced slightly apart from the offered answers. These are visual markers, not keyboard shortcuts; filtering and arrows/Enter work as usual. Escape hides a pending question without answering it; its session banner lets you reopen it.
 
-When custom answers are allowed, **Enter your own answer…** stays available even if your text matches no offered answers or the question has no choices. You can type your answer into the picker, choose that action (or press Enter when it is the only result), then confirm the prefilled text with **Submit answer**.
+When entering your own answer is the only action, the first modal opens with the answer field focused. Press **Enter** or click **Submit answer**; **Shift+Enter** inserts a newline. If there are other actions, **Enter your own answer…** remains available even when no offered answers match the filter. Choosing it opens a separate input prefilled with what you typed.
 
 Custom-answer and other text-input dialogs start at one line and grow as you type, scrolling for longer text. **Enter** submits; **Shift+Enter** inserts a newline. **Cancel** or **Escape** closes the input without submitting; a nested custom answer returns to its Question picker.
 

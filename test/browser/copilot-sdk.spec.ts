@@ -179,6 +179,11 @@ test('busy SDK configuration updates one queued transcript row and applies at id
     await prompt.fill('Second fixture turn'); await prompt.press('Enter');
     await permission.getByRole('option', { name: 'Allow once', exact: true }).click();
     await expect(page.locator(visible('send'))).toHaveAttribute('aria-label', 'Stop Copilot');
+    // Wait for the permission dialog and the send's deferred scroll to settle
+    // before simulating a reader leaving the bottom.
+    await expect(permission).toBeHidden();
+    await expect(page.locator(visible('messages'))).toContainText('Second fixture turn');
+    await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);
     await page.locator(visible('transcript-viewport')).hover({ position: { x: 20, y: 30 } });
     await page.mouse.wheel(0, -200);
     await expect.poll(async () => (await demo.metrics()).gap).toBeGreaterThan(100);
@@ -287,10 +292,13 @@ test('SDK discovery never resumes automatically; selection uses the exact ID and
     persistent: false, drafts: { [scope]: { draft: 'SDK-only draft' } },
   });
   try {
-    expect(demo.calls.some(call => call.command === 'write_copilot' && (call.args.message as { method?: string }).method === 'connect')).toBe(false);
+    const writes = () => demo.calls.filter(call => call.command === 'write_copilot');
+    const method = (call: ReturnType<typeof writes>[number]) => (call.args.message as { method?: string }).method;
     await page.keyboard.press('Meta+k');
     await expect(page.locator('#palette-list')).toContainText('Saved SDK conversation');
     await expect(page.locator('#palette-list')).not.toContainText('Outside project fixture');
+    const discovery = writes().find(call => method(call) === 'list')!;
+    expect(writes().some(call => method(call) === 'connect'), 'listing must not connect a conversation').toBe(false);
     await page.locator('#palette-input').fill('Saved SDK conversation');
     await page.locator('#palette-input').press('Enter');
     await expect(page.locator(visible('send'))).toBeEnabled();
@@ -298,9 +306,10 @@ test('SDK discovery never resumes automatically; selection uses the exact ID and
     await expect(page.locator(visible('messages'))).toContainText('Saved SDK answer');
     await expect(page.locator(visible('session-metrics'))).toHaveText('~$0.123 · 25.5% / 125k');
     await expect(page.locator(visible('session-metrics'))).toHaveAttribute('title', /31,875 \/ 125,000 tokens/);
-    const requests = demo.calls.filter(call => call.command === 'write_copilot').map(call => call.args.message as { method?: string; sessionId?: string });
-    expect(requests.filter(request => request.method === 'connect').map(request => request.sessionId)).toEqual(['fixture-sdk']);
-    expect(requests.some(request => request.method === 'prompt')).toBe(false);
+    const connects = writes().filter(call => method(call) === 'connect');
+    expect(connects.map(call => (call.args.message as { sessionId?: string }).sessionId)).toEqual(['fixture-sdk']);
+    expect(connects[0].args.token).not.toBe(discovery.args.token);
+    expect(writes().some(call => method(call) === 'prompt')).toBe(false);
     expect(demo.calls.some(call => call.command === 'notify_session')).toBe(false);
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }

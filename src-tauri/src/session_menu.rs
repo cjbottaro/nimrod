@@ -18,11 +18,18 @@ pub struct SessionMenuOptions {
     rename_enabled: bool,
     rename_visible: bool,
     notes_enabled: Option<bool>,
+    extensions: Option<Vec<ExtensionItem>>,
     delete_visible: bool,
     delete_label: String,
     delete_enabled: bool,
     x: f64,
     y: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct ExtensionItem {
+    label: String,
+    enabled: bool,
 }
 
 const PREFIX: &str = "nimrod.session-menu:";
@@ -44,6 +51,12 @@ pub fn popup_session_menu(
         || !request
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        || options.extensions.as_ref().is_some_and(|items| {
+            items.len() > 64
+                || items
+                    .iter()
+                    .any(|item| item.label.is_empty() || item.label.len() > 100)
+        })
         || !options.x.is_finite()
         || !options.y.is_finite()
         || !["Pin session", "Unpin session"].contains(&options.pin_label.as_str())
@@ -95,6 +108,21 @@ pub fn popup_session_menu(
             )?;
             menu.append(&notes)?;
         }
+        for (index, item) in options
+            .extensions
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
+            menu.append(&MenuItem::with_id(
+                &window,
+                item_id(window.label(), &request, &format!("ext-{index}")),
+                &item.label,
+                item.enabled,
+                None::<&str>,
+            )?)?;
+        }
         menu.append(&close)?;
         if options.delete_visible {
             menu.append(&PredefinedMenuItem::separator(&window)?)?;
@@ -116,7 +144,13 @@ pub fn popup_session_menu(
 
 fn decode(id: &str) -> Option<[String; 3]> {
     let parts: [String; 3] = serde_json::from_str(id.strip_prefix(PREFIX)?).ok()?;
-    if !["pin", "close", "delete", "rename", "notes"].contains(&parts[2].as_str()) {
+    if !["pin", "close", "delete", "rename", "notes"].contains(&parts[2].as_str())
+        && !parts[2].strip_prefix("ext-").is_some_and(|index| {
+            index
+                .parse::<usize>()
+                .is_ok_and(|i| i < 64 && i.to_string() == index)
+        })
+    {
         return None;
     }
     Some(parts)

@@ -44,4 +44,4 @@ The native observations are not a controlled A/B: CPU utilization was reported r
 
 This change does not stop hidden painting, sidebar projections, full-history diffing or draft staging IPC. Frontend no-op comparison uses received snapshots, with the existing polling/external-writer visibility boundary.
 
-Code: `src/preferences.ts` (`saveStateIfChanged`, pending state writes), `src/main.ts` (`save`, `persistTabs`), `src-tauri/src/preferences.rs` (`change_state`). Tests: preferences/native preferences and the bundled-shell foreground/background streaming regression.
+Code: `src/preferences.ts` (`saveStateIfChanged`, pending state writes), `src/app/project-state.ts` (`projectState.save`, `sessionBookkeeping.persist`), `src/main.ts` (`persistTabs` and measurement), `src-tauri/src/preferences.rs` (`change_state`). Tests: preferences/native preferences and the bundled-shell foreground/background streaming regression.

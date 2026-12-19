@@ -29,7 +29,7 @@ These are the complete set of six project-overridable Nimrod preferences, stored
 
 Omitted keys inherit global settings, then built-in defaults. Runtime fields save individually when changed and left, or when you press Enter; saving never restarts an existing session. Theme, autocomplete and default harness show their source and offer **Remove override** when overridden. Project Runtime fields use empty inputs with inherited values as placeholders instead of source labels and reset buttons.
 
-**Typography, translucency, zoom, modal animations and auto-follow after sending are global-only**, along with notifications, diagnostics, keybindings, imported-theme storage and card-plugin configuration. Project settings contains the theme picker under Appearance, default harness and autocomplete acceptance under Interaction and runtime paths under Runtime. The project theme picker uses the shared global theme library; import and removal happen in global Settings.
+**Typography, translucency, zoom, modal animations and auto-follow after sending are global-only**, along with notifications, diagnostics, keybindings, imported-theme storage and card-plugin configuration. Project settings contains the theme picker under Appearance, default harness and autocomplete acceptance under Interaction and runtime paths under Runtime. The Extensions category manages [project extensions](project-extensions.md); their local fields are separate from project JSONC overrides. When extensions are active, Project settings also offers a filtered editor for their shared shortcuts. The project theme picker uses the shared global theme library; import and removal happen in global Settings.
 
 This layering applies only to Nimrod preferences. Pi retains its own configuration and precedence.
 
@@ -101,7 +101,9 @@ argument completions, across harnesses:
   partial match or arrow-selected suggestion is showing.
 - **Tab or Enter:** Enter also accepts partial or arrow-selected suggestions.
   Fully typed command names/arguments still submit directly, without adding a
-  redundant space. Tab remains available.
+  redundant space. If a refresh removes your arrow-selected choice or the
+  session reconnects, the replacement suggestion isn't treated as your choice.
+  Tab remains available.
 
 This preference supports global defaults and project overrides. Changes apply
 immediately to already-open suggestions without altering the draft. Palette and

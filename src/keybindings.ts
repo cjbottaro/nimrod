@@ -15,7 +15,7 @@ const BUILTIN_ACTIONS = [
   { id: 'delete-sessions', label: 'Delete sessions…', scope: 'project', context: 'project', defaults: ['primary+shift+backspace'] },
   { id: 'capture-performance', label: 'Capture performance report', scope: 'project', context: 'project', defaults: [] },
   { id: 'customize-nimrod', label: 'Customize Nimrod…', keywords: 'ui layout templates cards plugins', scope: 'project', context: 'session', defaults: [] },
-  { id: 'reload-customizations', label: 'Reload customizations', keywords: 'ui templates layout project bar cards plugins', scope: 'project', context: 'application', defaults: [] },
+  { id: 'reload-customizations', label: 'Reload customizations', keywords: 'ui templates layout project bar cards plugins extensions', scope: 'project', context: 'application', defaults: [] },
   { id: 'select-theme', label: 'Select theme…', scope: 'app', context: 'application', defaults: [] },
   { id: 'mcp', label: 'MCP servers…', scope: 'project', context: 'session', defaults: [] },
   { id: 'browse-skills', label: 'Browse skills…', scope: 'project', context: 'session', defaults: [] },
@@ -41,12 +41,16 @@ const BUILTIN_ACTIONS = [
   { id: 'resume', label: 'Resume session…', scope: 'project', context: 'project', defaults: ['primary+k'] },
   { id: 'switch-session', label: 'Switch session…', scope: 'project', context: 'project', defaults: ['primary+t'] },
   { id: 'new-named', label: 'New named session…', scope: 'project', context: 'project', defaults: ['primary+alt+n'] },
+  { id: 'enable-project-extension', label: 'Enable project extension…', scope: 'project', context: 'project', defaults: [] },
+  { id: 'disable-project-extension', label: 'Disable project extension', scope: 'project', context: 'project', defaults: [] },
+  { id: 'project-extension-keybindings', label: 'Edit project extension keybindings…', scope: 'project', context: 'project', defaults: [] },
   { id: 'rename', label: 'Rename session…', scope: 'project', context: 'session', defaults: ['primary+shift+r'] },
   { id: 'session-notes', label: 'Session notes…', scope: 'project', context: 'session', defaults: [] },
   { id: 'reload', label: 'Reload session', scope: 'project', context: 'session', defaults: ['primary+r'] },
 ] as const;
 export type BuiltinActionDefinition = typeof BUILTIN_ACTIONS[number];
-export type ActionId = BuiltinActionDefinition['id'] | `harness-${string}`;
+export type ExtensionActionId = `extension-${string}:${string}`;
+export type ActionId = BuiltinActionDefinition['id'] | `harness-${string}` | ExtensionActionId;
 export type ActionContext = typeof BUILTIN_ACTIONS[number]['context'];
 export interface ActionDefinition {
   id: ActionId; label: string; keywords?: string; scope: 'app' | 'project';
@@ -63,6 +67,12 @@ export function registerHarnessAction(action: Omit<ActionDefinition, 'scope'>): 
   }
   if (!/^harness-[a-z0-9-]{1,72}$/.test(action.id)) throw new Error('New integration actions must use the harness- namespace');
   actionRegistry.push({ ...action, scope: 'project' });
+}
+export function registerExtensionAction(action: Omit<ActionDefinition, 'scope'>): () => void {
+  if (!/^extension-[a-z0-9-]{1,40}:[a-z0-9-]{1,40}$/.test(action.id) || ACTIONS.some(item => item.id === action.id)) throw new Error('Invalid or duplicate extension action: ' + action.id);
+  const entry: ActionDefinition = { ...action, scope: 'project' };
+  actionRegistry.push(entry);
+  return () => { const index = actionRegistry.indexOf(entry); if (index !== -1) actionRegistry.splice(index, 1); };
 }
 export function actionsForWindow(window: Window) {
   return ACTIONS.filter(action => !('platform' in action) || /Linux/i.test(window.navigator.platform));
@@ -96,7 +106,7 @@ export function readKeyOverrides(value: unknown): KeyOverrides {
   const result: KeyOverrides = {};
   if (Object.keys(value).length > 256) throw new Error('Too many keybinding actions.');
   for (const [id, bindings] of Object.entries(value)) {
-    if (!/^[a-z][a-z0-9-]{0,79}$/.test(id) || !Array.isArray(bindings) || bindings.length > 8) throw new Error('Each action needs an array of up to eight shortcuts.');
+    if (!/^(?:[a-z][a-z0-9-]{0,79}|extension-[a-z0-9-]{1,40}:[a-z0-9-]{1,40})$/.test(id) || !Array.isArray(bindings) || bindings.length > 8) throw new Error('Each action needs an array of up to eight shortcuts.');
     result[id] = bindings.map(validateBinding);
     if (new Set(result[id]).size !== bindings.length) throw new Error(`Duplicate shortcut for ${id}.`);
   }

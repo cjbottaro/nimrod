@@ -42,13 +42,13 @@ Every capture is an immutable session note. Captures deduplicate per session/con
 | --- | --- |
 | `src/pi/safe-markdown.ts` | Sanitized Markdown/highlighting; code-block actions; `renderCode` |
 | `src/pi/code-actions.ts` | SVG icons and timed copy success/failure feedback |
-| `src/conversation-view.ts` | Retained response action and delegated transcript Copy/Pop out clicks; source extraction |
+| `src/transcript-media.ts` | Retained response action and delegated transcript Copy/Pop out clicks; source extraction |
 | `src/response-markdown.ts`, `src/popout-trim.ts` | GFM block ranges, original source offsets, live trim controls and serialized commit |
-| `src/main.ts` | Session ownership/selection, native bridge, first-save promotion and errors |
+| `src/main.ts`, `src/app/reference-windows.ts` | Session ownership/selection, native bridge, first-save promotion and errors |
 | `src/session-popouts.ts` | Serialized/coalesced sync/open queue and stale-open guards |
 | `src/command-palette.ts`, `src/session-context-menu.ts` | Session-scoped searchable browser with open/delete actions; native row-menu entry |
-| `src/popout.ts` | Dedicated window boot, rendering, clipboard, links, appearance, close shortcut |
-| `src/popout-presentation.ts` | Markdown aliases and content-derived display titles |
+| `src/popout.ts` | Dedicated window boot, clipboard, links, appearance, close shortcut, teardown |
+| `src/popout-presentation.ts` | Solid snapshot/preview lifetime, Markdown aliases, content-derived display titles and trim ownership |
 | `src/popout.css` | Content-first layout; floating Markdown source Copy control |
 | `src-tauri/src/popouts.rs` | Window-scoped registry, session verification, visibility, restore/promotion/close |
 | `src-tauri/src/popout_store.rs` | Hashing, file/index schemas, bounds, atomic snapshot persistence |
@@ -325,7 +325,7 @@ Relevant tests:
   Cycle tests cover flag preservation, conflicting cycle-flag removal, idempotence,
   and awaited configuration of hidden new/restored references without disabling focus.
 
-Run `mise run test`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow). Rendering/scrolling changes also warrant
+When validation is explicitly requested, run `mise run test`. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow). Rendering/scrolling changes also warrant
 `npm run test:browser`; these are offline fixtures, not the user's app. Never launch
 or interrupt that app, run live compaction/model work, or modify user session/state
 files to test persistence without explicit authorization.

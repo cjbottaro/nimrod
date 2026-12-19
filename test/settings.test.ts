@@ -12,7 +12,9 @@ function fixture() {
   const document = dom.window.document;
   mountProjectBarFixture(document);
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-  get('welcome').hidden = false; // Simulate a completed normal-launch boot.
+  // Unit fixture supplies the focus target normally mounted by the Solid welcome form.
+  const directory = document.createElement('input'); directory.id = 'cwd';
+  get('welcome').append(directory); get('welcome').hidden = false;
   const settings = installSettings(dom.window as unknown as Window, get('settings-page'), get('open-settings'), get('settings-back'));
   return { dom, document, get, settings, close: () => { settings.dispose(); dom.window.close(); } };
 }

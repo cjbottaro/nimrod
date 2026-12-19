@@ -14,7 +14,7 @@ export function installNativePreferences(report: (error?: string) => void) {
     snapshot,
     settings: async (expected, text) => { await invoke('preferences_settings', { expected, text }); return snapshot(); },
     projectSettings: (expected, text) => invoke('project_preferences_settings', { expected, text }),
-    state: async entries => { await invoke('preferences_state', { entries }); return snapshot(); },
+    state: async (entries, remove) => { await invoke('preferences_state', { entries, ...(remove ? { remove } : {}) }); return snapshot(); },
     commandUsage: async id => { await invoke('record_command_usage', { id }); return snapshot(); },
     migrate: async (text, entries) => { await invoke('preferences_migrate', { text, entries }); return snapshot(); },
     listen: receive => listen<PreferencesSnapshot>('nimrod-preferences', event => {

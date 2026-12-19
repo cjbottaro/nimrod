@@ -1,7 +1,6 @@
-import type { CardPlugin, CardPresentation, CardSection, CardPluginContext, ToolCardData } from '../card-plugin-api';
 import { copilotToolResult } from './tool-result';
 import { createPatchPresentation } from './patch-card';
-import { definePresentationPlugin, rawToolPresentation, shellPresentation, consoleOutputSuffix, fileReadPresentation, searchPresentation, argumentRecord, firstString, webUrl, displayWebUrl, markdownWebLink, questionAnswerPresentation, webSearchPresentation, webFetchPresentation, type WebSource, namedToolPresentation, codeSearchText, type CodeSearchFile } from '../card-plugin-ui';
+import { definePresentationPlugin, rawToolPresentation, shellPresentation, consoleOutputSuffix, fileReadPresentation, searchPresentation, argumentRecord, firstString, webUrl, displayWebUrl, markdownWebLink, questionAnswerPresentation, webSearchPresentation, webFetchPresentation, type WebSource, namedToolPresentation, codeSearchText, type CodeSearchFile, type CardPlugin, type CardPresentation, type CardSection, type CardPluginContext, type ToolCardData } from '@nimrod/cards';
 
 function isCopilot(data: Readonly<ToolCardData>): boolean {
   return data.source?.backend === 'copilot-sdk' && ['copilot', 'copilot-cli'].includes((data.source?.agent || '').toLowerCase());
@@ -320,8 +319,9 @@ function copilotPresentation(data: Readonly<ToolCardData>, context: CardPluginCo
   if (data.name === 'skill' && typeof input?.skill === 'string') return namedToolPresentation({ title: 'Use skill', preview: input.skill, sections: copilotSections(data) });
   return { ...raw, sections };
 }
-function adapter(id: string, generic = false): CardPlugin {
-  return definePresentationPlugin<ToolCardData>({ id, supports: data => generic ? data.source?.backend === 'copilot-sdk' : isCopilot(data),
+function adapter(id: string, kinds?: readonly string[]): CardPlugin {
+  return Object.assign(definePresentationPlugin<ToolCardData>({ id,
+    matches: kinds ? isCopilot : undefined, supports: data => kinds ? isCopilot(data) : data.source?.backend === 'copilot-sdk',
     mount: context => {
       const patch = createPatchPresentation();
       return { update(data) {
@@ -329,13 +329,13 @@ function adapter(id: string, generic = false): CardPlugin {
         // Keep the retained Raw inputs node in one place through generation, execution and errors.
         return isCopilot(data) ? { ...presentation, rawInputsPlacement: 'after' as const } : presentation;
       }, dispose() {} };
-    } });
+    } }), { targets: [{ backend: 'copilot-sdk' }], ...(kinds ? { kinds } : { allTools: true as const }) });
 }
-export const copilotToolPlugin = adapter('nimrod.copilot.tool', true);
-export const copilotShellPlugin = adapter('nimrod.copilot.shell');
-export const copilotReadPlugin = adapter('nimrod.copilot.read');
-export const copilotSearchPlugin = adapter('nimrod.copilot.search');
-export const copilotFetchPlugin = adapter('nimrod.copilot.fetch');
+export const copilotToolPlugin = adapter('nimrod.copilot.tool');
+export const copilotShellPlugin = adapter('nimrod.copilot.shell', ['execute']);
+export const copilotReadPlugin = adapter('nimrod.copilot.read', ['read']);
+export const copilotSearchPlugin = adapter('nimrod.copilot.search', ['other', 'search']);
+export const copilotFetchPlugin = adapter('nimrod.copilot.fetch', ['fetch']);
 export function bundledCopilotPlugin(data: Readonly<ToolCardData>): CardPlugin {
   if (!isCopilot(data)) return copilotToolPlugin;
   if (data.kind === 'execute') return copilotShellPlugin;

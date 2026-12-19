@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { demoFixture, visible } from './demo-fixture';
 
 for (const fallback of [false, true]) {
@@ -17,7 +18,7 @@ for (const fallback of [false, true]) {
             : value === undefined ? supports(property) : supports(property, value);
         });
       }
-      const bundle = await build({ entryPoints: ['src/dialogs.ts'], bundle: true, format: 'iife', globalName: 'TestDialogs', write: false });
+      const bundle = await build({ plugins: [solidTransform], entryPoints: ['src/dialogs.ts'], bundle: true, format: 'iife', globalName: 'TestDialogs', write: false });
       await page.addScriptTag({ content: bundle.outputFiles![0].text + `
         window.modalInputs = new TestDialogs.Dialogs();
         window.openAnswer = (prefill = '') => {
@@ -28,18 +29,20 @@ for (const fallback of [false, true]) {
       await page.evaluate('window.openAnswer()');
       const field = page.locator('#host-dialog-input');
       await expect(field).toBeFocused();
-      const height = (await field.boundingBox())!.height;
+      // Component limits are layout pixels, before the fixture's 125% zoom.
+      const measure = () => field.evaluate(node => (node as HTMLTextAreaElement).offsetHeight);
+      const height = await measure();
       expect(height).toBeLessThanOrEqual(44);
       await field.fill('First line');
       await page.keyboard.press('Shift+Enter');
       await page.keyboard.type('Second line');
       await expect(field).toHaveValue('First line\nSecond line');
-      await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(height);
+      await expect.poll(measure).toBeGreaterThan(height);
       await field.fill(Array.from({ length: 30 }, () => 'Long answer').join('\n'));
-      await expect.poll(async () => (await field.boundingBox())!.height).toBeLessThanOrEqual(160);
+      await expect.poll(measure).toBeLessThanOrEqual(160);
       await expect.poll(() => field.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
       await field.fill('Short answer');
-      await expect.poll(async () => (await field.boundingBox())!.height).toBe(height);
+      await expect.poll(measure).toBe(height);
       const borders = await page.locator('#host-dialog .modal-actions, #deletion-review .modal-actions').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderTopWidth));
       expect(borders).toEqual(['0px', '0px']);
       await page.keyboard.press('Enter');
@@ -49,7 +52,7 @@ for (const fallback of [false, true]) {
       await expect(prompt).toBeFocused();
       await page.evaluate("window.openAnswer('Prefilled\\nmultiline\\nanswer')");
       await expect(field).toBeFocused();
-      expect((await field.boundingBox())!.height).toBeGreaterThan(height);
+      expect(await measure()).toBeGreaterThan(height);
       await page.keyboard.press('Escape');
       await expect(page.locator('#host-dialog')).not.toBeVisible();
       await expect.poll(() => page.evaluate('window.answerResult')).toEqual({ value: undefined });

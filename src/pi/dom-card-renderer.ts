@@ -1,17 +1,19 @@
-import { updateQuestionAnswerSummary } from '../question-answer-summary';
+import { toolImagePreview } from '../tool-image-preview';
+import type { ToolCardData } from '../card-plugin-api';
+import { mountCardPresentation } from './card-presentation-view';
 import { definePresentationPlugin, isPresentationPlugin, constrainWebLinks } from '../card-plugin-ui';
 import { isSafeLink } from './safe-markdown';
-import { createCardSummary, setCardSummaryLabel } from './card-shell';
 import { renderConsoleOutput, clearConsoleOutput, consoleOutputIsLiteral } from './console-output';
 import { renderLiteralOutput, clearLiteralOutput } from './literal-output';
 import { immutableSnapshot } from './immutable-snapshot';
 import { sectionOutputSource, sameOutputAppend, type OutputSource } from './output-source';
-import { validatePresentation, type CardPresentation, type CardRenderer } from './card-renderer';
+import { validatePresentation, type CardPresentation, type CardRenderer, type CardSection } from './card-renderer';
 
 import type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export interface CardDomHost {
   projectDirectory?: string;
+  toolImagePath?: (data: Readonly<ToolCardData>) => string | undefined;
   markdown?: (source: string) => HTMLElement;
   code?: (source: string, language?: string) => HTMLElement;
   copy?: (text: string) => Promise<void>;
@@ -21,6 +23,8 @@ export interface CardDomHost {
   afterChange?: () => void;
   canInteract?: () => boolean;
   report?: (error: unknown) => void;
+  /** Outer card shell may consume validated presentation metadata. */
+  onPresentation?: (presentation: CardPresentation) => void;
   /** Core may retain independent raw recovery outside plugin-owned slots. */
   afterUpdate?: () => void;
 }
@@ -29,6 +33,8 @@ export interface CardDomHost {
 export function presentationPlugin<Data>(renderer: CardRenderer<Data>): DomCardRenderer<Data> {
   return definePresentationPlugin(renderer);
 }
+
+type OutputMutation = { observer: MutationObserver; dirty: boolean };
 
 export class DomCardController<Data> {
   private instance?: DomCardInstance<Data>;
@@ -40,6 +46,8 @@ export class DomCardController<Data> {
   private data?: Readonly<Data>;
   private state: CardUpdateState = { streaming: false };
   private readonly content = new WeakMap<HTMLElement, { text: string; format: string; source?: OutputSource; webLinks?: boolean; baseUrl?: string }>();
+  private outputMutations?: Map<HTMLElement, OutputMutation>;
+  private presentation?: ReturnType<typeof mountCardPresentation>;
   private outputData?: { executionOutput?: string; resultOutput?: string };
 
   /** Only core-owned presentation output can skip inspection of actual DOM text. */
@@ -71,6 +79,17 @@ export class DomCardController<Data> {
       code: (source, language = '') => this.host.code?.(source, language) ?? this.literal(source),
       renderPresentation: value => { if (this.alive()) this.renderPresentation(validatePresentation(value)); },
       markdown: source => this.host.markdown?.(source) ?? this.literal(source),
+      toolImagePreview: host.toolImagePath && (() => {
+        const preview = toolImagePreview(this.context);
+        let disposed = false;
+        const dispose = () => { disposed = true; this.cleanups.delete(dispose); preview.dispose(); };
+        this.cleanups.add(dispose);
+        return {
+          update: () => !disposed && this.alive() && this.data !== undefined
+            ? preview.update(host.toolImagePath!(this.data as Readonly<ToolCardData>)) : undefined,
+          dispose,
+        };
+      }),
       registerOutput: (key, element) => {
         if (!this.alive()) return () => {};
         if (!key || !this.body.contains(element)) throw new Error('Output viewport must belong to the plugin body');
@@ -88,7 +107,7 @@ export class DomCardController<Data> {
         this.host.beforeChange?.();
         const positions = this.captureOutputs();
         try { const result: unknown = change(); this.assertSynchronous(result, 'mutate'); } catch (error) { this.fail(error); }
-        finally { this.restoreOutputs(positions); this.host.afterChange?.(); }
+        finally { this.pruneOutputObservers(); this.restoreOutputs(positions); this.host.afterChange?.(); }
       },
       on: (target, type, handler) => {
         if (!this.alive()) return () => {};
@@ -134,6 +153,7 @@ export class DomCardController<Data> {
       if (!this.body.contains(output)) this.outputs.delete(key);
       else this.applyOutputPolicy(output);
     }
+    this.pruneOutputObservers();
     this.restoreOutputs(positions);
     this.host.afterUpdate?.();
   }
@@ -180,6 +200,11 @@ export class DomCardController<Data> {
     this.resources.abort();
     for (const remove of [...this.cleanups]) remove();
     this.outputs.clear();
+    if (this.outputMutations) {
+      for (const { observer } of this.outputMutations.values()) observer.disconnect();
+      this.outputMutations = undefined;
+    }
+    this.presentation?.dispose(); this.presentation = undefined;
     const instance = this.instance; this.instance = undefined;
     try { const result: unknown = instance?.dispose(); this.assertSynchronous(result, 'dispose'); } catch (error) { this.report(error); }
   }
@@ -202,111 +227,72 @@ export class DomCardController<Data> {
   private report(error: unknown): void { try { this.host.report?.(error); } catch { /* diagnostics aren't recovery */ } }
 
   private renderPresentation(value: CardPresentation): void {
-    const doc = this.body.ownerDocument;
-    this.body.dataset.rawInputsPlacement = value.rawInputsPlacement ?? 'before';
-    this.body.dataset.rawOutputDisclosure = String(value.rawOutputDisclosure === true);
-    if (value.inputDisclosure) { this.body.dataset.inputLabel = value.inputDisclosure.label; this.body.dataset.inputField = value.inputDisclosure.field; }
-    else { delete this.body.dataset.inputLabel; delete this.body.dataset.inputField; }
-    let title = this.summary.querySelector<HTMLElement>('.tool-card-title');
-    if (!title) { title = doc.createElement('span'); title.className = 'tool-card-title'; this.summary.append(title); }
-    if (title.textContent !== value.title) title.textContent = value.title;
-    updateQuestionAnswerSummary(this.summary, value.questionAnswer ? { question: value.title, answer: value.questionAnswer.answer } : undefined);
-    let preview = this.summary.querySelector<HTMLElement>('.tool-card-preview');
-    if (value.preview !== undefined && !value.questionAnswer) {
-      if (!preview) { preview = doc.createElement('span'); preview.className = 'tool-card-preview'; this.summary.append(preview); }
-      if (preview.textContent !== value.preview) preview.textContent = value.preview;
-    } else preview?.remove();
-    let stats = this.summary.querySelector<HTMLElement>('.tool-card-diff-stats');
-    if (value.diffStats && !value.questionAnswer) {
-      if (!stats) {
-        stats = doc.createElement('span'); stats.className = 'tool-card-diff-stats';
-        const added = doc.createElement('span'); added.className = 'hljs-addition';
-        const removed = doc.createElement('span'); removed.className = 'hljs-deletion';
-        stats.append(added, doc.createTextNode(' '), removed); this.summary.append(stats);
-      }
-      const added = stats.querySelector('.hljs-addition')!, removed = stats.querySelector('.hljs-deletion')!;
-      const plus = `+${value.diffStats.added}`, minus = `−${value.diffStats.removed}`;
-      if (added.textContent !== plus) added.textContent = plus;
-      if (removed.textContent !== minus) removed.textContent = minus;
-      const description = `${value.diffStats.added} ${value.diffStats.added === 1 ? 'line' : 'lines'} added, ${value.diffStats.removed} ${value.diffStats.removed === 1 ? 'line' : 'lines'} removed`;
-      stats.setAttribute('aria-label', description);
-      this.summary.setAttribute('aria-label', [value.title, value.preview, description].filter(Boolean).join('. '));
-      // A preview may arrive after counts during streaming; keep counts after it.
-      if (this.summary.lastElementChild !== stats) this.summary.append(stats);
-    } else stats?.remove();
-    let disclosure = Array.from(this.body.children).find(node => node.classList.contains('card-output-disclosure')) as HTMLDetailsElement | undefined;
-    if (value.outputDisclosure !== undefined) {
-      if (!disclosure) {
-        disclosure = doc.createElement('details'); disclosure.className = 'tool-raw-inputs card-output-disclosure';
-        disclosure.append(createCardSummary(doc)); this.body.prepend(disclosure);
-        for (const section of Array.from(this.body.children).filter(node => node.classList.contains('tool-section'))) disclosure.append(section);
-      }
-      setCardSummaryLabel(disclosure.querySelector('summary')!, value.outputDisclosure);
-    } else if (disclosure) {
-      for (const section of Array.from(disclosure.children).filter(node => node.classList.contains('tool-section'))) this.body.insertBefore(section, disclosure);
-      disclosure.remove(); disclosure = undefined;
+    this.host.onPresentation?.(value);
+    if (this.disposed) return;
+    const shared = !this.failed && !isPresentationPlugin(this.renderer);
+    this.presentation ??= mountCardPresentation(this.summary, this.body, shared,
+      (part, output) => this.renderOutput(part, output, shared), key => { this.outputs.delete(key); });
+    this.presentation.update(value);
+  }
+
+  private stopObservingOutput(output: HTMLElement): void {
+    this.outputMutations?.get(output)?.observer.disconnect();
+    this.outputMutations?.delete(output);
+  }
+
+  private pruneOutputObservers(): void {
+    if (!this.outputMutations) return;
+    for (const output of this.outputMutations.keys()) {
+      if (!this.body.contains(output)) this.stopObservingOutput(output);
     }
-    const sectionRoot = disclosure ?? this.body;
-    const sections = () => Array.from(sectionRoot.children).filter((node): node is HTMLElement => node instanceof doc.defaultView!.HTMLElement && node.classList.contains('tool-section'));
-    const old = new Map(sections().map(section => [section.dataset.outputKind!, section]));
-    value.sections.forEach((part, index) => {
-      let section = old.get(part.key);
-      if (!section) {
-        section = doc.createElement('div'); section.className = 'tool-section'; section.dataset.outputKind = part.key;
-        const label = doc.createElement('div'); label.className = 'tool-label';
-        const output = doc.createElement('pre'); output.className = 'tool-output'; output.tabIndex = 0;
-        section.append(label, output);
-      }
-      const label = section.querySelector<HTMLElement>('.tool-label')!;
-      label.textContent = part.label; label.hidden = part.hideLabel === true;
-      const output = section.querySelector<HTMLElement>('.tool-output')!;
-      output.setAttribute('aria-label', part.label);
-      output.classList.toggle('tool-output-wrapped', part.wrap === true);
-      const format = part.format || 'text';
-      output.classList.toggle('tool-output-web-markdown', format === 'markdown' && part.webLinks === true);
-      const previous = this.content.get(output);
+  }
+
+  private markOutputPainted(output: HTMLElement): void {
+    let mutation = this.outputMutations?.get(output);
+    if (!mutation) {
+      const Observer = output.ownerDocument.defaultView?.MutationObserver;
+      if (!Observer) return;
+      const observed: OutputMutation = { observer: new Observer(() => { observed.dirty = true; }), dirty: false };
+      observed.observer.observe(output, { childList: true, characterData: true, subtree: true });
+      (this.outputMutations ??= new Map()).set(output, observed);
+      mutation = observed;
+    }
+    // Host edits are part of the new baseline; only subsequent edits invalidate it.
+    mutation.observer.takeRecords();
+    mutation.dirty = false;
+  }
+
+  /** Timing-sensitive text, console and Markdown renderers remain imperative leaves. */
+  private renderOutput(part: CardSection, output: HTMLElement, shared: boolean): void {
+    const format = part.format || 'text';
+    const previous = this.content.get(output);
+    if (previous?.text !== part.text || previous.format !== format || previous.webLinks !== part.webLinks || previous.baseUrl !== part.baseUrl) {
+      const doc = output.ownerDocument;
       const source = this.outputData && sectionOutputSource(this.outputData, part.key, part.text);
-      const append = previous?.source && source ? sameOutputAppend(previous.source, source) : undefined;
-      if (previous?.text !== part.text || previous.format !== format || previous.webLinks !== part.webLinks || previous.baseUrl !== part.baseUrl) {
-        this.content.set(output, { text: part.text, format, source, webLinks: part.webLinks, baseUrl: part.baseUrl });
-        if (format !== 'console') clearConsoleOutput(output);
-        if (format !== 'text' || previous?.format !== 'text') clearLiteralOutput(output);
-        if (format === 'console') renderConsoleOutput(output, part.text, append);
-        else if (format === 'diff') {
-          output.replaceChildren();
-          for (const line of part.text.split('\n')) {
-            const span = doc.createElement('span'); span.className = line.startsWith('+') ? 'hljs-addition' : line.startsWith('-') ? 'hljs-deletion' : '';
-            span.textContent = line; output.append(span, doc.createTextNode('\n'));
-          }
-        } else if (format === 'markdown') {
-          const rendered = this.context.markdown(part.text);
-          if (part.webLinks) constrainWebLinks(rendered, part.baseUrl);
-          output.replaceChildren(rendered);
-        } else renderLiteralOutput(output, part.text, source);
-      }
-      this.applyOutputPolicy(output); this.outputs.set(part.key, output);
-      const at = sections()[index]; if (at !== section) sectionRoot.insertBefore(section, at || null);
-      old.delete(part.key);
-    });
-    for (const [key, section] of old) { section.remove(); this.outputs.delete(key); }
-    let list = Array.from(this.body.children).find(node => node.classList.contains('card-plugin-members')) as HTMLElement | undefined;
-    if (!value.members) list?.remove();
-    else {
-      if (!list) { list = doc.createElement('ul'); list.className = 'card-plugin-members'; this.body.append(list); }
-      const previous = new Map(Array.from(list.children).map(node => [(node as HTMLElement).dataset.memberKey!, node as HTMLElement]));
-      value.members.forEach((member, index) => {
-        let row = previous.get(member.key);
-        if (!row) {
-          row = doc.createElement('li'); row.dataset.memberKey = member.key;
-          const title = doc.createElement('span'); title.className = 'tool-card-title';
-          const preview = doc.createElement('span'); preview.className = 'tool-card-preview'; row.append(title, preview);
+      this.content.set(output, { text: part.text, format, source, webLinks: part.webLinks, baseUrl: part.baseUrl });
+      // Mixed DOM plugins can change the helper's nodes (even in-place). Drain
+      // synchronous records too: the next snapshot can arrive in the same batch.
+      // Do not read/copy cumulative DOM text or overwrite unchanged plugin output.
+      const mutation = this.outputMutations?.get(output);
+      const reuse = previous?.format === format
+        && (!shared || !!mutation && !mutation.observer.takeRecords().length && !mutation.dirty);
+      if (format !== 'console' || !reuse) clearConsoleOutput(output);
+      if (format !== 'text' || !reuse) clearLiteralOutput(output);
+      if (format === 'console') renderConsoleOutput(output, part.text, reuse && previous?.source && source ? sameOutputAppend(previous.source, source) : undefined);
+      else if (format === 'diff') {
+        output.replaceChildren();
+        for (const line of part.text.split('\n')) {
+          const span = doc.createElement('span'); span.className = line.startsWith('+') ? 'hljs-addition' : line.startsWith('-') ? 'hljs-deletion' : '';
+          span.textContent = line; output.append(span, doc.createTextNode('\n'));
         }
-        row.querySelector('.tool-card-title')!.textContent = member.title;
-        row.querySelector('.tool-card-preview')!.textContent = member.preview || '';
-        if (list!.children[index] !== row) list!.insertBefore(row, list!.children[index] || null);
-        previous.delete(member.key);
-      });
-      for (const stale of previous.values()) stale.remove();
+      } else if (format === 'markdown') {
+        const rendered = this.context.markdown(part.text);
+        if (part.webLinks) constrainWebLinks(rendered, part.baseUrl);
+        output.replaceChildren(rendered);
+      } else renderLiteralOutput(output, part.text, source);
+      if (shared && (format === 'text' || format === 'console')) this.markOutputPainted(output);
+      else this.stopObservingOutput(output);
     }
+    this.applyOutputPolicy(output); this.outputs.set(part.key, output);
   }
 }

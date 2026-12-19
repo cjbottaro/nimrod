@@ -113,7 +113,11 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
         if (initialized && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()) void stopToken(token).catch(error => { if (valid()) effects.connection(`Could not stop Copilot: ${String(error)}`, !!lifecycle.identity); });
         effects.changed();
       },
-      completed: (failed, response) => { if (valid()) effects.attention(failed ? 'failed' : 'completed', token, 'Copilot', response); },
+      completed: (failed, response) => {
+        if (!(valid())) return;
+        effects.settled?.(token);
+        effects.attention(failed ? 'failed' : 'completed', token, 'Copilot', response);
+      },
     });
     backend.session = session;
     effects.publish({ type: 'sessionReset', composerState: host.drafts.read() }); effects.publish({ type: 'snapshot', state: session.state });
@@ -143,7 +147,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
     conversation: conversationPort(host, () => backend.session, copilotInteraction(text => owner.starting || !backend.session ? 'Copilot is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
     configuration: { current: () => backend.session?.configuration }, mcp: inspection,
     actions: { current: () => configurationActions(copilotSessionActions(backend.session), { model: 'model', thinking: 'effort', mode: 'mode', 'context-window': 'context-tier' }), async control() { throw new Error('This Copilot control is no longer available'); } },
-    presentation: { snapshot: () => ({ harnessLabel: 'Copilot', badge: 'Copilot', badgeTitle: '', busy: backend.session?.state.busy === true,
+    presentation: { snapshot: () => ({ harnessLabel: 'Copilot', modelLabel: backend.session?.configuration.get('model'), badge: 'Copilot', badgeTitle: '', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.state.busy === true, compacting: false, queuePending: false, destructiveBusy: backend.session?.hasPendingWork === true }) },
     commands: bindSessionCommands(() => backend.session?.slashCommands, () => lifetime.current() && !owner.starting && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()),
     naming: { supported: () => true, async rename(name) {

@@ -2,6 +2,8 @@
 
 **Status: source implemented; fixture/native acceptance pending.** This owns synchronous CLI action control, distinct from [terminal launch forwarding](single-instance.md). User guide: [CLI actions](../../../../docs/cli-actions.md). [Verification](verification.md#cli-customization-reload) owns executed evidence. No discovery commands, session environment injection or broader agent-authoring workflow is part of this feature.
 
+The [offline extension skill command](unified-extensions.md#one-offline-authoring-skill) is a local resource read, not a window action. It does not use the live-window action protocol or start the app.
+
 ## Contract
 
 `nimrod --action reload-customizations [--project DIRECTORY] [--json]` invokes the same combined operation as the palette/shortcut. The project defaults to caller cwd; explicit paths resolve against it and canonicalize before connecting. Only this named action is accepted. No arbitrary palette dispatcher, native command forwarding, JavaScript evaluation, prompt or harness lifecycle access.
@@ -18,15 +20,15 @@ Server startup is optional to normal application startup: failures are logged an
 
 Delivery/result states:
 
-- `completed`: the target frontend settled the combined operation; inspect both subsystem results. `ok` requires templates applied, a card report and no subsystem error. Plugin warnings/errors are returned even when some cards loaded successfully.
+- `completed`: the target frontend settled the combined operation; inspect all three subsystem results. `ok` requires templates applied, a card report and no subsystem error. Plugin warnings/errors are returned even when some cards loaded successfully.
 - `notDispatched`: no action was sent to a window (unavailable server, invalid request/version, absent/unready/closing/ambiguous project, busy server).
 - `unknown`: delivery/completion may have occurred (write/reply failure, event-delivery uncertainty, completion timeout, target close or shutdown). Do not replay automatically. A timeout does not cancel the underlying reload.
 
-The CLI returns 0 only for completed success, 1 for partial failure/rejection/transport uncertainty, and native argument parsing returns 2. Launcher failures are nonzero. `--json` emits one action-response object on stdout; argument/launcher errors remain stderr. Human output summarizes template/card results and prints errors to stderr. CLI diagnostic fields are bounded to 2000 characters each with a truncation marker; full reload errors retain their existing in-app notice ownership.
+The CLI returns 0 only for completed success, 1 for partial failure/rejection/transport uncertainty, and native argument parsing returns 2. Launcher failures are nonzero. `--json` emits one action-response object on stdout; argument/launcher errors remain stderr. Human output summarizes template/card/extension results and prints errors to stderr. CLI diagnostic fields are bounded to 2000 characters each with a truncation marker; full reload errors retain their existing in-app notice ownership.
 
 ## Shared execution/results
 
-`reloadCustomizations` retains current coalescing and independent subsystem behavior, now returning `CustomizationReloadResult`. `card-plugin-loading.ts` returns the actual report/error associated with the load promise, not a later mutable status snapshot; superseded/disposed work returns an explicit error. Startup remains nonblocking. Existing palette/shortcut routes await and discard the result; CLI listener returns it to `complete_cli_action`. Invalid templates still preserve current UI while card refresh runs. Card errors do not suppress template application. The receipt is bound to the operation, never inferred from event emission, spinner state or a DOM change.
+`reloadCustomizations` retains current coalescing and independent subsystem behavior, now returning `CustomizationReloadResult`. `card-plugin-loading.ts` returns the actual report/error associated with the load promise, not a later mutable status snapshot; superseded/disposed work returns an explicit error. Project extension results count discovered and active instances and report discovery/activation failures, not initial status fetches. Startup remains nonblocking. Existing palette/shortcut routes await and discard the result; CLI listener returns it to `complete_cli_action`. Invalid templates still preserve current UI while card refresh runs. Card errors do not suppress template application. The receipt is bound to the operation, never inferred from event emission, spinner state or a DOM change.
 
 The frontend installs a window-targeted action listener before registering readiness at the end of project entry (including welcome-to-project transitions). It never navigates/focuses on receipt. Native expiry/closed-caller receipt failures are logged, not replayed or shown as duplicate operation notices. No new draft writes, session reloads, paid requests or user-session mutation.
 

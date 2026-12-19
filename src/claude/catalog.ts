@@ -68,9 +68,28 @@ export function deletion(catalog: () => ClaudeCatalog | undefined, ctx: SessionD
           if (!c) throw new Error('Claude Code catalog unavailable');
           ctx.signal.throwIfAborted();
           ctx.lock([target], false);
-          if ((await c.retention(sessionId)) !== 'saved')
-            throw new Error('Could not confirm the exact saved session. Nothing was deleted.');
+          const retention = await c.retention(sessionId);
           ctx.signal.throwIfAborted();
+          if (retention === 'unknown' && ctx.hasLocalEntry(target)) {
+            if (!(await ctx.review({
+              id: sessionId, kind: 'local-entry', title: 'Remove local session entry?',
+              description: 'Claude Code did not report saved history for this session. Remove its sidebar entry and extension links? Drafts, notes and any Claude Code history will be kept.',
+              sessions: [{ key, title }],
+            }))) return;
+            ctx.signal.throwIfAborted();
+            ctx.lock([target], true);
+            ctx.progress('stopping');
+            await ctx.stop([target]);
+            ctx.signal.throwIfAborted();
+            const afterStop = await c.retention(sessionId);
+            ctx.signal.throwIfAborted();
+            if (afterStop !== 'unknown')
+              throw new Error('Local removal stopped because saved history may now be available. Review Delete session again.');
+            ctx.progress('deleting');
+            await ctx.detachLocalEntry(target);
+            return;
+          }
+          if (retention !== 'saved') throw new Error('Could not confirm the exact saved session. Nothing was deleted.');
           if (
             !(await ctx.review({
               id: sessionId,

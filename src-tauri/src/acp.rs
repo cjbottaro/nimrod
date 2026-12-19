@@ -567,9 +567,9 @@ mod tests {
                     i=$((i + 1))
                 done
                 printf '"}}\n'
-                IFS= read -r request
-                printf '%s\n' "$request"
-                while IFS= read -r request; do :; done"#,
+                # Echo bytes directly. Shell read processes a megabyte byte-by-byte
+                # on macOS and can itself exhaust the real writer deadline under load.
+                exec cat"#,
         ]);
         let (tx, mut rx) = mpsc::unbounded_channel();
         let output = Output::new(move |packet| tx.send(packet).map_err(|error| error.to_string()));

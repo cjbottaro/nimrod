@@ -1,3 +1,6 @@
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, mapArray, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createNoticeRow, hasOperationContext } from './application-notice-row';
+
 export interface NoticeAction {
   label: string;
   run(): void | Promise<void>;
@@ -24,6 +27,7 @@ export interface ApplicationNotice {
 export class NoticeStore {
   private entries = new Map<string, ApplicationNotice>();
   private subscribers = new Set<() => void>();
+  private ownerSubscribers = new Map<string | undefined, Set<(kind: 'notices' | 'eligibility') => void>>();
   private signatures = new Map<string, string>();
   private dismissed = new Map<string, { signature: string; cause?: string; owner?: string }>();
   get notices(): readonly ApplicationNotice[] {
@@ -36,20 +40,43 @@ export class NoticeStore {
     return result;
   }
   subscribe(callback: () => void): () => void { this.subscribers.add(callback); return () => { this.subscribers.delete(callback); }; }
+  subscribeOwner(owner: string | undefined, callback: (kind: 'notices' | 'eligibility') => void): () => void {
+    const listeners = this.ownerSubscribers.get(owner) ?? new Set<typeof callback>();
+    this.ownerSubscribers.set(owner, listeners);
+    listeners.add(callback);
+    return () => { if (listeners.delete(callback) && !listeners.size) this.ownerSubscribers.delete(owner); };
+  }
+  getOwned(id: string, owner: string | undefined): ApplicationNotice | undefined {
+    const notice = this.entries.get(id);
+    return notice?.owner === owner ? notice : undefined;
+  }
+  private publish(owner: string | undefined, previous?: ApplicationNotice): void {
+    for (const listener of this.ownerSubscribers.get(owner) ?? []) listener('notices');
+    if (previous && previous.owner !== owner)
+      for (const listener of this.ownerSubscribers.get(previous.owner) ?? []) listener('notices');
+    for (const listener of this.subscribers) listener();
+  }
   report(notice: ApplicationNotice): void {
-    const signature = JSON.stringify([notice.operation, notice.message, notice.details, notice.owner, notice.cause, notice.priority, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => [action.label, action.enabled?.() !== false])]);
+    const signature = untrack(() => JSON.stringify([notice.operation, notice.message, notice.details, notice.owner, notice.cause, notice.priority, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => [action.label, action.enabled?.() !== false])]));
     if (this.dismissed.get(notice.id)?.signature === signature) return;
+    const previous = this.entries.get(notice.id);
     this.dismissed.delete(notice.id);
     this.entries.set(notice.id, notice); // Always refresh guarded action closures.
-    if (this.signatures.get(notice.id) === signature) return;
+    if (this.signatures.get(notice.id) === signature) {
+      if (notice.actions?.some(action => action.enabled) || previous?.actions?.some(action => action.enabled))
+        for (const listener of this.ownerSubscribers.get(notice.owner) ?? []) listener('eligibility');
+      return;
+    }
     this.signatures.set(notice.id, signature);
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner, previous);
   }
   resolve(id: string): void {
     this.dismissed.delete(id);
-    if (!this.entries.delete(id)) return;
+    const notice = this.entries.get(id);
+    if (!notice) return;
+    this.entries.delete(id);
     this.signatures.delete(id);
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner);
   }
   resolveOwner(owner: string): void {
     for (const [id, entry] of this.entries) if (entry.owner === owner) this.resolve(id);
@@ -67,217 +94,244 @@ export class NoticeStore {
       this.dismissed.set(key, { signature: this.signatures.get(key)!, cause: entry.cause, owner: entry.owner });
       this.entries.delete(key); this.signatures.delete(key);
     }
-    for (const listener of this.subscribers) listener();
+    this.publish(notice.owner);
   }
 }
 
-/** Fixed SVG geometry avoids font-dependent symbol baselines in session rows. */
-function sessionNoticeIcon(document: Document, kind: 'warning' | 'info' | 'dismiss'): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.8'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
-  const paths = {
-    warning: '<path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3h.01"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
-    dismiss: '<path d="m6 6 12 12M6 18 18 6"/>',
+type DialogActivity = {
+  revision: Accessor<number>;
+  top(): HTMLDialogElement | undefined;
+  release(): void;
+};
+const dialogActivity = new WeakMap<Document, { activity: DialogActivity; retain(): void }>();
+
+// One observer for both the shell portal and active notice guards, regardless
+// of mounted session count. Notice guards don't need transcript DOM mutations.
+function retainDialogActivity(win: Window & typeof globalThis): DialogActivity {
+  const { document } = win;
+  const shared = dialogActivity.get(document);
+  if (shared) { shared.retain(); return shared.activity; }
+  const dialogs = new Set(document.querySelectorAll<HTMLDialogElement>('dialog[open]'));
+  const [revision, setRevision] = createSignal(0);
+  let references = 1;
+  const observer = new win.MutationObserver(records => {
+    let changed = false;
+    for (const record of records) {
+      if (record.type === 'attributes' && record.target instanceof win.HTMLDialogElement) {
+        const dialog = record.target;
+        // A report may arrive between a same-turn open and close, before
+        // either record is delivered. Invalidate even if it ended closed.
+        changed = true;
+        dialogs.delete(dialog);
+        if (dialog.open && dialog.isConnected) dialogs.add(dialog);
+      } else if (record.type === 'childList') {
+        for (const node of record.addedNodes) {
+          if (node instanceof win.HTMLDialogElement && node.open && node.isConnected && !dialogs.has(node)) {
+            dialogs.add(node); changed = true;
+          }
+        }
+      }
+    }
+    for (const dialog of dialogs) if (!dialog.isConnected) { dialogs.delete(dialog); changed = true; }
+    if (changed) setRevision(value => value + 1);
+  });
+  observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  // Dynamic dialogs are attached to body; also handle removing a body-level
+  // container with open dialogs without watching child lists inside sessions.
+  observer.observe(document.body, { childList: true });
+  const activity: DialogActivity = {
+    revision,
+    top() {
+      let current: HTMLDialogElement | undefined;
+      for (const dialog of dialogs) if (dialog.open && dialog.isConnected) current = dialog;
+      return current;
+    },
+    release() {
+      if (--references) return;
+      observer.disconnect();
+      dialogActivity.delete(document);
+    },
   };
-  svg.innerHTML = paths[kind];
-  return svg;
+  dialogActivity.set(document, { activity, retain() { references++; } });
+  return activity;
 }
 
 /** Shared presentation and store, scoped by operation ownership.
  * Only window notices portal into dialogs. Session notices stay with their pane.
  */
 export function installApplicationNotices(win: Window, store = new NoticeStore(), session?: { owner: string; container: HTMLElement }) {
-  const document = win.document;
-  if (!session) document.body.classList.add('application-notice-shell');
-  const strip = document.createElement('section');
-  if (session) { strip.className = 'session-notices'; strip.dataset.piId = 'session-notices'; strip.dataset.noticeOwner = session.owner; }
-  else strip.id = 'application-notices';
-  strip.setAttribute('role', 'region'); strip.setAttribute('aria-label', session ? 'Session notices' : 'Application notices'); strip.hidden = true;
-  const announcement = document.createElement('span'); announcement.className = 'notice-announcement';
-  announcement.setAttribute('role', 'status'); announcement.setAttribute('aria-live', 'polite'); announcement.setAttribute('aria-atomic', 'true');
-  const pending = document.createElement('div'); pending.className = 'notice-pending';
-  const list = document.createElement('div'); list.className = 'notice-list';
-  strip.append(announcement, pending, list);
-  let active = !session;
-  const slot = document.createElement('div'); slot.id = 'application-notice-slot'; slot.setAttribute('aria-hidden', 'true');
-  const bar = document.getElementById('workspace-bar');
-  if (session) session.container.prepend(strip);
-  else {
-    if (bar) bar.after(slot); else document.body.prepend(slot);
-    document.body.append(strip);
-  }
-  // Pi's fallback producer label adds no context; retain actual operation names.
-  const hasOperationContext = (notice: ApplicationNotice) => !session || notice.operation !== 'Pi operation';
-  const rows = new Map<string, { node: HTMLElement; signature: string; structure: string }>();
-  const dialogs: HTMLDialogElement[] = [];
-  const focus = new Map<Element, HTMLElement>();
-  let disposed = false;
-  let sequence = 0;
-  let announced = '';
-  let measureFrame: number | undefined;
-  const realm = win as Window & typeof globalThis;
-  const focused = (event: FocusEvent) => {
-    if (!(event.target instanceof realm.HTMLElement) || event.target instanceof realm.HTMLDialogElement || strip.contains(event.target)) return;
-    if (session && !session.container.contains(event.target)) return;
-    focus.set(session?.container ?? event.target.closest('dialog[open]') ?? document.body, event.target);
-  };
-  document.addEventListener('focusin', focused);
-  const owner = () => session?.container ?? dialogs.filter(dialog => dialog.open && dialog.isConnected).at(-1) ?? document.body;
-  const measure = () => {
-    if (session) return;
-    const height = strip.hidden ? 0 : strip.offsetHeight;
-    const next = `${Math.ceil(height)}px`;
-    if (document.documentElement.style.getPropertyValue('--application-notice-height') !== next) document.documentElement.style.setProperty('--application-notice-height', next);
-  };
-  const scheduleMeasure = () => {
-    if (session || disposed || measureFrame !== undefined) return;
-    measureFrame = win.requestAnimationFrame(() => { measureFrame = undefined; if (!disposed) measure(); });
-  };
-  const restoreFocus = (wasInStrip: boolean) => {
-    if (session && !active) return;
-    const parent = owner();
-    if (!wasInStrip || strip.contains(document.activeElement) || (document.activeElement !== document.body && document.activeElement !== parent)) return;
-    const previous = focus.get(parent);
-    if (previous?.isConnected && (parent === document.body || parent.contains(previous))) previous.focus({ preventScroll: true });
-  };
-  const position = () => {
-    const parent = owner();
-    if (strip.parentElement !== parent) {
-      const selected = document.activeElement;
-      parent.append(strip);
-      // Moving a focused notice control can blur it. Retain that exact control,
-      // but never steal focus from the modal's normal opening/restoration target.
-      if (selected instanceof realm.HTMLElement && strip.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
+  return createRoot(dispose => {
+    const document = win.document;
+    if (!session) document.body.classList.add('application-notice-shell');
+    const strip = document.createElement('section');
+    if (session) { strip.className = 'session-notices'; strip.dataset.piId = 'session-notices'; strip.dataset.noticeOwner = session.owner; }
+    else strip.id = 'application-notices';
+    strip.setAttribute('role', 'region'); strip.setAttribute('aria-label', session ? 'Session notices' : 'Application notices'); strip.hidden = true;
+    const announcement = document.createElement('span'); announcement.className = 'notice-announcement';
+    announcement.setAttribute('role', 'status'); announcement.setAttribute('aria-live', 'polite'); announcement.setAttribute('aria-atomic', 'true');
+    const pending = document.createElement('div'); pending.className = 'notice-pending';
+    const list = document.createElement('div'); list.className = 'notice-list';
+    strip.append(announcement, pending, list);
+
+    const slot = document.createElement('div'); slot.id = 'application-notice-slot'; slot.setAttribute('aria-hidden', 'true');
+    const bar = document.getElementById('workspace-bar');
+    if (session) session.container.prepend(strip);
+    else {
+      if (bar) bar.after(slot); else document.body.prepend(slot);
+      document.body.append(strip);
     }
-  };
-  const modalObserver = new realm.MutationObserver(records => {
-    if (disposed) return;
-    for (const record of records) {
-      if (!(record.target instanceof realm.HTMLDialogElement)) continue;
-      const dialog = record.target, index = dialogs.indexOf(dialog);
-      if (index >= 0) dialogs.splice(index, 1);
-      if (dialog.open) dialogs.push(dialog);
-    }
-    position(); scheduleMeasure();
-  });
-  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) dialogs.push(dialog);
-  if (!session) modalObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
-  const resize = 'ResizeObserver' in win ? new realm.ResizeObserver(scheduleMeasure) : undefined;
-  resize?.observe(strip);
-  const render = () => {
-    if (disposed) return;
-    const wasInStrip = strip.contains(document.activeElement);
-    const notices = store.notices.filter(notice => notice.owner === session?.owner);
-    let changed = false;
-    for (const [id, row] of rows) if (!notices.some(notice => notice.id === id)) { row.node.remove(); rows.delete(id); changed = true; }
-    for (const notice of notices) {
-      let row = rows.get(notice.id);
-      const enabled = notice.actions?.map(action => action.enabled?.() !== false) ?? [];
-      const signature = JSON.stringify([notice.operation, notice.message, notice.details, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => action.label), enabled]);
-      if (!row) {
-        const node = document.createElement('div'); node.className = 'application-notice'; node.dataset.noticeId = notice.id;
-        row = { node, signature: '', structure: '' }; rows.set(notice.id, row);
-      }
-      const parent = notice.presentation === 'pending-action' ? pending : list;
-      if (row.node.parentElement !== parent) parent.append(row.node);
-      if (signature === row.signature) continue;
-      changed = true;
-      row.signature = signature; row.node.dataset.severity = notice.severity ?? 'error';
-      row.node.dataset.presentation = notice.presentation || 'notice';
-      const firstLine = notice.message.split('\n')[0];
-      const compact = firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine;
-      const diagnostics = [compact !== notice.message ? notice.message : undefined, notice.details].filter(Boolean).join('\n\n');
-      const structure = JSON.stringify([hasOperationContext(notice), !!diagnostics, notice.severity, notice.dismissible, notice.presentation, notice.actions?.map(action => action.label)]);
-      if (row.structure === structure) {
-        const title = row.node.querySelector('strong')!;
-        if (title.textContent !== (session ? compact : notice.operation)) title.textContent = session ? compact : notice.operation;
-        const body = row.node.querySelector('.notice-message');
-        if (body && body.textContent !== (session ? notice.operation : compact)) body.textContent = session ? notice.operation : compact;
-        const detail = row.node.querySelector('.notice-details > div');
-        if (detail && detail.textContent !== diagnostics) detail.textContent = diagnostics;
-        for (const button of row.node.querySelectorAll<HTMLButtonElement>('[data-action-index]'))
-          button.disabled = !enabled[Number(button.dataset.actionIndex)];
-        continue;
-      }
-      row.structure = structure;
-      const text = document.createElement('div'); text.className = 'application-notice-text';
-      const title = document.createElement('strong');
-      const body = document.createElement('span'); body.className = 'notice-message';
-      // Long/raw producer messages remain available verbatim, without dominating
-      // the conversation. Explicit diagnostics do not require text classification.
-      title.textContent = session ? compact : notice.operation;
-      text.append(title);
-      if (hasOperationContext(notice)) {
-        body.textContent = session ? notice.operation : compact;
-        text.append(body);
-      }
-      // Keep the complete message when shortened, even with explicit diagnostics.
-      if (diagnostics) {
-        const detail = document.createElement('details'); detail.className = 'notice-details';
-        const label = document.createElement('summary'); label.textContent = 'Details';
-        const content = document.createElement('div'); content.textContent = diagnostics;
-        detail.append(label, content); text.append(detail);
-      }
-      const icon = document.createElement('span'); icon.className = 'notice-icon'; icon.setAttribute('aria-hidden', 'true');
-      if (session) icon.append(sessionNoticeIcon(document, notice.severity === 'info' ? 'info' : 'warning'));
-      else icon.textContent = notice.severity === 'info' ? 'ⓘ' : '⚠';
-      const actions = document.createElement('div'); actions.className = 'application-notice-actions';
-      notice.actions?.forEach((action, index) => {
-        const button = document.createElement('button'); button.type = 'button'; button.textContent = action.label; button.className = 'utility-button'; button.disabled = !enabled[index];
-        button.dataset.actionIndex = String(index); actions.append(button);
+
+    const readNotices = () => store.notices.filter(notice => notice.owner === session?.owner);
+    const [notices, setNotices] = createSignal(readNotices());
+    const [active, setActive] = createSignal(!session);
+    const [eligibilityRevision, setEligibilityRevision] = createSignal(0);
+    const byId = createMemo(() => new Map(notices().map(notice => [notice.id, notice] as const)));
+    const focus = new WeakMap<Element, HTMLElement>();
+    let disposed = false;
+    let sequence = 0;
+    let measureFrame: number | undefined;
+    const realm = win as Window & typeof globalThis;
+    const dialogActivity = retainDialogActivity(realm);
+    // Adoption moves nodes into this document without changing their JS realm.
+    const isHtmlElement = (target: EventTarget | null): target is HTMLElement =>
+      (target as Element | null)?.namespaceURI === strip.namespaceURI;
+    const focused = ({ target }: FocusEvent) => {
+      if (!isHtmlElement(target) || target.localName === 'dialog' || strip.contains(target)) return;
+      if (session && !session.container.contains(target)) return;
+      focus.set(session?.container ?? target.closest('dialog[open]') ?? document.body, target);
+    };
+    (session?.container ?? document).addEventListener('focusin', focused as EventListener);
+    const owner = () => session?.container ?? dialogActivity.top() ?? document.body;
+    const scheduleMeasure = () => {
+      if (session || disposed || measureFrame !== undefined) return;
+      measureFrame = win.requestAnimationFrame(() => {
+        measureFrame = undefined;
+        if (disposed) return;
+        const next = `${strip.hidden ? 0 : Math.ceil(strip.offsetHeight)}px`;
+        const style = document.documentElement.style;
+        if (style.getPropertyValue('--application-notice-height') !== next) style.setProperty('--application-notice-height', next);
       });
-      if (notice.dismissible !== false) {
-        const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.dataset.dismiss = 'true';
-        if (session) dismiss.append(sessionNoticeIcon(document, 'dismiss')); else dismiss.textContent = '×';
-        dismiss.setAttribute('aria-label', hasOperationContext(notice) ? `Dismiss ${notice.operation}` : 'Dismiss notice'); actions.append(dismiss);
+    };
+    const restoreFocus = (wasInStrip: boolean) => {
+      if (session && !active()) return;
+      const parent = owner();
+      if (!wasInStrip || strip.contains(document.activeElement) || (document.activeElement !== document.body && document.activeElement !== parent)) return;
+      const previous = focus.get(parent);
+      if (previous?.isConnected && (parent === document.body || parent.contains(previous))) previous.focus({ preventScroll: true });
+    };
+    const appendRetainingFocus = (parent: Element, node: HTMLElement) => {
+      if (node.parentElement === parent) return;
+      const selected = document.activeElement;
+      parent.append(node);
+      // Reparenting can blur the exact control. Do not steal focus from the
+      // dialog's normal opening/restoration target.
+      if (isHtmlElement(selected) && node.contains(selected) && document.activeElement === document.body) selected.focus({ preventScroll: true });
+    };
+    const position = () => {
+      const parent = owner();
+      appendRetainingFocus(parent, strip);
+      if (session || typeof strip.showPopover !== 'function') return;
+      // Keep native modal focus/inertness by staying inside the dialog in the
+      // DOM, but paint in the top layer outside its transform/clip/opacity.
+      if (parent !== document.body && !strip.hidden) {
+        if (strip.matches(':popover-open')) return;
+        strip.setAttribute('popover', 'manual');
+        try { strip.showPopover(); return; } catch { /* retain the dialog portal */ }
       }
-      row.node.replaceChildren(icon, text, actions);
-    }
-    const hidden = !active || !notices.length;
-    if (strip.hidden !== hidden) changed = true;
-    strip.hidden = hidden;
-    const signature = active ? JSON.stringify(notices.map(notice => [notice.id, notice.operation, notice.message])) : '';
-    if (signature !== announced) { announced = signature; announcement.textContent = active ? notices.map(notice => hasOperationContext(notice) ? `${notice.operation}. ${notice.message}` : notice.message).join(' ') : ''; }
-    position(); if (changed) scheduleMeasure(); restoreFocus(wasInStrip);
-  };
-  const click = (event: MouseEvent) => {
-    const button = event.target instanceof realm.Element ? event.target.closest<HTMLButtonElement>('button') : null;
-    const id = button?.closest<HTMLElement>('[data-notice-id]')?.dataset.noticeId;
-    if (!button || button.disabled || !id) return;
-    event.stopPropagation();
-    if (button.dataset.dismiss) { store.dismiss(id); restoreFocus(true); return; }
-    const notice = store.notices.find(notice => notice.id === id);
-    const action = notice?.actions?.[Number(button.dataset.actionIndex)];
-    if (!action || action.enabled?.() === false) return;
-    button.disabled = true;
-    void Promise.resolve().then(() => {
+      if (strip.hasAttribute('popover')) strip.removeAttribute('popover');
+    };
+    if (!session) createRenderEffect(() => {
+      dialogActivity.revision();
+      position(); scheduleMeasure();
+    });
+    const resize = !session && 'ResizeObserver' in win ? new realm.ResizeObserver(scheduleMeasure) : undefined;
+    resize?.observe(strip);
+
+    const refreshActionEligibility = () => {
+      if (!disposed) setEligibilityRevision(value => value + 1);
+    };
+    const refresh = () => {
       if (disposed) return;
-      const current = store.notices.find(entry => entry.id === id);
-      const guarded = current?.actions?.[Number(button.dataset.actionIndex)];
-      if (guarded?.label === action.label && guarded.enabled?.() !== false) return guarded.run();
-    }).catch(error => {
-      if (!disposed) store.report({ id: `notice-action:${session?.owner ?? 'application'}:${++sequence}`, operation: `${notice!.operation}: ${action.label}`, message: String(error), owner: notice!.owner });
-    }).finally(() => {
-      if (!disposed) {
-        const current = store.notices.find(entry => entry.id === id);
-        button.disabled = current?.actions?.[Number(button.dataset.actionIndex)]?.enabled?.() === false;
-        render(); restoreFocus(true);
+      const wasInStrip = strip.contains(document.activeElement);
+      batch(() => {
+        setNotices(readNotices());
+        refreshActionEligibility();
+      });
+      position(); scheduleMeasure(); restoreFocus(wasInStrip);
+    };
+    const ownedNotice = (id: string) => store.getOwned(id, session?.owner);
+    const run = async (id: string, button: HTMLButtonElement, index: number) => {
+      const current = () => byId().has(id) ? ownedNotice(id) : undefined;
+      const notice = current(), action = notice?.actions?.[index];
+      if (!notice || !action || action.enabled?.() === false) return;
+      try {
+        await Promise.resolve();
+        if (disposed || !strip.contains(button)) return;
+        const guarded = current()?.actions?.[index];
+        if (guarded?.label === action.label && guarded.enabled?.() !== false) await guarded.run();
+      } catch (error) {
+        if (!disposed) store.report({ id: `notice-action:${session?.owner ?? 'application'}:${++sequence}`, operation: `${notice.operation}: ${action.label}`, message: String(error), owner: notice.owner });
+      } finally {
+        if (!disposed) { refreshActionEligibility(); restoreFocus(true); }
+      }
+    };
+    const rows = mapArray(() => [...byId().keys()], id => {
+      const initial = byId().get(id)!;
+      return createNoticeRow(document, id, () => byId().get(id) ?? initial, !!session,
+        index => {
+          // Track same-signature reports even when the displayed row didn't
+          // change: they may have replaced the closure or its dependencies.
+          eligibilityRevision();
+          const action = ownedNotice(id)?.actions?.[index];
+          if (!action?.enabled) return !!action;
+          if (!active()) return false;
+          dialogActivity.revision();
+          return action.enabled() !== false;
+        },
+        (button, index) => run(id, button, index),
+        () => { store.dismiss(id); restoreFocus(true); });
+    });
+    createRenderEffect(() => {
+      for (const row of rows()) appendRetainingFocus(row.presentation() === 'pending-action' ? pending : list, row.node);
+    });
+    const hidden = createMemo(() => !active() || !notices().length);
+    createRenderEffect(() => { strip.hidden = hidden(); });
+    const announcementKey = createMemo(() => active() ? JSON.stringify(notices().map(notice => [notice.id, notice.operation, notice.message])) : '');
+    createRenderEffect(() => {
+      const key = announcementKey();
+      announcement.textContent = key ? untrack(() => notices().map(notice =>
+        hasOperationContext(!!session, notice) ? `${notice.operation}. ${notice.message}` : notice.message).join(' ')) : '';
+    });
+
+    strip.addEventListener('toggle', scheduleMeasure, true);
+    const unsubscribe = store.subscribeOwner(session?.owner, kind => {
+      if (kind === 'notices') refresh(); else refreshActionEligibility();
+    });
+    position(); scheduleMeasure();
+    onCleanup(() => {
+      disposed = true;
+      if (measureFrame !== undefined) win.cancelAnimationFrame(measureFrame);
+      unsubscribe(); dialogActivity.release(); resize?.disconnect();
+      (session?.container ?? document).removeEventListener('focusin', focused as EventListener);
+      strip.removeEventListener('toggle', scheduleMeasure, true);
+      strip.remove(); slot.remove();
+      if (!session) {
+        document.body.classList.remove('application-notice-shell');
+        document.documentElement.style.removeProperty('--application-notice-height');
       }
     });
-  };
-  strip.addEventListener('click', click);
-  strip.addEventListener('toggle', scheduleMeasure, true);
-  const unsubscribe = store.subscribe(render);
-  render();
-  return {
-    store, strip,
-    setActive(value: boolean) { active = value; render(); },
-    report(notice: ApplicationNotice) { store.report(notice); },
-    resolve(id: string) { store.resolve(id); },
-    dispose() { disposed = true; if (measureFrame !== undefined) win.cancelAnimationFrame(measureFrame); unsubscribe(); modalObserver.disconnect(); resize?.disconnect(); document.removeEventListener('focusin', focused); strip.removeEventListener('click', click); strip.removeEventListener('toggle', scheduleMeasure, true); strip.remove(); slot.remove(); if (!session) { document.body.classList.remove('application-notice-shell'); document.documentElement.style.removeProperty('--application-notice-height'); } },
-  };
+    return {
+      store, strip,
+      setActive(value: boolean) {
+        if (disposed) return;
+        batch(() => { setActive(value); refreshActionEligibility(); });
+        scheduleMeasure();
+      },
+      /** Re-read guards that close over nonreactive shell lifecycle state. */
+      refreshActionEligibility,
+      report: (notice: ApplicationNotice) => store.report(notice),
+      resolve: (id: string) => store.resolve(id),
+      dispose,
+    };
+  });
 }

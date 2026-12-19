@@ -1,14 +1,90 @@
-//! Terminal routing and a separate, narrow action-client argument path. Never starts sessions.
+//! Terminal routing, the offline authoring skill and the separate action client. Never starts sessions.
 use std::{
     collections::VecDeque,
     ffi::OsString,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
-pub const HELP: &str = "Usage: nimrod [DIRECTORY]\n       nimrod -- DIRECTORY\n       nimrod --action reload-customizations [--project DIRECTORY] [--json]\n\nOpen or focus a project. No session is started.\nThe terminal launcher defaults DIRECTORY to the current directory.\nActions target an already-open project (default: current directory), wait for completion,\nand never launch the app, open/focus a window or resume a session.\n";
+pub const HELP: &str = "Usage: nimrod [DIRECTORY]\n       nimrod -- DIRECTORY\n       nimrod --action reload-customizations [--project DIRECTORY] [--json]\n       nimrod extension [REF]\n\nOpen or focus a project. No session is started.\nThe terminal launcher defaults DIRECTORY to the current directory.\nActions target an already-open project (default: current directory), wait for completion,\nand never launch the app, open/focus a window or resume a session.\nRead the extension authoring skill or a named reference as raw Markdown, offline.\n";
+
+const EXTENSION_REFERENCES: &[&str] = &[
+    "manifest",
+    "lifecycle",
+    "sdk",
+    "ui",
+    "sidebar",
+    "actions",
+    "settings",
+    "processes",
+    "cards",
+    "layout",
+    "styling",
+    "themes",
+    "examples",
+    "testing",
+];
+
+/// Invoked before project resolution, Tauri startup and instance election.
+pub fn extension_skill(args: impl IntoIterator<Item = OsString>) -> i32 {
+    let mut args = args.into_iter();
+    let reference = args.next();
+    if args.next().is_some() {
+        eprintln!("nimrod: Usage: nimrod extension [REF]");
+        return 2;
+    }
+    let file = match reference {
+        None => PathBuf::from("SKILL.md"),
+        Some(reference) => {
+            let Some(name) = reference
+                .to_str()
+                .filter(|name| EXTENSION_REFERENCES.contains(name))
+            else {
+                eprintln!(
+                    "nimrod: Unknown extension reference. Run nimrod extension for the reference list."
+                );
+                return 2;
+            };
+            Path::new("references").join(format!("{name}.md"))
+        }
+    };
+    match write_extension_skill(&file) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("nimrod: {error}");
+            1
+        }
+    }
+}
+
+fn write_extension_skill(file: &Path) -> Result<(), String> {
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("Cannot locate Nimrod executable: {error}"))?;
+    let directory = executable.parent().ok_or("Missing executable directory")?;
+    // macOS places immutable app assets in Contents/Resources. Linux local builds
+    // (and unbundled Cargo builds) stage the same resource tree beside the binary.
+    let resources = if cfg!(target_os = "macos") && directory.ends_with("Contents/MacOS") {
+        directory.with_file_name("Resources")
+    } else {
+        directory.to_path_buf()
+    };
+    let path = resources
+        .join("resources/customization/extension-skill")
+        .join(file);
+    if !path.is_file() {
+        return Err(format!("Cannot read extension skill: {}", path.display()));
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("Cannot read extension skill {}: {error}", path.display()))?;
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(&bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| format!("Cannot write extension skill: {error}"))
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Request {
@@ -204,6 +280,7 @@ mod tests {
         let cwd = temp.path().canonicalize().unwrap();
         std::fs::create_dir(cwd.join("with spaces")).unwrap();
         std::fs::create_dir(cwd.join("-leading-dash")).unwrap();
+        std::fs::create_dir(cwd.join("extension")).unwrap();
         std::fs::write(cwd.join("file"), "fixture").unwrap();
         assert_eq!(request(&[], &cwd).unwrap(), Request::Focus);
         assert_eq!(request(&["--help"], &cwd).unwrap(), Request::Help);
@@ -218,6 +295,10 @@ mod tests {
         assert_eq!(
             request(&["--", "-leading-dash"], &cwd).unwrap(),
             Request::Workspace(cwd.join("-leading-dash"))
+        );
+        assert_eq!(
+            request(&["--", "extension"], &cwd).unwrap(),
+            Request::Workspace(cwd.join("extension"))
         );
         assert!(
             request(&["file"], &cwd)

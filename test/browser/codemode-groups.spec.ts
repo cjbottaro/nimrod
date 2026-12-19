@@ -27,10 +27,12 @@ test('codemode nests real child cards with independent inspected output and reta
     const positions = await parent.evaluate(node => {
       const child = node.querySelector<HTMLElement>('.codemode-children .tool-output')!;
       const parent = node.querySelector<HTMLElement>(':scope > .card-plugin-body .tool-output')!;
-      child.scrollTop = 35; parent.scrollTop = 65; child.focus();
+      child.focus({ preventScroll: true });
+      child.scrollTop = 35; parent.scrollTop = 65;
       child.dataset.retained = 'yes'; parent.dataset.retained = 'yes';
       return [child.scrollTop, parent.scrollTop];
     });
+    expect(positions).toEqual([35, 65]);
     await emit([
       { type: 'tool_execution_update', toolCallId: 'cm-child', parentToolCallId: 'cm', partialResult: { content: [{ type: 'text', text: output + '\nchild more' }] } },
       { type: 'tool_execution_update', toolCallId: 'cm', partialResult: { content: [{ type: 'text', text: output + '\nparent more' }] } },

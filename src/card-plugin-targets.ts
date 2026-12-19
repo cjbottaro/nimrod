@@ -7,7 +7,7 @@ export function pluginTargets(value: unknown): readonly CardPluginTarget[] {
     return { backend: target.backend, ...(target.agent === undefined ? {} : { agent: target.agent }) } as CardPluginTarget;
   });
 }
-export function targetSpecificity(targets: readonly CardPluginTarget[], data: Readonly<ToolCardData>): number {
+export function targetSpecificity(targets: readonly CardPluginTarget[], data: Pick<ToolCardData, 'source'>): number {
   const source = data.source ?? { backend: 'pi' };
   return Math.max(0, ...targets.map(target => {
     if (target.agent !== undefined && target.agent !== source.agent) return 0;
@@ -15,7 +15,7 @@ export function targetSpecificity(targets: readonly CardPluginTarget[], data: Re
     return rank && rank + Number(target.agent !== undefined);
   }));
 }
-export function matchesTarget(targets: readonly CardPluginTarget[], data: Readonly<ToolCardData>): boolean {
+export function matchesTarget(targets: readonly CardPluginTarget[], data: Pick<ToolCardData, 'source'>): boolean {
   return targetSpecificity(targets, data) > 0;
 }
 export function pluginKinds(value: unknown): readonly string[] {

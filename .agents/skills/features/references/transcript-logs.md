@@ -19,7 +19,7 @@ The sole old-name setting alias is `diagnostics.toolCapture`: frontend and nativ
 
 `TranscriptLogSink` exposes read-only `enabled`, synchronous nonthrowing `append(TranscriptLogRecord): void` without a persistence or flush prerequisite. Integrations supply backend/agent/optional reported version, session ID, optional connection/tool-call IDs, native event name and JSON payload. The sink snapshots before reducer/caller mutation, adds schemaVersion 1, receipt-time UTC timestamp, capture UUID and increasing sequence. Disabled logging returns before serialization.
 
-The JSONL envelope schema is unchanged. New events remain whole records; legacy `capture.record_chunk` reading is documented in the guide. A connection UUID spans early identity discovery and final session identity. Early `connecting:<UUID>`/Pi temporary IDs are logging-only. Versions appear only when reported. Ordering is per capture segment; timestamps are receipt time, clocks may move backwards and windows have no shared total order. Logging remains independent of active/hidden painting; never materialize lazy history or serialize rendered rows on dirty updates. Configuration markers follow existing operation-array identity changes, not text deltas.
+The JSONL envelope schema is unchanged. Events remain whole records except for [Pi/Codemode progress encoding](#pi-codemode-progress-encoding); legacy `capture.record_chunk` reading is documented in the guide. A connection UUID spans early identity discovery and final session identity. Early `connecting:<UUID>`/Pi temporary IDs are logging-only. Versions appear only when reported. Ordering is per capture segment; timestamps are receipt time, clocks may move backwards and windows have no shared total order. Logging remains independent of active/hidden painting; never materialize lazy history or serialize rendered rows on dirty updates. Configuration markers follow existing operation-array identity changes, not text deltas.
 
 ## Queue, best-effort delivery and failures
 
@@ -29,7 +29,7 @@ No diagnostic delivery barriers, acknowledgements or slow-session warning remain
 Do not reintroduce no-drop flow control into the session path.
 
 - Frontend `append` snapshots before caller mutation, then queues without awaiting IO. Disabled logging bypasses serialization. Synchronous serialization still has CPU/temporary-memory cost; fire-and-forget is not a claim of zero overhead.
-- Each window retains at most **4096 pending records / 16 Mi UTF-16 code units** plus one in-flight batch. Overflow or a single record exceeding that character budget drops the whole diagnostic record, not session traffic. Attempted records still consume sequence numbers. Existing native payloads are never truncated, chunked, sampled or rewritten to fit.
+- Each window retains at most **4096 pending records / 16 Mi UTF-16 code units** plus one in-flight batch. Overflow or a single record exceeding that character budget drops the whole diagnostic record, not session traffic. Attempted records still consume sequence numbers. Native payloads are never truncated or sampled to fit; Pi/Codemode uses the reversible encoding below.
 - A **50 ms** timer batches across native packets, up to **512 records / 1 Mi code units** (one larger fitting record stays whole). One native admission IPC is in flight per window; pending snapshots stay bounded if IPC itself stalls. The explicit logger `flush()` exists only for diagnostic/test/disposal boundaries and means queue admission, not persistence/fsync. It is deliberately absent from the producer-facing `TranscriptLogSink` interface.
 - One app-managed `TranscriptLogs` owns a **32-slot Tokio MPSC** and one named OS writer thread. Native admission uses `try_send`, never `reserve`, `send().await` or a disk receipt. An atomic **64 MiB** global byte budget includes accepted queued and active writes; RAII leases release bytes on write completion, dropped admission or error. Full slot/byte budgets return `{accepted:false}` immediately. The frontend counts that whole batch as dropped and never retries it. A larger buffer is not a reason to block a session.
 - The native command returns at admission. Only the single writer parses/groups/appends/rotates/prunes and takes cross-process storage locks. Accepted jobs preserve FIFO admission order; source files retain their own capture/sequence identities. No thread/task is spawned per write. Filesystem/retention work and errors never become session failures.
@@ -55,6 +55,30 @@ Do not reintroduce no-drop flow control into the session path.
 `src/pi/transcript-logs.ts::PiTranscriptLog` observes all native events, retaining complete message snapshots and `assistantMessageEvent.partial`, text/reasoning, tools, activity, extensions, queues, errors and compaction. Tool-call IDs are promoted directly or correlated through the assistant-local content-index map; no fabricated tool-result records.
 
 `src/pi/transport.ts::onTrace` supplies `request.<type>`, `response.<command>` before pending-request lookup/application, extension replies and timeouts. Existing `get_messages` replies retain whole history, including normal post-compaction refreshes; logging never requests it. `process_error` follows existing disconnect publication. `src/pi/session.ts` binds current identity and UI/configuration markers without changing synchronous ordered application. Source is `pi`/`pi`.
+
+#### Pi/Codemode progress encoding
+
+The Pi producer encodes eligible `tool_execution_update` snapshots for the
+`codemode` tool before the shared queue. The encoded envelopes keep the usual
+capture, connection, session, tool-call, timestamp and sequence metadata.
+`capture.pi_codemode_checkpoint` holds a checkpoint ID and the whole native
+event. `capture.pi_codemode_delta` holds the same ID, the new array length,
+index/value replacements, and the original event with only
+`partialResult.details.calls` replaced by a placeholder. Reconstruction uses the
+checkpoint in the same capture/connection/session/tool-call scope, keeping
+unchanged entries by index. Deltas are independent of each other and have at
+most 31 uses per checkpoint. Without the matching checkpoint, the reader reports
+the dependency as missing; it never guesses. Filter after chronological decoding
+with `scripts/decode-transcript-logs.mjs`.
+
+The encoder retains up to eight baselines per Pi session adapter, each limited
+to 1,024 entries and 256 Ki UTF-16 code units of entry snapshots. It does not
+retain mutable event references. Start/end, capture changes and identity changes
+invalidate applicable baselines. Unsupported or out-of-bound shapes use the normal
+whole-record path. The shared writer, queue bounds, warning and other integrations
+are unchanged. See [diagnostics](../../diagnostics/SKILL.md#case-study-picodemode-overflow-2026-12-18)
+for the incident and rationale. Decoder/encoder fixtures are in
+`test/transcript-logs.test.ts`.
 
 ### ACP
 

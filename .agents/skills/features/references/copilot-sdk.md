@@ -1,10 +1,6 @@
 # Built-in Copilot: official SDK
 
-**Status: implemented source, authored offline fixtures unrun.** No tests, checks,
-builds, app launches, real session loads/deletions or paid prompts were performed
-for this migration. Native macOS acceptance, Linux acceptance, packaging/signing
-and installed-CLI behavioral compatibility remain pending. Source/package
-compatibility evidence is not native acceptance.
+[Verification](verification.md#offline-test-gate) owns automated results. Source and package evidence do not establish installed-CLI behavior, native platform acceptance or packaging/signing.
 
 ## Decision and released evidence
 
@@ -63,8 +59,7 @@ transcript recovery and pending-work continuation.
 
 `test/fixtures/copilot-sdk.mjs` asserts the option and absence of host-injected
 roots for both paths. `test/copilot-bridge.test.ts` covers new/Resume connection
-and catalog reads without prompts. These fixtures are authored but unrun;
-installed-CLI discovery parity remains pending user acceptance.
+and catalog reads without prompts. Installed-CLI discovery parity remains pending user acceptance.
 
 New sessions additionally read `defaultPermissionMode` through user settings.
 Nimrod retains its explicit confirmed permission initialization rather than
@@ -296,8 +291,7 @@ filesystem storage and no prompts, model selections or settings writes. Listing
 models must not be treated as resolving a selection; the old fixture assumption
 has been removed, along with the redundant startup session-catalog read. These
 probes establish API/data-shape evidence, not acceptance of the new app behavior.
-New/updated default-reading, null-label, authoritative-override and Resume fixtures
-are **unrun**; native macOS/Linux/new-session acceptance remains pending.
+Default-reading, null-label, authoritative-override and Resume fixtures do not replace native testing; native macOS/Linux/new-session acceptance remains pending.
 
 Models come from client `listModels`; disabled-policy models are excluded. Thinking
 efforts come only from the selected or pending target model's catalog. The
@@ -309,8 +303,8 @@ validator accepts the same private `{method:'configure', setting, value}` shape
 as the controller and Node bridge: setting is one of `model`, `effort`, `mode`,
 `context-tier`, and value is a string. It rejects the obsolete top-level `model`
 payload and malformed/unsupported settings before writing. Regression fixtures
-in `src-tauri/src/copilot_tests.rs` cover all four settings and invalid shapes;
-these new fixtures are authored but unrun. This corrects native rejection that
+in `src-tauri/src/copilot_tests.rs` cover all four settings and invalid shapes.
+This corrects native rejection that
 previously disconnected idle sessions before configuration reached Copilot.
 Disconnection settles an undispatched intent as Not applied before publishing
 command cancellation; there is no durable queue or replay. Idle-only `setModel` and
@@ -320,7 +314,7 @@ disconnects instead of continuing with unconfirmed settings. No synthetic Pi
 slash aliases to Nimrod actions, ACP mode selectors,
 MCP inspector or other unsupported controls. [Copilot slash commands](copilot-commands.md)
 use the released SDK's public experimental command discovery/invocation APIs,
-argument metadata and typed results; authored fixtures are unrun. Returned choices
+argument metadata and typed results. Returned choices
 reuse the shared modal lifecycle, not app-action dispatch. Model and Plan-model
 effects use the public experimental finalizer after their typed host work;
 mutation or finalization uncertainty disconnects for authoritative recovery.
@@ -376,11 +370,11 @@ Codex without sharing response semantics. The **Question picker** uses `startRet
 same shared palette lifecycle as permissions, not an inline form above the
 composer. The question is the context above searchable literal SDK choices;
 choosing one returns `{answer: choice, wasFreeform:false}` without rewriting it. Visual markers/grouping follow the shared [question row presentation](command-interactions.md#question-row-presentation); Ignore is not contributed by Copilot.
-When `allowFreeform !== false`, **Enter your own answer…** opens `Dialogs.input`
+When `allowFreeform !== false` and SDK choices are omitted or empty, the first modal uses the shared [direct-answer form](command-interactions.md#question-row-presentation). With offered choices, **Enter your own answer…** opens `Dialogs.input`
 above the unchanged picker, with the question as title and **Submit answer**.
-The shared [question row presentation](command-interactions.md#question-row-presentation) keeps that action available during filtering and carries typed text into the input, including when SDK choices are omitted or empty.
+The shared [question row presentation](command-interactions.md#question-row-presentation) keeps that action available during filtering and carries typed filter text into the nested input.
 Submitting non-whitespace text returns the exact input with `wasFreeform:true`.
-Blank input reports a session-owned notice and keeps the question pending.
+Blank input keeps the question pending (field validation in the direct form, session notice from the nested input).
 Cancel/Escape in the child returns to the same picker/filter without answering.
 
 The queue follows permission presentation rules: oldest first, **N more** or
@@ -401,8 +395,7 @@ Plan review has its separate [interaction owner](#plan-review-interaction).
 `test/copilot-questions.test.ts` and the question fixture
 in `test/shell.test.ts` cover literal/custom answers, freeform capability, FIFO,
 dismiss/review, nested cancel/empty input, retained draft/focus, background/modal
-priority, navigation, abort/disposal and stale input. These fixtures are authored
-but unrun; native macOS/Linux stacking, focus and visual acceptance remain pending.
+priority, navigation, abort/disposal and stale input. Native macOS/Linux stacking, focus and visual acceptance remain pending.
 
 ### Permission choices and interaction
 
@@ -469,7 +462,7 @@ Compatibility boundary: CLI 1.0.98's captured malformed-reply diagnostic lists
 `user-not-available`. Generated SDK types additionally describe directory-only
 session grants and persisted project-location grants; those are **not exposed**
 until installed-CLI support is verified. The added session/domain decision
-payloads have source/schema evidence and authored unrun fixtures, not live
+payloads have source/schema evidence and offline fixtures, not live
 runtime acceptance.
 
 `src/copilot/permission-interaction.ts` retains each session's FIFO independently
@@ -516,11 +509,11 @@ underlying busy/Stop/configuration semantics intact. Dirty-row publications and
 stable Status-area contributions remain on the existing shared view/scroll path;
 streaming never rebuilds the picker, scans the pending queue to recalculate status, or clears its waiting text. The busy composer hint is simply **Stop to cancel · Shift+Enter for newline**, avoiding a contradictory Working label while waiting.
 
-SDK 1.0.98 logs established actual read/shell/fetch failures when the old host returned `approved`, despite the SDK's permissive generated union and old fake accepting it. The production SDK forwards the handler result directly to `permissions.handlePendingPermissionRequest`; no legacy-to-modern conversion is assumed. The offline fake now validates decision forms for shell and URL callbacks and requires the explicit native capability for shell/write session grants, and new bridge fixtures reject the old forms before accepting an explicit single-use choice. Those new fixtures are authored but unrun for this follow-up. No live prompts are replayed or reissued to validate the fix.
+SDK 1.0.98 logs established actual read/shell/fetch failures when the old host returned `approved`, despite the SDK's permissive generated union and old fake accepting it. The production SDK forwards the handler result directly to `permissions.handlePendingPermissionRequest`; no legacy-to-modern conversion is assumed. The offline fake now validates decision forms for shell and URL callbacks and requires the explicit native capability for shell/write session grants, and new bridge fixtures reject the old forms before accepting an explicit single-use choice. No live prompts are replayed or reissued to validate the fix.
 
 Compact permission previews are SDK-owned parsing through `src/copilot/permission-presentation.ts`, with a shared public display-only `operationPreview` helper. Commands/intention, owning-project paths, URL/MCP scope and supplied diffs/arguments are visible; raw details stays initially closed in the operation context above the choice list. Sandbox-bypass reasons and managed-approval requirements remain prominent. Read-kind requests with native `Search in directory:` / `Search in file:` intentions use **Search directory** / **Search file**, not misleading **Read file** titles. Other read intentions remain visible. Unknown scopes remain literal rather than being hidden or auto-approved. The helper cannot make decisions or invoke tools.
 
-Authored **unrun** follow-up fixtures: `test/copilot-permissions.test.ts` covers option/validator parity, exact scope restrictions, one retained modal with remaining counts, Escape/review without answering, nested feedback cancellation/submit, draft/focus/disclosure retention, background isolation and stale-entry cancellation; `test/copilot-sdk-presentation.test.ts` covers search intentions; `test/copilot-bridge.test.ts` forwards modern scoped decisions and rejects policy/mismatched/injected scopes; `test/copilot-sdk.test.ts` covers overlapping waiting states/streaming/cancellation; `test/shell.test.ts` covers mounted routing, banner reopen, scoped replies and draft/status retention. `test/command-palette.test.ts` covers retained-shell selection/close counts and stale callbacks. Offline `test/browser/copilot-sdk.spec.ts`, `copilot-web-cards.spec.ts`, `application-notices.spec.ts` and `translucency.spec.ts` target native-dialog-like nesting/focus, banner order/overflow and per-row styling. These additions are unrun. Staging, native build watch and macOS resource verification include `permissions.mjs`. No requested tests/build/app launch or live permission probes were performed; mandatory post-merge compile checking is tracked separately. Native UI, remembered-rule lifetime and macOS/Linux acceptance remain pending.
+`test/copilot-permissions.test.ts` covers option/validator parity, exact scope restrictions, one retained modal with remaining counts, Escape/review without answering, nested feedback cancellation/submit, draft/focus/disclosure retention, background isolation and stale-entry cancellation; `test/copilot-sdk-presentation.test.ts` covers search intentions; `test/copilot-bridge.test.ts` forwards modern scoped decisions and rejects policy/mismatched/injected scopes; `test/copilot-sdk.test.ts` covers overlapping waiting states/streaming/cancellation; `test/shell.test.ts` covers mounted routing, banner reopen, scoped replies and draft/status retention. `test/command-palette.test.ts` covers retained-shell selection/close counts and stale callbacks. Offline `test/browser/copilot-sdk.spec.ts`, `copilot-web-cards.spec.ts`, `application-notices.spec.ts` and `translucency.spec.ts` target native-dialog-like nesting/focus, banner order/overflow and per-row styling. Staging, native build watch and macOS resource verification include `permissions.mjs`. Native UI, remembered-rule lifetime and macOS/Linux acceptance remain pending.
 Background requests do not navigate/focus or approve. Stop, disconnect and Close
 retire exact connection-bound AbortSignals and settle/reject callbacks safely.
 Notifications reuse shared preference/focus/token checks; replay never alerts.
@@ -689,7 +682,7 @@ supported host continuation implementation for those effects in this integration
 The unrelated `onAutoModeSwitchRequest` callback is model fallback after rate
 limits, not Autopilot. Resume retains `continuePendingWork:false`.
 
-Authored, unrun regressions: `test/copilot-modes.test.ts`,
+Regression fixtures: `test/copilot-modes.test.ts`,
 `test/copilot-sdk.test.ts` and `test/copilot-bridge.test.ts` cover mutation
 preconditions/effects, intermediate/terminal idle, abort, root/child separation,
 replay, retained cards/decisions, deferred configuration and request-scoped plan
@@ -702,7 +695,7 @@ Opt-in [diagnostic logs](diagnostic-logs.md) capture allowlisted public model/co
 metadata and the display source to distinguish missing harness metadata from
 Nimrod fallback/projection errors. They do not add reads, prompts or session state.
 
-**Status: source-implemented; new/updated fixtures unrun.** `src/copilot/usage.ts`
+`src/copilot/usage.ts`
 provides the narrow concrete `CopilotUsage` snapshot and session-bound metadata
 consumer, separate from model configuration. The shared Status area only consumes
 `StatusAreaSnapshot.metrics` / `metricsTitle`, not SDK billing fields.
@@ -813,8 +806,7 @@ consumer, separate from model configuration. The shared Status area only consume
   fixtures in `test/copilot-sdk.test.ts` cover early native model events, stale
   reads/live usage and both tier directions. `test/copilot-session-configuration.test.ts`
   covers unknown current selection, tier prompt-budget details, exact model/tier
-measured precedence and pending-target model details. These fixtures
-  are authored but unrun; native/installed-CLI acceptance remains pending.
+measured precedence and pending-target model details. Native/installed-CLI acceptance remains pending.
 - Context and credit reads are independent and individually coalesced. Context
   callbacks are fenced by model/invalidation revision, request revision, disposal
   and every newer live observation (even one with unchanged values). A late read
@@ -852,7 +844,7 @@ new/resume initialization with identical request sequences, independent seed
 retirement, retained empty startup reads, real/malformed errors, pre-work result
 fencing, local prompt/command Send before acknowledgement, root/child activity,
 no fabricated measured window, known-data precedence, late results and disposal;
-these additions are unrun and visual flicker acceptance remains a user check.
+visual flicker acceptance remains a user check.
 Fixtures: `test/copilot-usage.test.ts` covers formatting, partial/missing
 coverage, coalescing/stale responses, reconnect snapshot reads, null cold context,
 independent metadata errors/disposal and optional timeout isolation;
@@ -866,7 +858,7 @@ unverified. Source documentation is API/rate evidence, not runtime acceptance.
 
 ## Close and Delete
 
-**Reload session** implements the required `SessionReload` port through the integration's existing owned-stop and exact-ID Resume paths. It retires pending decisions/commands/configuration, preserves mounted identity/drafts and does not continue pending work. See the canonical [reload lifecycle](projects-and-sessions.md#reload-session-lifecycle) for ordering, interruption confirmation, failure and no-replay contracts. New shell fixtures are authored but unrun; installed-runtime/native acceptance remains pending.
+**Reload session** implements the required `SessionReload` port through the integration's existing owned-stop and exact-ID Resume paths. It retires pending decisions/commands/configuration, preserves mounted identity/drafts and does not continue pending work. See the canonical [reload lifecycle](projects-and-sessions.md#reload-session-lifecycle) for ordering, interruption confirmation, failure and no-replay contracts. Installed-runtime/native acceptance remains pending.
 
 Close awaits owned stop and SDK `session.disconnect()`/`client.stop()`; it never
 calls `deleteSession`. Its required retention adapter follows the shared
@@ -896,29 +888,27 @@ External applications remain uncoordinated.
 
 ## Code map and authored verification
 
-- `src/copilot/session-configuration.ts`: concrete capabilities/choices/readiness behind the shared configuration port; `session.ts` retains SDK mutation/version ordering. Deferred configuration fixtures and the offline browser scenario are authored but **unrun**.
+- `src/copilot/session-configuration.ts`: concrete capabilities/choices/readiness behind the shared configuration port; `session.ts` retains SDK mutation/version ordering.
 - `src/copilot/{connection,session,session-lifecycle,view-policy}.ts`: correlation,
   SDK events, persistence/connectivity and interaction contributions.
 - `src/copilot/{session-history,session-deletion}.ts`: discovery and supported
   permanent-removal operation.
-- `src/main.ts`, shared session/backend/draft/card interfaces: composition only.
+- `src/copilot/integration.ts` and `src/copilot/integration-ui.ts`: registered session and interaction owners. The [project coordinators](projects-and-sessions.md#code-map) consume their ports without a Copilot branch.
 - `src-tauri/src/copilot.rs`, `copilot/bridge.mjs`: owned native/official SDK boundary.
-- `test/copilot-sdk.test.ts`, `test/copilot-bridge.test.ts`: authored **unrun**
+- `test/copilot-sdk.test.ts`, `test/copilot-bridge.test.ts`:
   semantic, uncertainty, draft-isolation, deletion and configured startup-default fixtures.
   The fake SDK accepts configured creation values, exercises empty `getCurrent()`
   snapshots without catalog side effects, covers independently null/missing defaults,
   native overrides/read failures/malformed values and preserves different resumed
   selections without reading current user defaults. The production bridge imports
   that offline fake SDK through a test-only ESM loader.
-- `src-tauri/src/copilot_tests.rs`: authored **unrun** private-record validation,
+- `src-tauri/src/copilot_tests.rs`: private-record validation,
   window-generation/token retirement and real-pipe/owned-group shutdown against
   the offline SDK fixture. It never starts an installed CLI.
-- `test/shell.test.ts`, `test/browser/copilot-sdk.spec.ts`: authored/updated
-  **unrun** shell and isolated-browser fixtures for creation, exact resume,
+- `test/shell.test.ts`, `test/browser/copilot-sdk.spec.ts`: shell and isolated-browser fixtures for creation, exact resume,
   decision ownership, newer drafts, tools and model controls. The harness-availability
   browser fixture asserts that ACP actions/restored rows remain absent.
 
-Next authorized verification must run the normal offline checks/browser fixtures
-before any native acceptance request. Installed version metadata and released
+See the [offline test gate](verification.md#offline-test-gate) for run scope. Installed version metadata and released
 source evidence do not validate real tools, permissions, history, destructive
 API behavior, signed distribution or macOS/Linux native lifecycle.

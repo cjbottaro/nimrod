@@ -9,6 +9,7 @@ function fixture(opts: { listed?: boolean[]; created?: boolean; cancel?: boolean
   const context: SessionDeletionContext = {
     signal: new AbortController().signal, loadingReview() { events.push('loading'); },
     changed() {}, closeReview() {}, recovered() {}, error: assert.fail,
+    hasLocalEntry: () => false, async detachLocalEntry() { assert.fail('Unexpected local entry removal'); },
     lock(targets, executing) { assert.deepEqual(targets, [{ key, draftScope: key }]); events.push(executing ? 'execute' : 'lock'); },
     async review(data) { assert.deepEqual(data.sessions, [{ key, title: 'Target' }]); events.push('review'); return !opts.cancel; },
     progress: phase => events.push(phase), async stop() { events.push('stop'); if (opts.stopFail) throw Error('Stop failed'); },

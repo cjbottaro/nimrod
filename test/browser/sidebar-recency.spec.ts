@@ -121,12 +121,18 @@ test('minute refresh preserves sidebar/transcript reading, draft, focus, order a
     await expect(status).toHaveAttribute('data-state', 'ready'); await expect(status).toHaveText('•');
     await page.evaluate(() => Object.values((window as unknown as RecencyFixture).__fixtureChannels)[0].onmessage({ kind: 'rpc', value: { type: 'agent_start' } }));
     await expect(status).toHaveAttribute('data-state', 'working');
-    expect(await status.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('sidebar-indicator-spin');
+    const ringMotion = () => status.evaluate(node => {
+      const ring = getComputedStyle(node, '::before');
+      return { animation: ring.animationName, willChange: ring.willChange };
+    });
+    expect(await ringMotion()).toEqual({ animation: 'nimrod-spinner-turn', willChange: 'transform' });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    expect(await status.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
+    expect(await ringMotion()).toEqual({ animation: 'none', willChange: 'auto' });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.locator(`#${order[0]}`).click();
     await page.evaluate(() => Object.values((window as unknown as RecencyFixture).__fixtureChannels)[0].onmessage({ kind: 'rpc', value: { type: 'agent_settled' } }));
     await expect(status).toHaveAttribute('data-state', 'unread'); await expect(status).toHaveText('◉');
+    expect(await ringMotion()).toEqual({ animation: 'none', willChange: 'auto' });
     await expect(page.locator(`#${oldest}`)).toHaveAttribute('aria-label', /Unread/);
     expect(await page.locator('.session-row').evaluateAll(rows => rows.map(row => row.id))).toEqual(order);
     expect(demo.errors).toEqual([]);

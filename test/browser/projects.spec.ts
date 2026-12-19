@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
 test('recent-project rows show dot/name/muted parent/Enter inline without a folder action', async ({ page }) => {
+  // Compare settled rectangles, not separate frames of the modal's scale-in.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const longParent = `/other/${'long-parent-directory-'.repeat(20)}`;
   const f = await demoFixture(page, { 'nimrod.workspaces.v1': ['/work/nimrod', `${longParent}/nimrod`] });
   try {
@@ -74,9 +76,10 @@ test('recent-project rows show dot/name/muted parent/Enter inline without a fold
     await expect(page.locator(visible('prompt'))).toHaveValue('Untouched draft');
     await page.keyboard.press('Meta+Shift+O');
     await page.locator('#palette-input').fill('/work/nimrod');
+    await expect(page.locator('#palette-list [role=option][aria-selected=true]')).toHaveText(/nimrod/);
     await page.locator('#palette-input').press('Enter');
     await expect(page.locator('#command-palette')).not.toBeVisible();
-    expect(f.calls.filter(c => c.command === 'open_project_directory')).toHaveLength(1);
+    await expect.poll(() => f.calls.filter(c => c.command === 'open_project_directory').length).toBe(1);
     expect(f.calls.filter(c => c.command === 'plugin:dialog|open')).toHaveLength(0);
     expect(f.calls.filter(c => c.command === 'start_pi')).toHaveLength(1);
     expect(f.errors).toEqual([]);

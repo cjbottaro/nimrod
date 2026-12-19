@@ -1,14 +1,11 @@
-import type { PaletteItem, RetainedSelectionRequest } from './command-palette';
+import type { PaletteItem } from './command-palette';
+import { createRetainedDecision, type DecisionControls, type RetainedDecisionUi } from './retained-decision';
 
 export interface QuestionAnswer { answer: string; wasFreeform: boolean; }
-export interface QuestionUi {
+export interface QuestionUi extends RetainedDecisionUi {
   document: Document;
-  canPresent(): boolean;
-  start(dismiss: () => void): RetainedSelectionRequest | undefined;
   input(question: string, value?: string): Promise<string | undefined>;
   cancelInput(): void;
-  changed(delta: number): void;
-  banner(count: number, review: () => void): void;
   error(message: string): void;
 }
 /** Consumer-facing question presentation, not a harness request/response protocol. */
@@ -21,129 +18,94 @@ export interface QuestionPrompt {
   /** Concrete adapter opt-in: settle locally without supplying an answer. Escape still only dismisses. */
   allowIgnore?: boolean;
 }
-interface Pending {
-  maxAnswerLength?: number;
-  question: string;
-  preview: HTMLElement;
-  choices: readonly { label: string; detail?: string }[];
-  freeform: boolean;
-  allowIgnore?: boolean;
-  signal: AbortSignal;
-  finish(value?: QuestionAnswer): void;
-}
+
 /** Retained question presentation shared by concrete adapters; payload meaning stays with them. */
 export class QuestionInteraction {
-  private pending: Pending[] = [];
-  private page?: RetainedSelectionRequest;
-  private shown?: Pending;
-  private dismissed = false;
-  private disposed = false;
+  private picker: ReturnType<typeof createRetainedDecision<QuestionAnswer>>;
   private inputGeneration = 0;
   private inputActive = false;
-  constructor(private ui: QuestionUi) {}
-  get pendingCount(): number { return this.pending.length; }
-
-  request(request: QuestionPrompt, signal: AbortSignal): Promise<QuestionAnswer | undefined> {
-    if (signal.aborted || this.disposed) return Promise.resolve(undefined);
-    return new Promise(resolve => {
-      let settled = false;
-      const question = request.question;
-      const preview = this.ui.document.createElement('div');
-      preview.textContent = question;
-      if (request.header) { const heading = this.ui.document.createElement('h3'); heading.textContent = request.header; preview.prepend(heading); }
-      const entry: Pending = {
-        question, preview, choices: request.choices,
-        freeform: request.freeform, maxAnswerLength: request.maxAnswerLength, allowIgnore: request.allowIgnore, signal,
-        finish: value => {
-          if (settled) return;
-          settled = true; signal.removeEventListener('abort', abort);
-          if (entry === this.shown) this.cancelInput();
-          this.pending.splice(this.pending.indexOf(entry), 1);
-          this.ui.changed(-1); resolve(value); this.sync();
-        },
-      };
-      const abort = () => entry.finish();
-      signal.addEventListener('abort', abort, { once: true });
-      if (!this.pending.length) this.dismissed = false;
-      this.pending.push(entry); this.ui.changed(1); this.sync();
+  constructor(private ui: QuestionUi) {
+    this.picker = createRetainedDecision<QuestionAnswer>(ui, 'Last question', () => {
+      this.inputGeneration++;
+      this.inputActive = false;
+      ui.cancelInput();
     });
   }
-  setActive(active: boolean): void {
-    if (!active) this.suspend();
-    else if (!this.dismissed) this.open();
+  get pendingCount(): number { return this.picker.pendingCount(); }
+
+  request(request: QuestionPrompt, signal: AbortSignal): Promise<QuestionAnswer | undefined> {
+    return this.picker.request(signal, control => {
+      const { question, header, choices, freeform, maxAnswerLength, allowIgnore } = request;
+      const preview = this.ui.document.createElement('div');
+      preview.textContent = question;
+      if (header) { const heading = this.ui.document.createElement('h3'); heading.textContent = header; preview.prepend(heading); }
+      if (freeform && !choices.length && !allowIgnore) {
+        return this.directAnswer(control, preview, question, maxAnswerLength);
+      }
+      const canChoose = () => !this.inputActive && control.current();
+      return { preview, choices: () => ({ items: [
+        ...choices.map((choice, index): PaletteItem => ({ id: String(index), label: choice.label, marker: 'bullet', group: 'answers',
+          ...(choice.detail === undefined ? {} : { detail: choice.detail }),
+          run: () => { if (canChoose()) control.finish({ answer: choice.label, wasFreeform: false }); } })),
+        ...(freeform ? [{ id: 'freeform', label: 'Enter your own answer…', marker: 'pencil' as const, group: 'actions', alwaysVisible: true,
+          run: () => this.enterAnswer(control, question, maxAnswerLength) }] : []),
+        ...(allowIgnore ? [{ id: 'ignore', label: 'Ignore question', marker: 'circle-slash' as const, group: 'actions',
+          run: () => { if (canChoose()) control.finish(); } }] : []),
+      ] }) };
+    });
   }
-  review(): void {
-    if (this.disposed || !this.pending.length || !this.ui.canPresent()) return;
-    this.dismissed = false; this.open();
+  setActive(active: boolean): void { this.picker.setActive(active); }
+  review(): void { this.picker.review(); }
+
+  private directAnswer(control: DecisionControls<QuestionAnswer>, preview: HTMLElement, question: string, maxAnswerLength?: number) {
+    const field = this.ui.document.createElement('textarea');
+    field.className = 'question-answer-input';
+    field.rows = 2;
+    field.setAttribute('aria-label', question);
+    field.placeholder = 'Type your answer…';
+    preview.append(field);
+    const submit = () => {
+      if (!field.isConnected || !control.current()) return;
+      const answer = field.value;
+      field.setCustomValidity(answerError(answer, maxAnswerLength) ?? '');
+      if (!field.reportValidity()) { field.focus(); return; }
+      control.finish({ answer, wasFreeform: true });
+    };
+    field.addEventListener('input', () => field.setCustomValidity(''));
+    field.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) submit();
+    });
+    return { preview, choices: () => ({ presentation: 'form' as const, items: [{ id: 'submit', label: 'Submit answer', run: submit }] }) };
   }
-  private open(): void {
-    if (this.disposed || !this.pending.length || this.dismissed || !this.ui.canPresent()) return;
-    if (!this.page?.isCurrent()) {
-      const page = this.ui.start(() => {
-        this.page = undefined; this.shown = undefined; this.dismissed = true; this.cancelInput();
-      });
-      if (!page) return;
-      this.page = page;
-    }
-    this.show();
-  }
-  private canChoose(entry: Pending): boolean {
-    return !this.disposed && !entry.signal.aborted && !this.inputActive && this.ui.canPresent()
-      && this.page?.isCurrent() === true && this.pending[0] === entry;
-  }
-  private show(): void {
-    const entry = this.pending[0], page = this.page;
-    if (!entry || !page?.isCurrent()) return;
-    page.remaining(this.pending.length > 1 ? `${this.pending.length - 1} more` : 'Last question');
-    if (this.shown === entry) return;
-    this.shown = entry;
-    page.show({ items: [
-      ...entry.choices.map((choice, index): PaletteItem => ({ id: String(index), label: choice.label, marker: 'bullet', group: 'answers', ...(choice.detail === undefined ? {} : { detail: choice.detail }),
-        run: () => { if (this.canChoose(entry)) entry.finish({ answer: choice.label, wasFreeform: false }); } })),
-      ...(entry.freeform ? [{ id: 'freeform', label: 'Enter your own answer…', marker: 'pencil' as const, group: 'actions', alwaysVisible: true, run: () => this.enterAnswer(entry) }] : []),
-      ...(entry.allowIgnore ? [{ id: 'ignore', label: 'Ignore question', marker: 'circle-slash' as const, group: 'actions', run: () => { if (this.canChoose(entry)) entry.finish(); } }] : []),
-    ] }, entry.preview);
-  }
-  private async enterAnswer(entry: Pending): Promise<void> {
-    if (!this.canChoose(entry)) return;
+
+  private async enterAnswer(control: DecisionControls<QuestionAnswer>, question: string, maxAnswerLength?: number): Promise<void> {
+    if (this.inputActive || !control.current()) return;
     this.inputActive = true;
     const generation = ++this.inputGeneration;
     try {
-      const answer = await this.ui.input(entry.question, this.page?.query());
+      const answer = await this.ui.input(question, control.page()?.query());
       if (generation !== this.inputGeneration) return;
       this.inputActive = false;
-      if (!this.canChoose(entry)) return;
-      if (answer === undefined) { this.page?.focus(); return; }
-      if (!answer.trim() || entry.maxAnswerLength !== undefined && answer.length > entry.maxAnswerLength) {
-        this.ui.error(!answer.trim() ? 'Enter a non-empty answer. The question is still waiting.' : `Use at most ${entry.maxAnswerLength} characters. The question is still waiting.`);
-        this.page?.focus(); return;
+      if (!control.current()) return;
+      if (answer === undefined) { control.page()?.focus(); return; }
+      const error = answerError(answer, maxAnswerLength);
+      if (error) {
+        this.ui.error(error);
+        control.page()?.focus(); return;
       }
-      entry.finish({ answer, wasFreeform: true });
+      control.finish({ answer, wasFreeform: true });
     } catch (error) {
       if (generation === this.inputGeneration) {
-        this.inputActive = false; this.ui.error(String(error)); this.page?.focus();
+        this.inputActive = false; this.ui.error(String(error)); control.page()?.focus();
       }
     }
   }
-  private cancelInput(): void {
-    this.inputGeneration++; this.inputActive = false; this.ui.cancelInput();
-  }
-  private suspend(): void {
-    const dismissed = this.dismissed;
-    this.cancelInput(); this.page?.cancel(); this.page = undefined; this.shown = undefined;
-    this.dismissed = dismissed;
-  }
-  private sync(): void {
-    if (!this.pending.length) {
-      this.suspend(); this.ui.banner(0, () => this.review()); this.dismissed = false; return;
-    }
-    this.ui.banner(this.pending.length, () => this.review());
-    if (this.page?.isCurrent()) this.show();
-    else if (!this.dismissed) this.open();
-  }
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true; this.suspend();
-    for (const entry of [...this.pending]) entry.finish();
-  }
+  dispose(): void { this.picker.dispose(); }
+}
+
+function answerError(answer: string, maxAnswerLength?: number): string | undefined {
+  if (!answer.trim()) return 'Enter a non-empty answer. The question is still waiting.';
+  if (maxAnswerLength !== undefined && answer.length > maxAnswerLength) return `Use at most ${maxAnswerLength} characters. The question is still waiting.`;
 }

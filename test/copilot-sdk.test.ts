@@ -934,6 +934,7 @@ test('SDK deletion requires review, fresh membership and owned stop; unknown del
   } as unknown as CopilotSessionHistory;
   const context: SessionDeletionContext = {
     signal: abort.signal, changed() {}, loadingReview() {}, closeReview() {}, recovered() {}, error() {},
+    hasLocalEntry: () => false, async detachLocalEntry() { assert.fail('Unexpected local entry removal'); },
     async review() { order.push('review'); return true; }, lock(_targets, executing) { if (executing) order.push('lock'); },
     async stop() { order.push('stop'); }, progress() {}, removed() { order.push('removed'); },
   };

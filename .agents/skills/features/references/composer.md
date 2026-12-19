@@ -12,7 +12,7 @@ command invocation rather than ordinary prompts or Nimrod action aliases;
 metadata drives argument suggestions and returned choices use a session-bound
 modal. Advertised command intents queue locally during work and execute FIFO at terminal idle; they are not SDK prompt queues. Commands clear immediately with pending operation cards, without literal previews, recency or forced navigation. Ordinary local submission effects still clear/preview immediately; ambiguous results disconnect
 without replay/restoring sent text/images. The shared composer uses the [message-input port](image-paste.md#message-input-interface) for text/image messages; clipboard/draft storage is independent of transport support. [SDK events](copilot-sdk.md#send-events-controls-and-decisions)
-own echo reconciliation, cancellation and decisions. New fixtures are unrun.
+own echo reconciliation, cancellation and decisions.
 
 The detailed delivery/queue/compaction contract below is Pi-specific. The [shared view boundary](harness-presentation.md) requires an integration-owned interaction policy; there is no `ViewHost.acp` switch. `src/pi/view-policy.ts` owns Pi slash interception, busy steering/queue mapping, skill interpretation and compaction hints. `src/acp/view-policy.ts` owns advertised-only completion, text-only sending and agent-labeled Stop; busy Enter keeps the newer draft. ACP configuration/turn lifecycle stays in `src/acp/session.ts`, not Pi's controller. `mountPiView` remains a compatibility entry supplying Pi policy/projection. Mixed-shell/browser and new/updated extraction fixtures pass in the full offline gates; native acceptance remains separate.
 
@@ -23,7 +23,8 @@ Idle sends and busy Enter steering clear the editable draft immediately, indepen
 ## Code map
 
 - `src/composer-hints.ts`: harness-independent structured hint rendering, modifier feedback and event lifetime.
-- `src/pi/composer-dom.ts`: Pi keyboard delivery mapping and hint ordering.
+- `src/pi/composer-dom.ts`: Pi keyboard delivery mapping, hint ordering and changed-only projection onto the existing primary button. The conversation owns the single binding, not a detached root per button.
+- `src/composer-attachments.tsx`: each retained draft image owns a blob read and URL. Disposing it revokes the URL and fences late delivery; locking or preparing does not remount it.
 - `src/conversation-view.ts`: policy-driven keyboard submission, send-local image preparation, receipt-correlated operation-card outcomes, fallback notices and input lock. Pi compatibility entry: `src/pi/webview-client.ts`.
 - `src/pi/session.ts`: authoritative session-state gate and Pi prompt RPC.
 - `src/pi/steering-transcript.ts`: live pending-turn projection, queue reconciliation and user-turn key aliases.
@@ -31,7 +32,7 @@ Idle sends and busy Enter steering clear the editable draft immediately, indepen
 
 Image attachment behavior and its text-only queue recovery boundary are covered in [Image paste](image-paste.md). Error/uncertainty presentation follows the [error presentation policy](error-presentation.md); this reference owns delivery semantics, not a separate error surface.
 
-[Customize Nimrod](customize-nimrod.md) supplies a separate modal-owned text input through the same view validation, pending-preview, Send-effects and typed prompt dispatch helpers. It never consumes or swaps the Composer draft/attachments. The view's user-text lifetime retires on Reset/disconnection; harness interaction policies remain authoritative.
+[Customize Nimrod](customize-nimrod.md) stages the built-in `/nimrod-extension` skill without sending. Explicit Send expands it into one ordinary prompt, with the same validation, attachment, pending-preview and Send-effects path as other messages. Harness interaction policies remain authoritative.
 
 ## Skills browser
 
@@ -52,7 +53,7 @@ session, connection, picker and catalog on acceptance. Staging uses the normal
 local draft update path; it performs no harness RPC, creates no Command card
 and has no Send recency or forced transcript navigation effect.
 
-`src/main.ts` supplies the catalog projection and session-bound palette action;
+`src/app/session-actions.ts` supplies the catalog projection and session-bound palette action;
 `ConversationView.stageSlashCommand` owns the draft edit. The shell fixture
 covers filtering to skills, cancellation, staging, existing-command rejection
 and no prompt dispatch.
@@ -85,8 +86,10 @@ original spelling and first whitespace delimiter on insertion.
   complete partial/explicitly selected candidates. In the latter mode exact typed
   names/arguments submit directly without adding a space, and an exact match
   wins over a longer candidate unless explicitly arrow-selected. Tab always
-  accepts the selected completion. Empty arguments without arrow selection and
-  optional hint-only skills can submit bare. Modified keys, selection/mid-draft
+  accepts the selected completion. Keep arrow intent only for a surviving
+  candidate in the same query and command owner. Losing that candidate, resetting
+  or disconnecting clears the selection; a fallback highlight is not a choice.
+  Empty arguments without arrow selection and optional hint-only skills can submit bare. Modified keys, selection/mid-draft
   editing and IME never accept ghosts. Escape dismisses until the draft changes.
   Palette/modal acceptance and normal Enter/Shift+Enter delivery are unchanged.
 - [Preferences](preferences.md#project-layering) owns the global/project JSONC
@@ -114,7 +117,7 @@ Authored fixtures: `test/inline-argument-completion.test.ts`, updated
 `test/browser/inline-argument-completion.spec.ts`. They cover insertion versus
 submission, aliases/raw delimiters, optional hints, ambiguous prefixes, keyboard
 and lifecycle guards, accessibility, typography/wrapped-prefix/scroll geometry
-and unchanged draft text. These fixtures are unrun; native appearance and
+and unchanged draft text. Native appearance and
 accessibility acceptance remain pending.
 
 ## Shared modifier feedback
@@ -125,7 +128,7 @@ While the prompt field is focused and editable, holding exactly a hint's nonempt
 
 Hint nodes are rebuilt only when contribution content changes. Modifier changes toggle only affected classes; ordinary/repeated typing with unchanged modifiers performs no hint DOM mutations, geometry reads, transcript/status rendering or draft/storage work.
 
-Authored, **unrun** fixtures: `test/composer-hints.test.ts` covers exact/custom combinations, literal labels, stable nodes/mutation counts, focus/release/window/visibility/IME/lock/disposal; `test/conversation-view.test.ts` exercises Pi, Copilot and retained ACP contributions through the real mounted view, including snapshot transitions, hidden-session reset and unchanged drafts/submission. Native macOS appearance/focus and Linux keyboard acceptance remain pending user/platform validation.
+Fixtures: `test/composer-hints.test.ts` covers exact/custom combinations, literal labels, stable nodes/mutation counts, focus/release/window/visibility/IME/lock/disposal; `test/conversation-view.test.ts` exercises Pi, Copilot and retained ACP contributions through the real mounted view, including snapshot transitions, hidden-session reset and unchanged drafts/submission. Native macOS appearance/focus and Linux keyboard acceptance remain pending user/platform validation.
 
 ## Contract
 
@@ -161,8 +164,7 @@ empty and showing its placeholder (WebKitGTK can otherwise expose a horizontal
 scrollbar). Vertical scrolling remains available at the composer height cap;
 native content sizing and the coalesced measurement fallback are unchanged.
 `test/browser/composer-layout.spec.ts` covers empty/typed/cleared states, narrow
-widths, long wrapped text and vertical overflow. The fixture is authored but
-unrun; native Linux appearance still requires user validation.
+widths, long wrapped text and vertical overflow. Native Linux appearance still requires user validation.
 
 ## Typing hot path
 

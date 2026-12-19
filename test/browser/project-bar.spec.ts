@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { demoFixture } from './demo-fixture';
 
-test('session identity matches directory typography and truncates without displacing actions', async ({ page }) => {
+test('session title stays centered, with project settings on the left and compact session controls on the right', async ({ page }) => {
   const f = await demoFixture(page);
   try {
     await page.evaluate(() => {
@@ -18,7 +18,10 @@ test('session identity matches directory typography and truncates without displa
         const parent = document.querySelector<HTMLElement>('#workspace-label')!;
         const name = document.querySelector<HTMLElement>('#project-name')!;
         const bar = document.querySelector<HTMLElement>('#workspace-bar')!;
-        const identity = document.querySelector<HTMLElement>('#project-identity')!;
+        const settings = document.querySelector<HTMLElement>('#open-settings')!.getBoundingClientRect();
+        const badge = document.querySelector<HTMLElement>('#mode-badge')!.getBoundingClientRect();
+        const reload = document.querySelector<HTMLElement>('#reload-session')!.getBoundingClientRect();
+        const trash = document.querySelector<HTMLElement>('#delete-session')!.getBoundingClientRect();
         const style = getComputedStyle(session), parentStyle = getComputedStyle(parent);
         return {
           size: style.fontSize, parentSize: parentStyle.fontSize,
@@ -26,7 +29,16 @@ test('session identity matches directory typography and truncates without displa
           color: style.color, parentColor: parentStyle.color,
           truncated: session.scrollWidth > session.clientWidth,
           nameTruncated: name.scrollWidth > name.clientWidth,
-          sessionRight: session.getBoundingClientRect().right, identityRight: identity.getBoundingClientRect().right,
+          parentGap: parent.getBoundingClientRect().left - name.getBoundingClientRect().right,
+          gearGap: settings.left - parent.getBoundingClientRect().right,
+          centerDelta: Math.abs((session.getBoundingClientRect().left + session.getBoundingClientRect().right
+            - bar.getBoundingClientRect().left - bar.getBoundingClientRect().right) / 2),
+          leftClearance: session.getBoundingClientRect().left - settings.right,
+          rightClearance: (badge.width ? badge.left : reload.left) - session.getBoundingClientRect().right,
+          actionGap: trash.left - reload.right,
+          badgeVisible: badge.width > 0,
+          actionsOrdered: (!badge.width || badge.right <= reload.left) && reload.right <= trash.left,
+          rightGutter: bar.getBoundingClientRect().right - trash.right,
           overflow: bar.scrollWidth > bar.clientWidth + 1,
         };
       });
@@ -35,7 +47,15 @@ test('session identity matches directory typography and truncates without displa
       expect(layout.color).not.toBe(layout.parentColor);
       expect(layout.truncated).toBe(true);
       expect(layout.nameTruncated).toBe(false);
-      expect(layout.sessionRight).toBeLessThanOrEqual(layout.identityRight + 1);
+      expect(layout.parentGap).toBeCloseTo(width > 640 ? 8 : 4);
+      expect(layout.gearGap).toBeCloseTo(width > 640 ? 8 : 4);
+      expect(layout.centerDelta).toBeLessThan(1);
+      expect(layout.leftClearance).toBeGreaterThanOrEqual(0);
+      expect(layout.rightClearance).toBeGreaterThanOrEqual(0);
+      expect(layout.actionGap).toBeCloseTo(4);
+      expect(layout.badgeVisible).toBe(width > 640);
+      expect(layout.actionsOrdered).toBe(true);
+      expect(layout.rightGutter).toBeCloseTo(width > 640 ? 18 : 8);
       expect(layout.overflow).toBe(false);
       await expect(page.locator('#open-settings')).toBeInViewport();
     }
@@ -86,8 +106,6 @@ test('project identity preserves its name while the parent truncates, including 
     });
     expect(longName.truncated).toBe(true);
     expect(longName.parentWidth).toBe(0);
-    // The clipped inter-label gap may extend the flex scroll width by 8px;
-    // it must not cause horizontal overflow of the Project bar itself.
     expect(await page.locator('#workspace-bar').evaluate(bar => bar.scrollWidth > bar.clientWidth + 1)).toBe(false);
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }

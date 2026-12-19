@@ -5,6 +5,8 @@ import { webviewHtml, rendererBundle } from './view-fixture';
 import { SessionDrafts } from '../src/session-drafts';
 import { renderPrimaryAction } from '../src/pi/composer-dom';
 
+const piBundle = await rendererBundle();
+
 test('draft edits persist immediately but coalesce geometry and retain status/control DOM', () => {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
@@ -16,7 +18,7 @@ test('draft edits persist immediately but coalesce geometry and retain status/co
   let receive: (message: unknown) => void = () => {};
   Object.assign(win, { testHost: { getState: () => undefined, setState: (value: unknown) => { persisted = value; },
     postMessage() {}, onMessage: (listener: typeof receive) => { receive = listener; } } });
-  win.eval(rendererBundle() + '\nwindow.testView = PiView.mountPiView(window.testHost);');
+  win.eval(piBundle + '\nwindow.testView = PiView.mountPiView(window.testHost);');
   const view = (win as unknown as { testView: { setActive(value: boolean): void; dispose(): void } }).testView;
   const flush = () => { while (frames.size) for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } };
   try {

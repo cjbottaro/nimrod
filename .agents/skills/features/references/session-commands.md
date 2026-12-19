@@ -1,7 +1,6 @@
 # Required session command consumer port
 
-**Status: source implemented; new/updated offline fixtures authored, not run.**
-[Verification](verification.md#session-command-port) owns executed evidence.
+[Verification](verification.md#offline-test-gate) owns current gate results; [command-port evidence](verification.md#session-command-port) records earlier checkpoints.
 The [slash-commands skill](../../slash-commands/SKILL.md) owns implementation
 workflow, command-card behavior, audits and concrete compatibility matrices.
 
@@ -26,6 +25,15 @@ Do not satisfy the port with a success-shaped no-op.
 
 - `catalog()` returns a cached `{revision, commands}` metadata snapshot. Revisions
   change when metadata changes; aliases are expanded only for suggestions.
+  `bindSessionCommands` translates concrete revisions to a session-port revision
+  that also changes on owner replacement, even when the new owner starts at
+  the same number. Bound catalogs also carry an `ownerGeneration` that changes
+  only at owner boundaries, so completion can distinguish reconnects from
+  ordinary metadata revisions without retaining the controller.
+  `setCatalog` keeps only the latest pending revision and
+  expands it when a focused, editable slash query needs it. Clear suggestions
+  on reset, disconnect and unavailable state. The legacy raw `setCommands`
+  fallback has no revision contract. A suggestion never authorizes dispatch.
   The concrete integration filters its upstream inventory to invocable skills
   and explicitly supported built-ins before publishing or dispatching. An
   unsupported command keeps the draft; there is no ordinary-prompt fallback.
@@ -74,7 +82,8 @@ routes through the required port, not session configuration execution.
 | Copilot | Native SDK command discovery/invocation and typed effects stay in `src/copilot/`. The concrete allowlist is applied before catalog publication and invocation; existing live-use metadata decides dispatch. Generic output moves into the retained card; explicit agent prompts retain their command transition separately from native conversation turns. Copilot-specific adapters remain concrete. |
 | Pi | Pi-reported skills plus supported `/name` and `/compact` entries. Commands wait for main-agent idle and configuration readiness. Rename uses Pi's naming RPC; compaction uses native compact lifecycle. The [MCP inspector](mcp-inspector.md) is an independent session action. Skills use Pi's supported prompt RPC command entry point after revalidating discovery. Recognized dispositions report handled versus accepted agent work. |
 | Codex | Integration-owned client catalog, not a fabricated app-server command API. `/model` uses native model discovery and the same concrete configuration adapter as controls, without dispatching their action or creating a second configuration operation. `/rename` uses exact-thread naming; `/compact` waits for native compaction item/turn confirmation. These mutations wait for idle. Native-backed live report commands expose explicitly bounded read-only subsets. Exact result/effective state is required; the [Codex matrix](../../slash-commands/references/codex.md) owns the full supported catalog and omissions. |
-| ACP | Concrete adapters opt in by name, intersected with live agent advertisement. ACP metadata does not identify skills. Antigravity currently opts in to none. Native `session/prompt` and terminal-turn result remain available for adapter-supported commands; idle-only acceptance stays ACP-specific. |
+| Claude Code | `src/claude/controls.ts` supplies SDK-backed reports and positively identified skills. See the [Claude command mapping](claude-sdk.md#commands) for capabilities and limits. |
+| ACP | Concrete adapters opt in by name, intersected with live agent advertisement. ACP metadata does not identify skills. [Antigravity](../../slash-commands/references/antigravity.md) opts in to argument-free `/usage` only. Native `session/prompt` and terminal-turn result remain available for adapter-supported commands; idle-only acceptance stays ACP-specific. |
 
 Codex's detailed mappings and limits live in its
 [compatibility matrix](../../slash-commands/references/codex.md). Pi and Copilot
@@ -86,14 +95,13 @@ matrices own their known built-ins/classes and remaining acceptance gaps.
   replacement-safe binding and shared FIFO operation mechanics.
 - `src/command-interaction.ts`: shared guarded selection/input modal mechanics;
   concrete owners retain response/provenance and native execution semantics.
-- `src/harness-contract.ts`, `harness-registry.ts`, `main.ts`: required registration,
-  live forwarding, composer binding and card cancellation routing.
-- `src/conversation-view.ts`: port-based slash validation/invocation and retained
-  output bodies. Existing transcript placement/follow/focus owners are unchanged.
+- `src/harness-contract.ts`, `src/harness-registry.ts`, `src/main.ts` and `src/app/session-actions.ts`: required registration, live forwarding, Composer binding and cancellation routing.
+- `src/conversation-view.ts` validates and invokes; `src/pi/slash-completion.ts` owns suggestions. `src/transcript-renderer.ts` retains command output bodies.
 - Concrete `session.ts` and `integration.ts` files: catalog, dispatch, reconciliation,
   teardown and current-generation availability.
 - `test/session-commands.test.ts`: catalog revisions/aliases/literal arguments,
   owner replacement, FIFO, cancellation, output identity and uncertainty.
+- `test/inline-argument-completion.test.ts` and `test/conversation-solid.test.ts`: explicit choice retention/removal, owner changes and lazy expansion.
 - `test/harness-contract.types.ts`, `harness-registry.test.ts`: required-port and
   prototype forwarding; dependency gate still excludes concrete authority imports.
 - `test/conversation-view.test.ts`: actual shared composer routing, rejection,

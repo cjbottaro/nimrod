@@ -1,3 +1,4 @@
+import { batch, createRenderEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import type { installCommandPalette } from './command-palette';
 import { ZOOM_LEVELS } from './zoom';
 
@@ -37,25 +38,29 @@ export function installSettingsChoiceControls(doc: Document, host: {
   apply: Record<SettingChoiceId, (value: string) => void>;
   error(id: SettingChoiceId, error: unknown): void;
 }) {
-  const realm = doc.defaultView as Window & typeof globalThis;
-  const controller = new realm.AbortController();
-  const controls = (Object.keys(SETTINGS_CHOICES) as SettingChoiceId[]).map(id => {
-    const button = doc.getElementById(id) as HTMLButtonElement;
-    const value = doc.getElementById(id + '-current')!;
-    button.closest('.settings-row')!.classList.add('settings-column-row');
-    const definition = id === 'default-harness' ? { ...SETTINGS_CHOICES[id], choices: host.harnesses ?? [] } : SETTINGS_CHOICES[id];
-    button.addEventListener('click', () => {
-      if (button.disabled || controller.signal.aborted) return;
-      void host.choose(definition.heading, definition.choices, button.value).then(selected => {
-        if (controller.signal.aborted || selected === undefined || !definition.choices.some(choice => choice.id === selected)) return;
-        button.value = selected; paint(); host.apply[id](selected);
-      }).catch(error => { if (!controller.signal.aborted) host.error(id, error); });
-    }, { signal: controller.signal });
-    return { button, value, definition };
+  return createRoot(dispose => {
+    const realm = doc.defaultView as Window & typeof globalThis;
+    const controller = new realm.AbortController();
+    const controls = (Object.keys(SETTINGS_CHOICES) as SettingChoiceId[]).map(id => {
+      const button = doc.getElementById(id) as HTMLButtonElement;
+      const value = doc.getElementById(id + '-current')!;
+      button.closest('.settings-row')!.classList.add('settings-column-row');
+      const definition = id === 'default-harness' ? { ...SETTINGS_CHOICES[id], choices: host.harnesses ?? [] } : SETTINGS_CHOICES[id];
+      const [current, setCurrent] = createSignal(button.value);
+      createRenderEffect(() => {
+        const id = current();
+        value.textContent = definition.choices.find(choice => choice.id === id)?.label ?? id;
+      });
+      button.addEventListener('click', () => {
+        if (button.disabled || controller.signal.aborted) return;
+        void host.choose(definition.heading, definition.choices, button.value).then(selected => {
+          if (controller.signal.aborted || selected === undefined || !definition.choices.some(choice => choice.id === selected)) return;
+          button.value = selected; setCurrent(selected); host.apply[id](selected);
+        }).catch(error => { if (!controller.signal.aborted) host.error(id, error); });
+      }, { signal: controller.signal });
+      return () => setCurrent(button.value);
+    });
+    onCleanup(() => controller.abort());
+    return { paint() { batch(() => controls.forEach(sync => sync())); }, dispose };
   });
-  function paint() {
-    for (const { button, value, definition } of controls) value.textContent = definition.choices.find(choice => choice.id === button.value)?.label ?? button.value;
-  }
-  paint();
-  return { paint, dispose() { controller.abort(); } };
 }

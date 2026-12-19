@@ -1,41 +1,44 @@
 import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
+import { parseCustomizationMessage } from '../../src/customization-message';
 
-test('Customize Nimrod previews installed guidance, preserves the draft and sends one disclosed ordinary user turn', async ({ page }) => {
+test('Customize Nimrod stages one skill and bare invocation asks the agent to clarify', async ({ page }) => {
   const f = await demoFixture(page);
   try {
-    await page.locator('#sidebar-new').click();
+    const prompts = () => f.calls.flatMap(call => {
+      const message = call.args.message as { type?: string; message?: string } | undefined;
+      return call.command === 'write_pi' && message?.type === 'prompt' ? [message] : [];
+    });
     const prompt = page.locator(visible('prompt'));
-    await prompt.fill('Keep this Composer draft');
-    await prompt.evaluate(input => { (window as unknown as { retainedPrompt: Element }).retainedPrompt = input; });
-    const open = async () => {
+    const request = 'Make the Project bar compact.';
+    await prompt.fill(request);
+    const stage = async () => {
       await page.keyboard.press('ControlOrMeta+Shift+P');
       await page.locator('#palette-input').fill('Customize Nimrod');
       await page.locator('#palette-input').press('Enter');
-      await expect(page.locator('#customize-nimrod')).toBeVisible();
-      await expect(page.locator('#customize-nimrod-status')).toHaveText('');
+      await expect(prompt).toBeFocused();
     };
-    await open();
-    const input = page.locator('#customize-nimrod-input');
-    await expect(input).toBeFocused();
-    await page.locator('#customize-nimrod-instructions > summary').click();
-    await expect(page.locator('#customize-nimrod-instructions > pre')).toContainText('/fixture installed app/resources/customization/docs/ui-templates.md');
-    const before = f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length;
-    await input.fill('Cancel this request'); await page.keyboard.press('Escape');
-    await expect(page.locator('#customize-nimrod')).not.toBeVisible();
-    expect(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length).toBe(before);
-    await expect(prompt).toHaveValue('Keep this Composer draft');
-    await open(); await input.fill('Make the Project bar compact.');
-    await input.press('Enter');
-    await expect(page.locator('#customize-nimrod')).not.toBeVisible();
-    await expect(prompt).toHaveValue('Keep this Composer draft'); await expect(prompt).toBeFocused();
-    expect(await prompt.evaluate(input => input === (window as unknown as { retainedPrompt: Element }).retainedPrompt)).toBe(true);
-    const card = page.locator('.session-view:not([hidden]) .customization-request');
-    await expect(card).toContainText('Make the Project bar compact.');
-    await expect(card.locator('details')).not.toHaveAttribute('open', '');
+    const before = prompts().length;
+    await stage(); await stage();
+    await expect(prompt).toHaveValue('/nimrod-extension ' + request);
+    expect(prompts()).toHaveLength(before);
+    await prompt.press('Enter');
+    await expect(prompt).toHaveValue('');
+    const card = page.locator('.session-view:not([hidden]) .skill-invocation').last();
+    await expect(card.getByText('/nimrod-extension', { exact: true })).toBeVisible();
+    await expect(card.getByText(request, { exact: true })).toBeVisible();
+    await expect(card.locator('details')).toHaveJSProperty('open', false);
     await card.locator('summary').click();
-    await expect(card.locator('.skill-body')).toContainText('Do not look for a Nimrod checkout');
-    expect(f.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string }).type === 'prompt').length).toBe(before + 1);
+    await expect(card.locator('.skill-body')).toContainText('extension-skill/SKILL.md');
+    await expect.poll(() => prompts().length).toBe(before + 1);
+    expect(parseCustomizationMessage(prompts()[before].message ?? '')?.request).toBe(request);
+
+    await prompt.fill('/nimrod-extension');
+    await prompt.press('Enter');
+    await expect.poll(() => prompts().length).toBe(before + 2);
+    const bare = parseCustomizationMessage(prompts()[before + 1].message ?? '');
+    expect(bare?.request).toBe('');
+    expect(bare?.instructions).toContain('ask what they want to create or change');
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });

@@ -1,9 +1,11 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 import type { JsonRecord } from '../../src/pi/types';
 import type { Packet } from '../../src/pi/transport';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+const rejection = 'Offline fixture rejected this message.';
+const disconnection = 'Offline fixture connection lost before acknowledgement';
 type HeldWindow = Window & {
   __fixtureHost(command: string, args: JsonRecord): Promise<unknown>;
   __fixtureChannels: Record<string, { onmessage(packet: Packet): void }>;
@@ -24,10 +26,27 @@ async function holdPrompt(page: Page) {
   });
 }
 async function rejectPrompt(page: Page) {
-  await page.evaluate(() => {
+  await page.evaluate(error => {
     const state = window as unknown as HeldWindow, held = state.__heldPrompt!;
-    state.__fixtureChannels[held.token].onmessage({ kind: 'rpc', value: { type: 'response', command: 'prompt', id: held.message.id, success: false, error: 'Offline fixture rejected this message.' } });
-  });
+    state.__fixtureChannels[held.token].onmessage({ kind: 'rpc', value: { type: 'response', command: 'prompt', id: held.message.id, success: false, error } });
+  }, rejection);
+}
+function messageTurn(page: Page, caption: string) {
+  return page.locator(visible('messages')).locator('.message.user').filter({ hasText: caption });
+}
+async function expectOutcome(turn: Locator, outcome: 'Failed' | 'Outcome unknown') {
+  await expect(turn).toHaveCount(1);
+  await expect(turn.locator('.steering-status')).toHaveText('Message');
+  await expect(turn.locator('.operation-outcome')).toHaveText(outcome);
+}
+async function expectDetails(page: Page, turn: Locator, label: string, diagnostic: string) {
+  const details = turn.locator('.operation-details');
+  await expect(details).toHaveJSProperty('open', false);
+  await expect(details.locator('summary')).toHaveText(label);
+  await details.locator('summary').click();
+  await expect(details.locator('.operation-diagnostics')).toBeVisible();
+  await expect(details.locator('.operation-diagnostics')).toHaveText(diagnostic);
+  await expect(page.locator(`${visible('session-notices')} .application-notice`)).toHaveCount(0);
 }
 async function paste(page: Page) {
   await page.locator(visible('prompt')).evaluate((prompt, base64) => {
@@ -46,13 +65,13 @@ test('definitive rejection marks the retained transcript turn without composer r
     await page.locator(visible('prompt')).press('Enter'); await expect.poll(() => attempts(page)).toBe(1);
     await expect(page.locator(visible('prompt'))).toHaveValue('');
     await expect(page.locator('.session-view:not([hidden]) .composer-attachments')).toBeHidden();
-    const turn = page.locator(visible('messages')).locator('.message.user').filter({ hasText: 'Failed caption' });
+    const turn = messageTurn(page, 'Failed caption');
     await expect(turn).toHaveCount(1);
     await expect(turn.locator('.steering-status')).toHaveCount(0);
     await turn.evaluate(node => { (node as HTMLElement).dataset.testIdentity = 'failed-turn'; });
     await rejectPrompt(page);
-    await expect(page.locator(visible('session-notices'))).toContainText('Offline fixture rejected');
-    await expect(turn.locator('.steering-status')).toHaveText('Not sent');
+    await expectOutcome(turn, 'Failed');
+    await expectDetails(page, turn, 'Error details', rejection);
     await expect(turn).toHaveAttribute('data-test-identity', 'failed-turn');
     await expect(turn.locator('.transcript-image img')).toHaveCount(1);
     await expect(page.locator(visible('prompt'))).toHaveValue('');
@@ -76,7 +95,10 @@ test('sending another message does not wait for the first acknowledgement; failu
     await expect.poll(() => attempts(page)).toBe(2);
     await prompt.fill('Second message');
     await rejectPrompt(page);
-    await expect(page.locator(visible('session-notices'))).toContainText('Offline fixture rejected');
+    const turn = messageTurn(page, 'Second message');
+    await expectOutcome(turn, 'Failed');
+    await expectDetails(page, turn, 'Error details', rejection);
+    await expect(messageTurn(page, 'First message').locator('.operation-outcome')).toHaveCount(0);
     await expect(prompt).toHaveValue('Second message');
     await expect(page.locator(visible('send'))).toBeEnabled();
     expect(fixture.errors).toEqual([]);
@@ -92,9 +114,10 @@ test('rejection preserves newer text and images while marking the failed transcr
     await expect.poll(() => attempts(page)).toBe(1);
     await page.locator(visible('prompt')).fill('New caption'); await paste(page); await expect(tray.locator('img')).toHaveCount(1);
     await rejectPrompt(page);
+    const turn = messageTurn(page, 'Old caption');
+    await expectOutcome(turn, 'Failed');
+    await expectDetails(page, turn, 'Error details', rejection);
     await expect(page.locator(visible('prompt'))).toHaveValue('New caption'); await expect(tray.locator('img')).toHaveCount(1);
-    const turn = page.locator(visible('messages')).locator('.message.user').filter({ hasText: 'Old caption' });
-    await expect(turn).toHaveCount(1); await expect(turn.locator('.steering-status')).toHaveText('Not sent');
     await expect(page.locator('.image-recovery, [data-recovery-id]')).toHaveCount(0);
     expect(await attempts(page)).toBe(1); expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }
@@ -106,19 +129,19 @@ test('unknown delivery reports an error without composer recovery or replay', as
     await holdPrompt(page); await page.locator(visible('prompt')).fill('Maybe received'); await paste(page);
     await expect(page.locator('.session-view:not([hidden]) .composer-attachments img')).toHaveCount(1);
     await page.locator(visible('prompt')).press('Enter'); await expect.poll(() => attempts(page)).toBe(1);
-    await page.evaluate(() => {
+    await page.evaluate(message => {
       const state = window as unknown as HeldWindow;
-      state.__fixtureChannels[state.__heldPrompt!.token].onmessage({ kind: 'disconnected', message: 'Offline fixture connection lost before acknowledgement' });
-    });
-    await expect(page.locator(visible('session-notices'))).toContainText('did not confirm');
-    const turn = page.locator(visible('messages')).locator('.message.user').filter({ hasText: 'Maybe received' });
-    await expect(turn).toHaveCount(1); await expect(turn.locator('.steering-status')).toHaveText('Acceptance unknown');
-    await page.locator(visible('prompt')).press('Enter'); expect(await attempts(page)).toBe(1);
+      state.__fixtureChannels[state.__heldPrompt!.token].onmessage({ kind: 'disconnected', message });
+    }, disconnection);
+    const turn = messageTurn(page, 'Maybe received');
+    await expectOutcome(turn, 'Outcome unknown');
     await expect(page.getByRole('button', { name: 'Write a new message', exact: true })).toHaveCount(0);
     await expect(page.locator(visible('prompt'))).toHaveValue(''); await expect(page.locator(visible('prompt'))).toBeFocused();
     await expect(page.locator('.session-view:not([hidden]) .composer-attachments')).toBeHidden();
+    await expect(page.locator(visible('send'))).toBeDisabled();
     await page.locator(visible('prompt')).press('Enter'); expect(await attempts(page)).toBe(1);
     await expect(page.locator('.image-recovery, [data-recovery-id]')).toHaveCount(0);
+    await expectDetails(page, turn, 'Details', disconnection);
     expect(fixture.errors).toEqual([]);
   } finally { await fixture.close(); }
 });

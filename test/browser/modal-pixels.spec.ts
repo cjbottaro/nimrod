@@ -7,11 +7,14 @@ test('Pixel dissolve previews a bounded mosaic and reverses a partial opening wi
     await fixture.editPreferences('{"appearance.modalAnimation":"pixel","appearance.modalAnimationDuration":500}');
     const settings = await fixture.settingsWindow(); await settings.setViewportSize({ width: 1000, height: 900 });
     await settings.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(settings.getByRole('button', { name: 'Preview animation', exact: true })).toBeVisible();
     await expect(settings.locator('#modal-animation-style')).toHaveAttribute('value', 'pixel');
     await expect(settings.locator('#modal-animation-value-label')).toHaveText('Duration (milliseconds)');
     const opening = await settings.evaluate(async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const dialog = document.querySelector<HTMLDialogElement>('#modal-animation-preview-dialog')!; dialog.style.height = '240px';
-      document.getElementById('modal-animation-preview')!.click(); await Promise.resolve();
+      const launch = document.querySelector<HTMLButtonElement>('#settings-page #modal-animation-preview')!;
+      launch.focus(); launch.click(); await Promise.resolve();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const layer = document.querySelector<HTMLElement>('[data-modal-motion=enter]')!;
       const animation = dialog.getAnimations().find(item => (item.effect as KeyframeEffect).getKeyframes().some(frame => 'clipPath' in frame))!;
@@ -41,7 +44,7 @@ test('Pixel dissolve previews a bounded mosaic and reverses a partial opening wi
     expect(closing.initial).toBe(closing.captured); expect(closing.duration).toBe(200); expect(closing.direction).toBe('reverse');
     expect(closing.opacity).toBe('1'); expect(closing.layerOpacity).toBe('1'); expect(closing.open).toBe(false);
     expect(closing.focused).toBe('modal-animation-preview'); expect(closing.inert).toBe(true);
-    await settings.locator('#modal-animation-preview').click();
+    await settings.getByRole('button', { name: 'Preview animation', exact: true }).press('Enter');
     await expect(settings.locator('[data-modal-motion=exit]')).toHaveCount(0);
     await settings.evaluate(async () => {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));

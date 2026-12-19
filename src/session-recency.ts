@@ -32,6 +32,16 @@ export class SessionRecency {
       }
     }
   }
+  /** Recover an exact reference for an association recorded before it stored its own identity. */
+  reference(key: string): RecencyIdentity | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    const { sessionId } = entry;
+    if (key.startsWith('/')) return { path: key, sessionId };
+    const kind = key.split(':', 1)[0];
+    try { if (savedDraftScope(kind, sessionId) === key) return { kind, sessionId }; }
+    catch { /* An unrecognized key cannot authorize a resume. */ }
+  }
   get(identity: RecencyIdentity): number {
     const entry = this.entries.get(recencyKey(identity));
     return entry?.sessionId === identity.sessionId ? entry.lastUsed : 0;

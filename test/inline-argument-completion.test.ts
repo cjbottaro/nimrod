@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { copilotSlashCommands } from '../src/copilot/commands';
 import type { AutocompleteAccept } from '../src/autocomplete-settings';
 import { installSlashCompletion } from '../src/pi/slash-completion';
+import { bindSessionCommands, unsupportedCommands, type CommandCatalog } from '../src/session-commands';
 
 const commands = [
   { name: 'review-pr', kind: 'skill', input: { hint: 'instructions for the skill' } },
@@ -134,6 +135,52 @@ test('ambiguous choices cycle inline while blank and typed Enter retain their ex
     f.type('/permissions sh'); assert.equal(f.key('Enter').defaultPrevented, true);
     assert.equal(f.input.value, '/permissions show ');
     assert.equal(f.key('Enter').defaultPrevented, false, 'second Enter submits normally');
+  } finally { f.close(); }
+});
+
+test('Enter follows the surviving explicit choice, never a fallback or a previous connection', () => {
+  const f = fixture();
+  const models = (revision: number, ...names: string[]): CommandCatalog => ({
+    revision, commands: [{ name: 'model', source: 'Agent', description: 'Select model',
+      input: { hint: 'model', choices: names.map(name => ({ name, description: name })) } }],
+  });
+  let current = models(1, 'alpha', 'beta');
+  let owner = { ...unsupportedCommands('Fixture'), catalog: () => current };
+  const port = bindSessionCommands(() => owner, () => true);
+  const refresh = () => f.completion.setCatalog(port.catalog());
+  const expectUnselected = () => {
+    assert.equal(f.ghost(), '[model]');
+    assert.equal(f.key('Enter').defaultPrevented, false, 'the parent command handles Enter');
+    assert.equal(f.input.value, '/model ');
+    assert.deepEqual(f.inserted, []);
+  };
+  try {
+    refresh();
+    f.type('/model ');
+    f.key('ArrowDown');
+    assert.equal(f.ghost(), 'beta');
+    current = models(2, 'beta', 'alpha'); refresh();
+    assert.equal(f.ghost(), 'beta', 'reordering preserves the selected candidate');
+    current = models(3, 'alpha', 'gamma'); refresh();
+    expectUnselected();
+
+    f.key('ArrowDown');
+    assert.equal(f.ghost(), 'gamma');
+    owner = { ...owner }; // Same concrete revision and choices, different connection.
+    refresh();
+    expectUnselected();
+
+    f.key('ArrowDown');
+    f.completion.setActive(false);
+    f.completion.setCatalog(undefined);
+    refresh();
+    f.completion.setActive(true);
+    expectUnselected();
+
+    f.key('ArrowDown');
+    current = models(4, 'gamma', 'alpha'); refresh();
+    assert.equal(f.key('Enter').defaultPrevented, true);
+    assert.deepEqual(f.inserted, ['/model gamma ']);
   } finally { f.close(); }
 });
 

@@ -22,7 +22,11 @@ test('retired ACP sessions and actions stay absent; Copilot uses concise labels'
     await expect(page.locator('#palette-list')).toContainText('Copilot');
     await expect(page.locator('#palette-list')).not.toContainText('installed and authenticated');
     await page.keyboard.press('Escape');
-    await page.locator('#open-sessions .session-row').filter({ hasText: 'Current Copilot' }).click();
+    await expect(page.locator('#command-palette')).toBeHidden();
+    const copilot = page.locator('#open-sessions .session-row').filter({
+      has: page.locator('.session-row-harness', { hasText: /^Copilot$/ }),
+    });
+    await copilot.click();
     await expect(page.locator(visible('send'))).toBeEnabled();
     await expect(page.locator('#mode-badge')).toHaveText('Copilot');
     expect(demo.calls.some(call => call.command === 'start_antigravity')).toBe(false);

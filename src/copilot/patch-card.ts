@@ -1,5 +1,4 @@
-import type { CardPresentation, ToolCardData } from '../card-plugin-api';
-import { displayFilePath, namedToolPresentation } from '../card-plugin-ui';
+import { displayFilePath, namedToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
 
 type DiffStats = NonNullable<CardPresentation['diffStats']>;
 interface RequestedPatch { paths: string[]; text: string; stats?: DiffStats; }

@@ -6,26 +6,14 @@ use tauri::Manager;
 #[serde(rename_all = "camelCase")]
 pub struct AuthoringContext {
     project_directory: PathBuf,
-    ui_directory: PathBuf,
-    card_plugins_directory: PathBuf,
+    global_extensions_directory: PathBuf,
     reference_directory: PathBuf,
     cli_executable: PathBuf,
     version: String,
     platform: &'static str,
 }
 
-const REFERENCES: &[&str] = &[
-    "docs/ui-templates.md",
-    "docs/card-plugins.md",
-    "docs/card-plugin-api.md",
-    "docs/cli-actions.md",
-    "src/card-plugin-api.ts",
-    "src/ui-templates/layout.html",
-    "src/ui-templates/layout.css",
-    "src/ui-templates/project-bar.html",
-    "src/ui-templates/project-bar.css",
-    "examples/card-plugins/acp-shell/plugin.ts",
-];
+const REFERENCES: &[&str] = &["extension-skill/SKILL.md", "extension-sdk/tsconfig.json"];
 
 fn verify_references(directory: &std::path::Path) -> Result<(), String> {
     for file in REFERENCES {
@@ -77,8 +65,7 @@ pub fn customization_authoring_context(window: tauri::Window) -> Result<Authorin
     }
     Ok(AuthoringContext {
         project_directory,
-        ui_directory: directory.join("ui"),
-        card_plugins_directory: directory.join("card-plugins"),
+        global_extensions_directory: directory.join("extensions"),
         reference_directory,
         cli_executable,
         version: app.package_info().version.to_string(),
@@ -99,11 +86,11 @@ mod tests {
             std::fs::write(path, "fixture reference").unwrap();
         }
         verify_references(&references).unwrap();
-        std::fs::remove_file(references.join("src/card-plugin-api.ts")).unwrap();
+        std::fs::remove_file(references.join("extension-skill/SKILL.md")).unwrap();
         assert!(
             verify_references(&references)
                 .unwrap_err()
-                .contains("card-plugin-api.ts")
+                .contains("extension-skill/SKILL.md")
         );
     }
 }

@@ -66,12 +66,24 @@ pub fn validate(value: &Value) -> Result<(), String> {
         return Err("Too many keybinding actions".into());
     }
     for (action, shortcuts) in actions {
-        if action.is_empty()
-            || action.len() > 80
-            || !action.starts_with(|c: char| c.is_ascii_lowercase())
-            || !action
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        let extension = action
+            .strip_prefix("extension-")
+            .and_then(|id| id.split_once(':'))
+            .is_some_and(|(namespace, name)| {
+                [namespace, name].iter().all(|part| {
+                    (1..=40).contains(&part.len())
+                        && part
+                            .bytes()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                })
+            });
+        if !extension
+            && (action.is_empty()
+                || action.len() > 80
+                || !action.starts_with(|c: char| c.is_ascii_lowercase())
+                || !action
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
         {
             return Err("Invalid keybinding action ID".into());
         }

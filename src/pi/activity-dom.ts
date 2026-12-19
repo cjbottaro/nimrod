@@ -1,4 +1,4 @@
-import { ActivityPresentation } from "./activity-state";
+import type { ActivityPresentation } from "./activity-state";
 
 export interface MainActivityDom {
   spinner: HTMLSpanElement;
@@ -34,11 +34,13 @@ export function createSubagentActivityDom(root: HTMLElement): SubagentActivityDo
 }
 
 export function renderMainActivity(dom: MainActivityDom, presentation: ActivityPresentation): void {
-  dom.spinner.hidden = !presentation.busy;
-  dom.text.textContent = presentation.text;
+  if (dom.spinner.hidden === presentation.busy) dom.spinner.hidden = !presentation.busy;
+  if (dom.text.textContent !== presentation.text) dom.text.textContent = presentation.text;
 }
 
 export function renderSubagentActivity(dom: SubagentActivityDom, subagents: string | undefined): void {
-  dom.root.hidden = !subagents;
-  dom.text.textContent = subagents || "";
+  const hidden = !subagents;
+  const text = subagents || '';
+  if (dom.root.hidden !== hidden) dom.root.hidden = hidden;
+  if (dom.text.textContent !== text) dom.text.textContent = text;
 }

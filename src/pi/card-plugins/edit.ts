@@ -1,17 +1,14 @@
-import type { DomCardRenderer } from '../dom-card-renderer';
-import type { CardRenderer, CardSection } from '../card-renderer';
-import type { ToolCardBlock } from '../tool-card';
-import { rawToolPresentation } from './tool-shared';
-import { fileInputPreview, normalizedToolName } from './tool-input';
+import { normalizedToolName, rawToolPresentation, type CardPlugin, type CardPresentation, type CardSection, type ToolCardData } from '@nimrod/cards';
+import { fileInputPreview } from '@nimrod/cards';
 import { editDiff } from './edit-diff';
 
 /** Requested substitutions, not a claim about file contents or successful application. */
-export const editPreviewRenderer: CardRenderer<ToolCardBlock> = {
+export const editPreviewRenderer = {
   id: 'nimrod.edit-preview', supports: () => true,
   mount() {
     let cached: { oldText: string; newText: string; diff: ReturnType<typeof editDiff> }[] = [];
     return {
-      update(data) {
+      update(data: Readonly<ToolCardData>): CardPresentation {
         const presentation = { ...rawToolPresentation(data), preview: fileInputPreview(data.arguments, data.toolStatus !== undefined) };
         const args = data.arguments;
         if (!args || typeof args !== 'object' || Array.isArray(args)) { cached = []; return presentation; }
@@ -41,7 +38,7 @@ export const editPreviewRenderer: CardRenderer<ToolCardBlock> = {
 };
 
 /** Custom interactive DOM using only the public plugin context. */
-export const editDomRenderer: DomCardRenderer<ToolCardBlock> = {
+export const editDomRenderer: CardPlugin = {
   apiVersion: 2, id: 'nimrod.edit-preview', tools: ['edit'], supports: data => normalizedToolName(data.name) === 'edit',
   mount(context) {
     const presentation = editPreviewRenderer.mount();

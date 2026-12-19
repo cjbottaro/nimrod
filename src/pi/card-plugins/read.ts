@@ -1,6 +1,5 @@
-import type { CardPresentation, ToolCardData } from '../../card-plugin-api';
-import { argumentRecord, filePath, fieldCountPreview } from './tool-input';
-import { rawToolPresentation, toolPlugin } from './tool-shared';
+import { defineToolPlugin, argumentRecord, fieldCountPreview, rawToolPresentation, type CardPresentation, type ToolCardData } from '@nimrod/cards';
+import { filePath } from '@nimrod/cards';
 
 export function readInputPreview(args: unknown, complete = true): string | undefined {
   const record = argumentRecord(args);
@@ -21,4 +20,4 @@ export function readPresentation(data: Readonly<ToolCardData>): CardPresentation
   return { ...rawToolPresentation(data), preview: readInputPreview(data.arguments, data.toolStatus !== undefined) };
 }
 
-export default toolPlugin('nimrod.read', ['read'], readPresentation);
+export default defineToolPlugin('nimrod.read', ['read'], readPresentation);

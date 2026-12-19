@@ -1,9 +1,33 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { chooseSetting, demoFixture, visible } from './demo-fixture';
 
 const sessions = '#open-sessions .session-row';
 
-async function newOfflineDemo(page: Parameters<typeof demoFixture>[0]): Promise<void> {
+async function clickSessionClose(row: Locator): Promise<void> {
+  await row.hover();
+  await row.locator('..').locator('.session-close').click();
+}
+
+async function settlePaletteLayout(page: Page): Promise<void> {
+  await page.locator('#command-palette[open]').evaluate(async dialog => {
+    // Bounding rectangles include the opening transform until it finishes.
+    const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await paint();
+    await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
+    await paint();
+  });
+}
+
+function expectDiscoveryOnly(demo: Awaited<ReturnType<typeof demoFixture>>): void {
+  expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(1);
+  const methods = demo.calls.filter(call => call.command === 'write_copilot')
+    .map(call => (call.args.message as { method: string }).method);
+  expect(methods).toContain('list');
+  expect(methods).not.toContain('connect');
+  expect(methods).not.toContain('prompt');
+}
+
+async function newOfflineDemo(page: Page): Promise<void> {
   const count = await page.locator(sessions).count();
   await page.keyboard.press('Meta+Shift+P');
   await page.locator('#palette-input').fill('new temporary session');
@@ -24,7 +48,7 @@ test('sidebar sessions keep independent drafts and a background agent live witho
     await expect(page.getByRole('button', { name: 'Reload session', exact: true })).toBeVisible();
     await expect(page.locator('#reload-session')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Delete session', exact: true })).toBeVisible();
-    await expect(page.locator('#delete-session')).toBeDisabled();
+    await expect(page.locator('#delete-session')).toBeEnabled();
     await demo.turn(1);
     const firstPanel = await page.locator('.session-view').getAttribute('id');
     const firstRow = page.locator(`#open-sessions .session-row[aria-controls="${firstPanel}"]`);
@@ -168,14 +192,14 @@ test('temporary Close uses Escape to cancel and Enter to confirm without replayi
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Keep until confirmed');
     const stops = demo.calls.filter(c => c.command === 'stop_pi').length;
-    await page.locator('.session-close').click();
+    await clickSessionClose(page.locator(sessions));
     await expect(page.locator('#host-dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#host-dialog')).not.toBeVisible();
     await expect(page.locator(sessions)).toHaveCount(1);
     await expect(prompt).toHaveValue('Keep until confirmed');
     expect(demo.calls.filter(c => c.command === 'stop_pi')).toHaveLength(stops);
-    await page.locator('.session-close').click();
+    await clickSessionClose(page.locator(sessions));
     const confirm = page.getByRole('button', { name: 'Close temporary session', exact: true });
     await expect(confirm).toBeFocused();
     await expect(confirm).toHaveText('Close temporary session');
@@ -192,7 +216,7 @@ test('temporary Close uses Escape to cancel and Enter to confirm without replayi
     await expect(page.locator(sessions)).toHaveCount(1);
     await expect(prompt).toHaveValue('Keep until confirmed');
     expect(demo.calls.filter(c => c.command === 'stop_pi')).toHaveLength(stops);
-    await page.locator('.session-close').click();
+    await clickSessionClose(page.locator(sessions));
     await expect(confirm).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#host-dialog')).not.toBeVisible();
@@ -231,7 +255,10 @@ test('attention hides the entire conversation and restores mounted draft, disclo
     await demo.turn(1);
     const panel = (await page.locator('.session-view').getAttribute('id'))!;
     await page.locator(visible('prompt')).fill('Preserved draft');
-    const tool = page.locator(`#${panel} .tool-card`).first();
+    const activity = page.locator(`#${panel} .transcript-activity`).first();
+    await activity.locator(':scope > summary[aria-label^="Activity"]').click();
+    await expect(activity).toHaveAttribute('open', '');
+    const tool = activity.locator('.tool-card').first();
     await tool.locator('summary').first().click();
     await expect(tool).toHaveAttribute('open', '');
     const pane = page.locator(visible('transcript-viewport'));
@@ -248,6 +275,7 @@ test('attention hides the entire conversation and restores mounted draft, disclo
     await page.getByRole('tab', { name: /^All \(\d+\)$/ }).click();
     await expect(page.locator(`#${panel}`)).toBeVisible();
     await expect(page.locator(visible('prompt'))).toHaveValue('Preserved draft');
+    await expect(activity).toHaveAttribute('open', '');
     await expect(tool).toHaveAttribute('open', '');
     await expect.poll(async () => Math.abs((await demo.metrics()).top - position)).toBeLessThanOrEqual(2);
     expect(demo.children.size).toBe(1);
@@ -331,27 +359,34 @@ test('Resume uses Switch row layout and typography while historical preview stay
       const css = getComputedStyle(node);
       return { color: css.color, fontSize: css.fontSize, lineHeight: css.lineHeight };
     };
+    await expect(option).toHaveCount(1);
+    await settlePaletteLayout(page);
     const switchGeometry = await option.evaluate(geometry);
     const switchType = await option.locator('small').evaluate(typography);
     await page.keyboard.press('Escape'); await page.keyboard.press('Meta+k');
     await expect(page.locator('#palette-title')).toHaveText('Resume session');
-    await expect(option).toHaveCount(1);
-    expect(await option.evaluate(geometry)).toEqual(switchGeometry);
-    expect(await option.locator('small').evaluate(typography)).toEqual(switchType);
-    await expect(option.locator('.session-indicator')).toHaveAttribute('data-state', 'closed');
-    await expect(option.locator('.session-indicator')).toHaveText('—');
-    await expect(option.locator('.picker-enter-hint')).toBeVisible();
-    await expect(option.locator('.session-row-badge')).toHaveCount(0);
-    await expect(option.locator('time')).toContainText('2m ·');
-    await expect(option).not.toContainText('Find this hidden preview');
-    await expect(option).not.toHaveAttribute('title');
-    const label = option.locator('.session-row-label');
+    await expect(page.locator('#palette-status')).toHaveText('2 sessions');
+    const history = option.filter({ hasText: 'Closed history' });
+    await settlePaletteLayout(page);
+    expect(await history.evaluate(geometry)).toEqual(switchGeometry);
+    expect(await history.locator('small').evaluate(typography)).toEqual(switchType);
+    await expect(history.locator('.session-indicator')).toHaveAttribute('data-state', 'closed');
+    await expect(history.locator('.session-indicator')).toHaveText('—');
+    await expect(history.locator('.picker-enter-hint')).toBeVisible();
+    await expect(history.locator('.session-row-badge')).toHaveCount(0);
+    await expect(history.locator('time')).toContainText('2m ·');
+    await expect(history).not.toContainText('Find this hidden preview');
+    await expect(history).not.toHaveAttribute('title');
+    const label = history.locator('.session-row-label');
     expect(await label.evaluate(node => getComputedStyle(node).textOverflow)).toBe('ellipsis');
     expect(await label.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
     await page.locator('#palette-input').fill('hidden preview history.jsonl');
     await expect(option).toHaveCount(1);
+    await expect(history).toBeVisible();
     await page.keyboard.press('Escape');
-    expect(demo.children.size).toBe(1); expect(demo.errors).toEqual([]);
+    await expect(page.locator(sessions)).toHaveCount(1);
+    expectDiscoveryOnly(demo);
+    expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });
 
@@ -363,23 +398,29 @@ test('session Enter hints follow keyboard selection without shifting titles or t
   try {
     await page.keyboard.press('Meta+k');
     const rows = page.locator('#palette-list [role=option]');
+    await expect(page.locator('#palette-status')).toHaveText('3 sessions');
+    await page.locator('#palette-input').fill('closed history');
     await expect(rows).toHaveCount(2);
     const bounds = () => rows.evaluateAll(nodes => nodes.map(node => {
       const title = node.querySelector('.session-row-label')!.getBoundingClientRect();
       const time = node.querySelector('time')!.getBoundingClientRect();
       return { titleX: title.x, titleWidth: title.width, timeX: time.x };
     }));
+    await settlePaletteLayout(page);
     const before = await bounds();
     await expect(rows.nth(0).locator('.picker-enter-hint')).toBeVisible();
     await expect(rows.nth(1).locator('.picker-enter-hint')).toBeHidden();
     await page.keyboard.press('ArrowDown');
     await expect(rows.nth(0).locator('.picker-enter-hint')).toBeHidden();
     await expect(rows.nth(1).locator('.picker-enter-hint')).toBeVisible();
+    await settlePaletteLayout(page);
     expect(await bounds()).toEqual(before);
     await expect(rows.locator('.session-indicator')).toHaveText(['—', '—']);
     await expect(rows.locator('.session-row-badge')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    expect(demo.children.size).toBe(1); expect(demo.errors).toEqual([]);
+    await expect(page.locator(sessions)).toHaveCount(1);
+    expectDiscoveryOnly(demo);
+    expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });
 
@@ -502,7 +543,7 @@ test('Close reuses the latest connected session across filters with its draft an
     await expect(page.locator('#sidebar-working-count')).toHaveText('0');
     await expect(page.locator('#conversation')).toBeVisible();
     const starts = demo.calls.filter(c => c.command === 'start_pi').length;
-    await secondRow.locator('..').locator('.session-close').click();
+    await clickSessionClose(secondRow);
     await expect(page.locator('#host-dialog')).toBeVisible(); await page.keyboard.press('Enter');
     await expect(page.locator(sessions)).toHaveCount(2);
     await expect(page.locator('#sidebar-all')).toHaveAttribute('aria-selected', 'true');
@@ -556,6 +597,7 @@ test('named-session palette step is compact, single-line and cancels without dis
     await expect(page.locator('#command-palette')).toBeVisible();
     await name.fill('A session name');
     await expect(page.locator('#palette-create')).toBeEnabled();
+    await settlePaletteLayout(page);
     const fieldBox = (await name.boundingBox())!, buttonBox = (await page.locator('#palette-create').boundingBox())!;
     expect(buttonBox.y).toBeGreaterThan(fieldBox.y + fieldBox.height);
     await expect(page.getByRole('listbox', { name: 'Harness', exact: true })).toBeVisible();
@@ -566,6 +608,8 @@ test('named-session palette step is compact, single-line and cancels without dis
     expect(demo.calls.filter(c => c.command === 'start_pi')).toHaveLength(1);
     expect(demo.calls.some(c => (c.args.message as { type?: string })?.type === 'prompt')).toBe(false);
     await page.keyboard.press('Meta+Shift+P');
+    await expect(page.locator('#command-palette')).toBeVisible();
+    await expect(page.locator('#palette-title')).toHaveText('Commands');
     await expect(page.locator('#palette-input')).toHaveAttribute('role', 'combobox');
     await expect(page.locator('#palette-create')).toBeHidden();
     await page.keyboard.press('Escape');
@@ -585,7 +629,8 @@ test('palette stays modal during streaming and Escape restores the untouched com
     await page.locator('#palette-input').fill('resume');
     await page.locator('#palette-input').press('Enter');
     await expect(page.locator('#palette-title')).toHaveText('Resume session');
-    await expect(page.locator('#palette-status')).toHaveText('No sessions yet.');
+    await expect(page.locator('#palette-status')).toHaveText('1 sessions');
+    await expect(page.getByRole('option', { name: /Saved SDK conversation.*Closed/ })).toBeVisible();
     await expect(page.locator(sessions)).toHaveAttribute('aria-label', /Ready/);
     await expect(page.locator('#palette-input')).toBeFocused();
     await page.locator('#palette-back').click();
@@ -597,7 +642,8 @@ test('palette stays modal during streaming and Escape restores the untouched com
     await expect(page.locator('#command-palette')).not.toBeVisible();
     await expect(page.locator(visible('prompt'))).toBeFocused();
     await expect(page.locator(visible('prompt'))).toHaveValue('Keep this unsent draft');
-    expect(demo.children.size).toBe(1);
+    await expect(page.locator(sessions)).toHaveCount(1);
+    expectDiscoveryOnly(demo);
     expect(demo.calls.filter(c => c.command === 'stop_pi')).toHaveLength(1);
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }

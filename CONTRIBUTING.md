@@ -46,6 +46,16 @@ this migration. Native macOS/Linux SDK acceptance remains pending; Windows
 SDK execution is unavailable until owned process-tree teardown exists.
 See [SDK implementation](.agents/skills/features/references/copilot-sdk.md).
 
+## Solid frontend
+
+Run `npm ci` in each checkout. The normal npm dev, build, typecheck and browser test scripts generate a small offline theme module from the checked-in catalog. Before running individual tools directly on a fresh checkout or after importer/catalog changes, run `npm run themes:generate`. Vite uses `vite-plugin-solid` for TSX and deduplicates Solid imports. TypeScript preserves JSX for that compiler; do not apply React's JSX transform. The offline esbuild fixtures and direct Node TSX loader share the DOM transform in `test/solid-transform.ts`. Include its `solidTransform` plugin in standalone esbuild fixtures that transitively import application TSX. Do not use esbuild's synchronous React-style JSX default. Native event ordering is intentional: event delegation and development hot replacement of live session owners are disabled.
+
+Use `mise run test` for the offline gate. Direct Node tests use the Solid client resolution hook from `test/solid-client.mjs` via the npm test script; ordinary Node resolution selects Solid's server runtime. To isolate a TypeScript test file, use e.g. `node --import tsx --import ./test/solid-client.mjs --test test/session-sidebar.test.ts`. WebKit tests exercise the compiled application with offline native fixtures. Neither path needs an installed agent or a live account.
+
+For cross-checkout comparisons, see the [offline benchmark instructions](.agents/skills/performance-optimizations/references/solid-comparison.md). They cover the same shell workloads in WebKit and a separate mounted-card heap fixture.
+
+For a bounded WebKit run use e.g. `npm run test:browser -- --shard=1/8 --trace=off` (run each shard 1 through 8 for full coverage). Leave traces on for targeted failure diagnosis. `NIMROD_FIXTURE_TIMINGS=1` logs the demo fixture's bundle, setup, script and initial readiness times and JS bytes served up to entry load. The fixture serves real split ES modules from memory, including lazy features on demand, without an external server.
+
 ## Worktree workflow
 
 Work on a dedicated branch/worktree under `.worktrees/`, never directly on `main`. After completing significant work, commit it on the task branch and merge into `main` without a separate approval step. Never fix directly on `main`; report blockers if a safe fix is unavailable. Preserve unrelated changes and report merge blockers rather than forcing or discarding work. Do not push without permission. Retain the task branch and worktree after merging; remove them only when explicitly requested. “Cleanup” after merging means removing the task's worktree with `git worktree remove` and deleting its local branch with `git branch -d`. First confirm the branch is merged into `main` and the worktree has no uncommitted changes; never force removal or branch deletion, or discard unmerged or uncommitted work. Agent-specific validation requirements are owned by `AGENTS.md`.

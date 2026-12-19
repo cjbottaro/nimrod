@@ -1,6 +1,6 @@
 # Session deletion: implementation reference
 
-**Status: Pi tree deletion, Copilot SDK deletion and guarded Codex spawned-tree deletion implemented; latest fixtures unrun. Copilot-specific ACP deletion removed.** This reference owns current specifications and implementation details. [Verification status](verification.md) separates fixture evidence from native acceptance; [historical records](history/feature-records.md#session-deletion) retain prior execution records.
+Pi, Copilot, Codex, Claude and Antigravity supply concrete deletion operations. Copilot-specific ACP deletion is removed. [Verification status](verification.md#offline-test-gate) separates fixture evidence from native acceptance; [historical records](history/feature-records.md#session-deletion) retain prior execution records.
 
 Read the [user guide](../../../../docs/sessions.md#delete-session-tree),
 [shared vocabulary](../../nimrod-ui-vocabulary/SKILL.md) and
@@ -24,7 +24,7 @@ those errors separate and retain local state. Recheck after owned shutdown, whic
 can finish persistence; if history appears, continue through guarded native
 deletion rather than leaving it behind. Never silently downgrade a native delete
 failure to local cleanup. The shell consumes one target-bound operation and does
-not branch on harness persistence or ask the user to select another action.
+not branch on harness persistence or ask the user to select another action. An adapter may explicitly review **Remove local entry** as a separate outcome before any native mutation (currently Claude Code on successful exact lookup with no metadata). The coordinator requires locked, stopped participants; the shell removes mounted layout and extension associations without tombstoning the identity, purging notes, or discarding drafts. Revalidation failure or newly found history leaves the entry in place.
 
 ## Consumer interface and Copilot deletion
 
@@ -46,7 +46,7 @@ For `close`, the shell uses ordinary Close (confirmation for temporary/active wo
 - `src/copilot/session-deletion.ts::copilotSessionDeletion` supplies capability/readiness information, review content and the concrete validate/stop/delete sequence through the same context. It owns no separate UI pending flag, modal cleanup, participants or tombstone store. It depends on a narrow `CopilotDeletionHistory` port, not a conversation controller. `CopilotSessionHistory` implements that port through the project-owned discovery connection; no conversation is created/loaded or prompted to delete closed history. Request-owned disconnect errors are reported by the deletion operation, not duplicated as discovery errors.
 - [Antigravity deletion](antigravity.md) supplies a single-session CLI source behind the same coordinator, with native project evidence and an exact dry-run review; the shell does not dispatch CLI or ACP commands.
 - `src/codex/session-deletion.ts` implements the same operation/source/context ports through a narrow `CodexDeletionHistory` dependency. It uses the shared review, locks, stopping/deleting progress and confirmed-success reconciliation; Codex owns exhaustive spawned-tree discovery and its guarded recursive API. See [Codex tree deletion](../../codex-integration/references/deletion.md) for native reservations, archive/source coverage, uncertainty and explicit cross-project/fork limitations.
-- `main.ts` registers integrations and supplies one lifecycle-keyed participant adapter and one target-based cleanup callback. The latter disposes all confirmed-deleted mounted rows before choosing a replacement once, deletes exact draft scopes, retires matching recency/legacy last-session references, and updates layout/pop-outs. Delete controls, picker IDs/filtering/pruning and stale saved-history checks consume the coordinator; there is no Pi/Copilot pending OR or separate Copilot cleanup function. Pi-specific native event/recovery gates remain concrete. Adding deletion for an otherwise integrated harness requires a source implementation and registration, not another UI branch; its saved identity/layout/draft encoding remains a separate concrete persistence responsibility.
+- `src/app/session-deletion.ts` supplies lifecycle-keyed participants and the shared review adapter. `src/main.ts` registers the sources and supplies the target-based cleanup callback. The latter disposes all confirmed-deleted mounted rows before choosing a replacement once, deletes exact draft scopes, retires matching recency/legacy last-session references, and updates layout/pop-outs. Delete controls, picker IDs/filtering/pruning and stale saved-history checks consume the coordinator; there is no Pi/Copilot pending OR or separate Copilot cleanup function. Pi-specific native event/recovery gates remain concrete. Adding deletion for an otherwise integrated harness requires a source implementation and registration, not another UI branch; its saved identity/layout/draft encoding remains a separate concrete persistence responsibility.
 
 Copilot deletion requires a ready SDK history connection and an exact SDK identity,
 not proof that creation persisted history. Its public exact-ID metadata lookup
@@ -78,8 +78,7 @@ for shared coordinator ordering, locks, cancellation, stop/failure/uncertainty,
 disposal, external pending state, scoped review ownership and success deduplication.
 Shell fixtures port closed/open deletion, retained modal/picker and draft cleanup
 to SDK. Existing Pi/native transaction fixtures remain unchanged apart from SDK
-identity data in mixed-layout cleanup. These fixtures are unrun; no installed-agent
-deletion, native acceptance or user-session mutation was performed.
+identity data in mixed-layout cleanup. Offline coverage is not installed-agent deletion or native acceptance.
 
 ## Pi tree specification and acceptance criteria
 
@@ -91,11 +90,12 @@ Review a live descendants tree without launching Pi or activating the target, in
 | --- | --- |
 | `index.html`, `src/theme.css`, `src/workspace.css` | Trash icons, themed loading and scrollable nested-tree review |
 | `src/deletion-review.ts` | Safe iterative tree rendering, loading/cancellation, focus/IME guards, retained modal and disabled actions during execution, stopping/deleting progress |
-| `src/main.ts` | Saved-row eligibility, window-targeted event subscription, reports, renderer locks, reconciliation and recovery |
+| `src/main.ts`, `src/app/session-deletion.ts` | Source registration, saved-row eligibility, participants, renderer locks, review and confirmed cleanup |
+| `src/pi/integration.ts` | Window-targeted Pi event subscription, reports and recovery wiring |
 | `src/session-deletion.ts` | Ordered frontend events, synchronous ownership acknowledgement without Pi RPC, progress, partial-result reconciliation and quarantine |
 | `src/session-deletion-operation.ts`, `src/session-deletion-coordinator.ts` | Shared operation/source/effect ports, pending/review/participant ownership and confirmed-success reconciliation |
-| `src/pi/session-deletion.ts`, `src/copilot/session-deletion.ts`, `src/codex/session-deletion.ts` | Concrete Pi, Copilot and Codex source implementations; shared consumer effects/review |
-| `src/pi/webview-client.ts` | Composer persistence/deletionLock handshake |
+| `src/pi/session-deletion.ts`, `src/copilot/session-deletion.ts`, `src/codex/session-deletion.ts`, `src/antigravity/session-deletion.ts`, `src/claude/catalog.ts` | Concrete deletion sources; shared consumer effects/review |
+| `src/conversation-view.ts` | Composer persistence/deletionLock handshake |
 | `src/session-drafts.ts` | Confirmed-success file draft cleanup and matching last-session pointer |
 | `src-tauri/src/session_files.rs` | Bounded store scan, header lineage, fingerprints, revalidation and children-first unlink |
 | `src-tauri/src/session_deletion.rs` | Native transaction, affected-project reports, owner-scoped review, observed writer exit and quarantine |
@@ -107,11 +107,11 @@ removed. Do not reintroduce extension discovery or `/pi-gui-delete` dispatch.
 
 ## Repeated deletion picker
 
-`delete-sessions` is a project action with `primary+shift+backspace`, distinct from selected-tree `delete` / `primary+backspace`. `main.ts::paletteSessions('delete')` shares Resume's saved top-level catalog, warnings, ordering, search metadata and row presentation. `deleteSavedSession` obtains the coordinator's identity-bound operation; the coordinator revalidates shell availability and any matching open row's saved ID/lifecycle eligibility, while the source retains its safety/capability checks. Closed targets never create tabs, activate or launch a conversation; concrete identity/affected-owner checks remain authoritative.
+`delete-sessions` is a project action with `primary+shift+backspace`, distinct from selected-tree `delete` / `primary+backspace`. The Delete page in `src/app/session-pages.ts` shares Resume's saved top-level catalog, warnings, ordering, search metadata and row presentation. `deleteSavedSession` obtains the coordinator's identity-bound operation; the coordinator revalidates shell availability and any matching open row's saved ID/lifecycle eligibility, while the source retains its safety/capability checks. Closed targets never create tabs, activate or launch a conversation; concrete identity/affected-owner checks remain authoritative.
 
 `command-palette.ts::sessions('delete')` supplies the page. Choosing a row sets `isDeleting` and retains the open picker, input/query, cached catalog, row DOM and scroll position. Read-only input, disabled Back/Refresh and duplicate activation guards last until the coordinator's operation settles. `installDeletionReview` accepts a narrow `canCover` callback from main: only this window's executing deletion picker may remain open underneath; unrelated modals still block review. Native modality gives review focus/Escape; picker key/cancel handlers also refuse higher-dialog events. Discovery continues throughout review/execution; publications and final completion replace one buffered accumulated page, never the covered picker DOM. After settlement (including Cancel/failure), apply the latest buffered page once and filter it against `sessionDeleted`, the shared coordinator's authoritative tombstones (concrete events, IPC results, response or snapshot successes). Hidden filtered successes are removed too, and later stale pages cannot resurrect them. Reconcile keyed survivor/content nodes with stable ARIA IDs and renumber pointer indices. Retain the selected identity on Cancel/failure/partial retention; on selected-row success, choose the first surviving next neighbor from the pre-review filtered list, then the nearest previous neighbor, only falling back to a new row if no old match survives. New arrivals cannot steal that replacement. Preserve the visible selected/replacement row's screen offset, falling back to a surviving visible anchor if the highlight is offscreen. Cancellation can expose newly discovered rows but never changes a surviving selected identity. No catalog reload occurs except explicit Refresh. Focus returns to the picker without passing through the composer or hiding/reopening the picker. Generation/disposal guards reject stale completion updates after closure/new pages; nothing is retried or reopened. Empty lists remain open; final picker Escape restores original focus. Explicit Back goes to commands.
 
-Authored, unrun geometry coverage in `test/browser/deletion-review.spec.ts` compares panel and Delete-button bounds through both progress phases for single-session desktop/narrow reviews and a scrollable 101-session tree. `test/deletion-review.test.ts` checks retained description/label, hidden reservation semantics and reset on the next review. Native visual acceptance remains pending.
+Geometry coverage in `test/browser/deletion-review.spec.ts` compares panel and Delete-button bounds through both progress phases for single-session desktop/narrow reviews and a scrollable 101-session tree. `test/deletion-review.test.ts` checks retained description/label, hidden reservation semantics and reset on the next review. Native visual acceptance remains pending.
 
 Regression coverage: palette tests exercise retained query/selection/focus, empty lists, action failures, stale discovery and newer-interaction/API/disposal guards; shell tests exercise correlated Cancel/Enter/Escape and repeated closed-history deletion without launches, ID forwarding and default/rebound/unbound shortcuts. Offline WebKit tests exercise native HTML dialog focus/modality, row advancement and unchanged offline sibling draft. Fixture deletion never removes user session files. Actual Tauri/native shortcut and multi-window acceptance, Linux and possible Windows verification remain pending.
 
@@ -280,7 +280,7 @@ window. Tauri delivers even `emit_to(other_label, ...)` to Any-target listeners.
 That caused confirmation in another project, duplicate lock delivery and a
 foreign pending review blocking its serialized acknowledgement queue.
 
-`src/main.ts` must subscribe to deletion with explicit target
+`src/pi/integration.ts` must subscribe to `nimrod-session-deletion` with explicit target
 `{kind:'WebviewWindow', label:getCurrentWindow().label}`. Global begin/completion
 broadcasts still reach all windows; lock/check/review target only their intended
 listeners. Do not replace this with a default global listener. The shell fixture
@@ -384,7 +384,7 @@ Snapshots reconcile locks and missed completion as well as guards.
 
 ## Verification and remaining acceptance
 
-Mounted-removal fixtures cover unwritten Pi deletion through the Project bar, shortcut, palette and background row menu; temporary Close cancellation/disposal; failed owned stop; first-save promotion; and fresh Copilot/Codex saved deletion eligibility before any prompt. Contract assertions require the new port and registry fixtures exercise live prototype forwarding. These additions are authored but unrun; existing native acceptance gaps remain.
+Mounted-removal fixtures cover unwritten Pi deletion through the Project bar, shortcut, palette and background row menu; temporary Close cancellation/disposal; failed owned stop; first-save promotion; and fresh Copilot/Codex saved deletion eligibility before any prompt. Contract assertions require the new port and registry fixtures exercise live prototype forwarding. Existing native acceptance gaps remain.
 
 - `session_files.rs` tests use disposable directories and **actually unlink only
   generated fixtures**: cross-project lineage, children-first removal, unrelated
@@ -418,7 +418,7 @@ Mounted-removal fixtures cover unwritten Pi deletion through the Project bar, sh
   alignment/no horizontal overflow at a narrow viewport. Browser fixtures do not
   execute native deletion.
 
-Run `mise run test` and affected offline WebKit regressions. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow).
+When validation is explicitly requested, run `mise run test` and affected offline WebKit regressions. Build/package the app only on explicit user request, then publish to main's CLI-visible app location per [build workflow](build-cache.md#explicit-build-and-publication-workflow).
 No real user session deletion, live Pi/model request, installed extension change
 or app launch is used for verification. Native multiple-window working-session shutdown/dialog/close
 acceptance, real filesystem failure modes and Linux/Windows remain unverified;

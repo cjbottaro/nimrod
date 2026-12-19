@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { solidTransform } from '../solid-transform';
 import { readFileSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -31,21 +32,61 @@ export async function chooseSetting(page: Page, id: string, value: string) {
   await expect(page.locator('#command-palette')).not.toBeVisible();
 }
 
-/** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
-  const result = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', platform: 'browser', write: false,
-    loader: { '.css': 'empty' }, plugins: [{ name: 'raw', setup(builder) {
+// Only the compiled bytes are shared. Every fixture gets its own page, state,
+// transports and project. Avoid recompiling TSX and serializing the entire app
+// into a Playwright evaluation on each test and nested Settings window.
+const shellBytes = new Map<string, ReturnType<typeof bundleShell>>();
+const assets = 'https://nimrod.test/fixture/';
+function bundleShell(root: string) {
+  // Keep dynamically imported features (especially Mermaid) off the startup
+  // path just as the production ESM build does. Serve only the local output.
+  return build({ absWorkingDir: root, entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
+    platform: 'browser', write: false, outdir: 'fixture', minifyWhitespace: true,
+    loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
       builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }));
     } }],
+  }).then(result => new Map(result.outputFiles.map(file => [assets + path.basename(file.path), file.contents] as const)));
+}
+
+// Vite resolves the worker URL in the installed app. Compile the same entry
+// on demand here so v1 and non-extension fixtures don't pay for Babel.
+let workerBytes: Promise<Uint8Array> | undefined;
+async function loadShell(target: Page, url: string, files: Map<string, Uint8Array>) {
+  let bytes = 0;
+  await target.route(assets + '**', async route => {
+    const request = route.request().url();
+    const body = request === assets + 'extension-worker.ts'
+      ? await (workerBytes ??= build({ entryPoints: ['src/extension-worker.ts'], bundle: true,
+        alias: { assert: path.resolve('scripts/compiler-assert.cjs') },
+        define: { 'process.env.BABEL_TYPES_8_BREAKING': 'false' },
+        format: 'esm', platform: 'browser', write: false }).then(result => result.outputFiles[0].contents))
+      : files.get(request);
+    if (body) bytes += body.byteLength;
+    return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort();
   });
-  const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(p, 'utf8')).join('\n');
-  let html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
+  await target.goto(url);
+  await target.addScriptTag({ url: assets + 'main.js', type: 'module' });
+  return bytes;
+}
+
+/** Real app bundle and independent offline demo children. Never starts Pi. */
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+  const started = performance.now();
+  // Cross-revision benchmarks share the same transport, inputs and bundler.
+  // Only HTML, styles and frontend source come from the selected checkout.
+  const root = path.resolve(fixtureOptions?.frontendRoot ?? '.');
+  if (!shellBytes.has(root)) shellBytes.set(root, bundleShell(root));
+  const files = await shellBytes.get(root)!;
+  const bundled = performance.now();
+  const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(path.join(root, p), 'utf8')).join('\n');
+  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
   if (fixtureOptions?.enforceCsp) {
     const policy = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).app.security.csp as string;
     html = html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);
   }
   const children = new Map<string, ChildProcessWithoutNullStreams>();
+  const copilotTokens = new Set<string>();
   let delivery = Promise.resolve();
   let closing = false;
   const errors: string[] = [];
@@ -93,7 +134,15 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command === 'take_project_settings_request' || command === 'take_settings_category') return false;
     if (command.startsWith('preferences_') || command === 'project_preferences_settings' || command === 'record_command_usage') return preferences.invoke(command, args);
     if (command === 'plugin:clipboard-manager|write_text' || command === 'open_card_link' || command === 'open_code_popout') return; // Recorded presentation actions, no OS side effects.
-    if (command === 'customization_authoring_context') return { projectDirectory: process.cwd(), uiDirectory: '/fixture config/nimrod/ui', cardPluginsDirectory: '/fixture config/nimrod/card-plugins', referenceDirectory: '/fixture installed app/resources/customization', cliExecutable: '/fixture installed app/nimrod', version: '0.1.0', platform: 'linux' };
+    if (command === 'customization_authoring_context') return { projectDirectory: process.cwd(), globalExtensionsDirectory: '/fixture config/nimrod/extensions', referenceDirectory: '/fixture installed app/resources/customization', cliExecutable: '/fixture installed app/nimrod', version: '0.1.0', platform: 'linux' };
+    if (command === 'discover_project_extension') return { entries: fixtureOptions?.extensions?.map(entry => entry.trusted ? entry : { ...entry, source: undefined, files: undefined }) ?? [], errors: [] };
+    if (command === 'trust_project_extension') {
+      const extension = fixtureOptions?.extensions?.find(item => item.slot === args.slot);
+      if (!extension || args.approve && extension.fingerprint !== args.fingerprint) throw new Error('Fixture package changed');
+      extension.trusted = args.approve === true;
+      extension.denied = !extension.trusted;
+      return;
+    }
     if (command === 'read_ui_templates') return fixtureOptions?.uiTemplates ?? {};
     if (command === 'load_personal_card_plugins') return pluginOptions?.personal?.() ?? { entries: [], plugins: [], warnings: [] };
     if (command === 'read_card_plugin_module') {
@@ -112,7 +161,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       return text;
     }
     if (command === 'pi_runtime_available' || command === 'copilot_runtime_available') return true;
-    if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available') return false;
+    if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available' || command === 'claude_runtime_available') return false;
     if (command === 'runtime_defaults') return { cwd: process.cwd(), node: 'node', pi: 'pi' };
     if (command === 'take_project_picker_request') return false;
     if (command === 'list_projects') return (preferences.value.state['nimrod.workspaces.v1'] as string[] || []).map(cwd => ({ cwd, open: cwd === process.cwd() }));
@@ -129,6 +178,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command === 'deletion_snapshot') return { pending: false, quarantine: [], files: [] };
     if (command === 'confirm_session_deletion' || command === 'acknowledge_deletion') return; // Recorded only, no native file deletion.
     if (command === 'plugin:window|is_focused') return true;
+    if (command === 'diagnostic_logs_directory') return '/fixture/.local/state/nimrod/diagnostic-logs';
     if (command === 'transcript_logs_directory') return '/fixture/.local/state/nimrod/transcript-logs';
     if (command === 'append_transcript_logs') return; // Fixture-only: never writes user files.
     if (command === 'write_performance_report') return '/fixture/.local/state/nimrod/performance-captures/2026-10-14_12-00-00.000Z.json'; // Recorded only; never writes user files.
@@ -139,8 +189,14 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     if (command === 'start_copilot') {
       const token = String(args.token);
       if (children.has(token)) throw new Error('Duplicate offline SDK token');
-      const child = spawn(process.execPath, ['--import', './test/fixtures/copilot-sdk-register.mjs', 'copilot/bridge.mjs', '/fixture/copilot', process.cwd()], { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, ['--import', './test/fixtures/copilot-sdk-register.mjs', 'copilot/bridge.mjs', '/fixture/copilot', process.cwd()], {
+        cwd: process.cwd(),
+        // The SDK fixture reads explicit user settings, not the first model from listModels.
+        env: { ...process.env, NIMROD_FIXTURE_COPILOT_DEFAULTS: JSON.stringify({ model: 'small', effortLevel: 'low' }) },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
       children.set(token, child);
+      copilotTokens.add(token);
       createInterface({ input: child.stdout }).on('line', line => {
         const value = JSON.parse(line);
         if (value.kind !== 'stopped') send(token, { kind: 'rpc', value });
@@ -151,16 +207,30 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       return process.cwd();
     }
     if (command === 'write_copilot') {
-      const child = children.get(String(args.token));
+      const token = String(args.token);
+      const child = copilotTokens.has(token) ? children.get(token) : undefined;
       if (!child?.stdin.writable) throw new Error('No writable SDK fixture');
       child.stdin.write(JSON.stringify(args.message) + '\n'); return;
     }
-    if (command === 'stop_copilot') { await stopChildren(typeof args.token === 'string' ? args.token : undefined); return 'sdk-generation'; }
+    if (command === 'stop_copilot') {
+      if (typeof args.token === 'string') {
+        if (copilotTokens.delete(args.token)) await stopChildren(args.token);
+        return '';
+      }
+      // A tokenless generation reset stops only the Copilot bridges.
+      for (const token of [...copilotTokens]) {
+        copilotTokens.delete(token);
+        await stopChildren(token);
+      }
+      return 'sdk-generation';
+    }
+    if (command === 'stop_claude' && !args.token) return 'claude-generation';
+    if (command === 'stop_codex' && !args.token) return 'codex-generation';
     if (command === 'stop_acp') return; // Antigravity is unavailable in the browser fixture.
     if (command === 'start_pi') {
       const token = String(args.token);
       if ((args.config as JsonRecord)?.mode !== (typingOptions?.persistent ? 'saved' : 'temporary') || children.has(token)) throw new Error('Only independent offline fixture processes are allowed');
-      const child = spawn(process.execPath, ['src-tauri/resources/demo.mjs'], { cwd: process.cwd(), env: { ...process.env, NIMROD_DEMO_TOOL: fixtureOptions?.tool ?? '' }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, ['src-tauri/resources/demo.mjs'], { cwd: process.cwd(), env: { ...process.env, NIMROD_DEMO_TOOL: fixtureOptions?.tool ?? '', NIMROD_DEMO_NAME: String((args.config as JsonRecord).sessionName ?? 'Demo') }, stdio: ['pipe', 'pipe', 'pipe'] });
       children.set(token, child);
       createInterface({ input: child.stdout }).on('line', line => send(token, { kind: 'rpc', value: JSON.parse(line) }));
       child.stderr.on('data', chunk => errors.push(String(chunk)));
@@ -197,7 +267,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
         if (command === 'plugin:event|listen' && args.event === 'nimrod-session-deletion') state.__fixtureDeletionReceive = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') state.__fixtureNotificationClick = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|unlisten') state.__fixturePreferenceReceive = undefined;
-        if (command === 'start_pi') {
+        if (command === 'start_pi' || command === 'start_copilot') {
           state.__fixtureChannels[String(args.token)] = args.onEvent as { onmessage(packet: Packet): void };
           return state.__fixtureHost(command, { config: args.config, token: args.token });
         }
@@ -244,7 +314,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     await target.addInitScript(installHost, true);
     const url = 'https://nimrod.test/?settings=' + category;
     await target.route('**/*', route => route.request().url() === url ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
-    await target.goto(url); await target.addScriptTag({ content: result.outputFiles![0].text });
+    await loadShell(target, url, files);
     await expect(target.locator('#settings-page')).toBeVisible();
     await target.evaluate(() => { document.documentElement.style.zoom = '1.25'; document.body.style.height = 'calc(100dvh / 1.25)'; });
     return target;
@@ -252,13 +322,17 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   await page.route('**/*', route => route.request().url() === 'https://nimrod.test/'
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.request().url().startsWith('blob:') ? route.continue() : route.abort());
   try {
-    await page.goto('https://nimrod.test/');
-    if (fixtureOptions?.enforceCsp) {
-      const url = await page.evaluate(source => URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), result.outputFiles![0].text);
-      try { await page.addScriptTag({ url }); } finally { await page.evaluate(url => URL.revokeObjectURL(url), url); }
-    } else await page.addScriptTag({ content: result.outputFiles![0].text });
+    const loading = performance.now();
+    const loadedBytes = await loadShell(page, 'https://nimrod.test/', files);
+    const loaded = performance.now();
     await page.locator(typingOptions?.persistent ? '#start-pi' : '#start-temporary').click();
     await expect(page.locator(visible('send'))).toBeEnabled();
+    if (process.env.NIMROD_FIXTURE_TIMINGS) console.log('fixture ms:', {
+      entryBytes: files.get(assets + 'main.js')!.byteLength,
+      loadedBytes, bundle: Math.round(bundled - started),
+      setup: Math.round(loading - bundled), script: Math.round(loaded - loading),
+      ready: Math.round(performance.now() - loaded),
+    });
     await page.evaluate(() => {
       document.documentElement.style.zoom = '1.25';
       document.body.style.height = 'calc(100dvh / 1.25)';

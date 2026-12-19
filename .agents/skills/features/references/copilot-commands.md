@@ -1,6 +1,6 @@
 # Copilot SDK slash commands
 
-**Status: source implemented; authored offline fixtures unrun.** No app launches
+[Verification](verification.md#offline-test-gate) owns automated results. No app launches
 or model requests were performed for the argument-picker follow-up. A sanitized
 user-observed installed-CLI trace supplies the bare `/model` result evidence
 described below; the released `@microsoft/copilot-sdk@2.0.0`
@@ -49,7 +49,7 @@ Registered composer routing now uses the required [session command
 port](session-commands.md). Queue and modal mechanics are shared; SDK results,
 adapters and authoritative effects remain here. Command output renders inside
 the retained invocation card, and explicit agent-prompt transitions keep that
-card separately from native conversation history. New/updated fixtures are unrun.
+card separately from native conversation history.
 
 This feature applies to **Copilot SDK sessions**. `/mcp` is omitted from the
 composer catalog; the [MCP inspector](mcp-inspector.md) uses separate structured
@@ -194,17 +194,13 @@ use the existing bounded request timeout/unknown-outcome disconnect contract.
 - `src/pi/{slash-completion,inline-completion}.ts`: shared metadata-driven
   inline argument hints/completions; [composer](composer.md#shared-slash-completion)
   owns presentation and keyboard behavior. Pi resolution/submission policy is unchanged.
-- `src/command-palette.ts`, `src/main.ts`: shared described-choice/standalone page
-  and exact session-bound modal composition. No command names become app actions.
-  The shell's `session` initializer is explicitly typed `CopilotSession`: its
-  command-choice ownership callback references that same session, so inference
-  alone creates a circular initializer/return-type dependency (TS7022/TS7023).
-- `test/copilot-command-queue.test.ts`: authored, unrun FIFO/active-work serialization, cancelled picker removal, failure without retry and dispatched/undispatched disconnect outcomes.
-- `test/copilot-commands.test.ts`: authored, unrun busy `/allow-all`/alias FIFO, terminal-root-idle gating, queued choices/cancellation, catalog revocation and unchanged draft effects, plus metadata, argument insertion/Enter/IME/caret,
+- `src/command-interaction.ts`, `src/command-palette.ts` and `src/solid-palette-view.tsx` provide guarded choices and standalone pages. `src/copilot/integration.ts` binds the concrete `CopilotSession` and its command-choice callbacks. No command names become app actions.
+- `test/copilot-command-queue.test.ts`: FIFO/active-work serialization, cancelled picker removal, failure without retry and dispatched/undispatched disconnect outcomes.
+- `test/copilot-commands.test.ts`: busy `/allow-all`/alias FIFO, terminal-root-idle gating, queued choices/cancellation, catalog revocation and unchanged draft effects, plus metadata, argument insertion/Enter/IME/caret,
   raw argument preservation, selection/cancellation/late results, discovery
   updates, finalized model reconciliation, explicit agent prompts and no fallback
   for unsupported effects.
-- `test/copilot-config-command.test.ts`: public get/set-only fixture, model/provider persistence, rejected writes, mismatched confirmation and readback failure without retry; authored unrun.
+- `test/copilot-config-command.test.ts`: public get/set-only fixture, model/provider persistence, rejected writes, mismatched confirmation and readback failure without retry.
 - `test/copilot-command-effects.test.ts`: applied/cancelled model and Plan-model
   transactions, authoritative mismatch and finalization uncertainty.
 - `test/copilot-bridge.test.ts`, `test/fixtures/copilot-sdk.mjs`: production bridge
@@ -220,7 +216,7 @@ The initial fixtures incorrectly assumed bare SDK invocation returned
 `select-subcommand`. The offline SDK fixture now models a text default, and
 controller/shell fixtures cover metadata-driven pre-invocation selection,
 explicit-argument bypass, Escape with zero invocations and stale-choice rejection.
-These updated fixtures are **unrun**. Actual installed catalog/command behavior,
+Actual installed catalog/command behavior,
 post-fix macOS/Linux modal/focus/scroll and SDK packaging acceptance are pending.
 Schema support, Rust compilation and mocks are not live command/UI acceptance.
 
