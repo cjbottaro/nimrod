@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
-test('a linked image opens fitted above its controls and copies natural-size PNG pixels', async ({ page }) => {
+test('a linked image opens in a snug viewer with hover controls and copies natural-size PNG pixels', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 520 });
   const demo = await demoFixture(page, {}, [], undefined, undefined, { enforceCsp: true });
   try {
@@ -70,16 +70,21 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
     const copy = viewer.getByRole('button', { name: 'Copy image' });
     const image = viewer.getByRole('img');
     await expect(image).toBeVisible();
-    await expect(viewer).toHaveCSS('height', '416px'); // 80% of the 520px viewport, including controls.
-    await expect(viewer).toHaveCSS('top', '52px');
-    await expect(image).toHaveCSS('object-fit', 'contain');
+    await expect(viewer).toHaveCSS('height', '416px'); // 80% of the viewport, including frame.
+    await expect(viewer).toHaveCSS('width', '282px'); // Portrait width plus 14px frame, not viewport width.
+    const actions = viewer.locator('.image-preview-actions');
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS('opacity', '0');
+    await image.hover();
+    await expect(actions).toHaveCSS('opacity', '1');
     const imageBox = (await image.boundingBox())!;
     const copyBox = (await copy.boundingBox())!;
-    expect(imageBox.y).toBeGreaterThanOrEqual(0);
-    expect(imageBox.y + imageBox.height).toBeLessThan(copyBox.y);
-    expect(copyBox.y + copyBox.height).toBeLessThan(520);
+    expect(copyBox.y).toBeGreaterThan(imageBox.y);
+    expect(copyBox.y - imageBox.y).toBeLessThan(10);
+    expect(copyBox.x + copyBox.width).toBeLessThan(imageBox.x + imageBox.width);
+    await expect(copy.locator('svg')).toHaveCount(1);
     await copy.click();
-    await expect(viewer.getByText('Copying…')).toBeVisible();
+    await expect(copy).toHaveAttribute('title', 'Copying…');
     await expect.poll(() => page.evaluate(() => {
       const bytes = (window as unknown as { __fixtureCopiedImage?: number[] }).__fixtureCopiedImage;
       if (!bytes) return;
@@ -87,7 +92,7 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
       return [png.getUint32(0), png.getUint32(16), png.getUint32(20)];
     })).toEqual([0x89504e47, 1600, 2400]);
     await page.evaluate(() => (window as unknown as { __fixtureFinishCopy(): void }).__fixtureFinishCopy());
-    await expect(viewer.getByText('Copied to clipboard')).toBeVisible();
+    await expect(copy).toHaveAttribute('title', 'Copied to clipboard');
     await viewer.getByRole('button', { name: 'Close image preview' }).click();
     await expect(viewer).not.toBeVisible();
     await expect(preview).toHaveCSS('outline-style', 'none');

@@ -3,6 +3,7 @@ import { writeImage } from '@tauri-apps/plugin-clipboard-manager';
 import { MAX_IMAGE_PIXELS } from './image-attachments';
 import type { CardPluginContext, CardPresentation } from './card-plugin-api';
 import { closeModal, showModal } from './modal-motion';
+import { setCodeIcon } from './pi/code-actions';
 
 const mimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
@@ -68,7 +69,7 @@ export function createImagePreview(document: Document, name: string, load: () =>
   const copy = document.createElement('button'); copy.type = 'button'; copy.hidden = true;
   copy.className = 'image-thumbnail-copy'; copy.textContent = 'Copy';
   copy.setAttribute('aria-label', `Copy image: ${name}`);
-  const copyStatus = document.createElement('span'); copyStatus.className = 'image-thumbnail-copy-status';
+  const copyStatus = document.createElement('span'); copyStatus.className = 'image-preview-copy-status';
   copyStatus.setAttribute('role', 'status');
   button.append(image); frame.append(button, copy, copyStatus); slot.append(status, frame);
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
@@ -146,18 +147,18 @@ function openPreview(document: Document, name: string, source: string | (() => P
   const dialog = document.createElement('dialog'); dialog.className = 'nimrod-modal tool-image-dialog';
   dialog.setAttribute('aria-label', `Image preview: ${name}`);
   const layout = document.createElement('div'); layout.className = 'image-preview-layout';
-  const body = document.createElement('div'); body.className = 'image-preview-body';
+  layout.tabIndex = -1; layout.autofocus = true;
   const image = document.createElement('img'); image.alt = name; image.hidden = true;
-  const status = document.createElement('span'); status.setAttribute('role', 'status');
-  status.textContent = 'Loading preview…';
-  const actions = document.createElement('form'); actions.method = 'dialog'; actions.className = 'modal-actions';
+  const status = document.createElement('span'); status.className = 'image-preview-load-status';
+  status.setAttribute('role', 'status'); status.textContent = 'Loading preview…';
+  const actions = document.createElement('form'); actions.method = 'dialog'; actions.className = 'modal-actions image-preview-actions';
   const copyStatus = document.createElement('span'); copyStatus.className = 'image-preview-copy-status';
   copyStatus.setAttribute('role', 'status');
   const copy = document.createElement('button'); copy.type = 'button'; copy.disabled = true;
-  copy.textContent = 'Copy image';
-  const close = document.createElement('button'); close.textContent = 'Close'; close.autofocus = true;
-  close.setAttribute('aria-label', 'Close image preview');
-  actions.append(copyStatus, copy, close); body.append(image, status); layout.append(body, actions);
+  copy.setAttribute('aria-label', 'Copy image'); copy.title = 'Copy image'; setCodeIcon(copy, 'copy');
+  const close = document.createElement('button'); close.type = 'submit';
+  close.setAttribute('aria-label', 'Close image preview'); close.title = 'Close'; setCodeIcon(close, 'close');
+  actions.append(copy, close); layout.append(image, status, actions, copyStatus);
   dialog.append(layout); document.body.append(dialog);
   let ownedUrl: string | undefined, removed = false;
   const remove = () => {
@@ -170,12 +171,21 @@ function openPreview(document: Document, name: string, source: string | (() => P
   image.addEventListener('error', fail, { once: true });
   image.addEventListener('load', () => {
     if (removed) return;
+    const { naturalWidth, naturalHeight } = image;
+    if (!naturalWidth || !naturalHeight) { fail(); return; }
+    layout.style.setProperty('--image-preview-natural-width', `${naturalWidth}px`);
+    layout.style.setProperty('--image-preview-ratio', String(naturalWidth / naturalHeight));
     status.hidden = true; image.hidden = false; copy.disabled = false;
   }, { once: true });
   copy.addEventListener('click', () => {
     void copyPreviewImage(image, copy, () => dialog.open && !removed, state => {
-      copyStatus.textContent = copyFeedback[state];
+      copy.title = copyStatus.textContent = copyFeedback[state];
+      setCodeIcon(copy, state === 'pending' ? 'copy' : state === 'copied' ? 'check' : 'error');
     });
+  });
+  dialog.addEventListener('pointerenter', () => {
+    if (copy.hasAttribute('aria-disabled')) return;
+    copyStatus.textContent = ''; copy.title = 'Copy image'; setCodeIcon(copy, 'copy');
   });
   dialog.addEventListener('close', remove, { once: true });
   try { showModal(dialog); } catch (error) { remove(); throw error; }

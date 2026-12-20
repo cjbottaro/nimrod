@@ -1,9 +1,10 @@
-export type CodeIcon = 'copy' | 'check' | 'error' | 'popout';
+export type CodeIcon = 'copy' | 'check' | 'error' | 'close' | 'popout';
 
 const paths: Record<CodeIcon, string> = {
   copy: 'M9 9h11v11H9z M15 5V3H3v12h2',
   check: 'm5 12 4 4L19 6',
   error: 'm6 6 12 12 M6 18 18 6',
+  close: 'm6 6 12 12 M6 18 18 6',
   popout: 'M14 3h7v7 M21 3 10 14 M10 3H3v18h18v-7',
 };
 

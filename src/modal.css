@@ -47,8 +47,12 @@
 }
 /* Media needs the viewport, not the standard dialogue reading width. */
 dialog.tool-image-dialog {
-  --modal-top:10dvh; --modal-width:calc(100% - 16px); --modal-max-height:80dvh; --modal-padding:8px;
-  height:var(--modal-max-height); overflow:hidden;
+  --modal-max-height:80dvh; --modal-padding:6px;
+  --image-preview-frame:calc(2 * var(--modal-padding) + 2px);
+  --image-preview-max-width:calc(100dvw - 16px - var(--image-preview-frame));
+  --image-preview-max-height:calc(var(--modal-max-height) - var(--image-preview-frame));
+  inset:0; margin:auto; width:fit-content; height:fit-content;
+  max-width:calc(100% - 16px); overflow:hidden;
 }
 .nimrod-modal :is(input, textarea, select) { background:var(--modal-field-surface); color:var(--vscode-input-foreground); }
 .nimrod-modal::backdrop, .modal-overlay::before { background:var(--nimrod-modal-backdrop, var(--modal-backdrop)); }
