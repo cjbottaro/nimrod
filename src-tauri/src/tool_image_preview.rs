@@ -9,7 +9,7 @@ use std::{
 use tauri::Manager;
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
-static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+pub(crate) static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
 
 #[tauri::command]
 pub async fn read_tool_image_preview(
@@ -244,7 +244,7 @@ fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathB
     (target != root && target.starts_with(root)).then_some(target)
 }
 
-fn read_image(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_image(path: &Path) -> Option<Vec<u8>> {
     read_media(path, raster_tag)
 }
 

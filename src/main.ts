@@ -23,6 +23,7 @@ import { projectNotifications } from './app/session-notifications';
 import { checkSessionRetention } from './session-retention';
 import { readSavedSidebarSession, type SessionLifecycleOwner } from './session-lifecycle';
 import { mountConversationView } from './conversation-view';
+import { imageBlob } from './tool-image-preview';
 import { installApplicationNotices } from './application-notices';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -357,7 +358,7 @@ window.addEventListener('unload', () => {
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   shell.dispose();
-  keybindingDispatch.dispose(); unlistenProjectSettings();
+  keybindingDispatch.dispose(); unlistenProjectSettings(); unlistenImageDrop();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
 }, { once: true });
 
@@ -689,7 +690,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     lastUsed: lastUsed(used), root, notice, notices: sessionNotices, sidebar, row, rowNode, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
-    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', setActive() {}, scrollToBottom() {}, dispose() {} } };
+    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
   catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
   tab.failed = blocked(tab);
@@ -1121,6 +1122,21 @@ async function takeProjectSettingsRequest() {
 const unlistenCliAction = await listen<CliCustomizationRequest>('nimrod-cli-action', event => {
   void reloadCustomizations().then(result => invoke('complete_cli_action', { requestId: event.payload.requestId, result }))
     .catch(error => console.error('CLI customization result could not be delivered:', error));
+}, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
+const unlistenImageDrop = await listen<{
+  position?: { x: number; y: number };
+  batch?: { token: string; names: string[]; truncated: boolean };
+}>('nimrod-image-drop', ({ payload: { position, batch } }) => {
+  const tab = presentation.current;
+  if (!tab) return;
+  const available = ready && !unloading && !settings.isOpen && !tab.closing && !tab.deleting && !tab.reloading;
+  const target = available && position ? document.elementFromPoint(position.x / zoom.scale, position.y / zoom.scale) : null;
+  tab.view.receiveImageDrop(target, batch && {
+    truncated: batch.truncated,
+    files: batch.names.map((name, index) => ({
+      name, blob: async () => imageBlob(await invoke<ArrayBuffer>('read_dropped_image', { token: batch.token, index })),
+    })),
+  });
 }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
 const unlistenProjectSettings = await listen('nimrod-project-settings', () => { if (ready) void takeProjectSettingsRequest().catch(persistenceError); }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } });
 const keybindingDispatch = installKeybindingDispatch(window, {

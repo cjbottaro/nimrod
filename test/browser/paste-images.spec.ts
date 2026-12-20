@@ -58,6 +58,37 @@ test('dropping a local image into the Composer attaches it without changing text
   } finally { await fixture.close(); }
 });
 
+test('native file drop routes to the Transcript only when its coordinates hit the conversation', async ({ page }) => {
+  const fixture = await demoFixture(page);
+  try {
+    const prompt = page.locator(visible('prompt'));
+    await prompt.fill('Keep my draft');
+    await page.locator(visible('transcript-viewport')).evaluate((node, data) => {
+      const state = window as unknown as {
+        __fixtureImageDrop(event: unknown): void;
+        __TAURI_INTERNALS__: { invoke(command: string, args: Record<string, unknown>): Promise<unknown> };
+      };
+      const host = state.__TAURI_INTERNALS__;
+      const invoke = host.invoke.bind(host);
+      host.invoke = async (command, args) => {
+        if (command !== 'read_dropped_image') return invoke(command, args);
+        if (args.token !== 'transcript-drop' || args.index !== 0 || 'path' in args) throw new Error('Unexpected image grant');
+        return Uint8Array.from([0, ...Array.from(atob(data), char => char.charCodeAt(0))]).buffer;
+      };
+      state.__fixtureImageDrop({ position: { x: -10, y: -10 }, batch: { token: 'ignored', names: ['outside.png'], truncated: false } });
+      const rect = node.getBoundingClientRect();
+      const position = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      state.__fixtureImageDrop({ position, batch: { token: 'transcript-drop', names: ['dropped.png'], truncated: false } });
+    }, PNG);
+    const tray = page.locator('.session-view:not([hidden]) .composer-attachments');
+    await expect(tray.locator('img')).toHaveCount(1);
+    await expect(tray.locator('img')).toHaveJSProperty('naturalWidth', 1);
+    await expect(prompt).toHaveValue('Keep my draft');
+    await expect(page.locator('[data-image-drop]')).toHaveCount(0);
+    await expect(page.locator(visible('messages')).locator('.message.user')).toHaveCount(0);
+  } finally { await fixture.close(); }
+});
+
 test('oversized screenshot is resized before preview and sent within the byte limit', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {

@@ -22,7 +22,7 @@ interface ZoomHost {
 }
 
 /** Native page zoom, not font-size or CSS transform. Serialize IPC so older changes cannot win. */
-export function installZoom(window: Window, select: HTMLButtonElement, notice: HTMLElement, host: ZoomHost, shortcuts = true): { ready: Promise<void>; run(action: 'in' | 'out' | 'reset'): void; select(percent: number): void; reload(): Promise<void>; dispose(): void } {
+export function installZoom(window: Window, select: HTMLButtonElement, notice: HTMLElement, host: ZoomHost, shortcuts = true): { ready: Promise<void>; readonly scale: number; run(action: 'in' | 'out' | 'reset'): void; select(percent: number): void; reload(): Promise<void>; dispose(): void } {
   let applied = 100;
   let requested = DEFAULT_ZOOM;
   let work = Promise.resolve();
@@ -74,7 +74,7 @@ export function installZoom(window: Window, select: HTMLButtonElement, notice: H
   let initial: unknown;
   try { initial = host.read(); } catch { /* use the personal default */ }
   const ready = change(savedZoom(initial), false);
-  return { ready, run, select(percent) { if (ZOOM_LEVELS.some(level => level === percent)) void change(percent); }, reload() {
+  return { ready, get scale() { return applied / 100; }, run, select(percent) { if (ZOOM_LEVELS.some(level => level === percent)) void change(percent); }, reload() {
     const percent = savedZoom(host.read());
     return percent === requested ? work : change(percent, false);
   }, dispose() {

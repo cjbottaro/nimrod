@@ -12,6 +12,7 @@ mod copilot;
 mod customization_authoring;
 mod drafts;
 mod fonts;
+mod image_drop;
 mod keybindings;
 mod links;
 #[cfg(target_os = "linux")]
@@ -510,6 +511,7 @@ fn main() {
         .manage(claude::ClaudeHost::default())
         .manage(codex::CodexHost::default())
         .manage(WorkspaceWindows::default())
+        .manage(image_drop::ImageDrops::default())
         .manage(project_preferences::ProjectPreferences::default())
         .manage(settings_window::SettingsWindow::default())
         .manage(window_state::WindowStates::default())
@@ -599,6 +601,7 @@ fn main() {
             window_appearance::apply_window_appearance,
             window_appearance::tint_window_titlebar,
             application_actions::application_action,
+            image_drop::read_dropped_image,
             tool_image_preview::read_tool_image_preview,
             tool_image_preview::read_transcript_image_preview,
             tool_image_preview::read_transcript_audio,
@@ -717,7 +720,11 @@ fn main() {
             }
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(event) = event {
+                image_drop::on_drag(window, event);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<image_drop::ImageDrops>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
                 project_extensions::forget(window);

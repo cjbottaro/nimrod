@@ -40,7 +40,12 @@ export interface ConversationInteraction {
   userText?(document: Document, text: string, key: string, expanded: Map<string, boolean>,
     markdown: (text: string) => HTMLElement, previous?: HTMLElement, skillCommand?: string, skillBodyPending?: boolean): HTMLElement | undefined;
 }
+export interface NativeImageDrop {
+  files: readonly { name: string; blob: () => Promise<Blob> }[];
+  truncated: boolean;
+}
 export interface ConversationView {
+  receiveImageDrop(target: Element | null, drop?: NativeImageDrop): void;
   setActive(active: boolean): void; scrollToBottom(): void; dispose(): void;
   /** Originating Composer/session lifetime for staged picker results. */
   readonly userTextLifetime: object;

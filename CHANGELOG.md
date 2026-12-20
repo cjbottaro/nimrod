@@ -22,7 +22,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Drag local PNG, JPEG, WebP or GIF files onto the Composer to attach them to the current draft without sending it. Drops share the same image limits as paste.
+- Drag local PNG, JPEG, WebP or GIF files onto the Composer or Transcript pane to attach them to the current draft without sending it. Drops share the same image limits as paste.
 
 - Hover over an image thumbnail to reveal the same **Copy** icon as in the viewer. Copy the full-resolution image without opening the viewer.
 

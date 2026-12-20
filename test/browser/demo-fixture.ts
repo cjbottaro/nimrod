@@ -19,6 +19,7 @@ type TestWindow = Window & {
   __fixtureOpacityReceive?: (snapshot: { revision: number; opacity: number | null; blur: number | null }) => void;
   __fixturePreferenceReceive?: (snapshot: PreferencesSnapshot) => void;
   __fixtureDeletionReceive?: (event: DeletionEvent) => void;
+  __fixtureImageDrop?: (event: unknown) => void;
   __fixtureNotificationClick?: (event: { session: string; token: string }) => void;
 };
 export const visible = (id: string) => `.session-view:not([hidden]) [data-pi-id="${id}"]`;
@@ -264,6 +265,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
           state.__fixturePreferenceReceive = payload => { for (const handler of preferenceCallbacks) callbacks.get(handler)?.({ payload }); };
         }
         if (command === 'plugin:event|listen' && args.event === 'nimrod-window-appearance-preview') state.__fixtureOpacityReceive = payload => callbacks.get(Number(args.handler))?.({ payload });
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-image-drop') state.__fixtureImageDrop = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|listen' && args.event === 'nimrod-session-deletion') state.__fixtureDeletionReceive = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') state.__fixtureNotificationClick = payload => callbacks.get(Number(args.handler))?.({ payload });
         if (command === 'plugin:event|unlisten') state.__fixturePreferenceReceive = undefined;

@@ -16,7 +16,7 @@ export async function readTranscriptImagePreview(href: string, remote: boolean):
   return imageBlob(await invoke<ArrayBuffer>('read_transcript_image_preview', { href, remote }));
 }
 
-function imageBlob(buffer: ArrayBuffer): Blob {
+export function imageBlob(buffer: ArrayBuffer): Blob {
   const bytes = new Uint8Array(buffer);
   const type = mimeTypes[bytes[0]];
   if (!type || bytes.byteLength < 2) throw new Error('Image unavailable');
