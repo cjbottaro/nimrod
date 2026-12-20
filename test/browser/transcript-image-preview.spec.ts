@@ -46,12 +46,13 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     await expect(quickCopy).toHaveCSS('opacity', '0');
     await preview.hover();
     await expect(quickCopy).toHaveCSS('opacity', '1');
+    const quickCopyPath = await quickCopy.locator('svg path').getAttribute('d');
     const thumb = (await preview.boundingBox())!;
     const quick = (await quickCopy.boundingBox())!;
     expect(quick.x + quick.width).toBeCloseTo(thumb.x + thumb.width - 2);
     expect(quick.y).toBeCloseTo(thumb.y + 2);
     await quickCopy.click();
-    await expect(quickCopy).toHaveText('Copying…');
+    await expect(quickCopy).toHaveAttribute('title', 'Copying…');
     await expect.poll(() => page.evaluate(() => {
       const bytes = (window as unknown as { __fixtureCopiedImage?: number[] }).__fixtureCopiedImage;
       if (!bytes) return;
@@ -63,7 +64,9 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
       state.__fixtureFinishCopy();
       delete state.__fixtureCopiedImage;
     });
-    await expect(quickCopy).toHaveText('Copied');
+    await expect(quickCopy).toHaveAttribute('title', 'Copied to clipboard');
+    await page.mouse.move(0, 0);
+    await expect(quickCopy).toHaveCSS('opacity', '0');
     const viewer = page.getByRole('dialog', { name: 'Image preview: front.png' });
     await expect(viewer).not.toBeVisible();
     await preview.click({ position: { x: 5, y: 40 } });
@@ -82,7 +85,8 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     expect(copyBox.y).toBeGreaterThan(imageBox.y);
     expect(copyBox.y - imageBox.y).toBeLessThan(10);
     expect(copyBox.x + copyBox.width).toBeLessThan(imageBox.x + imageBox.width);
-    await expect(copy.locator('svg')).toHaveCount(1);
+    expect(quickCopyPath).toBeTruthy();
+    await expect(copy.locator('svg path')).toHaveAttribute('d', quickCopyPath!);
     await copy.click();
     await expect(copy).toHaveAttribute('title', 'Copying…');
     await expect.poll(() => page.evaluate(() => {
@@ -93,14 +97,24 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     })).toEqual([0x89504e47, 1600, 2400]);
     await page.evaluate(() => (window as unknown as { __fixtureFinishCopy(): void }).__fixtureFinishCopy());
     await expect(copy).toHaveAttribute('title', 'Copied to clipboard');
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS('opacity', '0');
+    await image.hover();
     await viewer.getByRole('button', { name: 'Close image preview' }).click();
     await expect(viewer).not.toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(quickCopy).toHaveCSS('opacity', '0');
     await expect(preview).toHaveCSS('outline-style', 'none');
     await preview.focus();
     await expect(preview).toHaveCSS('outline-style', 'none');
     await preview.click();
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Tab');
+    await expect(copy).toBeFocused();
+    await expect(actions).toHaveCSS('opacity', '1');
     await page.keyboard.press('Escape');
     await expect(viewer).not.toBeVisible();
+    await expect(quickCopy).toHaveCSS('opacity', '0');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

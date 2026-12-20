@@ -66,11 +66,8 @@ export function createImagePreview(document: Document, name: string, load: () =>
   button.setAttribute('aria-label', `Open image preview: ${name}`);
   const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
   const frame = document.createElement('span'); frame.className = 'image-thumbnail-frame';
-  const copy = document.createElement('button'); copy.type = 'button'; copy.hidden = true;
-  copy.className = 'image-thumbnail-copy'; copy.textContent = 'Copy';
-  copy.setAttribute('aria-label', `Copy image: ${name}`);
-  const copyStatus = document.createElement('span'); copyStatus.className = 'image-preview-copy-status';
-  copyStatus.setAttribute('role', 'status');
+  const { button: copy, status: copyStatus, feedback, reset } = createPreviewCopyControl(document, `Copy image: ${name}`);
+  copy.hidden = true; copy.classList.add('image-thumbnail-copy');
   button.append(image); frame.append(button, copy, copyStatus); slot.append(status, frame);
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
   const releaseUrl = () => { if (url) { URL.revokeObjectURL(url); url = undefined; } };
@@ -115,14 +112,9 @@ export function createImagePreview(document: Document, name: string, load: () =>
   });
   const unlistenCopy = listen(copy, event => {
     event.preventDefault(); event.stopPropagation();
-    void copyPreviewImage(image, copy, () => !disposed && !!url && !copy.hidden, state => {
-      copy.textContent = state === 'pending' ? 'Copying…' : state === 'copied' ? 'Copied' : 'Copy failed';
-      copyStatus.textContent = copyFeedback[state];
-    });
+    void copyPreviewImage(image, copy, () => !disposed && !!url && !copy.hidden, feedback);
   });
-  frame.addEventListener('pointerenter', () => {
-    if (!copy.hasAttribute('aria-disabled')) { copy.textContent = 'Copy'; copyStatus.textContent = ''; }
-  });
+  frame.addEventListener('pointerenter', reset);
   return { node: slot, dispose() {
     disposed = true; observer?.disconnect(); unlisten(); unlistenCopy(); dismiss?.(); releaseUrl(); slot.remove();
   } };
@@ -152,11 +144,9 @@ function openPreview(document: Document, name: string, source: string | (() => P
   const status = document.createElement('span'); status.className = 'image-preview-load-status';
   status.setAttribute('role', 'status'); status.textContent = 'Loading preview…';
   const actions = document.createElement('form'); actions.method = 'dialog'; actions.className = 'modal-actions image-preview-actions';
-  const copyStatus = document.createElement('span'); copyStatus.className = 'image-preview-copy-status';
-  copyStatus.setAttribute('role', 'status');
-  const copy = document.createElement('button'); copy.type = 'button'; copy.disabled = true;
-  copy.setAttribute('aria-label', 'Copy image'); copy.title = 'Copy image'; setCodeIcon(copy, 'copy');
-  const close = document.createElement('button'); close.type = 'submit';
+  const { button: copy, status: copyStatus, feedback, reset } = createPreviewCopyControl(document, 'Copy image');
+  copy.disabled = true;
+  const close = document.createElement('button'); close.type = 'submit'; close.className = 'image-preview-icon';
   close.setAttribute('aria-label', 'Close image preview'); close.title = 'Close'; setCodeIcon(close, 'close');
   actions.append(copy, close); layout.append(image, status, actions, copyStatus);
   dialog.append(layout); document.body.append(dialog);
@@ -178,15 +168,9 @@ function openPreview(document: Document, name: string, source: string | (() => P
     status.hidden = true; image.hidden = false; copy.disabled = false;
   }, { once: true });
   copy.addEventListener('click', () => {
-    void copyPreviewImage(image, copy, () => dialog.open && !removed, state => {
-      copy.title = copyStatus.textContent = copyFeedback[state];
-      setCodeIcon(copy, state === 'pending' ? 'copy' : state === 'copied' ? 'check' : 'error');
-    });
+    void copyPreviewImage(image, copy, () => dialog.open && !removed, feedback);
   });
-  dialog.addEventListener('pointerenter', () => {
-    if (copy.hasAttribute('aria-disabled')) return;
-    copyStatus.textContent = ''; copy.title = 'Copy image'; setCodeIcon(copy, 'copy');
-  });
+  dialog.addEventListener('pointerenter', reset);
   dialog.addEventListener('close', remove, { once: true });
   try { showModal(dialog); } catch (error) { remove(); throw error; }
   if (typeof source === 'string') image.src = source;
@@ -200,6 +184,22 @@ function openPreview(document: Document, name: string, source: string | (() => P
 }
 
 const copyFeedback = { pending: 'Copying…', copied: 'Copied to clipboard', failed: 'Could not copy image' };
+
+function createPreviewCopyControl(document: Document, label: string) {
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'image-preview-icon';
+  button.setAttribute('aria-label', label);
+  const status = document.createElement('span'); status.className = 'image-preview-copy-status';
+  status.setAttribute('role', 'status');
+  const reset = () => {
+    if (button.hasAttribute('aria-disabled')) return;
+    status.textContent = ''; button.title = 'Copy image'; setCodeIcon(button, 'copy');
+  };
+  reset();
+  return { button, status, reset, feedback(state: keyof typeof copyFeedback) {
+    button.title = status.textContent = copyFeedback[state];
+    setCodeIcon(button, state === 'pending' ? 'copy' : state === 'copied' ? 'check' : 'error');
+  } };
+}
 
 async function copyPreviewImage(image: HTMLImageElement, button: HTMLButtonElement, alive: () => boolean,
   feedback: (state: keyof typeof copyFeedback) => void,

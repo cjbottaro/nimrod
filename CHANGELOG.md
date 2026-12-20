@@ -22,7 +22,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- Hover over an image thumbnail to reveal a **Copy** button in its upper-right corner. Copy the full-resolution image without opening the viewer.
+- Hover over an image thumbnail to reveal the same **Copy** icon as in the viewer. Copy the full-resolution image without opening the viewer.
 
 - Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
 
@@ -201,6 +201,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
+
+- Image controls hide when the pointer leaves the thumbnail or viewer, even after a click or after closing the viewer.
 
 - Adjacent Transcript image previews no longer touch, and closing the viewer no longer leaves a focus border around the preview.
 

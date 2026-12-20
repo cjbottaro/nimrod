@@ -99,14 +99,9 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
   display:block; max-width:100%; min-width:0; padding:0; border:0; border-radius:4px;
   background:transparent; cursor:zoom-in;
 }
-.image-thumbnail-copy {
-  position:absolute; top:2px; right:2px; z-index:1;
-  padding:2px 5px; border:1px solid var(--vscode-panel-border); border-radius:4px;
-  background:var(--vscode-editor-background); color:var(--vscode-foreground); font-size:11px; line-height:1.3;
-}
-.image-thumbnail-copy:hover { background:var(--vscode-editorWidget-background); }
+.image-thumbnail-copy { position:absolute; top:2px; right:2px; z-index:1; }
 @media (hover:hover) {
-  .image-thumbnail-frame:not(:hover):not(:focus-within) .image-thumbnail-copy { opacity:0; pointer-events:none; }
+  .image-thumbnail-frame:not(:hover) .image-thumbnail-copy:not(:focus-visible) { opacity:0; pointer-events:none; }
 }
 .image-preview-copy-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .image-thumbnail-frame button[hidden] { display:none; }
@@ -139,14 +134,14 @@ button.utility-button.audio-link-playback {
 .image-preview-layout > [hidden] { display:none; }
 .image-preview-load-status { padding:36px 8px 8px; }
 .image-preview-actions { position:absolute; inset:5px 5px auto auto; gap:4px; flex-wrap:nowrap; }
-.image-preview-actions > button {
+.image-preview-icon {
   display:grid; place-items:center; width:30px; height:30px; padding:0;
   color:var(--vscode-foreground); background:var(--vscode-editor-background); border-color:var(--vscode-panel-border);
 }
-.image-preview-actions > button:hover { background:var(--vscode-editorWidget-background); }
-.image-preview-actions > button[aria-disabled=true] { opacity:.65; cursor:wait; }
+.image-preview-icon:hover { background:var(--vscode-editorWidget-background); }
+.image-preview-icon[aria-disabled=true] { opacity:.65; cursor:wait; }
 @media (hover:hover) {
-  .tool-image-dialog:not(:hover) .image-preview-actions:not(:focus-within) { opacity:0; pointer-events:none; }
+  .tool-image-dialog:not(:hover) .image-preview-actions:not(:has(button:focus-visible)) { opacity:0; pointer-events:none; }
 }
 .codemode-count { min-width:0; font-weight:normal; color:var(--vscode-descriptionForeground); }
 .codemode-count.codemode-failures { color:var(--vscode-errorForeground); }
