@@ -37,6 +37,27 @@ test('paste previews, removes and sends image-only turns', async ({ page }) => {
   } finally { await fixture.close(); }
 });
 
+test('dropping a local image into the Composer attaches it without changing text or sending', async ({ page }) => {
+  const fixture = await demoFixture(page);
+  try {
+    const prompt = page.locator(visible('prompt'));
+    await prompt.fill('Keep my draft');
+    await prompt.evaluate((node, data) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], 'front.png'));
+      transfer.setData('text/plain', 'Do not insert this');
+      for (const type of ['dragover', 'drop'])
+        node.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    }, PNG);
+    const tray = page.locator('.session-view:not([hidden]) .composer-attachments');
+    await expect(tray.locator('img')).toHaveJSProperty('naturalWidth', 1);
+    await expect(prompt).toHaveValue('Keep my draft');
+    await expect(page.locator('[data-image-drop]')).toHaveCount(0);
+    await expect(page.locator(visible('messages')).locator('.message.user')).toHaveCount(0);
+    expect(fixture.calls.filter(call => call.command === 'plugin:clipboard-manager|read_image')).toHaveLength(0);
+  } finally { await fixture.close(); }
+});
+
 test('oversized screenshot is resized before preview and sent within the byte limit', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {

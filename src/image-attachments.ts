@@ -71,6 +71,16 @@ export function clipboardImages(data: DataTransfer | null): File[] {
   });
 }
 
+/** Some desktop file drags do not provide a MIME type. Never interpret paths or URLs. */
+export function droppedImage(file: File): Blob | undefined {
+  if (MIME_TYPES.has(file.type)) return file;
+  if (file.type && file.type !== 'application/octet-stream') return;
+  const extension = /\.(png|jpe?g|webp|gif)$/i.exec(file.name)?.[1].toLowerCase();
+  if (!extension) return;
+  const mimeType = extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : `image/${extension}`;
+  return file.slice(0, file.size, mimeType);
+}
+
 async function withDecodedImage<T>(blob: Blob, use: (image: HTMLImageElement) => T | Promise<T>): Promise<T> {
   const url = URL.createObjectURL(blob);
   try {
@@ -81,7 +91,7 @@ async function withDecodedImage<T>(blob: Blob, use: (image: HTMLImageElement) =>
           reject(new Error('Image exceeds the 32-megapixel limit.'));
         else resolve(image);
       };
-      image.onerror = () => reject(new Error('Clipboard image could not be decoded.'));
+      image.onerror = () => reject(new Error('Image could not be decoded.'));
       image.src = url;
     });
     return await use(image);
@@ -111,17 +121,17 @@ async function isAnimatedImage(blob: Blob): Promise<boolean> {
   return false;
 }
 
-/** Normalize only oversized clipboard images, before creating a draft reference. */
+/** Normalize only oversized Composer image imports, before creating a draft reference. */
 export async function fitPastedImage(blob: Blob, budget: number, allowPngFallback = false): Promise<Blob> {
-  if (!MIME_TYPES.has(blob.type) || !blob.size) throw new Error('Paste a nonempty PNG, JPEG, WebP or GIF image.');
-  if (budget <= 0) throw new Error('No image space remains in this draft. Remove an attachment and paste again.');
+  if (!MIME_TYPES.has(blob.type) || !blob.size) throw new Error('Attach a nonempty PNG, JPEG, WebP or GIF image.');
+  if (budget <= 0) throw new Error('No image space remains in this draft. Remove an attachment and try again.');
   if (blob.size <= budget) return blob;
-  if (blob.size > MAX_RESIZE_SOURCE_BYTES) throw new Error('Pasted image exceeds the 32 MiB resize input limit.');
+  if (blob.size > MAX_RESIZE_SOURCE_BYTES) throw new Error('Image exceeds the 32 MiB resize input limit.');
   if (await isAnimatedImage(blob)) throw new Error('The image exceeds this session’s size limit and cannot be resized without losing animation.');
   return withDecodedImage(blob, async image => {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Could not resize the pasted image.');
+    if (!context) throw new Error('Could not resize the image.');
     const factor = (bytes: number) => Math.max(0.25, Math.min(0.85, Math.sqrt(budget / bytes) * 0.95));
     try {
       let scale = factor(blob.size);

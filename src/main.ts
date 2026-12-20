@@ -75,6 +75,12 @@ import './customize-nimrod.css';
 const required = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 let applicationNotices: ReturnType<typeof installApplicationNotices> | undefined;
 async function main(): Promise<void> {
+  // The Composer accepts browser File drops; elsewhere they must not navigate.
+  for (const type of ['dragover', 'drop'] as const) document.addEventListener(type, event => {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  });
 const notices = applicationNotices = installApplicationNotices(window);
 let templateFiles: UiTemplateFiles = {};
 try { templateFiles = await invoke<UiTemplateFiles>('read_ui_templates') ?? {}; }

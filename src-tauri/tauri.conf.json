@@ -7,7 +7,7 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [{ "create": false, "label": "main", "title": "Nimrod", "width": 1000, "height": 800, "minWidth": 560, "minHeight": 420 }],
+    "windows": [{ "create": false, "label": "main", "dragDropEnabled": false, "title": "Nimrod", "width": 1000, "height": 800, "minWidth": 560, "minHeight": 420 }],
     "security": {
       "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
       "devCsp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://127.0.0.1:1420 ws://127.0.0.1:1420; img-src 'self' data: blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"

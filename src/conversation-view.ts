@@ -16,7 +16,7 @@ import { installComposerHints, newlineHint } from "./composer-hints";
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { SteeringTranscript } from "./pi/steering-transcript";
-import { clipboardImages, fitPastedImage, imageContent, validateAttachments } from './image-attachments';
+import { clipboardImages, droppedImage, fitPastedImage, imageContent, validateAttachments } from './image-attachments';
 import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 
 import type { ConversationViewHost, ConversationView, ConversationViewState as State, RenderMessage as DisplayMessage, ConversationViewMessage } from './conversation-view-host';
@@ -53,6 +53,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   messages.append(queuedTurns);
   const prompt = required<HTMLTextAreaElement>("prompt");
   const send = required<HTMLButtonElement>("send");
+  const composerFooter = required('composer');
   let composerGeneration = 0;
   let recoveryNoticeText: string | undefined;
   let errorNoticeSequence = 0;
@@ -201,6 +202,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     const locked = readOnly();
     if (prompt.readOnly === locked) return;
     prompt.readOnly = locked;
+    if (locked) clearImageDrop();
     keyboardHints.reset();
     untrack(() => slashCompletion.refresh());
   });
@@ -500,19 +502,22 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   }
   controlsNode.addEventListener('click', selectControl, { signal: listeners.signal });
   sessionMetrics.addEventListener('click', selectControl, { signal: listeners.signal });
-  function reportImagePasteError(message: string): void {
-    if (host.reportNotice) host.reportNotice({ id: `paste-image:${++errorNoticeSequence}`, operation: 'Paste image', message });
+  type ImageOperation = 'Paste image' | 'Drop image';
+  function reportImageError(operation: ImageOperation, message: string): void {
+    if (host.reportNotice) host.reportNotice({ id: `attach-image:${++errorNoticeSequence}`, operation, message });
     else updateComposer({ ...composer, lastError: message });
   }
+  const canAttach = () => active && !disposed && !deletionLocked && !prompt.readOnly &&
+    !dialog.classList.contains('open') && !document.querySelector('dialog[open]');
   prompt.addEventListener('paste', event => {
-    if (!active || disposed || prompt.readOnly || document.querySelector('dialog[open]')) return;
+    if (!canAttach()) return;
     const files = clipboardImages(event.clipboardData);
     const text = event.clipboardData?.getData('text/plain') ?? '';
     const capabilities = host.messageInput.capabilities();
     if (!capabilities.images && files.length) {
       event.preventDefault();
       if (text) { prompt.setRangeText(text, prompt.selectionStart, prompt.selectionEnd, 'end'); updateComposer(updateDraft(composer, prompt.value)); }
-      reportImagePasteError(capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.');
+      reportImageError('Paste image', capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.');
       return;
     }
     if (!files.length && (text || event.clipboardData?.types.includes('text/html') || event.clipboardData?.files.length)) return;
@@ -521,13 +526,52 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       event.preventDefault();
       if (text) { prompt.setRangeText(text, prompt.selectionStart, prompt.selectionEnd, 'end'); updateComposer(updateDraft(composer, prompt.value)); }
     }
+    prepareImages(files.map(file => ({ blob: file, name: file.name })), 'Paste image');
+  }, { signal: listeners.signal });
+  function clearImageDrop(): void { delete composerFooter.dataset.imageDrop; }
+  const fileDrag = (event: DragEvent) => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    const enabled = canAttach();
+    event.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
+    if (enabled) composerFooter.dataset.imageDrop = host.messageInput.capabilities().images ? 'ready' : 'unavailable';
+    else clearImageDrop();
+  };
+  for (const type of ['dragenter', 'dragover'] as const)
+    composerFooter.addEventListener(type, fileDrag, { signal: listeners.signal });
+  composerFooter.addEventListener('dragleave', event => {
+    const target = event.relatedTarget as Node | null;
+    if (!target?.nodeType || !composerFooter.contains(target)) clearImageDrop();
+  }, { signal: listeners.signal });
+  composerFooter.addEventListener('drop', event => {
+    clearImageDrop();
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (!files.length) return;
+    event.preventDefault();
+    if (!canAttach()) return;
+    const capabilities = host.messageInput.capabilities();
+    if (!capabilities.images) {
+      reportImageError('Drop image', capabilities.imageUnavailableReason || 'Images are not supported by this session. No image was attached.');
+      return;
+    }
+    const images = files.flatMap(file => {
+      const blob = droppedImage(file);
+      return blob ? [{ blob, name: file.name }] : [];
+    });
+    if (images.length !== files.length)
+      reportImageError('Drop image', 'Only PNG, JPEG, WebP and GIF files can be attached. Other files were not attached.');
+    if (images.length) prepareImages(images, 'Drop image');
+  }, { signal: listeners.signal });
+  function prepareImages(blobs: { blob: Blob; name: string }[], operation: ImageOperation): void {
     const generation = composerGeneration;
     setPreparing(count => count + 1);
     void (async () => {
       try {
         if (!host.attachments) throw new Error('Image storage is unavailable.');
-        const blobs: { blob: Blob; name: string }[] = files.map(file => ({ blob: file, name: file.name }));
-        if (!blobs.length) { const blob = await host.attachments.readClipboard?.(); if (blob) blobs.push({ blob, name: 'Pasted image' }); }
+        if (!blobs.length && operation === 'Paste image') {
+          const blob = await host.attachments.readClipboard?.();
+          if (blob) blobs.push({ blob, name: 'Pasted image' });
+        }
         for (const { blob, name } of blobs) {
           if (disposed || generation !== composerGeneration || deletionLocked || prompt.readOnly) return;
           const imageCapabilities = host.messageInput.capabilities();
@@ -543,10 +587,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
         }
       } catch (error) {
         if (!disposed && generation === composerGeneration && !deletionLocked && !prompt.readOnly)
-          reportImagePasteError(error instanceof Error ? error.message : String(error));
+          reportImageError(operation, error instanceof Error ? error.message : String(error));
       } finally { if (!disposed && generation === composerGeneration) { setPreparing(count => count - 1); transcriptScroll.resize(); } }
     })();
-  }, { signal: listeners.signal });
+  }
   prompt.addEventListener("input", () => {
     const update = () => updateComposer(updateDraft(composer, prompt.value));
     if (host.performance) host.performance.measure('input-handler', update, active);
@@ -701,6 +745,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     scrollToBottom: () => { if (!disposed) transcriptScroll.scrollToBottom(); },
     hasConnectionOutcome: () => steeringTranscript.hasConnectionOutcome || configurationTranscript.hasConnectionOutcome,
     setActive(value) {
+      if (!value) clearImageDrop();
       if (disposed || active === value) return;
       if (!value) {
         keyboardHints.reset();

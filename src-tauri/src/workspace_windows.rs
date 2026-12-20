@@ -174,7 +174,8 @@ pub fn route_workspace(
     directories.insert(label.clone(), cwd.clone());
     let builder =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()));
-    let result = crate::window_presentation::prepare(builder, app, &label)
+    // Let WebKit deliver File objects to the Composer instead of a native path event.
+    let result = crate::window_presentation::prepare(builder.disable_drag_drop_handler(), app, &label)
         .title(format!("Nimrod — {}", cwd.display()))
         .inner_size(1100.0, 800.0)
         .min_inner_size(560.0, 420.0)
