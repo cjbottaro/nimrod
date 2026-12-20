@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Hover over an image thumbnail to reveal a **Copy** button in its upper-right corner. Copy the full-resolution image without opening the viewer.
+
 - Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
 
 - V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.

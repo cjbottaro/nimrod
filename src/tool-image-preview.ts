@@ -61,9 +61,16 @@ export function createImagePreview(document: Document, name: string, load: () =>
   const status = document.createElement('span'); status.textContent = 'Loading preview…';
   if (bounds.inline) { slot.classList.add('image-link-preview'); status.hidden = true; }
   const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
+  button.className = 'image-thumbnail-open';
   button.setAttribute('aria-label', `Open image preview: ${name}`);
   const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
-  button.append(image); slot.append(status, button);
+  const frame = document.createElement('span'); frame.className = 'image-thumbnail-frame';
+  const copy = document.createElement('button'); copy.type = 'button'; copy.hidden = true;
+  copy.className = 'image-thumbnail-copy'; copy.textContent = 'Copy';
+  copy.setAttribute('aria-label', `Copy image: ${name}`);
+  const copyStatus = document.createElement('span'); copyStatus.className = 'image-thumbnail-copy-status';
+  copyStatus.setAttribute('role', 'status');
+  button.append(image); frame.append(button, copy, copyStatus); slot.append(status, frame);
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
   const releaseUrl = () => { if (url) { URL.revokeObjectURL(url); url = undefined; } };
   const fail = () => {
@@ -93,7 +100,7 @@ export function createImagePreview(document: Document, name: string, load: () =>
     mutate(slot, () => {
       // Scale both axes together; CSS can shrink it further in narrow panes.
       button.style.width = `${naturalWidth * scale}px`;
-      status.hidden = true; button.hidden = false;
+      status.hidden = true; button.hidden = false; copy.hidden = false;
     });
   }, { once: true });
   const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
@@ -105,8 +112,18 @@ export function createImagePreview(document: Document, name: string, load: () =>
     event.preventDefault(); event.stopPropagation();
     if (url && !dismiss) dismiss = openPreview(document, name, url, () => { dismiss = undefined; });
   });
+  const unlistenCopy = listen(copy, event => {
+    event.preventDefault(); event.stopPropagation();
+    void copyPreviewImage(image, copy, () => !disposed && !!url && !copy.hidden, state => {
+      copy.textContent = state === 'pending' ? 'Copying…' : state === 'copied' ? 'Copied' : 'Copy failed';
+      copyStatus.textContent = copyFeedback[state];
+    });
+  });
+  frame.addEventListener('pointerenter', () => {
+    if (!copy.hasAttribute('aria-disabled')) { copy.textContent = 'Copy'; copyStatus.textContent = ''; }
+  });
   return { node: slot, dispose() {
-    disposed = true; observer?.disconnect(); unlisten(); dismiss?.(); releaseUrl(); slot.remove();
+    disposed = true; observer?.disconnect(); unlisten(); unlistenCopy(); dismiss?.(); releaseUrl(); slot.remove();
   } };
 }
 
@@ -155,19 +172,10 @@ function openPreview(document: Document, name: string, source: string | (() => P
     if (removed) return;
     status.hidden = true; image.hidden = false; copy.disabled = false;
   }, { once: true });
-  copy.addEventListener('click', async () => {
-    if (copy.disabled || copy.hasAttribute('aria-disabled') || !dialog.open) return;
-    copy.setAttribute('aria-disabled', 'true'); copyStatus.textContent = 'Copying…';
-    try {
-      const bytes = await previewPng(image);
-      if (!dialog.open || removed) return;
-      await writeImage(Array.from(new Uint8Array(bytes)));
-      if (dialog.open) copyStatus.textContent = 'Copied to clipboard';
-    } catch {
-      if (dialog.open) copyStatus.textContent = 'Could not copy image';
-    } finally {
-      copy.removeAttribute('aria-disabled');
-    }
+  copy.addEventListener('click', () => {
+    void copyPreviewImage(image, copy, () => dialog.open && !removed, state => {
+      copyStatus.textContent = copyFeedback[state];
+    });
   });
   dialog.addEventListener('close', remove, { once: true });
   try { showModal(dialog); } catch (error) { remove(); throw error; }
@@ -179,6 +187,25 @@ function openPreview(document: Document, name: string, source: string | (() => P
     }).catch(() => { if (!removed) fail(); });
   }
   return () => { closeModal(dialog); remove(); };
+}
+
+const copyFeedback = { pending: 'Copying…', copied: 'Copied to clipboard', failed: 'Could not copy image' };
+
+async function copyPreviewImage(image: HTMLImageElement, button: HTMLButtonElement, alive: () => boolean,
+  feedback: (state: keyof typeof copyFeedback) => void,
+): Promise<void> {
+  if (button.disabled || button.hasAttribute('aria-disabled') || !alive()) return;
+  button.setAttribute('aria-disabled', 'true'); feedback('pending');
+  try {
+    const bytes = await previewPng(image);
+    if (!alive()) return;
+    await writeImage(Array.from(new Uint8Array(bytes)));
+    if (alive()) feedback('copied');
+  } catch {
+    if (alive()) feedback('failed');
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
 }
 
 /** Clipboard gets full-resolution pixels, not the fitted CSS size or the URL. */

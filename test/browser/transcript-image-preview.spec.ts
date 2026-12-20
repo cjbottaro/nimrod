@@ -35,8 +35,33 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
     }, href);
 
     const preview = page.locator(visible('messages')).getByRole('button', { name: 'Open image preview: front.png' });
-    await preview.click();
+    await expect(preview).toBeVisible();
+    await page.mouse.move(0, 0);
+    const quickCopy = page.getByRole('button', { name: 'Copy image: front.png', exact: true });
+    await expect(quickCopy).toHaveCSS('opacity', '0');
+    await preview.hover();
+    await expect(quickCopy).toHaveCSS('opacity', '1');
+    const thumb = (await preview.boundingBox())!;
+    const quick = (await quickCopy.boundingBox())!;
+    expect(quick.x + quick.width).toBeCloseTo(thumb.x + thumb.width - 2);
+    expect(quick.y).toBeCloseTo(thumb.y + 2);
+    await quickCopy.click();
+    await expect(quickCopy).toHaveText('Copying…');
+    await expect.poll(() => page.evaluate(() => {
+      const bytes = (window as unknown as { __fixtureCopiedImage?: number[] }).__fixtureCopiedImage;
+      if (!bytes) return;
+      const png = new DataView(Uint8Array.from(bytes).buffer);
+      return [png.getUint32(16), png.getUint32(20)];
+    })).toEqual([1600, 2400]);
+    await page.evaluate(() => {
+      const state = window as unknown as { __fixtureFinishCopy(): void; __fixtureCopiedImage?: number[] };
+      state.__fixtureFinishCopy();
+      delete state.__fixtureCopiedImage;
+    });
+    await expect(quickCopy).toHaveText('Copied');
     const viewer = page.getByRole('dialog', { name: 'Image preview: front.png' });
+    await expect(viewer).not.toBeVisible();
+    await preview.click({ position: { x: 5, y: 40 } });
     const copy = viewer.getByRole('button', { name: 'Copy image' });
     const image = viewer.getByRole('img');
     await expect(image).toBeVisible();
