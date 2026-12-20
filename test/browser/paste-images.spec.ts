@@ -58,12 +58,15 @@ test('dropping a local image into the Composer attaches it without changing text
   } finally { await fixture.close(); }
 });
 
-test('native file drop routes to the Transcript only when its coordinates hit the conversation', async ({ page }) => {
+test('one conversation overlay covers the Transcript and Status area and accepts a native drop', async ({ page }) => {
   const fixture = await demoFixture(page);
   try {
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Keep my draft');
-    await page.locator(visible('transcript-viewport')).evaluate((node, data) => {
+    const statusArea = page.locator(visible('activity'));
+    await expect(statusArea).toBeVisible();
+    const area = page.locator('.session-view:not([hidden])');
+    await statusArea.evaluate((node, data) => {
       const state = window as unknown as {
         __fixtureImageDrop(event: unknown): void;
         __TAURI_INTERNALS__: { invoke(command: string, args: Record<string, unknown>): Promise<unknown> };
@@ -76,10 +79,20 @@ test('native file drop routes to the Transcript only when its coordinates hit th
         return Uint8Array.from([0, ...Array.from(atob(data), char => char.charCodeAt(0))]).buffer;
       };
       state.__fixtureImageDrop({ position: { x: -10, y: -10 }, batch: { token: 'ignored', names: ['outside.png'], truncated: false } });
+      const transcript = node.closest('.session-view')!.querySelector('[data-pi-id="transcript-viewport"]')!;
+      const rect = transcript.getBoundingClientRect();
+      state.__fixtureImageDrop({ position: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } });
+    }, PNG);
+    await expect(area).toHaveAttribute('data-image-drop', 'ready');
+    expect(await area.evaluate(node => getComputedStyle(node, '::after').pointerEvents)).toBe('none');
+    await statusArea.evaluate(node => {
+      const state = window as unknown as { __fixtureImageDrop(event: unknown): void };
       const rect = node.getBoundingClientRect();
       const position = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      state.__fixtureImageDrop({ position });
+      if (!node.closest('.session-view')?.hasAttribute('data-image-drop')) throw new Error('Overlay lost over Status area');
       state.__fixtureImageDrop({ position, batch: { token: 'transcript-drop', names: ['dropped.png'], truncated: false } });
-    }, PNG);
+    });
     const tray = page.locator('.session-view:not([hidden]) .composer-attachments');
     await expect(tray.locator('img')).toHaveCount(1);
     await expect(tray.locator('img')).toHaveJSProperty('naturalWidth', 1);

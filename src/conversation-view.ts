@@ -53,7 +53,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   messages.append(queuedTurns);
   const prompt = required<HTMLTextAreaElement>("prompt");
   const send = required<HTMLButtonElement>("send");
-  const composerFooter = required('composer');
+  // The retained session surface moves with custom workspace layouts.
+  const dropArea = root.nodeType === 9 ? document.body : root as HTMLElement;
+  dropArea.classList.add('conversation-drop-surface');
+  onCleanup(() => { clearImageDrop(); dropArea.classList.remove('conversation-drop-surface'); });
   let composerGeneration = 0;
   let recoveryNoticeText: string | undefined;
   let errorNoticeSequence = 0;
@@ -528,13 +531,9 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     prepareImages(files.map(file => ({ blob: file, name: file.name })), 'Paste image');
   }, { signal: listeners.signal });
-  function clearImageDrop(): void {
-    delete composerFooter.dataset.imageDrop;
-    delete transcriptViewport.dataset.imageDropTarget;
-  }
-  function showImageDrop(target: HTMLElement): void {
-    composerFooter.dataset.imageDrop = host.messageInput.capabilities().images ? 'ready' : 'unavailable';
-    transcriptViewport.toggleAttribute('data-image-drop-target', target === transcriptViewport);
+  function clearImageDrop(): void { delete dropArea.dataset.imageDrop; }
+  function showImageDrop(): void {
+    dropArea.dataset.imageDrop = host.messageInput.capabilities().images ? 'ready' : 'unavailable';
   }
   function supportsImageDrop(): boolean {
     const capabilities = host.messageInput.capabilities();
@@ -543,47 +542,44 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     return false;
   }
   function receiveImageDrop(target: Element | null, drop?: NativeImageDrop): void {
-    const area = target && (composerFooter.contains(target) ? composerFooter : transcriptViewport.contains(target) ? transcriptViewport : null);
-    if (!area || !canAttach()) { clearImageDrop(); return; }
-    if (!drop) { showImageDrop(area); return; }
+    if (!target || !dropArea.contains(target) || !canAttach()) { clearImageDrop(); return; }
+    if (!drop) { showImageDrop(); return; }
     clearImageDrop();
     if (!supportsImageDrop()) return;
     if (drop.truncated) reportImageError('Drop image', 'Only the first eight files in this drop were considered.');
     if (drop.files.length) prepareImages([...drop.files], 'Drop image');
   }
-  for (const area of [composerFooter, transcriptViewport]) {
-    const drag = (event: DragEvent) => {
-      if (!event.dataTransfer?.types.includes('Files')) return;
-      event.preventDefault();
-      const enabled = canAttach();
-      event.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
-      if (enabled) showImageDrop(area);
-      else clearImageDrop();
-    };
-    for (const type of ['dragenter', 'dragover'] as const) area.addEventListener(type, drag, { signal: listeners.signal });
-    area.addEventListener('dragleave', event => {
-      const target = event.relatedTarget as Node | null;
-      if (!target?.nodeType || !area.contains(target)) clearImageDrop();
-    }, { signal: listeners.signal });
-    area.addEventListener('drop', event => {
-      clearImageDrop();
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (!files.length) {
-        // Do not insert a file-manager URI list as text. Only native drop grants or browser Files can authorize reads.
-        if (/^file:\/\//im.test(event.dataTransfer?.getData('text/uri-list') ?? '')) event.preventDefault();
-        return;
-      }
-      event.preventDefault();
-      if (!canAttach() || !supportsImageDrop()) return;
-      const images = files.flatMap(file => {
-        const blob = droppedImage(file);
-        return blob ? [{ blob, name: file.name }] : [];
-      });
-      if (images.length !== files.length)
-        reportImageError('Drop image', 'Only PNG, JPEG, WebP and GIF files can be attached. Other files were not attached.');
-      if (images.length) prepareImages(images, 'Drop image');
-    }, { signal: listeners.signal });
-  }
+  const drag = (event: DragEvent) => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    const enabled = canAttach();
+    event.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
+    if (enabled) showImageDrop();
+    else clearImageDrop();
+  };
+  for (const type of ['dragenter', 'dragover'] as const) dropArea.addEventListener(type, drag, { signal: listeners.signal });
+  dropArea.addEventListener('dragleave', event => {
+    const target = event.relatedTarget as Node | null;
+    if (!target?.nodeType || !dropArea.contains(target)) clearImageDrop();
+  }, { signal: listeners.signal });
+  dropArea.addEventListener('drop', event => {
+    clearImageDrop();
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (!files.length) {
+      // Only native drop grants or browser Files can authorize reads, not a URI list.
+      if (/^file:\/\//im.test(event.dataTransfer?.getData('text/uri-list') ?? '')) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    if (!canAttach() || !supportsImageDrop()) return;
+    const images = files.flatMap(file => {
+      const blob = droppedImage(file);
+      return blob ? [{ blob, name: file.name }] : [];
+    });
+    if (images.length !== files.length)
+      reportImageError('Drop image', 'Only PNG, JPEG, WebP and GIF files can be attached. Other files were not attached.');
+    if (images.length) prepareImages(images, 'Drop image');
+  }, { signal: listeners.signal });
   function prepareImages(blobs: { blob: Blob | (() => Promise<Blob>); name: string }[], operation: ImageOperation): void {
     const generation = composerGeneration;
     setPreparing(count => count + 1);

@@ -1,6 +1,6 @@
 # Attach images
 
-Drop one or more local image files onto the **Composer** or **Transcript pane**, or copy an image and press **⌘/Ctrl+V** in the prompt field. Dropping files attaches them to the current draft without changing its text or sending it.
+Drop one or more local image files onto the **conversation area** (including the Transcript pane, Status area, and Composer), or copy an image and press **⌘/Ctrl+V** in the prompt field. A single overlay marks the whole drop target. Dropping files attaches them to the current draft without changing its text or sending it.
 The composer shows a thumbnail with a Remove button. Paste again to attach more
 images, or drop more files; add an optional message, then press Enter. Image-only messages work too.
 Text paste retains normal selection/insertion behavior. If a still image is too large, Nimrod scales it down before showing the thumbnail. Images that already fit are left unchanged. If an image can’t be resized without losing animation or exceeding input limits, the error appears only in the session where you attached it.
