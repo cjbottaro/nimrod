@@ -99,7 +99,8 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
   display:block; max-width:100%; min-width:0; padding:0; border:0; border-radius:4px;
   background:transparent; cursor:zoom-in;
 }
-.image-thumbnail-copy { position:absolute; top:2px; right:2px; z-index:1; }
+button.image-thumbnail-copy { position:absolute; top:2px; right:2px; z-index:1; width:22px; height:22px; }
+.image-thumbnail-copy > svg { width:12px; height:12px; }
 @media (hover:hover) {
   .image-thumbnail-frame:not(:hover) .image-thumbnail-copy:not(:focus-visible) { opacity:0; pointer-events:none; }
 }
@@ -125,23 +126,35 @@ button.utility-button.audio-link-playback {
 @media (prefers-reduced-motion:no-preference) {
   .audio-link-playback[data-loading] svg { animation:spin .85s linear infinite; }
 }
-.image-preview-layout { position:relative; display:grid; place-items:center; min-width:74px; min-height:40px; outline:none; }
+.image-preview-layout { position:relative; display:grid; place-items:center; min-width:84px; outline:none; user-select:none; -webkit-user-select:none; }
+.image-preview-title {
+  box-sizing:border-box; width:100%; height:var(--image-preview-title-height); contain:inline-size;
+  padding:0 72px 0 5px; line-height:var(--image-preview-title-height);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--vscode-descriptionForeground); font-size:12px; cursor:grab; touch-action:none;
+}
+.image-preview-title[data-dragging] { cursor:grabbing; }
 .image-preview-layout > img {
   display:block; width:min(var(--image-preview-natural-width), var(--image-preview-max-width),
     calc(var(--image-preview-max-height) * var(--image-preview-ratio)));
   height:auto;
 }
 .image-preview-layout > [hidden] { display:none; }
-.image-preview-load-status { padding:36px 8px 8px; }
-.image-preview-actions { position:absolute; inset:5px 5px auto auto; gap:4px; flex-wrap:nowrap; }
+.image-preview-load-status { padding:8px 12px 12px; }
+.image-preview-actions { position:absolute; inset:3px 3px auto auto; gap:4px; flex-wrap:nowrap; }
 .image-preview-icon {
   display:grid; place-items:center; width:30px; height:30px; padding:0;
   color:var(--vscode-foreground); background:var(--vscode-editor-background); border-color:var(--vscode-panel-border);
 }
 .image-preview-icon:hover { background:var(--vscode-editorWidget-background); }
 .image-preview-icon[aria-disabled=true] { opacity:.65; cursor:wait; }
-@media (hover:hover) {
-  .tool-image-dialog:not(:hover) .image-preview-actions:not(:has(button:focus-visible)) { opacity:0; pointer-events:none; }
+.image-preview-actions { opacity:0; pointer-events:none; }
+.tool-image-dialog[data-pointer-inside] .image-preview-actions,
+.tool-image-dialog[data-keyboard-actions] .image-preview-actions:has(button:focus-visible) {
+  opacity:1; pointer-events:auto;
+}
+@media (hover:none) and (pointer:coarse) {
+  .image-preview-actions { opacity:1; pointer-events:auto; }
 }
 .codemode-count { min-width:0; font-weight:normal; color:var(--vscode-descriptionForeground); }
 .codemode-count.codemode-failures { color:var(--vscode-errorForeground); }

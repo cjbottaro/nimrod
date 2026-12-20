@@ -4,6 +4,7 @@ import { MAX_IMAGE_PIXELS } from './image-attachments';
 import type { CardPluginContext, CardPresentation } from './card-plugin-api';
 import { closeModal, showModal } from './modal-motion';
 import { setCodeIcon } from './pi/code-actions';
+import { installImageViewerInteraction } from './image-viewer-interaction';
 
 const mimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
@@ -140,7 +141,8 @@ function openPreview(document: Document, name: string, source: string | (() => P
   dialog.setAttribute('aria-label', `Image preview: ${name}`);
   const layout = document.createElement('div'); layout.className = 'image-preview-layout';
   layout.tabIndex = -1; layout.autofocus = true;
-  const image = document.createElement('img'); image.alt = name; image.hidden = true;
+  const titleBar = document.createElement('div'); titleBar.className = 'image-preview-title'; titleBar.textContent = name;
+  const image = document.createElement('img'); image.alt = name; image.hidden = true; image.draggable = false;
   const status = document.createElement('span'); status.className = 'image-preview-load-status';
   status.setAttribute('role', 'status'); status.textContent = 'Loading preview…';
   const actions = document.createElement('form'); actions.method = 'dialog'; actions.className = 'modal-actions image-preview-actions';
@@ -148,12 +150,13 @@ function openPreview(document: Document, name: string, source: string | (() => P
   copy.disabled = true;
   const close = document.createElement('button'); close.type = 'submit'; close.className = 'image-preview-icon';
   close.setAttribute('aria-label', 'Close image preview'); close.title = 'Close'; setCodeIcon(close, 'close');
-  actions.append(copy, close); layout.append(image, status, actions, copyStatus);
+  actions.append(copy, close); layout.append(titleBar, image, status, actions, copyStatus);
   dialog.append(layout); document.body.append(dialog);
+  const disposeInteraction = installImageViewerInteraction(dialog, titleBar);
   let ownedUrl: string | undefined, removed = false;
   const remove = () => {
     if (removed) return;
-    removed = true; dialog.remove();
+    removed = true; disposeInteraction(); dialog.remove();
     if (ownedUrl) URL.revokeObjectURL(ownedUrl);
     closed();
   };

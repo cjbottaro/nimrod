@@ -202,7 +202,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
-- Image controls hide when the pointer leaves the thumbnail or viewer, even after a click or after closing the viewer.
+- Drag the image viewer by its title bar; it opens centered each time. Viewer controls hide over the backdrop, and the thumbnail’s Copy icon is smaller.
 
 - Adjacent Transcript image previews no longer touch, and closing the viewer no longer leaves a focus border around the preview.
 

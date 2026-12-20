@@ -47,6 +47,7 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     await preview.hover();
     await expect(quickCopy).toHaveCSS('opacity', '1');
     const quickCopyPath = await quickCopy.locator('svg path').getAttribute('d');
+    await expect(quickCopy).toHaveCSS('width', '22px');
     const thumb = (await preview.boundingBox())!;
     const quick = (await quickCopy.boundingBox())!;
     expect(quick.x + quick.width).toBeCloseTo(thumb.x + thumb.width - 2);
@@ -74,7 +75,16 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     const image = viewer.getByRole('img');
     await expect(image).toBeVisible();
     await expect(viewer).toHaveCSS('height', '416px'); // 80% of the viewport, including frame.
-    await expect(viewer).toHaveCSS('width', '282px'); // Portrait width plus 14px frame, not viewport width.
+    await expect(viewer).toHaveCSS('width', '258px'); // Portrait width plus frame, allowing for the title bar.
+    await expect(image).toHaveAttribute('draggable', 'false');
+    const titleBar = viewer.locator('.image-preview-title');
+    const title = (await titleBar.boundingBox())!;
+    await page.mouse.move(title.x + 20, title.y + title.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(title.x + 64, title.y + title.height / 2 + 22, { steps: 4 });
+    await page.mouse.up();
+    await expect(viewer).toHaveCSS('left', '44px');
+    await expect(viewer).toHaveCSS('top', '22px');
     const actions = viewer.locator('.image-preview-actions');
     await page.mouse.move(0, 0);
     await expect(actions).toHaveCSS('opacity', '0');
@@ -82,8 +92,7 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     await expect(actions).toHaveCSS('opacity', '1');
     const imageBox = (await image.boundingBox())!;
     const copyBox = (await copy.boundingBox())!;
-    expect(copyBox.y).toBeGreaterThan(imageBox.y);
-    expect(copyBox.y - imageBox.y).toBeLessThan(10);
+    expect(copyBox.y + copyBox.height).toBeLessThan(imageBox.y);
     expect(copyBox.x + copyBox.width).toBeLessThan(imageBox.x + imageBox.width);
     expect(quickCopyPath).toBeTruthy();
     await expect(copy.locator('svg path')).toHaveAttribute('d', quickCopyPath!);
@@ -108,6 +117,8 @@ test('a linked image opens in a snug viewer with hover controls and copies natur
     await preview.focus();
     await expect(preview).toHaveCSS('outline-style', 'none');
     await preview.click();
+    await expect(viewer).toHaveCSS('left', '0px');
+    await expect(viewer).toHaveCSS('top', '0px');
     await page.mouse.move(0, 0);
     await page.keyboard.press('Tab');
     await expect(copy).toBeFocused();

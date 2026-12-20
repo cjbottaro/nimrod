@@ -49,9 +49,12 @@
 dialog.tool-image-dialog {
   --modal-max-height:80dvh; --modal-padding:6px;
   --image-preview-frame:calc(2 * var(--modal-padding) + 2px);
+  --image-preview-title-height:36px;
   --image-preview-max-width:calc(100dvw - 16px - var(--image-preview-frame));
-  --image-preview-max-height:calc(var(--modal-max-height) - var(--image-preview-frame));
-  inset:0; margin:auto; width:fit-content; height:fit-content;
+  --image-preview-max-height:calc(var(--modal-max-height) - var(--image-preview-frame) - var(--image-preview-title-height));
+  --image-viewer-x:0px; --image-viewer-y:0px;
+  inset:var(--image-viewer-y) calc(-1 * var(--image-viewer-x)) calc(-1 * var(--image-viewer-y)) var(--image-viewer-x);
+  margin:auto; width:fit-content; height:fit-content;
   max-width:calc(100% - 16px); overflow:hidden;
 }
 .nimrod-modal :is(input, textarea, select) { background:var(--modal-field-surface); color:var(--vscode-input-foreground); }
