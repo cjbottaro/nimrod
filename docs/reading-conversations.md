@@ -47,7 +47,7 @@ Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-over
 
 ### Images viewed by Codex and Antigravity
 
-Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the whole image in a near-full-window viewer. Press Escape or use the close button to return. Expand the tool card for raw details.
+Recognized image tool results show an uncropped thumbnail beneath the summary row, even when the tool card is collapsed. Click it to fit the whole image in the [image viewer](#image-links). Press Escape or use the close button to return. Expand the tool card for raw details.
 
 Nimrod loads the file from the harness-reported local path, including files outside the project. It does not fetch URLs or store the image in history. Reopening a conversation shows the file as it exists when the preview loads, not necessarily what the agent saw. Missing, unreadable, unsupported or oversized files show **Image unavailable**.
 
@@ -112,7 +112,7 @@ Linked files open in VS Code, with supported line/column forms such as `path:lin
 
 Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Missing or unreadable local images stay as links.
 
-Hover over a thumbnail or focus it with the keyboard to reveal **Copy** in its upper-right corner. This copies the image without opening the viewer. Click the thumbnail itself to open the whole image fitted to the window, with the controls below it. **Copy image** copies full-resolution pixels to the clipboard (up to 32 megapixels), not the link or the scaled preview. Press Escape or choose **Close** to return to the Transcript.
+Hover over a thumbnail or focus it with the keyboard to reveal **Copy** in its upper-right corner. This copies the image without opening the viewer. Click the thumbnail itself to open the whole image in a vertically centered viewer that uses up to 80% of the window height, including the controls below the image. **Copy image** copies full-resolution pixels to the clipboard (up to 32 megapixels), not the link or the scaled preview. Press Escape or choose **Close** to return to the Transcript.
 
 Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
 

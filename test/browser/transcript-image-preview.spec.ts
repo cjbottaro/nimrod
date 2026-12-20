@@ -65,6 +65,8 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
     const copy = viewer.getByRole('button', { name: 'Copy image' });
     const image = viewer.getByRole('img');
     await expect(image).toBeVisible();
+    await expect(viewer).toHaveCSS('height', '416px'); // 80% of the 520px viewport, including controls.
+    await expect(viewer).toHaveCSS('top', '52px');
     await expect(image).toHaveCSS('object-fit', 'contain');
     const imageBox = (await image.boundingBox())!;
     const copyBox = (await copy.boundingBox())!;
