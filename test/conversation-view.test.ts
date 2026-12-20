@@ -441,7 +441,7 @@ test('image links in a Pi reply preserve list items and defer remote reads until
     items[1].querySelector<HTMLButtonElement>('a + .image-link-remote')!.click();
     const viewer = f.win.document.querySelector<HTMLDialogElement>('.tool-image-dialog[open]')!;
     assert.ok(viewer);
-    assert.equal(viewer.querySelectorAll('button').length, 1);
+    assert.equal(viewer.querySelector<HTMLButtonElement>('button[type=button]')?.disabled, true, 'copy waits for decode');
     await Promise.resolve();
     assert.deepEqual(calls.at(-1), { command: 'read_transcript_image_preview', href, remote: true });
   } finally { f.view.dispose(); f.dom.window.close(); }

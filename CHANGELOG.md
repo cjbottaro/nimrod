@@ -200,6 +200,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Transcript image links preview correctly when the project path uses an equivalent directory alias, such as `/home` versus `/var/home`. The shared image viewer fits the whole image above its controls and can copy the full-resolution image to the clipboard.
+
 - Free-text-only agent questions open directly with a focused answer field and **Submit answer**, skipping the one-option picker.
 
 - Claude Code sessions with no resumable history now explain that state without offering futile retries. Delete can remove the local sidebar entry and extension links without touching drafts, notes, or Claude history.

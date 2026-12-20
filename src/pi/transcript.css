@@ -117,10 +117,11 @@ button.utility-button.audio-link-playback {
 @media (prefers-reduced-motion:no-preference) {
   .audio-link-playback[data-loading] svg { animation:spin .85s linear infinite; }
 }
-.tool-image-dialog > img { display:block; width:100%; height:100%; object-fit:contain; }
-.tool-image-dialog > [hidden] { display:none; }
-.tool-image-dialog > form { position:absolute; inset:8px 8px auto auto; margin:0; }
-.tool-image-dialog > .image-preview-status:not([hidden]) { display:grid; height:100%; place-items:center; }
+.image-preview-layout { display:grid; height:100%; grid-template-rows:minmax(0, 1fr) auto; gap:var(--modal-gap); }
+.image-preview-body { display:grid; grid-template:minmax(0, 1fr) / minmax(0, 1fr); place-items:center; }
+.image-preview-body > img { display:block; width:100%; height:100%; min-height:0; object-fit:contain; }
+.image-preview-body > [hidden] { display:none; }
+.image-preview-copy-status { color:var(--vscode-descriptionForeground); }
 .codemode-count { min-width:0; font-weight:normal; color:var(--vscode-descriptionForeground); }
 .codemode-count.codemode-failures { color:var(--vscode-errorForeground); }
 .codemode-count::before { content:'·'; margin-right:7px; }

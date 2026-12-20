@@ -122,16 +122,17 @@ async fn read_transcript_media(
 }
 
 fn project_media_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
-    // Avoid even resolving arbitrary absolute paths supplied by transcript text.
-    let relative = path.strip_prefix(cwd).ok()?;
-    if !relative
-        .components()
-        .all(|part| matches!(part, Component::Normal(_)))
-    {
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
         return None;
     }
     let root = cwd.canonicalize().ok()?;
-    let target = root.join(relative).canonicalize().ok()?;
+    // Resolve directory aliases (e.g. /home vs /var/home) before testing
+    // containment. Do not resolve the file itself through an outside directory.
+    let parent = path.parent()?.canonicalize().ok()?;
+    if !parent.starts_with(&root) {
+        return None;
+    }
+    let target = parent.join(path.file_name()?).canonicalize().ok()?;
     (target != root && target.starts_with(root)).then_some(target)
 }
 
@@ -354,6 +355,37 @@ mod tests {
         for addr in ["8.8.8.8", "2606:4700::1111"] {
             assert!(public_ip(addr.parse().unwrap()), "{addr}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_media_accepts_directory_aliases_without_allowing_escapes() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let home = base.join("real-home");
+        let alias = base.join("home");
+        let project = home.join("project");
+        let image = project.join("Art/front.png");
+        let outside = home.join("outside.png");
+        std::fs::create_dir_all(image.parent().unwrap()).unwrap();
+        std::fs::write(&image, b"fixture").unwrap();
+        std::fs::write(&outside, b"fixture").unwrap();
+        symlink(&home, &alias).unwrap();
+        symlink(&outside, project.join("escape.png")).unwrap();
+        symlink(&home, project.join("escape-dir")).unwrap();
+        let href = url::Url::from_file_path(alias.join("project/Art/front.png")).unwrap();
+        let crate::links::Link::File { path, .. } =
+            crate::links::parse_link(href.as_str(), &project).unwrap()
+        else {
+            panic!("expected a file link");
+        };
+        assert_eq!(project_media_path(&project, &path), Some(image.clone()));
+        assert_eq!(project_media_path(&alias.join("project"), &image), Some(image));
+        assert!(project_media_path(&project, &alias.join("outside.png")).is_none());
+        assert!(project_media_path(&project, &project.join("escape.png")).is_none());
+        assert!(project_media_path(&project, &project.join("escape-dir/outside.png")).is_none());
+        assert!(project_media_path(&project, &project.join("Art/../Art/front.png")).is_none());
     }
 
     #[cfg(unix)]
