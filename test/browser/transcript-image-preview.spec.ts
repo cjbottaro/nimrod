@@ -30,12 +30,17 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
         return invoke(command, args);
       };
       Object.values(state.__fixtureChannels)[0].onmessage({ kind: 'rpc', value: { type: 'message_end', message: {
-        role: 'assistant', timestamp: 1, content: `- **Front:** [front.png](${href})`,
+        role: 'assistant', timestamp: 1, content: `- **Front:** [front.png](${href})\n- **Side:** [side.png](${href})`,
       } } });
     }, href);
 
     const preview = page.locator(visible('messages')).getByRole('button', { name: 'Open image preview: front.png' });
     await expect(preview).toBeVisible();
+    const second = page.locator(visible('messages')).getByRole('button', { name: 'Open image preview: side.png' });
+    await expect(second).toBeVisible();
+    const frontBox = (await preview.boundingBox())!;
+    const sideBox = (await second.boundingBox())!;
+    expect(sideBox.y - (frontBox.y + frontBox.height)).toBeGreaterThanOrEqual(8);
     await page.mouse.move(0, 0);
     const quickCopy = page.getByRole('button', { name: 'Copy image: front.png', exact: true });
     await expect(quickCopy).toHaveCSS('opacity', '0');
@@ -85,6 +90,9 @@ test('a linked image opens fitted above its controls and copies natural-size PNG
     await expect(viewer.getByText('Copied to clipboard')).toBeVisible();
     await viewer.getByRole('button', { name: 'Close image preview' }).click();
     await expect(viewer).not.toBeVisible();
+    await expect(preview).toHaveCSS('outline-style', 'none');
+    await preview.focus();
+    await expect(preview).toHaveCSS('outline-style', 'none');
     await preview.click();
     await page.keyboard.press('Escape');
     await expect(viewer).not.toBeVisible();

@@ -202,6 +202,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
+- Adjacent Transcript image previews no longer touch, and closing the viewer no longer leaves a focus border around the preview.
+
 - Transcript image links preview correctly when the project path uses an equivalent directory alias, such as `/home` versus `/var/home`. The shared image viewer fits the whole image above its controls and can copy the full-resolution image to the clipboard.
 
 - Free-text-only agent questions open directly with a focused answer field and **Submit answer**, skipping the one-option picker.

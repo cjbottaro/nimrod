@@ -110,11 +110,13 @@ details { margin:8px 0; border:0; border-radius:0; padding:0; }
 }
 .image-thumbnail-copy-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .image-thumbnail-frame button[hidden] { display:none; }
-.image-thumbnail-frame button:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:2px; }
+.image-thumbnail-open:focus { outline:none; }
+.image-thumbnail-copy:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:2px; }
 .image-thumbnail-open img { display:block; width:100%; height:auto; border-radius:inherit; }
 .image-link-preview { display:inline-block; vertical-align:middle; }
 .image-link-preview[hidden] { display:none; }
 .image-link-preview:has(.image-thumbnail-open[hidden]) { width:1px; height:1px; }
+.image-link-preview:has(.image-thumbnail-open:not([hidden])) { padding-block:4px; }
 .image-link-preview:not(.image-link-standalone):has(.image-thumbnail-open:not([hidden])), .image-link-remote { margin-inline-start:0.35em; }
 .image-link-standalone:has(.image-thumbnail-open:not([hidden])) { display:block; }
 .markdown a:not(:focus):has(+ .image-link-standalone .image-thumbnail-open:not([hidden])) { display:none; }
