@@ -1,10 +1,13 @@
-import { createRenderEffect, createRoot, createSignal, on, onCleanup } from 'solid-js';
+import { createComponent, createMemo, createRenderEffect, createRoot, createSignal, on, onCleanup } from 'solid-js';
 import type { SidebarItem } from './extension-api';
 import type { ExtensionCollection } from './extension-collection';
 import type { CollectionPickerProps, ItemDetailsProps } from './extension-ui-api';
 import { webIndicatorLink } from './extension-indicators';
 import { mountSlot } from './extension-ui';
 import { closeModal, showModal } from './modal-motion';
+import { mountCollectionView } from './extension-collection-view';
+import type { LinkedSession } from './extension-tree';
+import type { SessionListEntry } from './session-list';
 
 interface Host {
   allowed(): boolean;
@@ -13,6 +16,8 @@ interface Host {
   changed(): void;
   error(message: string): void;
   link(href: string): void;
+  links(extension: string): LinkedSession[];
+  openSession(extension: string, item: SidebarItem, session: LinkedSession, current: () => boolean): Promise<void>;
 }
 
 export function installExtensionItemSurfaces(panel: HTMLElement, host: Host) {
@@ -24,6 +29,8 @@ export function installExtensionItemSurfaces(panel: HTMLElement, host: Host) {
     const [inspection, setInspection] = createSignal<{ extension: string; itemId: string; reveal: boolean }>();
     let closePicker: (() => void) | undefined, pickerScope: { extension: string; scope: string | undefined } | undefined;
     let disposed = false, detailOpener: HTMLElement | null = null;
+    const [linksRevision, invalidateLinks] = createSignal(0);
+    let detailView: ReturnType<typeof mountCollectionView> | undefined;
 
     function close(notify = true) {
       if (!target()) return;
@@ -57,19 +64,43 @@ export function installExtensionItemSurfaces(panel: HTMLElement, host: Host) {
       let live = true;
       const current = () => live && target() === selection;
       const item = () => collections().get(selection.extension)?.items.find(item => item.id === selection.item.id) ?? selection.item;
-      onCleanup(() => { live = false; mount.remove(); });
-      mountSlot(mount, collection.scope, { error: host.error }, collection.views.ItemDetails, {
-        get item() { return item(); },
+      const selectedItem = createMemo(item);
+      const onlyItem = createMemo(() => [selectedItem()]);
+      const collectionView = createMemo(() => {
+        const view = collections().get(selection.extension);
+        return view && view.scope === selection.scope ? { ...view, items: onlyItem() } : undefined;
+      });
+      const component = collection.views.ItemDetails;
+      onCleanup(() => { live = false; detailView = undefined; mount.remove(); });
+      detailView = mountCollectionView(mount, collection.scope, view => createComponent(component, {
+        get item() { return selectedItem(); },
         get loading() { return loading(); },
         get data() { return data(); },
         get error() { return error(); },
+        get sessions() { return view.rows[0]?.sessions ?? []; },
+        get now() { return view.now; },
+        get canEditTitle() { return view.rows[0]?.canEditTitle ?? false; },
+        get editingTitle() { return view.rows[0]?.editingTitle ?? false; },
         close() { if (current()) { host.beginNavigation(); close(); } },
+        editTitle: () => view.editTitle(selection.item.id),
+        openSession: id => view.openSession(selection.item.id, id),
+        openLink(href: string) {
+          const url = current() && host.allowed() && webIndicatorLink(href);
+          if (url) host.link(url);
+        },
         openIndicator(index: number) {
           if (!current() || !Number.isInteger(index) || index < 0) return;
-          const href = webIndicatorLink(item().indicators?.[index]?.href);
-          if (href) host.link(href);
+          const href = webIndicatorLink(selectedItem().indicators?.[index]?.href);
+          if (href && host.allowed()) host.link(href);
         },
-      } satisfies ItemDetailsProps, () => { queueMicrotask(() => { if (current()) close(); }); return undefined; });
+      } satisfies ItemDetailsProps), {
+        collection: collectionView, linksRevision, selectedSession: () => undefined, current,
+        links: () => host.links(selection.extension).filter(link => link.item === selection.item.id),
+        open: (item, session, valid) => session ? host.openSession(selection.extension, item, session, valid) : Promise.resolve(),
+        link: href => { if (current() && host.allowed()) host.link(href); },
+        error: host.error, fallback: () => queueMicrotask(() => { if (current()) close(); }),
+        inspection: () => undefined, inspect() {},
+      });
       if (collection.readDetails) void collection.readDetails(selection.item.id).then(value => {
         if (current()) setData(value);
       }, failure => {
@@ -131,6 +162,9 @@ export function installExtensionItemSurfaces(panel: HTMLElement, host: Host) {
       get extension() { return target()?.extension; },
       inspection(id: string) { const state = inspection(); return state?.extension === id ? state : undefined; },
       open, close, pick,
+      linksChanged() { if (detailView) invalidateLinks(n => n + 1); },
+      updateSession(id: string, entry: SessionListEntry) { detailView?.update(id, entry); },
+      refreshTimes() { detailView?.refreshTimes(); },
       sync(next: readonly ExtensionCollection[]) {
         setCollections(new Map(next.map(collection => [collection.id, collection])));
         const selected = target();

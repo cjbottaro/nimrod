@@ -22,6 +22,9 @@ interface SidebarHost {
   presentationChanged?(intent: 'navigation' | 'inventory'): void;
   inspection?(extension: string): import('./extension-ui-api').CollectionProps['inspection'];
   inspect?(extension: string, itemId: string): void;
+  linksUpdated?(): void;
+  sessionUpdated?(id: string, entry: SessionListEntry): void;
+  timesUpdated?(): void;
   error(message: string): void;
 }
 
@@ -544,6 +547,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
         if (disposed || !selected()) return;
         host.presentationChanged?.('inventory');
         invalidateLinks(n => n + 1);
+        host.linksUpdated?.();
         const linked = wholeReveal; wholeReveal = undefined;
         if (linked && selected() === linked.extension && host.currentSession() === linked.session) whole?.reveal(linked.item, linked.session);
         const target = reveal && children.get(reveal);
@@ -553,11 +557,13 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     },
     update(id: string, entry: SessionListEntry) {
       whole?.update(id, entry);
+      host.sessionUpdated?.(id, entry);
       const child = children.get(id);
       if (child && !samePresentation(child.entry, entry)) child.update(entry);
     },
     refreshTimes() {
       whole?.refreshTimes();
+      host.timesUpdated?.();
       for (const row of children.values()) updateSessionRowTime(row.rowTime, Date.parse(row.rowTime.dateTime));
     },
     sync(next: readonly ExtensionCollection[], reload = false) {

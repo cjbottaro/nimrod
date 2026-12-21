@@ -136,7 +136,7 @@ export function mountCollectionView(node: HTMLElement, scope: string | undefined
       if (href) host.link(href);
     },
   };
-  mountSlot(node, scope, { toolbar: host.collection, error: host.error }, component, props, () => { host.fallback(); return undefined; });
+  mountSlot(node, scope, { toolbar: host.collection, error: host.error, link: host.link }, component, props, () => { host.fallback(); return undefined; });
   return {
     update(id: string, entry: SessionListEntry) { sessionRows.get(id)?.update(entry); },
     refreshTimes() { setNow(Date.now()); },

@@ -169,7 +169,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     beginNavigation: navigation.beginNavigation,
     selectCollection: id => extensionSidebar.show(id),
     changed: () => navigation.collectionPresentationChanged('details'),
-    link: openIndicatorLink,
+    link: openIndicatorLink, links: extensionLinks, openSession: openExtensionItem,
     error: message => notices.report({ id: 'extension-item-view', operation: 'Collection item', message }),
   });
 
@@ -183,6 +183,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       navigation.collectionPresentationChanged(intent);
     },
     inspection: itemSurfaces.inspection, inspect: (id, item) => itemSurfaces.open(id, item),
+    linksUpdated: itemSurfaces.linksChanged, sessionUpdated: itemSurfaces.updateSession, timesUpdated: itemSurfaces.refreshTimes,
     link: openIndicatorLink, open: openExtensionItem,
     error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
   });

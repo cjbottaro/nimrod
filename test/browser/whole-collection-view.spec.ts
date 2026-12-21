@@ -12,16 +12,17 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
       actions: [{ id: 'find', label: 'Find item…', scope: 'project', detail: 'Find an item in the collection' }] },
     slot: 'whole', fingerprint: 'whole-ok', trusted: true,
     files: { 'extension.tsx': `import { For } from 'solid-js';
-      import { IndicatorGlyph } from '@nimrod/ui';
+      import { IndicatorGlyph, Markdown } from '@nimrod/ui';
       export function activate() {
         return {
           list: () => [${JSON.stringify(item)}],
           actions: { find: () => ({ pickCollectionItem: true }) },
-          readItemDetails: () => ({ description: 'Loaded fixture description' }),
+          readItemDetails: () => ({ description: '**Loaded fixture description** [unsafe](javascript:alert(1))' }),
           ui: {
             CollectionPicker(props) { return <For each={props.items}>{item =>
               <button onClick={() => props.choose(item.id)}>{item.title}</button>}</For>; },
-            ItemDetails(props) { return <article><h2>{props.item.title}</h2><p>{props.data?.description}</p>
+            ItemDetails(props) { return <article><h2>{props.item.title}</h2><Markdown text={props.data?.description ?? ''} />
+              <For each={props.sessions}>{session => <button onClick={() => props.openSession(session.id)}>{session.label}</button>}</For>
               <button onClick={props.close}>Close item details</button></article>; },
             Collection(props) {
             return <section data-testid="whole-view">
@@ -52,7 +53,8 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
     await expect(chooser).toHaveCount(0);
     await expect(page.getByRole('tab', { name: 'Whole view (0)' })).toHaveAttribute('aria-selected', 'true');
     const details = page.locator('#extension-item-panel');
-    await expect(details.getByText('Loaded fixture description')).toBeVisible();
+    await expect(details.locator('strong')).toHaveText('Loaded fixture description');
+    await expect(details.locator('a[href]')).toHaveCount(0);
     await expect(page.locator('#conversation .session-view:not([hidden])')).toHaveCount(0);
     await expect(page.getByText('Reveal in All')).toBeVisible();
     expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(startCount);
@@ -78,7 +80,7 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
     await custom.getByRole('button', { name: 'Inspect item' }).click();
     await expect(details).toBeVisible();
     await expect(linked).not.toHaveAttribute('aria-current', 'true');
-    await linked.click();
+    await details.getByRole('button', { name: 'Linked example' }).click();
     await expect(details).toBeHidden();
     await expect(linked).toHaveAttribute('aria-current', 'true');
 

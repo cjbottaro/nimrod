@@ -4,7 +4,8 @@ import { showCollectionProgress, type ExtensionCollection } from './extension-co
 import type { LayoutProps } from './extension-ui-api';
 import type { SessionRowContent } from './session-sidebar';
 import { collectionIcon } from './collection-icons';
-import { updateIndicatorGlyph } from './extension-indicators';
+import { updateIndicatorGlyph, webIndicatorLink } from './extension-indicators';
+import { createSafeMarkdownRenderer } from './pi/safe-markdown';
 
 // No window-global "current session". Every slot belongs to one keyed Solid
 // owner, even while another extension or a hidden session receives updates.
@@ -15,6 +16,7 @@ interface Slot {
   item?: { title: HTMLElement; detail: HTMLElement };
   session?: SessionRowContent;
   error(message: string): void;
+  link?(href: string): void;
 }
 const SlotContext = createContext<Slot>();
 function context() {
@@ -83,6 +85,37 @@ export const ui = Object.freeze({
   SessionName: field('session', 'rowLabel'),
   ItemTitle: field('item', 'title'),
   ItemDetail: field('item', 'detail'),
+  Markdown(props) {
+    const slot = context();
+    const node = slot.doc.createElement('div');
+    const markdown = createSafeMarkdownRenderer(slot.doc.defaultView!);
+    createRenderEffect(() => { node.className = ['markdown', props.class].filter(Boolean).join(' '); });
+    createRenderEffect(() => {
+      node.innerHTML = markdown.render(props.text);
+      for (const link of node.querySelectorAll('a[href]')) {
+        const href = webIndicatorLink(link.getAttribute('href') ?? undefined);
+        if (href && slot.link) link.setAttribute('href', href);
+        else link.removeAttribute('href');
+      }
+      for (const field of node.querySelectorAll('input')) {
+        if (field.type === 'checkbox') field.disabled = true;
+        else field.remove();
+      }
+      for (const action of node.querySelectorAll('.code-action, .code-copy-status')) action.remove();
+    });
+    const follow = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof slot.doc.defaultView!.Element)) return;
+      const anchor = target.closest<HTMLAnchorElement>('a[href]');
+      if (!anchor) return;
+      event.preventDefault();
+      const href = webIndicatorLink(anchor.getAttribute('href') ?? undefined);
+      if (href && event.type === 'click') slot.link?.(href);
+    };
+    node.addEventListener('click', follow); node.addEventListener('auxclick', follow);
+    onCleanup(() => { node.removeEventListener('click', follow); node.removeEventListener('auxclick', follow); });
+    return node;
+  },
   IndicatorGlyph(props) {
     const { doc } = context();
     const ns = 'http://www.w3.org/2000/svg';
