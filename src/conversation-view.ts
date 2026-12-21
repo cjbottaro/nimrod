@@ -5,7 +5,7 @@ import { batch, createMemo, createRenderEffect, createRoot, createSignal, on, on
 import { mountAttachments } from './composer-attachments';
 import { bindConversationStatus } from './conversation-status';
 import { installSlashCompletion } from "./pi/slash-completion";
-import { findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
+import { findCommand, invocableSkillCommands, parseCommand, type CommandCatalog, type SkillPreviewOutcome } from './session-commands';
 import { nimrodExtensionMessage } from './customization-message';
 import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable, nimrodExtensionRequest, withNimrodExtensionSkill } from './nimrod-extension-skill';
 
@@ -162,10 +162,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   sizeComposer();
   const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"),
     text => updateComposer(updateDraft(composer, text)), host.commands ? () => [] : host.interaction.commands, host.autocompleteAccept);
+  let commandSource: CommandCatalog | undefined, skillCatalog: CommandCatalog | undefined;
+  const composerSkills = () => {
+    const catalog = host.commands?.catalog();
+    if (catalog !== commandSource) {
+      commandSource = catalog;
+      skillCatalog = catalog && { ...catalog, commands: invocableSkillCommands(catalog) };
+    }
+    return skillCatalog;
+  };
   const hasExtensionSkill = () => !!host.extensionSkillBrief && nimrodExtensionAvailable(host.commands?.catalog());
   const composerCatalog = () => {
-    const catalog = host.commands?.catalog();
-    return catalog && host.extensionSkillBrief ? withNimrodExtensionSkill(catalog) : catalog;
+    const catalog = composerSkills();
+    return catalog && hasExtensionSkill() ? withNimrodExtensionSkill(catalog) : catalog;
   };
   if (host.commands) slashCompletion.setCatalog(composerCatalog());
   else slashCompletion.refresh();
@@ -409,26 +418,26 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     catch (error) { updateComposer({ ...composer, lastError: String(error) }); return; }
     if (text.startsWith('/') && host.commands && extensionRequest === undefined) {
       const submittedText = composer.draft.trimStart();
-      const error = host.commands.validate(submittedText);
+      const invocation = parseCommand(submittedText);
+      const skill = invocation && findCommand(composerSkills()?.commands ?? [], invocation.name);
+      const native = invocation && findCommand(host.commands.catalog().commands, invocation.name);
+      const error = skill && native?.source === 'Skill' ? host.commands.validate(submittedText)
+        : 'The Composer only accepts available skills after /. Nothing was sent; your draft was kept.';
       if (error) { updateComposer({ ...composer, lastError: error }); return; }
       if (paintedState().sessionUnavailable || paintedState().inputLocked) return;
       const id = `submission-${Date.now()}-${++nextSubmissionId}`;
       updateComposer(clearDraft(composer));
-      const invocation = parseCommand(submittedText);
-      const isSkill = invocation && findCommand(host.commands.catalog().commands, invocation.name)?.source === 'Skill';
       const onSkillOutcome = (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => {
         if (disposed || !steeringTranscript.skillOutcome(id, outcome, details, connection)) return false;
         queueRender(latestState());
         return true;
       };
-      if (isSkill) {
-        const state = latestState();
-        steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
-        queueRender(state);
-      }
+      const state = latestState();
+      steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
+      queueRender(state);
       // Skills show the invocation, but slash submissions do not trigger Send recency or navigation.
-      void host.commands.invoke({ id, text: submittedText, ...(isSkill ? { onSkillOutcome } : {}) }).catch(error => {
-        if (!disposed && (!isSkill || !onSkillOutcome('failed', String(error))))
+      void host.commands.invoke({ id, text: submittedText, onSkillOutcome }).catch(error => {
+        if (!disposed && !onSkillOutcome('failed', String(error)))
           updateComposer({ ...composer, lastError: String(error) });
       });
       return;

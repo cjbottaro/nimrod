@@ -101,33 +101,20 @@ Advertised model/effort choices use the shared Status-area controls and pickers.
 
 Usage shows Codex-reported token totals and the last-turn token amount against the reported model window. This is not a guaranteed current-context measurement or a monetary estimate. No inferred dollar cost, Copilot credit conversion or fabricated context metric is shown.
 
-## Slash commands
+## Skills
 
-Type `/` for the commands supported by the connected Codex integration:
+Type `/` in a connected Codex session, or use **Browse skills…** in the
+command palette. Nimrod lists enabled local Codex skills for the project.
+Ambiguous names are omitted. Select a skill to stage it, add any arguments,
+then send when Codex is idle. Codex loads the skill itself; Nimrod shows the
+invocation in a collapsed Transcript disclosure without inventing an expanded
+body. Resumed history can only disclose the skill when Codex preserved its
+structured selection.
 
-- `/model` opens the Codex model picker; `/model <model-id>` selects an exact advertised ID.
-- `/rename` asks for a session name; `/rename <name>` renames the connected thread.
-- `/compact` asks Codex to compact the conversation. It may use the model; the card waits for native compaction completion, not just request acknowledgement. There is no optional focus argument. The composer locks while it runs, and Stop targets the identified compaction turn.
-- Use [**MCP servers…**](mcp.md) to inspect Codex’s MCP servers, tools, resources and authentication state. `/mcp` is not a composer command.
-- `/status` reports thread/model details and last reported token usage, not a complete configuration dump. The Status area shows account quota to the right of session usage when the app-server reports it; hover for reset times.
-- `/pwd` (also `/cwd`) shows the verified thread working directory; it never changes the project.
-- `/ps` lists the thread's background terminals without stopping them or scanning OS processes.
-- `/skills` and `/hooks` show read-only catalogs and reported diagnostics. Skill invocation/toggles and hook editing/trust changes are not implemented.
-
-Each accepted command gets one Command card immediately. Model, rename and
-compaction commands wait for idle; report commands can run during work, while
-preserving accepted FIFO order. The card stays pending through any picker and
-native confirmation. Output/errors stay on that card, without an ordinary chat message,
-sidebar-recency bump or forced transcript navigation. Cancellation before dispatch
-invokes nothing; uncertain delivery is never retried. Switching away cancels
-pending command interactions without changing a newer draft.
-
-These are Codex-owned client adapters backed by native app-server APIs, not a
-copy of the complete CLI command catalog. Some are deliberately read-only subsets
-of a richer terminal workflow. Native `/stop` (alias `/clean`) stops background
-terminals; it is **not** Nimrod's Stop button and is not exposed as a slash command. Model changes require effective-state confirmation;
-installed-runtime acceptance remains pending. Other commands are rejected with
-the draft intact, never submitted as a model prompt.
+Terminal commands such as `/model`, `/compact`, `/skills` and `/hooks` do not
+run from the Composer. Use the Status area for model and thinking and
+[**MCP servers…**](mcp.md) for server inspection. Manage skills and hooks in
+Codex.
 
 ## Web search results
 
@@ -140,6 +127,6 @@ to render the card. Older records may contain a query but no result list.
 
 ## Current differences
 
-Codex app-server does not advertise the CLI's complete slash-command catalog. Plan/Autopilot controls, a context-tier picker and live permission-policy editing are not provided by this integration yet. Native compaction and the read-only MCP inspector are available as described above. Unknown native item types keep raw details; command output and file changes have dedicated shared-component presentations.
+Codex app-server does not advertise the CLI's complete slash-command catalog. Plan/Autopilot controls, a context-tier picker and live permission-policy editing are not provided by this integration yet. The read-only MCP inspector is available from the session controls. Unknown native item types keep raw details; command output and file changes have dedicated shared-component presentations.
 
 See [Sessions](sessions.md), [Drafts](drafts.md), [Reading conversations](reading-conversations.md) and [Error messages](error-messages.md) for the shared workspace behavior.

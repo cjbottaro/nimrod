@@ -4,6 +4,9 @@ import { keyboardSubmissionMode } from '../pi/composer-dom';
 import { newlineHint, sendHint } from '../composer-hints';
 import type { HarnessActionContribution as SessionAction } from '../harness-contract';
 import type { CodexSession } from './session';
+import { skillUserText } from '../skill-invocation';
+
+const renderSkill = skillUserText(() => undefined);
 export function codexSessionActions(session?: CodexSession): readonly SessionAction[] {
   return [
     ...(session?.configuration.capabilities.some(setting => setting.id === 'model') ? [{ id: 'model' as const, label: 'Select model…', detail: 'Choose the Codex model for this session' }] : []),
@@ -13,7 +16,9 @@ export function codexSessionActions(session?: CodexSession): readonly SessionAct
 export function codexInteraction(validate: (text: string) => string | undefined): ConversationInteraction {
   return {
     label: 'Codex', commands: () => [],
-    userText: (document, text, key, expanded, _markdown, previous) => renderCodexAnswerCards(document, text, key, expanded, previous),
+    userText: (document, text, key, expanded, markdown, previous, command, pending) => command
+      ? renderSkill(document, text, key, expanded, markdown, previous, command, pending)
+      : renderCodexAnswerCards(document, text, key, expanded, previous),
     keyboardMode: (event, busy) => {
       const mode = keyboardSubmissionMode(event, busy);
       return mode === 'followUp' ? undefined : mode;

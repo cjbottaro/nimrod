@@ -2,7 +2,7 @@
 
 Focus the **prompt field** in the composer, write a message and press Enter. Pi determines the available models, tools and extensions. [Paste images](image-paste.md) to attach screenshots or send an image-only message.
 
-The send/steer/queue and slash-control behavior below describes **Pi sessions**. [Copilot SDK slash commands](copilot.md#slash-commands) use Copilot's command API, discovered argument suggestions, harness-requested modal choices and labelled command output—not Nimrod action aliases. [ACP POC sessions](acp.md) accept text while idle, expose their own advertised commands and use Stop rather than Pi steering/queues.
+The send/steer/queue behavior below describes **Pi sessions**. Other harnesses use their own delivery behavior; see the [session guides](README.md).
 
 ## Keyboard hint feedback
 
@@ -58,33 +58,17 @@ Results never repeat the submission's transcript jump or change newer text/image
 
 Stop keeps the process alive. Use [Reload session](sessions.md#reload-session) for a stuck saved session, or Close for temporary/unsaved sessions.
 
-## Slash commands and compaction
+## Skills
 
-Type `/` for Pi’s invocable skills and Nimrod’s supported Pi built-ins
-(`/name` and `/compact`). Pi prompt templates and extension commands are not
-available in the Composer. Supported commands use one retained
-Command card, without an ordinary Send preview, sidebar-recency bump or forced
-transcript navigation. Accepted commands wait for Pi's main agent to become idle;
-Escape in a command picker cancels before invocation. Unknown commands keep the
-draft and are not sent as chat. [Codex](codex.md#slash-commands) and
-[Copilot](copilot.md#slash-commands) use the same command presentation with their
-own catalogs and native execution semantics.
+Type `/` in the Composer for invocable skills. To search by name or
+description, open **Browse skills…** from the command palette. Selecting a
+skill there inserts its invocation before any ordinary draft text; it does not
+send. Review or edit its arguments before sending. Escape keeps the draft
+unchanged, and existing slash input or image drafts are not replaced.
 
-- `/name` names the session.
-- Use **MCP servers…** to open the [MCP inspector](mcp.md); `/mcp` is not a composer command.
-- `/compact` executes at idle and may include optional instructions. If submitted during work, its Command card waits for idle.
-- Automatic and manual compaction are visible and lock the composer until complete.
-- Session-management commands such as `/resume` and Pi's `/reload` are unavailable; use Nimrod's session actions instead. Unsupported commands are rejected rather than silently sent as chat.
-- Images cannot be combined with slash commands; the draft remains intact.
-
-In a connected Pi or Copilot session that advertises invocable skills, open
-**Browse skills…** from the command palette. Search by name or description, then
-choose a skill to insert its native slash invocation before any ordinary draft
-text. Review or edit the arguments in the composer before sending. Escape leaves
-the draft unchanged; existing slash commands and image drafts are not replaced.
-You can also type `/` in the composer to complete and invoke supported commands
-and skills without opening the browser.
-
-Slash commands retain Pi's control/expansion behavior, not necessarily a literal optimistic user turn. Supported Pi extension text widgets, statuses and input/select/confirm/editor dialogs work; TUI-only component widgets do not.
+Harness built-ins, prompt templates and arbitrary extension commands are not
+Composer commands. Unsupported slash input keeps the draft and is not sent as
+chat. Use the session controls for configuration, and **MCP servers…** for
+the [MCP inspector](mcp.md).
 
 See [Model and thinking preferences](model-thinking.md) to change upcoming requests without interrupting a stream.

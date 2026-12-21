@@ -56,6 +56,38 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
   return { session, sent, publications, notices, completions, ids, event };
 }
 
+test('Codex discovers exact-project enabled skills, dispatches one native selector and refreshes on catalog change', async () => {
+  const skill = (name: string, enabled = true, dir = name) => ({ name, enabled, path: `${cwd}/${dir}/SKILL.md`, description: name });
+  let skills = [skill('review'), skill('disabled', false), skill('duplicate'), skill('Duplicate', true, 'elsewhere')];
+  const f = fixture((packet, reply) => {
+    if (packet.method !== 'skills/list') return false;
+    assert.deepEqual(packet.params, { cwds: [cwd] });
+    reply({ data: [{ cwd, skills, errors: [] }] }); return true;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const commands = f.session.slashCommands;
+    const names = () => commands.catalog().commands.filter(command => command.source === 'Skill').map(command => command.name);
+    assert.deepEqual(names(), ['review']);
+    await commands.invoke({ id: 'selection', text: '/review  this diff ' });
+    const starts = f.sent.filter(packet => packet.method === 'turn/start');
+    assert.equal(starts.length, 1);
+    assert.deepEqual(starts[0].params, { threadId: 'thread', clientUserMessageId: 'selection', input: [
+      { type: 'text', text: '$review  this diff ', text_elements: [] },
+      { type: 'skill', name: 'review', path: skill('review').path },
+    ] });
+    assert.ok(f.publications.some(message => message.type === 'submissionMessage' && message.id === 'selection' && message.exact));
+    assert.equal(commands.operations.length, 0);
+    assert.match(commands.validate('/review')!, /idle/);
+    f.event('turn/completed', { turn: turn('completed') });
+    skills = [skill('new-skill')];
+    f.session.receive({ method: 'skills/changed', params: {} }); await flush();
+    assert.deepEqual(names(), ['new-skill']);
+    await assert.rejects(commands.invoke({ id: 'stale', text: '/review' }), /not supported/);
+    assert.equal(f.sent.filter(packet => packet.method === 'turn/start').length, 1);
+  } finally { f.session.disconnect('fixture ended'); }
+});
+
 test('native saved-history evidence is separate from zero-message readiness and rename intent', async () => {
   let persisted = false, confirmations = 0;
   const f = fixture((packet, reply, session) => {

@@ -598,33 +598,33 @@ test('bare built-in skill asks for intent; a conflicting native alias keeps owne
   }
 });
 
-test('registered slash consumer bypasses legacy policy and ordinary Send effects, retaining its card and newer draft', async () => {
-  let submissions = 0, text = '', accept = true;
+test('registered Composer shows only skills and refuses typed built-ins without invoking or clearing the draft', () => {
+  let invocations = 0, submissions = 0;
   const commands: import('../src/session-commands').SessionCommands = {
-    catalog: () => ({ revision: 1, commands: [{ name: 'report', source: 'Agent', description: 'Report' }] }),
-    validate: () => accept ? undefined : 'Not advertised', operations: [], cancel() {},
-    async invoke(invocation) { text = invocation.text; },
+    catalog: () => ({ revision: 1, commands: [
+      { name: 'report', source: 'Agent', description: 'Report' },
+      { name: 'review', source: 'Skill', description: 'Review' },
+    ] }),
+    validate: () => undefined, operations: [], cancel() {},
+    async invoke() { invocations++; },
   };
-  const interaction = { ...acpInteraction('Fixture', () => undefined), prepare(): never { throw new Error('Slash commands must not use legacy submission policy'); } };
-  const f = fixture(interaction, { commands, promptSubmitted: () => { submissions++; } });
+  const f = fixture(acpInteraction('Fixture', () => undefined), { commands, promptSubmitted: () => { submissions++; } });
   try {
     f.snapshot({ sessionUnavailable: false, messages: [] });
     const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
-    const type = (value: string) => { prompt.value = value; prompt.dispatchEvent(new f.win.Event('input')); };
-    prompt.focus(); type('/report literal  arguments ');
+    const type = (value: string) => {
+      prompt.value = value; prompt.setSelectionRange(value.length, value.length);
+      prompt.dispatchEvent(new f.win.Event('input')); f.flush();
+    };
+    prompt.focus(); type('/');
+    const suggestions = f.win.document.querySelector('#slash-suggestions')!;
+    assert.match(suggestions.textContent!, /review/);
+    assert.doesNotMatch(suggestions.textContent!, /report/);
+    type('/report literal  arguments ');
     prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    assert.equal(text, '/report literal  arguments '); assert.equal(prompt.value, '');
-    assert.equal(submissions, 0); assert.equal(f.sent.some(message => message.type === 'prompt'), false);
-    type('Newer draft');
-    const operation = { key: 'command', title: 'Fixture command', text, phase: 'applying' as const };
-    f.snapshot({ messages: [], configurationOperations: [operation] });
-    const card = f.win.document.querySelector('.message.configuration')!;
-    f.snapshot({ messages: [], configurationOperations: [{ ...operation, phase: 'completed', commandOutput: [{ text: '**Report**', markdown: true }] }] });
-    assert.equal(f.win.document.querySelector('.message.configuration'), card);
-    assert.equal(card.querySelector('.command-output strong')?.textContent, 'Report');
-    assert.equal(prompt.value, 'Newer draft'); assert.equal(f.win.document.activeElement, prompt);
-    accept = false; type('/report'); prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    assert.equal(prompt.value, '/report');
+    assert.equal(prompt.value, '/report literal  arguments ');
+    assert.equal(invocations, 0); assert.equal(submissions, 0);
+    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 

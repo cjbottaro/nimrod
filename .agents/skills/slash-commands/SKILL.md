@@ -13,7 +13,7 @@ decision criteria and cross-harness review checklist. It does not define a
 universal harness wire protocol or duplicate concrete command catalogs. Apply
 [GUI-first harness scope](../features/references/harness-presentation.md#gui-first-harness-scope)
 before any command discovery or adapter expansion. Dynamic discovery is not the supported catalog: publish and dispatch only
-positively identified skills and concrete integration opt-ins.
+positively identified skills and concrete integration opt-ins. The [Composer](../features/references/composer.md#skills-browser) exposes only skills; other port entries are not Composer commands.
 
 Read repository `AGENTS.md`, `README.md`, the
 [features skill](../features/SKILL.md), and:

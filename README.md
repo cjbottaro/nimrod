@@ -49,12 +49,12 @@ Without installation, use `./bin/nimrod .`. Directory launches open or focus a p
 - [Projects](docs/projects.md) — directory-backed windows and recent-project navigation.
 - [Sessions](docs/sessions.md) — persistent and temporary conversations, resume, reload, close and deletion.
 - [Claude Code sessions](docs/claude-code.md) — saved and temporary sessions, permissions, model selection, MCP inspection and project history through the Agent SDK and your installed CLI.
-- [Codex sessions](docs/codex.md) — native app-server, explicit create/Resume, project history, drafts, text steering/Stop, image input, approvals and structured questions, result-confirmed model/effort controls, bounded [slash commands](docs/codex.md#slash-commands) for configuration, compaction and read-only reports and reviewed spawned-thread tree deletion; native acceptance pending.
-- [Copilot sessions](docs/copilot.md) — official SDK, separate saved identity/drafts, history/Resume, pasted images, permissions, model/thinking, estimated USD/AIC and compact context usage, supported permanent deletion and [harness-owned slash commands](docs/copilot.md#slash-commands) with argument suggestions and modal choices.
+- [Codex sessions](docs/codex.md) — native app-server, explicit create/Resume, project history, drafts, text steering/Stop, image input, approvals and structured questions, result-confirmed model/effort controls, [skill invocation](docs/codex.md#skills) and reviewed spawned-thread tree deletion; native acceptance pending.
+- [Copilot sessions](docs/copilot.md) — official SDK, separate saved identity/drafts, history/Resume, pasted images, permissions, model/thinking, estimated USD/AIC and compact context usage, supported permanent deletion and [skill invocation](docs/copilot.md#slash-commands).
 - [Nimrod extensions](docs/project-extensions.md) — opt-in actions, sidebar collections, Transcript cards, workspace layout, styles and themes; authoring help via `nimrod extension`.
 - [Session sidebar](docs/session-sidebar.md) — pinning, native session-row menus, All/Unread/Working views, activity indicators and resizing.
 - [Drafts](docs/drafts.md) — native per-session storage, debounced saves and recovery.
-- [Writing messages](docs/writing-messages.md) — send, steer, queue, Stop, slash commands and recovery. [Error messages](docs/error-messages.md) describes session-local notices and the application notice strip.
+- [Writing messages](docs/writing-messages.md) — send, steer, queue, Stop, skills and recovery. [Error messages](docs/error-messages.md) describes session-local notices and the application notice strip.
 - [Reading conversations](docs/reading-conversations.md) — operation cards, tool/reasoning cards, code actions, links and auto-follow.
 - [Paste images](docs/image-paste.md) — image attachments and delivery behavior.
 - [Session configuration](docs/model-thinking.md) — change supported model, thinking, mode and context-window settings during work, plus [Copilot live permission policy](docs/copilot.md#change-permissions-during-work).

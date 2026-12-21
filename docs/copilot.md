@@ -36,7 +36,7 @@ sources are supported and how they are combined; Nimrod does not maintain a
 separate search path or interpret Claude settings itself. Copilot supports the
 cross-tool `enabledPlugins` and `extraKnownMarketplaces` settings in a project's
 `.claude/settings.json` and `.claude/settings.local.json`, subject to its own
-trust and managed policy. Use `/skills list` to inspect the connected session's
+trust and managed policy. Use **Browse skills…** to see the connected session's available
 skill catalog. Discovery parity with the interactive CLI still needs native
 verification.
 
@@ -165,7 +165,7 @@ operation waits for terminal idle instead. Failures/unknown outcomes stay on the
 card with details and are never automatically retried.
 
 This initial picker exposes **Allow all** only. Other native permission commands
-use the [queued slash-command workflow](#slash-commands), executing when idle. The implementation and
+wait until the supported idle boundary. The implementation and
 offline fixtures are present, but tests and real active-turn/native acceptance
 remain pending; retroactive resolution of older permission requests is not promised.
 
@@ -374,92 +374,16 @@ acceptance for these changes remain pending; new offline fixtures are unrun.
 
 ## Slash commands
 
-Type `/` for invocable Copilot skills and selected built-ins advertised by the
-connected runtime: `/model`, `/permissions`, `/allow-all`, `/reset-allowed-tools`,
-`/rename` and `/usage`, including supported aliases. Use the Mode control for
-Plan and Autopilot. Manage Copilot defaults and installed skills in Copilot’s CLI
-or configuration files. After an exact command name, Copilot's argument hints appear as muted
-inline text rather than another popup. These are placeholders, not draft text;
-Tab never inserts placeholder prose. Optional skills can be invoked bare.
+Type `/` for invocable Copilot skills, or stage one with **Browse skills…**.
+Terminal built-ins such as `/model`, `/permissions` and `/usage` do not run
+from the Composer. Use the session controls for supported settings, including
+**Set permissions…**, and manage installed skills in Copilot’s CLI or
+configuration files.
 
-When Copilot advertises literal choices, typing a prefix shows the untyped
-completion inline: `/permissions al` shows `low-all` in muted text. **Tab** accepts
-the choice; **Up/Down** cycle matching choices and **Escape** dismisses guidance.
-Autocomplete defaults to **Tab only**: Enter follows the composer's normal
-submission behavior even with partial or arrow-selected suggestions. Choose
-**Settings → Interaction → Accept autocomplete with → Tab or Enter** to also
-accept partial/selected completions with Enter; exact matches still submit
-immediately. This has global defaults and project overrides; see [Settings](settings.md#interaction).
-With empty arguments, Enter submits the parent command. In **Tab or Enter** mode,
-explicitly arrow-selecting a choice makes Enter accept that choice instead. Free-text
-arguments remain available; dynamic argument and directory completion are not
-currently supported.
-
-Slash commands belong to **Copilot**, not Nimrod's application actions. When a
-command has no arguments and advertises argument choices, Nimrod first opens a
-searchable command-palette-style picker. Use arrows and Enter to choose, or
-Escape to cancel without invoking anything. This also works for command aliases
-and whitespace-only arguments. Commands without advertised choices retain their
-SDK default behavior; choices returned by an invocation can also open a picker.
-
-For example, bare `/permissions` opens the picker when Copilot advertises its
-permission operations. `/permissions show` bypasses the picker and displays the
-returned report as labelled **Copilot command** output in the transcript, without
-an assistant/model request. The installed CLI's post-fix behavior still needs
-native verification.
-
-You can submit advertised slash commands while Copilot is working. They clear the
-submitted draft immediately without forcing transcript navigation. Non-skill
-commands show a pending **Copilot command** card; skills show the invocation inline immediately.
-Commands execute one at a time in submission order. The head command dispatches
-during work when its fresh metadata advertises live use; otherwise it waits for
-terminal idle. Intermediate Autopilot pauses do not release idle-only commands.
-For example, advertised `/allow-all` and `/permissions allow-all` use the same
-generic readiness rule and are never rewritten into another command or Nimrod
-action.
-
-You can edit a newer draft or queue more advertised commands while waiting;
-ordinary message submission still requires idle. Argument/returned-choice pickers
-open only when their queued workflow starts. Switching sessions or Stop withdraws
-undispatched commands and cancels pending choices. Disconnect discards the queue;
-it is not restored or replayed on reconnect. Already-dispatched effects are not
-rolled back; unconfirmed effects show **Outcome unknown**. Late results never open
-a picker in another conversation or overwrite your draft. Command cards/output
-stay within the current connection and are not restored on Close/Resume.
-
-Copilot skills don’t show a separate pending Command card. The
-[skill disclosure](reading-conversations.md) shows the
-command as entered, including its arguments; expand it to read the injected
-instructions and related-file context. Resumed skill turns use the spelling
-available in Copilot’s history. Errors before handoff stay on the invocation;
-report-only results still appear on a Command card.
-
-Newly discovered skills can appear without a Nimrod update; new built-ins
-require explicit support. Unsupported commands keep the draft. Unsupported
-results report an error—never an ordinary prompt fallback or automatic retry.
-
-Known slash-command errors appear directly on the command card as concise,
-wrapping text. Transport boilerplate and redundant failure disclosures are
-omitted; uncertain outcomes still retain explicit details.
-
-Harness commands remain independent from overlapping Nimrod actions. Copilot
-`/model` uses Copilot's picker/effect/persistence transaction; **Select model…**
-uses Nimrod's session configuration action. Both can select the live model, but
-neither redirects to the other. Scoped model pickers are returned to Copilot for
-interpretation. Model-enabling requests, arbitrary new dialog kinds and
-autonomous modes remain unsupported.
-
-Copilot CLI 1.0.98 does not expose its bare `/model` terminal picker through the
-generic command result. For bare `/model` or its `/models` alias, Nimrod therefore
-shows Copilot's enabled model catalog and invokes the original harness command
-with your selection. The CLI also returns completion without switching the live
-session for an exact catalog argument, so Nimrod completes that narrow harness
-adapter through Copilot's SDK and reconciles the confirmed model. Supplying an
-explicit model argument bypasses the picker; richer model-command syntax is
-passed through without interpretation.
-
-Command discovery, argument suggestions and modal/output fixtures are authored
-but unrun. This is not a claim of complete Copilot TUI command parity.
+Skill submissions made during work appear inline immediately; execution waits
+for the readiness Copilot reports. The [skill disclosure](reading-conversations.md)
+shows the invocation and, when reported, its expanded instructions. Unsupported
+slash input keeps the draft intact and is not sent as chat.
 
 ## History, Close and Delete
 

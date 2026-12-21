@@ -18,7 +18,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Skill disclosures show the command and its arguments together. Copilot no longer flashes a pending Command card for skills; it shows the skill turn on success or an error on failure.
 
-- Slash completion now offers invocable skills and only the built-ins Nimrod explicitly supports. Pi prompt templates, arbitrary extension commands and Copilot administration commands are no longer available from the Composer.
+- Typing `/` in the Composer now offers only invocable skills, including local Codex skills. Harness built-ins no longer run from the Composer; unsupported input stays in the draft.
 
 ### Added
 

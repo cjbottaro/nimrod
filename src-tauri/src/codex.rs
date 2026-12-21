@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
@@ -396,6 +396,29 @@ fn validate_message(value: &Value) -> Result<(), String> {
                             .as_str()
                             .is_some_and(|text| text.chars().count() <= 1_000_000)
                             && part["text_elements"].as_array().is_some_and(Vec::is_empty) => {}
+                    Some("skill") if method.as_str() == Some("turn/start") => {
+                        // Codex resolves this selector against its enabled skill catalog;
+                        // the host never opens a renderer-supplied path.
+                        let name = part["name"].as_str().ok_or("Invalid Codex skill name")?;
+                        let path = part["path"].as_str().ok_or("Invalid Codex skill path")?;
+                        if input.len() != 2
+                            || input[0]["type"] != "text"
+                            || part.as_object().is_none_or(|object| object.len() != 3)
+                            || name.len() > 128
+                            || !name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                            || path.len() > 4096
+                            || !Path::new(path).is_absolute()
+                            || !path.ends_with("/SKILL.md")
+                            || path.chars().any(|c| c <= '\u{1f}')
+                            || !input[0]["text"].as_str().is_some_and(|text| {
+                                text.strip_prefix('$').and_then(|text| text.strip_prefix(name))
+                                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+                            })
+                        {
+                            return Err("Invalid Codex skill input".into());
+                        }
+                    }
                     Some("image") if method.as_str() == Some("turn/start") => {
                         let url = part["url"].as_str().ok_or("Invalid Codex image URL")?;
                         let (header, data) =

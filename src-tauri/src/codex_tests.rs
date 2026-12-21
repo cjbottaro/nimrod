@@ -156,6 +156,24 @@ fn command_operations_have_narrow_reviewed_parameters() {
     }
 }
 #[test]
+fn skill_input_allows_one_named_selector_only_on_turn_start() {
+    let mut packet = serde_json::json!({"id":1,"method":"turn/start","params":{
+        "threadId":"thread","clientUserMessageId":"message","input":[
+            {"type":"text","text":"$review this diff","text_elements":[]},
+            {"type":"skill","name":"review","path":"/fixture/.agents/skills/review/SKILL.md"}
+        ]
+    }});
+    assert!(validate_message(&packet).is_ok());
+    packet["method"] = serde_json::json!("turn/steer");
+    assert!(validate_message(&packet).is_err());
+    packet["method"] = serde_json::json!("turn/start");
+    packet["params"]["input"][0]["text"] = serde_json::json!("$review-other");
+    assert!(validate_message(&packet).is_err());
+    packet["params"]["input"][0]["text"] = serde_json::json!("$review");
+    packet["params"]["input"][1]["path"] = serde_json::json!("relative/SKILL.md");
+    assert!(validate_message(&packet).is_err());
+}
+#[test]
 fn live_settings_allow_only_one_model_or_effort_change() {
     for params in [
         serde_json::json!({"threadId":"thread","model":"gpt-fixture"}),
