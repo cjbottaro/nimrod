@@ -537,6 +537,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       messages.replaceChildren();
     },
     suspend() {
+      media.suspend();
       // Capture inspection with real geometry, before the shell hides the root.
       suspendedOutputPositions = new Map(Array.from(toolCards, ([key, card]) => [key,
         pendingOutputPositions.has(key) ? pendingOutputPositions.get(key) : captureStreamingOutput(card)]));

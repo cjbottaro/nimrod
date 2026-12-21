@@ -24,6 +24,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Copilot can reopen an unanswered question directly from saved history on Resume, including questions asked before this feature. **Send reply** sends a new message without replacing your Composer draft or replaying the old prompt.
 
+- Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
+
 - V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.
 
 - Extension collections can opt into local search and optimistic item title editing, render icon-only refresh buttons, and show known model names in linked-session views.
@@ -203,6 +205,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 ### Fixed
 
 - The answer field in agent question modals shows a complete focus border, including when reopening an unanswered question.
+
+- Transcript image links preview correctly when the project path uses an equivalent directory alias, such as `/home` versus `/var/home`. The shared image viewer fits the whole image above its controls and can copy the full-resolution image to the clipboard.
 
 - Free-text-only agent questions open directly with a focused answer field and **Submit answer**, skipping the one-option picker.
 

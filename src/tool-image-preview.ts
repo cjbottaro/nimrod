@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { writeImage } from '@tauri-apps/plugin-clipboard-manager';
+import { MAX_IMAGE_PIXELS } from './image-attachments';
 import type { CardPluginContext, CardPresentation } from './card-plugin-api';
 import { closeModal, showModal } from './modal-motion';
 
@@ -126,13 +128,20 @@ export function createRemoteImagePreview(document: Document, name: string, load:
 function openPreview(document: Document, name: string, source: string | (() => Promise<Blob>), closed: () => void): () => void {
   const dialog = document.createElement('dialog'); dialog.className = 'nimrod-modal tool-image-dialog';
   dialog.setAttribute('aria-label', `Image preview: ${name}`);
-  const image = document.createElement('img'); image.alt = name;
-  const status = document.createElement('span'); status.className = 'image-preview-status';
-  status.setAttribute('role', 'status');
-  const actions = document.createElement('form'); actions.method = 'dialog';
-  const close = document.createElement('button'); close.textContent = '×'; close.autofocus = true;
+  const layout = document.createElement('div'); layout.className = 'image-preview-layout';
+  const body = document.createElement('div'); body.className = 'image-preview-body';
+  const image = document.createElement('img'); image.alt = name; image.hidden = true;
+  const status = document.createElement('span'); status.setAttribute('role', 'status');
+  status.textContent = 'Loading preview…';
+  const actions = document.createElement('form'); actions.method = 'dialog'; actions.className = 'modal-actions';
+  const copyStatus = document.createElement('span'); copyStatus.className = 'image-preview-copy-status';
+  copyStatus.setAttribute('role', 'status');
+  const copy = document.createElement('button'); copy.type = 'button'; copy.disabled = true;
+  copy.textContent = 'Copy image';
+  const close = document.createElement('button'); close.textContent = 'Close'; close.autofocus = true;
   close.setAttribute('aria-label', 'Close image preview');
-  actions.append(close); dialog.append(image, status, actions); document.body.append(dialog);
+  actions.append(copyStatus, copy, close); body.append(image, status); layout.append(body, actions);
+  dialog.append(layout); document.body.append(dialog);
   let ownedUrl: string | undefined, removed = false;
   const remove = () => {
     if (removed) return;
@@ -140,18 +149,47 @@ function openPreview(document: Document, name: string, source: string | (() => P
     if (ownedUrl) URL.revokeObjectURL(ownedUrl);
     closed();
   };
-  const fail = () => { image.hidden = true; status.hidden = false; status.textContent = 'Image unavailable'; };
+  const fail = () => { image.hidden = true; copy.disabled = true; status.hidden = false; status.textContent = 'Image unavailable'; };
   image.addEventListener('error', fail, { once: true });
+  image.addEventListener('load', () => {
+    if (removed) return;
+    status.hidden = true; image.hidden = false; copy.disabled = false;
+  }, { once: true });
+  copy.addEventListener('click', async () => {
+    if (copy.disabled || copy.hasAttribute('aria-disabled') || !dialog.open) return;
+    copy.setAttribute('aria-disabled', 'true'); copyStatus.textContent = 'Copying…';
+    try {
+      const bytes = await previewPng(image);
+      if (!dialog.open || removed) return;
+      await writeImage(Array.from(new Uint8Array(bytes)));
+      if (dialog.open) copyStatus.textContent = 'Copied to clipboard';
+    } catch {
+      if (dialog.open) copyStatus.textContent = 'Could not copy image';
+    } finally {
+      copy.removeAttribute('aria-disabled');
+    }
+  });
   dialog.addEventListener('close', remove, { once: true });
   try { showModal(dialog); } catch (error) { remove(); throw error; }
-  if (typeof source === 'string') { status.hidden = true; image.src = source; }
+  if (typeof source === 'string') image.src = source;
   else {
-    image.hidden = true; status.textContent = 'Loading preview…';
-    image.addEventListener('load', () => { if (!removed) { status.hidden = true; image.hidden = false; } }, { once: true });
     void Promise.resolve().then(() => removed ? undefined : source()).then(blob => {
       if (removed || !blob) return;
       ownedUrl = URL.createObjectURL(blob); image.src = ownedUrl;
     }).catch(() => { if (!removed) fail(); });
   }
   return () => { closeModal(dialog); remove(); };
+}
+
+/** Clipboard gets full-resolution pixels, not the fitted CSS size or the URL. */
+async function previewPng(image: HTMLImageElement): Promise<ArrayBuffer> {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (!width || !height || width * height > MAX_IMAGE_PIXELS) throw new Error('Image exceeds clipboard dimensions');
+  const canvas = image.ownerDocument.createElement('canvas'); canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not encode image');
+  context.drawImage(image, 0, 0);
+  return (await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode image')), 'image/png');
+  })).arrayBuffer();
 }

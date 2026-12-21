@@ -5,9 +5,10 @@ import erlang from "highlight.js/lib/languages/erlang";
 import { marked, type Token, type Tokens } from "marked";
 import { setCodeIcon } from './code-actions';
 import { imageLinkKind } from '../image-link';
+import { audioLinkKind } from '../audio-link';
 
 export const MARKDOWN_OPTIONS = { breaks: true, gfm: true } as const;
-interface MarkdownRenderOptions { detectUnlabeledCode?: boolean; mermaidFences?: boolean; markImageLinks?: boolean; }
+interface MarkdownRenderOptions { detectUnlabeledCode?: boolean; mermaidFences?: boolean; markMediaLinks?: boolean; }
 export interface SafeMarkdownRenderer {
   render(markdown: string, options?: MarkdownRenderOptions): string;
   renderTokens(tokens: Token[]): string;
@@ -63,12 +64,12 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
     render(markdown, options): string {
       // Match only complete fenced blocks from Marked's code tokens, not raw HTML or an open streaming fence.
       const marker = options?.mermaidFences && /\bmermaid\b/i.test(markdown) ? `nimrod-mermaid-${window.crypto.randomUUID()}` : undefined;
-      const linkMarker = options?.markImageLinks && /\.(png|jpe?g|gif|webp)|%/i.test(markdown)
-        ? `nimrod-image-link-${window.crypto.randomUUID()}` : undefined;
+      const linkMarker = options?.markMediaLinks && /\.(png|jpe?g|gif|webp|mp3|wav)|%/i.test(markdown)
+        ? `nimrod-media-link-${window.crypto.randomUUID()}` : undefined;
       const renderer = marker || linkMarker ? new marked.Renderer() : undefined;
       if (renderer && linkMarker) renderer.link = function (token) {
         const link = marked.Renderer.prototype.link.call(this, token);
-        return imageLinkKind(token.href) ? link.replace(/^<a /, `<a class="${linkMarker}" `)
+        return (imageLinkKind(token.href) || audioLinkKind(token.href)) ? link.replace(/^<a /, `<a class="${linkMarker}" `)
           : link;
       };
       if (renderer && marker) renderer.code = function (token) {
@@ -114,7 +115,7 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
       if (!isSafeLink(href)) link.removeAttribute("href");
       else if (linkMarker && link.classList.contains(linkMarker)) {
         link.classList.remove(linkMarker);
-        link.setAttribute('data-markdown-image-link', '');
+        link.setAttribute('data-markdown-media-link', '');
       }
     }
 

@@ -110,9 +110,17 @@ Linked files open in VS Code, with supported line/column forms such as `path:lin
 
 ### Image links
 
-Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Click either preview to open the viewer. Missing or unreadable local images stay as links.
+Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Missing or unreadable local images stay as links.
+
+Click a preview to open the whole image fitted to the window, with the controls below it. **Copy image** copies full-resolution pixels to the clipboard (up to 32 megapixels), not the link or the scaled preview. Press Escape or choose **Close** to return to the Transcript.
 
 Remote links to supported image filenames offer **Preview**. Nimrod contacts the host only when you click it, not when you read or resume the conversation. Preview is limited to direct public HTTP(S) image links; redirects and private-network destinations aren’t followed. Use the original link to open other targets normally.
+
+### Audio links
+
+Assistant replies show a round **Play** button (▶) next to MP3 and WAV links. Nimrod leaves the original link in place and loads the file only when you click **Play**. Playback supports files inside the project directory and direct public HTTP(S) links (no redirects), up to 32 MiB. Codec support depends on your platform’s webview. If it asks you to **Play loaded audio**, click again to start playback.
+
+**Pause** keeps your place in the clip. Starting a different clip or switching sessions stops playback.
 
 ### Mermaid diagrams
 

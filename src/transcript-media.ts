@@ -1,6 +1,8 @@
 import { renderMermaidFences } from './mermaid-diagrams';
 import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
 import { imageLinkKind, isStandaloneImageLink } from './image-link';
+import { audioLinkKind } from './audio-link';
+import { createTranscriptAudio } from './transcript-audio';
 import { codeBlockSource, createSafeMarkdownRenderer, isSafeLink } from "./pi/safe-markdown";
 import { showCopyResult, setCodeIcon } from './pi/code-actions';
 import { validImageContent } from './image-attachments';
@@ -27,7 +29,13 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   const { Element, HTMLElement, navigator } = window;
   const markdown = createSafeMarkdownRenderer(window);
   const pendingMediaLayout = new Map<HTMLElement, () => void>();
-  const assistantPreviews = new WeakMap<HTMLElement, Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>>();
+  type LinkControl = { node: HTMLElement; dispose(): void };
+  const assistantPreviews = new WeakMap<HTMLElement, Map<string, LinkControl>>();
+  let audioErrorSequence = 0;
+  const audio = createTranscriptAudio(document, listenMediaControl, name => {
+    host.reportNotice?.({ id: `audio:${++audioErrorSequence}`, operation: 'Play audio',
+      message: `Could not play “${name}”. Check the original link or try opening it outside Nimrod.` });
+  });
   const pendingCopies = new Map<string, { button: HTMLButtonElement; status: HTMLElement }>();
   let nextCopyRequest = 0;
   function post(type: string, extra: Record<string, unknown> = {}): void { host.postMessage({ type, ...extra }); }
@@ -46,26 +54,29 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
 
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
-    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markImageLinks: true });
+    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markMediaLinks: true });
     if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
     const retained = previous && assistantPreviews.get(previous);
-    const previews = new Map<string, ReturnType<typeof createImagePreview> | ReturnType<typeof createRemoteImagePreview>>();
+    const previews = new Map<string, LinkControl>();
     const occurrences = new Map<string, number>();
-    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-image-link][href]')) {
+    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-media-link][href]')) {
       const href = link.getAttribute('href')!;
-      const kind = imageLinkKind(href);
+      const audioKind = audioLinkKind(href);
+      const kind = audioKind ?? imageLinkKind(href);
       if (!kind) continue;
-      const standalone = kind === 'local' && isStandaloneImageLink(link);
-      const artifact = kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
-      const name = artifact?.name || link.textContent?.trim() || 'linked image';
+      const standalone = !audioKind && kind === 'local' && isStandaloneImageLink(link);
+      const artifact = !audioKind && kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
+      const name = artifact?.name || link.textContent?.trim() || (audioKind ? 'linked audio' : 'linked image');
       const count = (occurrences.get(href) ?? 0) + 1;
       occurrences.set(href, count);
       const key = JSON.stringify([href, count, artifact?.key, standalone]);
       const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
-      const preview = retained?.get(key) ?? (kind === 'remote'
-        ? createRemoteImagePreview(document, name, load, listenImagePreview)
-        : createImagePreview(document, name, load, mutateMediaLayout, listenImagePreview,
-          standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
+      const preview = retained?.get(key) ?? (audioKind
+        ? audio.create(href, audioKind === 'remote', name)
+        : kind === 'remote'
+          ? createRemoteImagePreview(document, name, load, listenMediaControl)
+          : createImagePreview(document, name, load, mutateMediaLayout, listenMediaControl,
+            standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
       if (standalone) {
         preview.node.classList.add('image-link-standalone');
         const item = link.closest('li');
@@ -87,7 +98,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     return root;
   }
 
-  function listenImagePreview(button: HTMLButtonElement, click: (event: Event) => void): () => void {
+  function listenMediaControl(button: HTMLButtonElement, click: (event: Event) => void): () => void {
     const handler = (event: Event) => { if (view.active && !document.querySelector('dialog[open]')) click(event); };
     button.addEventListener('click', handler);
     return () => button.removeEventListener('click', handler);
@@ -247,10 +258,11 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   return {
     renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction,
     cardDomHost, receiveCopyResult,
+    suspend() { audio.stop(); },
     resume() {
       for (const [block, change] of pendingMediaLayout) if (block.isConnected) change();
       pendingMediaLayout.clear();
     },
-    clear() { pendingMediaLayout.clear(); pendingCopies.clear(); },
+    clear() { audio.stop(); pendingMediaLayout.clear(); pendingCopies.clear(); },
   };
 }

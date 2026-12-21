@@ -441,9 +441,65 @@ test('image links in a Pi reply preserve list items and defer remote reads until
     items[1].querySelector<HTMLButtonElement>('a + .image-link-remote')!.click();
     const viewer = f.win.document.querySelector<HTMLDialogElement>('.tool-image-dialog[open]')!;
     assert.ok(viewer);
-    assert.equal(viewer.querySelectorAll('button').length, 1);
+    assert.equal(viewer.querySelector<HTMLButtonElement>('button[type=button]')?.disabled, true, 'copy waits for decode');
     await Promise.resolve();
     assert.deepEqual(calls.at(-1), { command: 'read_transcript_image_preview', href, remote: true });
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
+test('assistant audio links load on Play, retain controls during streaming, and stop on session switch', async () => {
+  const f = fixture();
+  const calls: unknown[] = [];
+  const revoked: string[] = [];
+  let playing = false;
+  const href = 'https://example.test/clip%2EWAV?download=1';
+  try {
+    Object.assign(f.win, { __TAURI_INTERNALS__: { async invoke(command: string, args: object) {
+      calls.push({ command, ...args });
+      return new Uint8Array([0, 1]).buffer;
+    } } });
+    Object.assign(f.win.URL, {
+      createObjectURL(blob: Blob) { assert.equal(blob.type, 'audio/wav'); return 'blob:fixture'; },
+      revokeObjectURL(url: string) { revoked.push(url); },
+    });
+    const proto = f.win.HTMLMediaElement.prototype;
+    Object.defineProperty(proto, 'paused', { get: () => !playing });
+    proto.play = async function () { playing = true; };
+    proto.pause = function () { playing = false; };
+    proto.load = function () {};
+    const assistant = { key: 'assistant', role: 'assistant', content: `[Listen](${href})` };
+    const user = { ...assistant, key: 'user', role: 'user' };
+    f.snapshot({ messages: [user, { ...assistant, content: `${assistant.content}\n\n<a href="raw.mp3">Raw</a>` }] });
+    const buttons = f.win.document.querySelectorAll<HTMLButtonElement>('.audio-link-playback');
+    assert.equal(buttons.length, 1, 'only Markdown links in assistant replies receive playback');
+    const button = buttons[0];
+    assert.equal(button.previousElementSibling?.getAttribute('href'), href);
+    assert.equal(calls.length, 0);
+    const icon = button.querySelector('svg[aria-hidden=true] path')!;
+    const play = icon.getAttribute('d');
+    assert.ok(play);
+    assert.equal(button.textContent, '', 'the button shows an icon, not its accessible label');
+    button.click();
+    assert.equal(button.getAttribute('aria-label'), 'Cancel loading: Listen');
+    assert.ok(button.hasAttribute('data-loading'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [{ command: 'read_transcript_audio', href, remote: true }]);
+    assert.equal(button.getAttribute('aria-label'), 'Pause: Listen');
+    assert.notEqual(icon.getAttribute('d'), play);
+    assert.ok(!button.hasAttribute('data-loading'));
+    button.click();
+    assert.equal(playing, false);
+    button.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1, 'resuming reuses the loaded clip');
+    f.snapshot({ messages: [user, { ...assistant, content: `${assistant.content} New text.` }] });
+    assert.equal(f.win.document.querySelector('.audio-link-playback'), button);
+    assert.equal(playing, true);
+    f.view.setActive(false);
+    assert.equal(playing, false);
+    assert.deepEqual(revoked, ['blob:fixture']);
+    assert.equal(button.getAttribute('aria-label'), 'Play: Listen');
+    assert.equal(icon.getAttribute('d'), play);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 

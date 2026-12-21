@@ -601,6 +601,7 @@ fn main() {
             application_actions::application_action,
             tool_image_preview::read_tool_image_preview,
             tool_image_preview::read_transcript_image_preview,
+            tool_image_preview::read_transcript_audio,
             card_plugins::read_card_plugin,
             card_plugins::read_card_plugin_module,
             card_plugins::load_personal_card_plugins,

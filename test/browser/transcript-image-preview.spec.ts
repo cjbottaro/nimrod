@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test';
+import { demoFixture, visible } from './demo-fixture';
+
+test('a linked image opens fitted above its controls and copies natural-size PNG pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 520 });
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { enforceCsp: true });
+  try {
+    const href = 'file:///home/fixture/project/Art/front.png';
+    await page.evaluate(async href => {
+      type FixtureWindow = Window & {
+        __TAURI_INTERNALS__: { invoke(command: string, args: Record<string, unknown>): Promise<unknown> };
+        __fixtureChannels: Record<string, { onmessage(packet: unknown): void }>;
+        __fixtureCopiedImage?: number[];
+        __fixtureFinishCopy?: () => void;
+      };
+      const state = window as unknown as FixtureWindow;
+      const canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 2400;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#4787d1'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const original = new Uint8Array(await (await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)))).arrayBuffer());
+      const bytes = new Uint8Array(original.length + 1); bytes.set(original, 1);
+      const ipc = state.__TAURI_INTERNALS__;
+      const invoke = ipc.invoke.bind(ipc);
+      ipc.invoke = async (command, args) => {
+        if (command === 'read_transcript_image_preview' && args.href === href && args.remote === false) return bytes.buffer;
+        if (command === 'plugin:clipboard-manager|write_image') {
+          state.__fixtureCopiedImage = args.image as number[];
+          return new Promise<void>(resolve => { state.__fixtureFinishCopy = resolve; });
+        }
+        return invoke(command, args);
+      };
+      Object.values(state.__fixtureChannels)[0].onmessage({ kind: 'rpc', value: { type: 'message_end', message: {
+        role: 'assistant', timestamp: 1, content: `- **Front:** [front.png](${href})`,
+      } } });
+    }, href);
+
+    const preview = page.locator(visible('messages')).getByRole('button', { name: 'Open image preview: front.png' });
+    await preview.click();
+    const viewer = page.getByRole('dialog', { name: 'Image preview: front.png' });
+    const copy = viewer.getByRole('button', { name: 'Copy image' });
+    const image = viewer.getByRole('img');
+    await expect(image).toBeVisible();
+    await expect(image).toHaveCSS('object-fit', 'contain');
+    const imageBox = (await image.boundingBox())!;
+    const copyBox = (await copy.boundingBox())!;
+    expect(imageBox.y).toBeGreaterThanOrEqual(0);
+    expect(imageBox.y + imageBox.height).toBeLessThan(copyBox.y);
+    expect(copyBox.y + copyBox.height).toBeLessThan(520);
+    await copy.click();
+    await expect(viewer.getByText('Copying…')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const bytes = (window as unknown as { __fixtureCopiedImage?: number[] }).__fixtureCopiedImage;
+      if (!bytes) return;
+      const png = new DataView(Uint8Array.from(bytes).buffer);
+      return [png.getUint32(0), png.getUint32(16), png.getUint32(20)];
+    })).toEqual([0x89504e47, 1600, 2400]);
+    await page.evaluate(() => (window as unknown as { __fixtureFinishCopy(): void }).__fixtureFinishCopy());
+    await expect(viewer.getByText('Copied to clipboard')).toBeVisible();
+    await viewer.getByRole('button', { name: 'Close image preview' }).click();
+    await expect(viewer).not.toBeVisible();
+    await preview.click();
+    await page.keyboard.press('Escape');
+    await expect(viewer).not.toBeVisible();
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
