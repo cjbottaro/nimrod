@@ -1,11 +1,13 @@
 import { createComponent, createContext, createRenderEffect, ErrorBoundary, onCleanup, untrack, useContext, type Accessor, type Component, type JSX } from 'solid-js';
 import { insert } from 'solid-js/web';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { showCollectionProgress, type ExtensionCollection } from './extension-collection';
 import type { LayoutProps } from './extension-ui-api';
 import type { SessionRowContent } from './session-sidebar';
 import { collectionIcon } from './collection-icons';
 import { updateIndicatorGlyph, webIndicatorLink } from './extension-indicators';
 import { createSafeMarkdownRenderer } from './pi/safe-markdown';
+import { setCodeIcon } from './pi/code-actions';
 
 // No window-global "current session". Every slot belongs to one keyed Solid
 // owner, even while another extension or a hidden session receives updates.
@@ -85,6 +87,41 @@ export const ui = Object.freeze({
   SessionName: field('session', 'rowLabel'),
   ItemTitle: field('item', 'title'),
   ItemDetail: field('item', 'detail'),
+  CopyButton(props) {
+    const slot = context(), win = slot.doc.defaultView!;
+    const root = slot.doc.createElement('span'); root.className = 'extension-copy-control';
+    const button = slot.doc.createElement('button'); button.type = 'button';
+    const status = slot.doc.createElement('span'); status.className = 'extension-copy-feedback'; status.setAttribute('role', 'status');
+    root.append(button, status);
+    let pending = false, disposed = false, timer: number | undefined;
+    const label = () => props.label ?? 'Copy to clipboard';
+    function reset() {
+      setCodeIcon(button, 'copy'); button.title = label(); status.textContent = '';
+    }
+    createRenderEffect(() => {
+      button.className = ['utility-button', 'extension-copy-button', props.class].filter(Boolean).join(' ');
+      button.setAttribute('aria-label', label());
+      button.disabled = !props.text;
+      if (!pending && timer === undefined) reset();
+    });
+    button.onclick = async () => {
+      const text = props.text;
+      if (!text || pending || disposed) return;
+      win.clearTimeout(timer); timer = undefined;
+      pending = true;
+      button.setAttribute('aria-busy', 'true'); button.title = 'Copying…'; status.textContent = 'Copying…';
+      let failure: string | undefined;
+      try { await writeText(text); } catch (error) { failure = String(error); }
+      if (disposed) return;
+      pending = false; button.removeAttribute('aria-busy');
+      setCodeIcon(button, failure === undefined ? 'check' : 'error');
+      button.title = status.textContent = failure === undefined ? 'Copied to clipboard' : 'Copy failed';
+      if (failure !== undefined) slot.error(`Could not copy to clipboard: ${failure}`);
+      timer = win.setTimeout(() => { timer = undefined; reset(); }, 1200);
+    };
+    onCleanup(() => { disposed = true; button.onclick = null; win.clearTimeout(timer); });
+    return root;
+  },
   Markdown(props) {
     const slot = context();
     const node = slot.doc.createElement('div');

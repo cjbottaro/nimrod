@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Extensions can render an icon-only copy button backed by Nimrod’s native clipboard.
+
 - Extension item details can render sanitized Markdown and show live linked sessions and title-edit controls.
 
 - V2 collection extensions can provide a searchable item picker and render item details in place of the conversation, without opening a session.

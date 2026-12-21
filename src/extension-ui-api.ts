@@ -104,6 +104,8 @@ export declare const Badge: Component<LayoutProps>;
 export declare const ActionButton: Component<{ action: string; children?: JSX.Element; class?: string }>;
 export declare const RefreshButton: Component<{ iconOnly?: boolean }>;
 /** Artwork only; the view owns layout, color, label and click target. */
+/** Icon-only native clipboard write with transient feedback. */
+export declare const CopyButton: Component<{ text: string; label?: string; class?: string }>;
 /** Sanitized Markdown. Only absolute HTTP(S) links can open, through the host. */
 export declare const Markdown: Component<{ text: string; class?: string }>;
 export declare const IndicatorGlyph: Component<{ indicator: Readonly<Indicator>; class?: string }>;

@@ -12,7 +12,7 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
       actions: [{ id: 'find', label: 'Find item…', scope: 'project', detail: 'Find an item in the collection' }] },
     slot: 'whole', fingerprint: 'whole-ok', trusted: true,
     files: { 'extension.tsx': `import { For } from 'solid-js';
-      import { IndicatorGlyph, Markdown } from '@nimrod/ui';
+      import { CopyButton, IndicatorGlyph, Markdown } from '@nimrod/ui';
       export function activate() {
         return {
           list: () => [${JSON.stringify(item)}],
@@ -22,6 +22,7 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
             CollectionPicker(props) { return <For each={props.items}>{item =>
               <button onClick={() => props.choose(item.id)}>{item.title}</button>}</For>; },
             ItemDetails(props) { return <article><h2>{props.item.title}</h2><Markdown text={props.data?.description ?? ''} />
+              <CopyButton text="fixture-branch" label="Copy source branch" />
               <For each={props.sessions}>{session => <button onClick={() => props.openSession(session.id)}>{session.label}</button>}</For>
               <button onClick={props.close}>Close item details</button></article>; },
             Collection(props) {
@@ -55,6 +56,10 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
     const details = page.locator('#extension-item-panel');
     await expect(details.locator('strong')).toHaveText('Loaded fixture description');
     await expect(details.locator('a[href]')).toHaveCount(0);
+    const copy = details.getByRole('button', { name: 'Copy source branch' });
+    await copy.click();
+    await expect(copy).toHaveAttribute('title', 'Copied to clipboard');
+    await expect.poll(() => demo.calls.find(call => call.command === 'plugin:clipboard-manager|write_text')?.args.text).toBe('fixture-branch');
     await expect(page.locator('#conversation .session-view:not([hidden])')).toHaveCount(0);
     await expect(page.getByText('Reveal in All')).toBeVisible();
     expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(startCount);
