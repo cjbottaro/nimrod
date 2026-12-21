@@ -19,6 +19,7 @@ interface Identity { present: boolean; title: string; badge: string; badgeTitle:
 interface SessionPresenterOptions<T> {
   sessions(): readonly T[];
   conversation: HTMLElement;
+  alternateVisible?(): boolean;
   identityChanged(identity: Identity): void;
   emptyFocus(): HTMLElement;
   switched(): void;
@@ -51,7 +52,7 @@ export class SessionPresenter<T extends PresentedSession> {
         previous.row.setAttribute('aria-current', 'false');
       }
       this.#current = session;
-      conversation.hidden = !session;
+      conversation.hidden = !session && !this.options.alternateVisible?.();
       if (session) {
         session.root.hidden = false;
         session.view.setActive(true);
@@ -60,7 +61,7 @@ export class SessionPresenter<T extends PresentedSession> {
       this.options.switched();
     }
     // Reconcile even an unchanged/empty presentation; no caller patches these separately.
-    conversation.hidden = !session;
+    conversation.hidden = !session && !this.options.alternateVisible?.();
     for (const item of this.options.sessions()) this.refreshRow(item);
     this.refreshIdentity();
     // Reveal/catch up and clear inactive inert state before a pending picker

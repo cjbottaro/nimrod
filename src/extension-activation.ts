@@ -32,6 +32,7 @@ export interface ExtensionHost {
   presentationChanged?(presentations: readonly ExtensionPresentation[]): void;
   revokeCards?(groups: readonly ExtensionCardGroup[]): void;
   collectionsChanged?(): void;
+  pickCollectionItem?(extension: string, scope: string, title: string, current: () => boolean): Promise<void>;
   feedback(id: string, operation: string, owner?: string, message?: string, pending?: boolean): void;
 }
 export interface ExtensionBackend {
@@ -183,9 +184,12 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
           throw new Error('Missing action handler: ' + action.id);
       }
       if (instance.ui !== undefined && (manifest.version !== 2 || !collection || !instance.ui || Array.isArray(instance.ui) || typeof instance.ui !== 'object'
-        || Object.entries(instance.ui).some(([key, render]) => !['Collection', 'Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
+        || Object.entries(instance.ui).some(([key, render]) => !['Collection', 'CollectionPicker', 'ItemDetails', 'Item', 'Session', 'Toolbar'].includes(key) || typeof render !== 'function')))
         throw new Error('UI requires a v2 sidebar and valid component slots');
       if (manifest.events?.length && typeof instance.onEvent !== 'function') throw new Error('Missing onEvent handler');
+      if (instance.ui?.CollectionPicker && !instance.ui.ItemDetails) throw new Error('CollectionPicker requires ItemDetails');
+      if (instance.readItemDetails !== undefined && (!instance.ui?.ItemDetails || typeof instance.readItemDetails !== 'function'))
+        throw new Error('readItemDetails requires ItemDetails');
       if (instance.editItemTitle !== undefined && (!collection || typeof instance.editItemTitle !== 'function'))
         throw new Error('Item title editing requires a sidebar and editItemTitle handler');
       if (collection && typeof instance.list !== 'function') throw new Error('Missing sidebar list handler');
@@ -293,6 +297,10 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
               host.metadata(found, row.id, metadata(result.metadata));
               versions.set(row.id, (version ?? 0) + 1);
               cache.delete(row.id); host.paint(); refresh(row.id);
+            } else if (result.pickCollectionItem === true) {
+              if (!project || !instance?.ui?.CollectionPicker) throw new Error('A collection picker requires a project action and CollectionPicker view');
+              host.feedback(key, action.label);
+              await host.pickCollectionItem?.(manifest.id, token, action.label.replace(/…$/, ''), valid);
             } else if (result.refresh === true) refresh(row?.id, i === refreshIndex);
           } catch (error) { if (valid()) failure = String(error); }
           finally {
@@ -304,6 +312,16 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
         },
       }];
     });
+  }
+  async function readDetails(id: string) {
+    const item = collection?.state.items.find(item => item.id === id);
+    if (!ready || !item || !instance?.readItemDetails) throw new Error('Item details are no longer available');
+    const value = await run((active, api) => active.readItemDetails!(item, api));
+    const encoded = JSON.stringify(value);
+    if (!encoded || encoded.length > 65536) throw new Error('Item details exceed 65,536 characters');
+    const parsed: unknown = JSON.parse(encoded);
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('Expected item details as a JSON object');
+    return Object.freeze(parsed) as Awaited<ReturnType<NonNullable<ExtensionInstance['readItemDetails']>>>;
   }
   const titleCall = (id: string) => `extension:${manifest.id}:item-title:${id}`;
   async function editItemTitle(id: string) {
@@ -358,6 +376,7 @@ export function activation(window: Window, host: ExtensionHost, backend: Extensi
       const refreshAction = refreshIndex < 0 ? undefined : projectActions.get(declared[refreshIndex].id);
       return { ...collection.state, refreshAction, projectActions, views: instance?.ui, scope: token,
         search: manifest.sidebar?.search,
+        readDetails: instance?.readItemDetails ? readDetails : undefined,
         titleEditor: instance?.editItemTitle ? { busy: id => calls.has(titleCall(id)), open: editItemTitle } : undefined };
     },
     invalidate() {

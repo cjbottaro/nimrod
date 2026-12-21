@@ -7,6 +7,9 @@
 #workspace-layout[data-nimrod-sidebar-side=right] > #session-sidebar { border-right:0; border-left:1px solid var(--vscode-panel-border); }
 #settings-layout { --sidebar-width:var(--settings-sidebar-width,220px); flex:1; }
 #conversation { flex:1; }
+#extension-item-panel { width:100%; min-width:0; height:100%; min-height:0; overflow:auto; }
+#extension-item-panel:focus { outline:none; }
+.extension-item-content { min-height:100%; }
 #workspace-empty { box-sizing:border-box; width:min(650px,100%); padding:32px; margin:auto; }
 #workspace-empty h1 { font-size:24px; letter-spacing:0; }
 #workspace-empty p { color:var(--vscode-descriptionForeground); line-height:1.6; }

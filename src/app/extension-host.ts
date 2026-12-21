@@ -10,6 +10,7 @@ import type { LinkedSession } from '../extension-tree';
 import { disposeExtensionSettings } from '../extension-settings';
 import { installExtensionSidebar } from '../extension-sidebar';
 import { reviewExtensions } from '../extension-review-dialog';
+import { installExtensionItemSurfaces } from '../extension-item-surfaces';
 import { extensionSettingsKey, extensionState } from '../extension-state';
 import { extensionDirectory, installProjectExtensions, paintExtensionIndicators } from '../project-extensions';
 import { actionDefinition } from '../keybindings';
@@ -20,6 +21,7 @@ import type { ItemLink, SessionOpening } from './session-opening';
 interface ExtensionSurface {
   tablist: HTMLElement;
   panel: HTMLElement;
+  itemPanel: HTMLElement;
   nativeTab(): HTMLElement;
   settingsRoot: HTMLElement;
   settingsSurface: Pick<ReturnType<typeof installSettingsSurface>, 'settings' | 'settingsNavigation' | 'reloadExtensionKeybindings' | 'openKeybindings'>;
@@ -34,7 +36,7 @@ interface LinkedNavigation {
   recency(): SessionRecency;
   deletionPending(): boolean;
   beginNavigation(): () => boolean;
-  collectionPresentationChanged(intent: 'navigation' | 'inventory'): void;
+  collectionPresentationChanged(intent: 'navigation' | 'inventory' | 'details'): void;
   activate(tab: Tab): void;
 }
 
@@ -82,9 +84,10 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     presentationChanged: surface.presentationChanged,
     revokeCards: surface.revokeCards,
     paint: () => { for (const tab of tabs) paintTabExtensionIndicators(tab); },
-    collectionsChanged: () => extensionSidebar.sync(projectExtensions.collections(), projectExtensions.reloading),
+    collectionsChanged: syncCollections,
+    pickCollectionItem: (id, token, title, current) => itemSurfaces.pick(id, token, title, current),
     changed: () => {
-      extensionSidebar.sync(projectExtensions.collections(), projectExtensions.reloading);
+      syncCollections();
       for (const tab of tabs) paintTabExtensionIndicators(tab);
       settingsSurface.reloadExtensionKeybindings(projectExtensions.active);
       projectExtensions.render(settingsRoot);
@@ -156,11 +159,30 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     return navigation.opening.openSavedReference(reference, title, target.lastUsed, () => current() && associated());
   }
 
+  function syncCollections() {
+    const collections = projectExtensions.collections();
+    extensionSidebar.sync(collections, projectExtensions.reloading);
+    itemSurfaces.sync(collections);
+  }
+  const itemSurfaces = installExtensionItemSurfaces(surface.itemPanel, {
+    allowed: () => !!scope.workspace && scope.ready && !scope.unloading && !scope.settingsOpen,
+    beginNavigation: navigation.beginNavigation,
+    selectCollection: id => extensionSidebar.show(id),
+    changed: () => navigation.collectionPresentationChanged('details'),
+    link: openIndicatorLink,
+    error: message => notices.report({ id: 'extension-item-view', operation: 'Collection item', message }),
+  });
+
   const extensionSidebar = installExtensionSidebar(surface.tablist, surface.panel, {
     nativeTab: surface.nativeTab,
     links: extensionLinks,
     currentSession: () => scope.presented?.id,
-    navigation: navigation.beginNavigation, presentationChanged: navigation.collectionPresentationChanged,
+    navigation: navigation.beginNavigation,
+    presentationChanged: intent => {
+      if (itemSurfaces.active && itemSurfaces.extension !== extensionSidebar.activeId) itemSurfaces.close(false);
+      navigation.collectionPresentationChanged(intent);
+    },
+    inspection: itemSurfaces.inspection, inspect: (id, item) => itemSurfaces.open(id, item),
     link: openIndicatorLink, open: openExtensionItem,
     error: message => notices.report({ id: 'extension-item', operation: 'Open linked session', message }),
   });
@@ -187,6 +209,8 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
 
   return {
     projectExtensions, extensionSidebar, manageExtension, commands,
+    get itemDetailsOpen() { return itemSurfaces.active; },
+    closeItemDetails: () => itemSurfaces.close(false),
     presentInCollection(tab: Tab) {
       const id = extensionSidebar.activeId;
       const item = id && metadata.read(tab, id);
@@ -221,6 +245,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     },
     dispose() {
       startupReview?.();
+      itemSurfaces.dispose();
       projectExtensions.dispose();
       extensionSidebar.dispose();
       disposeExtensionSettings(settingsRoot);

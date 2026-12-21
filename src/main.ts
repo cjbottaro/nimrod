@@ -247,7 +247,7 @@ function beginNavigation(): () => boolean {
 }
 let sidebarView: SessionView = 'all';
 const presentation = new SessionPresenter<Tab>({
-  sessions: () => tabs, conversation,
+  sessions: () => tabs, conversation, alternateVisible: () => extensions.itemDetailsOpen,
   identityChanged: identity => uiTemplates.update({ 'session.present': identity.present, 'session.title': identity.title,
     'session.badge': identity.badge, 'session.badgeTitle': identity.badgeTitle, 'session.harness': identity.harness }),
   emptyFocus: () => extensionSidebar.activeTab ?? required(`sidebar-${sidebarView}`),
@@ -256,7 +256,7 @@ const presentation = new SessionPresenter<Tab>({
 const extensions = extensionHost(scope, state, windowNotices, {
   dialogs, settingsSurface, settingsRoot: required('project-extension-settings'),
   presentationChanged: applyExtensionPresentation, revokeCards: groups => cardPlugins.setExtensions(groups),
-  tablist: required('sidebar-views'), panel: required('sidebar-session-panel'),
+  tablist: required('sidebar-views'), panel: required('sidebar-session-panel'), itemPanel: required('extension-item-panel'),
   nativeTab: () => required(`sidebar-${sidebarView}`),
 }, {
   get harnesses() { return harnesses; },
@@ -375,7 +375,7 @@ function controls(): void {
   const primary = harnesses.get(harnesses.primaryId);
   const preferred = preferences.defaultHarness();
   shell.setState({
-    ready, project: !!workspace, empty: !!workspace && !tabs.length && sidebarView === 'all' && !extensionSidebar.active,
+    ready, project: !!workspace, empty: !!workspace && !tabs.length && sidebarView === 'all' && !extensionSidebar.active && !extensions.itemDetailsOpen,
     sidebar: !!workspace && sidebarVisible, saved: !!creationChoices(harnesses.projects, 'saved').length,
     temporary: !!creationChoices(harnesses.projects, 'temporary').length,
     newTitle: 'New session · ' + (harnesses.projects.find(project => project.id === preferred)?.label ?? preferred),
@@ -455,19 +455,18 @@ function reconcileSidebar(moved?: HTMLElement): void {
     pinBoundary: visible[0]?.pinned ? visible.find(tab => !tab.pinned)?.rowNode : undefined,
   }, moved);
 }
-function collectionPresentationChanged(intent: 'navigation' | 'inventory'): void {
+function collectionPresentationChanged(intent: 'navigation' | 'inventory' | 'details'): void {
   if (!ready || unloading) return;
-  const target = extensionSidebar.active
+  const target = extensions.itemDetailsOpen ? undefined : extensionSidebar.active
     ? active && extensions.presentInCollection(active) ? active : undefined
     : navigation.presented(navigationSnapshot());
   const changed = target !== presentation.current;
-  if (changed) {
-    presentation.show(target);
-    if (intent === 'navigation' || !target) selectedConnection.request();
-  }
-  if (changed || intent === 'navigation' || !extensionSidebar.active) controls();
+  if (changed || intent !== 'inventory') presentation.show(target);
+  if (changed && (intent === 'navigation' || !target)) selectedConnection.request();
+  if (changed || intent !== 'inventory' || !extensionSidebar.active) controls();
 }
 function selectSidebarView(view: SessionView): void {
+  extensions.closeItemDetails();
   extensionSidebar.leave();
   navigationRevision++;
   const returningToAll = view === 'all' && sidebarView !== 'all';
@@ -816,6 +815,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   if (!ready) return;
   const plan = navigation.selection(tab, navigationSnapshot(), intent);
   if (!plan) return;
+  extensions.closeItemDetails();
   // Selection policy belongs to the application, not individual harnesses.
   // Only a new selection, not project restoration, releases deletion teardown's guard.
   tab.awaitingSelection = false;

@@ -1,6 +1,6 @@
 /** Public @nimrod/ui declarations. Components run inside Nimrod's Solid owner. */
 import type { Component, JSX } from 'solid-js';
-import type { Indicator, SidebarItem } from './extension-api';
+import type { Indicator, Json, SidebarItem } from './extension-api';
 
 export interface ToolbarProps {
   /** True while fetching, including quiet background refreshes. */
@@ -51,15 +51,36 @@ export interface CollectionProps extends ToolbarProps {
   readonly now: number;
   /** The latest newly linked session to reveal, if any. */
   readonly reveal?: Readonly<{ itemId: string; sessionId: string }>;
+  /** Current detail target; picker selections request a reveal in the unfiltered list. */
+  readonly inspection?: Readonly<{ itemId: string; reveal: boolean }>;
+  inspectItem(itemId: string): void;
   createSession(itemId: string): Promise<void>;
   openSession(itemId: string, sessionId: string): Promise<void>;
   cancelNavigation(): void;
   editTitle(itemId: string): Promise<void>;
   openIndicator(itemId: string, index: number): void;
 }
+export interface CollectionPickerProps {
+  readonly items: readonly Readonly<SidebarItem>[];
+  readonly loading: boolean;
+  readonly error?: string;
+  choose(itemId: string): void;
+}
+export interface ItemDetailsProps {
+  readonly item: Readonly<SidebarItem>;
+  readonly loading: boolean;
+  readonly data?: Readonly<Record<string, Json>>;
+  readonly error?: string;
+  close(): void;
+  openIndicator(index: number): void;
+}
 export interface ExtensionViews {
   /** Replaces the panel body; Toolbar, Item and Session are used only as fallback. */
   Collection?: Component<CollectionProps>;
+  /** Optional chooser body; the host supplies the modal shell and cancellation. */
+  CollectionPicker?: Component<CollectionPickerProps>;
+  /** Optional full conversation-area replacement for the inspected item. */
+  ItemDetails?: Component<ItemDetailsProps>;
   Toolbar?: Component<ToolbarProps>;
   /** Presentational children of the host's disclosure/creation button. */
   Item?: Component<ItemProps>;

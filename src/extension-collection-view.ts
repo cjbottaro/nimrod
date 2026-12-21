@@ -19,6 +19,8 @@ interface CollectionViewHost {
   link(href: string): void;
   error(message: string): void;
   fallback(): void;
+  inspection(): CollectionProps['inspection'];
+  inspect(itemId: string): void;
 }
 
 const sameOrder = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -122,6 +124,8 @@ export function mountCollectionView(node: HTMLElement, scope: string | undefined
     get rows() { return rows(); },
     get now() { return now(); },
     get reveal() { return reveal(); },
+    get inspection() { return host.inspection(); },
+    inspectItem(id) { if (current() && items.has(id)) host.inspect(id); },
     createSession: id => navigate(id),
     openSession: (itemId, sessionId) => navigate(itemId, sessionId),
     cancelNavigation() { if (current()) cancel(); },

@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- V2 collection extensions can provide a searchable item picker and render item details in place of the conversation, without opening a session.
+
 - Drag local PNG, JPEG, WebP or GIF files anywhere in the conversation area to attach them to the current draft without sending it. Drops share the same image limits as paste.
 
 - Hover over an image thumbnail to reveal the same **Copy** icon as in the viewer. Copy the full-resolution image without opening the viewer.

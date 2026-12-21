@@ -67,7 +67,7 @@ export interface ExtensionApi {
   readonly settings: Readonly<Record<string, string>>;
   exec(name: string, args: string[]): Promise<{ stdout: string; code: number | null }>;
 }
-export interface ActionResult { refresh?: boolean; metadata?: Metadata | null }
+export interface ActionResult { refresh?: boolean; metadata?: Metadata | null; pickCollectionItem?: true }
 type Async<T> = T | Promise<T>;
 export interface ExtensionInstance {
   /** Solid composition slots for version 2 packages only. */
@@ -78,6 +78,7 @@ export interface ExtensionInstance {
   list?(api: ExtensionApi): Async<readonly SidebarItem[]>;
   /** Persist an explicit edit. Throw on failure; return the authoritative value if it differs. */
   editItemTitle?(item: Readonly<SidebarItem>, title: string, api: ExtensionApi): Async<string | void>;
+  readItemDetails?(item: Readonly<SidebarItem>, api: ExtensionApi): Async<Readonly<Record<string, Json>>>;
   actions?: Record<string, (target: { session?: ExtensionSession; input?: string }, api: ExtensionApi) => Async<ActionResult | void>>;
   refresh?(sessions: readonly ExtensionSession[], api: ExtensionApi): Async<readonly RowResult[]>;
   onEvent?(event: LifecycleEvent, session: ExtensionSession, api: ExtensionApi): Async<void>;

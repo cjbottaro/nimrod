@@ -127,6 +127,14 @@ Read `props.rows` as a keyed list of stable row handles. Each row has a live `it
 
 Call `createSession(itemId)` to open the existing create-and-link flow, `openSession(itemId, sessionId)` to switch/resume the exact child, `editTitle(itemId)` for editable titles, or `openIndicator(itemId, index)` to open the current indicator’s web link. These operations only apply to the currently mounted collection; rejected operations report through the host. Call `cancelNavigation()` when local browsing should invalidate a pending open. `RefreshButton` and `ActionButton` can be placed anywhere in `Collection`; `IndicatorGlyph` provides artwork only so the extension can place, label and style the control. Use separate interactive controls, accessible labels, and normal keyboard focus for your layout.
 
+### Collection pickers and item details (v2)
+
+Return `ui.ItemDetails` to render an item instead of the Transcript, Status area, and Composer. Call `CollectionProps.inspectItem(id)` from an item control to open it without starting a session. `CollectionProps.inspection` identifies the detail currently displayed; `reveal: true` means it was chosen from the picker and should be revealed in the unfiltered collection. Selecting a session or leaving the collection closes the detail view. Browsing or dismissing it doesn’t stop a session or modify its draft.
+
+Return `ui.CollectionPicker` and have an input-free project action return `{ pickCollectionItem: true }` to open an extension-rendered chooser. The host supplies the modal shell and Escape/Cancel. The view renders filter and rows from `props.items` and calls `choose(id)` to select a current item. The host selects the collection and opens its `ItemDetails`; this never creates or resumes a session.
+
+`ItemDetailsProps.item` is available immediately. Implement `readItemDetails(item, api)` for extra data fetched only on open. Return a JSON object bounded to 65,536 serialized characters; the view reads `loading`, `data` and `error`. Stale completions cannot repaint a retired pane. Use `openIndicator(index)` to open an item’s existing web link and `close()` to dismiss the pane. Details and pickers are retired with their extension activation.
+
 ### Reactive collection slots (v2)
 
 If the manifest declares `sidebar` and the instance implements `list(api)`, the instance may also return `ui: { Toolbar, Item, Session }`. Each slot is optional; Nimrod renders the default for an omitted slot. Rendering errors caught in a custom slot are reported and the slot falls back to default content.

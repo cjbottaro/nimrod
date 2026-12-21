@@ -10,6 +10,7 @@ export interface ExtensionCollection {
   loading: boolean;
   manualRefreshing?: boolean;
   search?: boolean;
+  readDetails?(id: string): Promise<Readonly<Record<string, Json>>>;
   titleEditor?: { busy(id: string): boolean; open(id: string): Promise<void> };
   /** Successful list publication, even when the validated inventory is unchanged. */
   listRevision?: number;

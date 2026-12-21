@@ -20,6 +20,8 @@ interface SidebarHost {
   link(href: string): void;
   navigation(): void;
   presentationChanged?(intent: 'navigation' | 'inventory'): void;
+  inspection?(extension: string): import('./extension-ui-api').CollectionProps['inspection'];
+  inspect?(extension: string, itemId: string): void;
   error(message: string): void;
 }
 
@@ -179,6 +181,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       links: () => host.links(id),
       open: (item, target, current) => host.open(id, item, target, current),
       link: host.link, error: host.error,
+      inspection: () => host.inspection?.(id), inspect: itemId => host.inspect?.(id, itemId),
       fallback() {
         if (!mounted || failed.has(owner)) return;
         failed.add(owner);
@@ -523,6 +526,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
       return !disposed && !!data && (itemIds().has(itemId) ||
         data.listRevision === undefined && retainedItems.get(data.id)?.some(item => item.id === itemId) === true);
     },
+    show(extension: string) { if (collections().has(extension)) select(extension, false); },
     leave: () => select(undefined, false), mark,
     linksChanged(created?: { extension: string; item: string; session: string }) {
       if (disposed || !selected()) return;

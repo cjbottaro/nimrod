@@ -8,17 +8,27 @@ const item = { id: 'one', title: 'Whole view item', detail: 'Details', group: 'O
 
 test('external collection owns the panel and uses mount-scoped host actions, with a default fallback', async ({ page }) => {
   const extensions: Discovery[] = [{
-    manifest: { version: 2, id: 'whole', name: 'Whole view', entry: 'extension.tsx', sidebar: { label: 'Whole view' } },
+    manifest: { version: 2, id: 'whole', name: 'Whole view', entry: 'extension.tsx', sidebar: { label: 'Whole view' },
+      actions: [{ id: 'find', label: 'Find item…', scope: 'project', detail: 'Find an item in the collection' }] },
     slot: 'whole', fingerprint: 'whole-ok', trusted: true,
     files: { 'extension.tsx': `import { For } from 'solid-js';
       import { IndicatorGlyph } from '@nimrod/ui';
       export function activate() {
         return {
           list: () => [${JSON.stringify(item)}],
-          ui: { Collection(props) {
+          actions: { find: () => ({ pickCollectionItem: true }) },
+          readItemDetails: () => ({ description: 'Loaded fixture description' }),
+          ui: {
+            CollectionPicker(props) { return <For each={props.items}>{item =>
+              <button onClick={() => props.choose(item.id)}>{item.title}</button>}</For>; },
+            ItemDetails(props) { return <article><h2>{props.item.title}</h2><p>{props.data?.description}</p>
+              <button onClick={props.close}>Close item details</button></article>; },
+            Collection(props) {
             return <section data-testid="whole-view">
               <For each={props.rows}>{row => <article>
                 <h3>{row.item.title}</h3>
+                <button onClick={() => props.inspectItem(row.item.id)}>Inspect item</button>
+                {props.inspection?.reveal && <span>Reveal in All</span>}
                 <button onClick={() => props.createSession(row.item.id)}>Start from custom view</button>
                 <button aria-label="Compare changes" onClick={() => props.openIndicator(row.item.id, 0)}>
                   <IndicatorGlyph indicator={row.item.indicators[0]} />
@@ -33,7 +43,20 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
   }];
   const demo = await demoFixture(page, {}, [], undefined, undefined, { extensions, enforceCsp: true });
   try {
-    await page.getByRole('tab', { name: 'Whole view (0)' }).click();
+    const startCount = demo.calls.filter(call => call.command === 'start_pi').length;
+    await page.keyboard.press('ControlOrMeta+Shift+P');
+    const find = page.getByRole('combobox', { name: 'Search commands' });
+    await find.fill('Find item'); await find.press('Enter');
+    const chooser = page.getByRole('dialog', { name: 'Find item' });
+    await chooser.getByRole('button', { name: item.title }).click();
+    await expect(chooser).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Whole view (0)' })).toHaveAttribute('aria-selected', 'true');
+    const details = page.locator('#extension-item-panel');
+    await expect(details.getByText('Loaded fixture description')).toBeVisible();
+    await expect(page.locator('#conversation .session-view:not([hidden])')).toHaveCount(0);
+    await expect(page.getByText('Reveal in All')).toBeVisible();
+    expect(demo.calls.filter(call => call.command === 'start_pi')).toHaveLength(startCount);
+    await details.getByRole('button', { name: 'Close item details' }).click();
     const custom = page.getByTestId('whole-view');
     const starts = () => demo.calls.filter(call => call.command === 'start_pi').length;
     await expect(custom.getByRole('heading', { name: item.title })).toBeVisible();
@@ -50,10 +73,17 @@ test('external collection owns the panel and uses mount-scoped host actions, wit
     await custom.getByRole('button', { name: 'Start from custom view' }).click();
     await picker.getByRole('button', { name: 'Create', exact: true }).click();
     await expect.poll(starts).toBe(before + 1);
-    await expect(custom.getByRole('button', { name: 'Linked example' })).toHaveAttribute('aria-current', 'true');
+    const linked = custom.getByRole('button', { name: 'Linked example' });
+    await expect(linked).toHaveAttribute('aria-current', 'true');
+    await custom.getByRole('button', { name: 'Inspect item' }).click();
+    await expect(details).toBeVisible();
+    await expect(linked).not.toHaveAttribute('aria-current', 'true');
+    await linked.click();
+    await expect(details).toBeHidden();
+    await expect(linked).toHaveAttribute('aria-current', 'true');
 
     extensions[0] = { ...extensions[0], fingerprint: 'whole-broken', files: { 'extension.tsx': `export function activate() {
-      return { list: () => [${JSON.stringify(item)}], ui: { Collection() { throw new Error('fixture render failure'); } } };
+      return { actions: { find: () => {} }, list: () => [${JSON.stringify(item)}], ui: { Collection() { throw new Error('fixture render failure'); } } };
     }` } };
     await page.keyboard.press('ControlOrMeta+Shift+P');
     const query = page.getByRole('combobox', { name: 'Search commands' });
