@@ -60,6 +60,7 @@ export interface HarnessSessionEffects {
   connection(message: string, retry?: boolean, details?: string): void;
   hasConnectionOutcome(): boolean;
   storageFailure(error: unknown): void;
+  flushDrafts?(): Promise<void>;
 }
 export interface HarnessInteractionHost {
   document: Document;

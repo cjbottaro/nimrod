@@ -50,6 +50,7 @@ interface ShellOptions {
   copilotDeleteGate?: Promise<void>;
   copilotHistory?: JsonRecord[];
   copilotReplayTitle?: string;
+  copilotReplayTail?: JsonRecord[];
   copilotSavedName?: string;
   codexHistory?: JsonRecord[];
   codexSavedThread?: JsonRecord;
@@ -106,6 +107,7 @@ interface ShellOptions {
   catalog?: JsonRecord[];
   windowLabel?: string;
   windowWorkspace?: string;
+  startupBlank?: boolean;
   homeDirectory?: string;
   projectPickerPending?: boolean;
   projects?: { cwd: string; open: boolean }[];
@@ -463,6 +465,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
               ...(options.copilotReplayTitle ? [{ id: 'saved-title', type: 'session.title_changed', data: { title: options.copilotReplayTitle } }] : []),
               { id: 'saved-user', type: 'user.message', data: { content: 'Saved Copilot question' } },
               { id: 'saved-assistant', type: 'assistant.message', data: { messageId: 'saved-assistant', content: 'Saved Copilot answer' } },
+              ...(options.copilotReplayTail ?? []),
             ] : [] });
           send({ kind: 'commands', commands: options.sdkCommands ?? [] });
         } else if (request.method === 'rename') {
@@ -565,6 +568,15 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const openSettings = () => element<HTMLButtonElement>('open-settings').click();
   const back = () => element<HTMLButtonElement>('settings-back').click();
   const openPalette = () => win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'p', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  // Most consumer fixtures start after an explicit selection. Cold-open tests opt out.
+  const key = `nimrod.tabs.v1:${workspace}`;
+  const layout = (options.appState?.[key] ?? options.storage?.[key]) as { active?: string; tabs?: JsonRecord[] } | undefined;
+  if (!options.startupBlank && layout?.tabs?.length) {
+    const preferred = layout.tabs.find(tab => (tab.path ?? `${tab.kind}:${JSON.stringify(tab.sessionId)}`) === layout.active);
+    const visible = [...win.document.querySelectorAll<HTMLButtonElement>('#open-sessions .open-session:not([hidden]) .session-row')];
+    const row = visible.find(button => !!preferred?.name && button.querySelector('.session-row-label')?.textContent === preferred.name) ?? visible[0];
+    if (row && !row.disabled) { row.click(); await tick(); }
+  }
   // Identify sessions by mounted conversation order, not mutable sidebar positions.
   const rows = () => [...win.document.querySelectorAll('.session-view')].map(root => win.document.querySelector<HTMLButtonElement>(`.session-row[aria-controls="${root.id}"]`)!);
   async function rowMenu(row: HTMLElement) {
@@ -622,7 +634,7 @@ for (const savesDuringStop of [false, true]) test(`missing Claude history offers
   const methods: string[] = [];
   let afterConfirmation = false;
   const f = await fixture(undefined, {
-    windowWorkspace: '/project',
+    windowWorkspace: '/project', startupBlank: true,
     nativeDrafts: { [key]: { draft: 'Keep this draft', recovered: [] } },
     appState: { [layoutKey]: { tabs: [{ ...ref, name: 'Linked Claude' }], active: key },
       [linkKey]: { 'pr-fixture': 'https://github.com/example/project/pull/42', '@session': ref } },
@@ -639,7 +651,9 @@ for (const savesDuringStop of [false, true]) test(`missing Claude history offers
     },
   });
   try {
-    await f.tick(); await f.tick();
+    assert.equal(f.element('conversation').hidden, true);
+    assert.equal(methods.length, 0);
+    f.rows()[0].click(); await f.tick(); await f.tick();
     assert.match(f.win.document.body.textContent!, /No saved Claude Code conversation found/);
     assert.doesNotMatch(f.win.document.body.textContent!, /Retry connection/);
     const remove = f.element<HTMLButtonElement>('delete-session');
@@ -1048,20 +1062,25 @@ test('missing Pi keeps ordinary and named creation available through explicit ha
   } finally { f.win.close(); }
 });
 
-for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const) test(`${harness} startup connects only the restored selection without prompting`, async () => {
+for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const) test(`${harness} restores membership and waits for an explicit selection before connecting`, async () => {
   const scope = harness === 'pi' ? '/sessions/selected.jsonl' : `${harness}:${JSON.stringify('selected')}`;
   const entry = (sessionId: string) => harness === 'pi'
     ? { path: `/sessions/${sessionId}.jsonl`, sessionId: 'fixture-id', name: sessionId }
     : { kind: harness, sessionId, name: sessionId };
-  const f = await fixture(undefined, { windowWorkspace: '/project', fixtureHarness: harness === 'fixture-harness', codexConversation: true,
+  const f = await fixture(undefined, { windowWorkspace: '/project', startupBlank: true, fixtureHarness: harness === 'fixture-harness', codexConversation: true,
     nativeDrafts: { [harness === 'pi' ? `file:${scope}` : scope]: { draft: 'Restored draft', recovered: [] } },
     appState: { 'nimrod.tabs.v1:/project': { tabs: [entry('selected'), entry('background')], active: scope } } });
   try {
     await f.tick(); await f.tick();
     assert.equal(f.rows().length, 2);
+    assert.equal(f.element('conversation').hidden, true);
+    assert.ok(f.rows().every(row => row.getAttribute('aria-current') !== 'true'));
+    assert.ok(!f.calls.some(call => call.command === 'start_pi' ||
+      ['connect', 'thread/resume', 'thread/start'].includes(String((call.args.message as JsonRecord | undefined)?.method))));
+    f.rows()[0].click(); await f.tick(); await f.tick();
     assert.equal(f.rows()[0].getAttribute('aria-current'), 'true');
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Restored draft');
-    assert.equal(f.element<HTMLButtonElement>('send').disabled, false, 'no extra sidebar click is needed');
+    assert.equal(f.element<HTMLButtonElement>('send').disabled, false);
     assert.equal(f.rows()[1].querySelector('.session-indicator')!.getAttribute('data-state'), 'inactive');
     const writes = (command: string) => f.calls.filter(call => call.command === command).map(call => call.args.message as JsonRecord);
     if (harness === 'pi') {
@@ -1090,10 +1109,10 @@ for (const harness of ['pi', 'copilot-sdk', 'codex', 'fixture-harness'] as const
   } finally { f.win.close(); }
 });
 
-for (const fails of [false, true]) test(`Codex startup reconnect waits for native initialization and never retries a failed attempt (${fails})`, async () => {
+for (const fails of [false, true]) test(`Codex explicit selection waits for native initialization and never retries a failed attempt (${fails})`, async () => {
   let release!: () => void;
   const scope = 'codex:"selected"';
-  const f = await fixture(undefined, { windowWorkspace: '/project', codexConversation: true,
+  const f = await fixture(undefined, { windowWorkspace: '/project', startupBlank: true, codexConversation: true,
     harnessInitializationGate: new Promise<void>(resolve => { release = resolve; }),
     harnessResumeError: fails ? 'No rollout found for selected' : undefined,
     nativeDrafts: { [scope]: { draft: 'Keep this draft', recovered: [] } },
@@ -1101,8 +1120,10 @@ for (const fails of [false, true]) test(`Codex startup reconnect waits for nativ
   const resumes = () => f.calls.filter(call => call.command === 'write_codex' && (call.args.message as JsonRecord).method === 'thread/resume');
   try {
     assert.equal(resumes().length, 0);
+    f.rows()[0].click(); await f.tick();
+    assert.equal(resumes().length, 0);
     release(); await f.tick(); await f.tick();
-    assert.equal(resumes().length, 1, 'readiness releases the selected-session deferral without a click');
+    assert.equal(resumes().length, 1, 'readiness releases the explicit selection deferral');
     assert.equal(((resumes()[0].args.message as JsonRecord).params as JsonRecord).threadId, 'selected');
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Keep this draft');
     assert.equal(f.calls.some(call => call.command === 'write_codex' && ['thread/start', 'turn/start'].includes(String((call.args.message as JsonRecord).method))), false);
@@ -1161,7 +1182,7 @@ test('disconnected Codex Delete uses the independent catalog and shared review w
     .map(call => call.args.message as JsonRecord)
     .filter(request => ['thread/start', 'thread/resume', 'turn/start'].includes(String(request.method)));
   try {
-    assert.equal(conversationWrites().filter(request => request.method === 'thread/resume').length, 1, 'startup tried the exact saved identity once');
+    assert.equal(conversationWrites().filter(request => request.method === 'thread/resume').length, 1, 'explicit selection tried the exact saved identity once');
     callsStart = f.calls.length;
     assert.equal(f.element<HTMLButtonElement>('delete-session').disabled, false);
     const menu = await f.rowMenu(f.rows()[0]); assert.equal(menu.delete.disabled, false);
@@ -1540,10 +1561,10 @@ test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches',
   } finally { f.win.close(); }
 });
 
-test('two ACP registrations restore only the selected row, isolate tokens and recover an unlisted draft', async () => {
+test('ACP restores rows without connecting, then isolates explicit connections and recovers an unlisted draft', async () => {
   let listed = true;
   const scope = 'antigravity:"agy-saved"';
-  const f = await fixture(undefined, { windowWorkspace: '/project', secondAcp: true, runtimeAvailable: () => true,
+  const f = await fixture(undefined, { windowWorkspace: '/project', startupBlank: true, secondAcp: true, runtimeAvailable: () => true,
     acpCatalog: () => listed ? [{ cwd: '/project', sessionId: 'agy-saved' }] : [],
     nativeDrafts: { [scope]: { draft: 'Keep my draft' } },
     appState: { 'nimrod.tabs.v1:/project': { active: scope, tabs: [
@@ -1552,7 +1573,9 @@ test('two ACP registrations restore only the selected row, isolate tokens and re
   });
   const targets = () => [...f.acpSessions.values()].map(peer => peer.sessionId).filter(Boolean);
   try {
-    await f.tick(); await f.tick();
+    assert.equal(f.element('conversation').hidden, true);
+    assert.deepEqual(targets(), []);
+    f.rows()[0].click(); await f.tick(); await f.tick();
     assert.deepEqual(targets(), ['agy-saved']);
     assert.equal(f.calls.filter(call => call.command === 'stop_acp' && !call.args.token).length, 1);
     assert.equal(f.calls.some(call => call.command === 'start_second_fixture'), false);
@@ -1740,6 +1763,78 @@ test('Copilot slash commands discover arguments, open harness choice modals and 
   } finally { f.win.close(); }
 });
 
+test('Copilot reopens the unanswered question after restart and sends only the explicit new reply', async () => {
+  const first = await fixture(undefined, { windowWorkspace: '/project' });
+  let appState: Record<string, unknown>, nativeDrafts: Record<string, unknown>;
+  try {
+    await createWithHarness(first, 'copilot-sdk');
+    const target = [...first.sdkSessions.values()].find(session => session.sessionId === 'sdk-fixture')!;
+    const event = (id: string, type: string, data: JsonRecord) => target.channel.onmessage({ kind: 'rpc', value: { kind: 'event', event: { id, type, data } } });
+    event('saved-user', 'user.message', { content: 'Saved Copilot question' });
+    event('saved-assistant', 'assistant.message', { messageId: 'saved-assistant', content: 'Saved Copilot answer' });
+    const draft = first.element<HTMLTextAreaElement>('prompt');
+    draft.value = 'Keep draft'; draft.dispatchEvent(new first.win.Event('input'));
+    target.channel.onmessage({ kind: 'rpc', value: { kind: 'input', id: 'old-connection-only', request: { question: 'Which PR?' } } });
+    await first.tick(); await first.tick();
+    appState = structuredClone(first.preferences.value.state);
+    nativeDrafts = structuredClone(first.saved().drafts);
+    assert.doesNotMatch(JSON.stringify(nativeDrafts), /old-connection-only/);
+    assert.match(JSON.stringify(nativeDrafts), /Which PR/);
+  } finally { first.win.close(); }
+
+  const next = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts });
+  try {
+    const picker = next.element<HTMLDialogElement>('command-palette');
+    const writes = () => next.calls.filter(call => call.command === 'write_copilot').map(call => call.args.message as JsonRecord);
+    assert.equal(picker.open, true);
+    assert.match(picker.textContent!, /Which PR\?/);
+    assert.equal(writes().some(message => ['prompt', 'decision'].includes(String(message.method))), false);
+    const field = picker.querySelector<HTMLTextAreaElement>('.question-answer-input')!;
+    assert.equal(next.win.document.activeElement, field);
+    field.value = '7159';
+    picker.querySelector<HTMLButtonElement>('.modal-actions button:last-child')!.click();
+    await next.tick(); await next.tick();
+    assert.deepEqual(writes().filter(message => message.method === 'prompt').map(message => message.text),
+      ['Reply to your earlier question:\nWhich PR?\n\nMy answer:\n7159']);
+    assert.equal(writes().some(message => message.method === 'decision'), false);
+    assert.equal(next.element<HTMLTextAreaElement>('prompt').value, 'Keep draft');
+    assert.doesNotMatch(JSON.stringify(next.saved().drafts), /Which PR/);
+  } finally { next.win.close(); }
+});
+
+test('Copilot recovers a historical ask_user without a checkpoint; discard survives another restart', async () => {
+  const scope = copilotSdkScope('sdk-fixture');
+  const appState = { 'nimrod.tabs.v1:/project': {
+    tabs: [{ kind: 'copilot-sdk', sessionId: 'sdk-fixture', name: 'Interrupted question', lastUsed: 1 }],
+    active: scope,
+  } };
+  const question = { id: 'ask', type: 'tool.execution_start', data: { toolCallId: 'ask-call', toolName: 'ask_user', arguments: { question: 'Which PR?' } } };
+  const tail = [question, { id: 'turn-end', type: 'assistant.turn_end', data: {} }, { id: 'shutdown', type: 'session.shutdown', data: {} }];
+  const first = await fixture(undefined, { windowWorkspace: '/project', appState, copilotReplayTail: tail });
+  let drafts: Record<string, unknown>;
+  try {
+    const picker = first.element<HTMLDialogElement>('command-palette');
+    assert.equal(picker.open, true);
+    assert.ok(picker.textContent!.includes('Which PR?'));
+    assert.equal(first.win.document.activeElement, picker.querySelector('.question-answer-input'));
+    picker.querySelector<HTMLButtonElement>('.modal-actions button')!.click();
+    await first.tick(); await first.tick();
+    assert.equal(picker.open, false);
+    assert.equal(first.calls.some(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'prompt'), false);
+    drafts = structuredClone(first.saved().drafts);
+  } finally { first.win.close(); }
+
+  for (const [nativeDrafts, copilotReplayTail] of [
+    [drafts, tail],
+    [undefined, [...tail, { id: 'answered', type: 'tool.execution_complete', data: { toolCallId: 'ask-call', success: true, result: { content: 'User responded: 123' } } }]],
+    [undefined, [...tail, { id: 'new-turn', type: 'user.message', data: { content: 'Use PR 123' } }]],
+  ] as const) {
+    const resumed = await fixture(undefined, { windowWorkspace: '/project', appState, nativeDrafts, copilotReplayTail: [...copilotReplayTail] });
+    try { assert.equal(resumed.element<HTMLDialogElement>('command-palette').open, false); }
+    finally { resumed.win.close(); }
+  }
+});
+
 test('SDK sidebar identity, title, recency and draft survive reopening with selected-session connection and no prompt replay', async () => {
   const key = 'nimrod.tabs.v1:/project', scope = copilotSdkScope('sdk-fixture');
   const first = await fixture(undefined, { windowWorkspace: '/project' });
@@ -1829,7 +1924,7 @@ test('missing Copilot executable retains the sidebar identity and draft and supp
     assert.equal(f.element<HTMLTextAreaElement>('prompt').value, 'Keep my draft');
     assert.equal((f.preferences.value.state[key] as { tabs: { sessionId: string }[] }).tabs[0].sessionId, 'saved-id');
     await f.tick(); await f.tick();
-    assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'startup selection connects once and does not retry its failure automatically');
+    assert.equal(f.calls.filter(call => call.command === 'start_copilot').length, 2, 'explicit selection connects once and does not retry its failure automatically');
     options.copilotStartError = undefined;
     const retry = [...f.win.document.querySelectorAll<HTMLButtonElement>('.session-view:not([hidden]) button')].find(button => button.textContent === 'Retry connection')!;
     assert.ok(retry); retry.click(); await f.tick(); await f.tick();
@@ -3204,60 +3299,32 @@ test('legacy unknown recency seeds before insertion from read-only metadata, not
   } finally { f.win.close(); }
 });
 
-test('startup prefers list top or minimum reveal from top once, without focus, filter or recency changes', async () => {
-  for (const scenario of [
-    { view: 'all', selected: 7, collapsed: false, initial: 0, scroll: 220 },
-    { view: 'all', selected: 1, collapsed: false, initial: 120, scroll: 0 },
-    { view: 'all', selected: 4, collapsed: false, initial: 160, scroll: 100 },
-    { view: 'all', selected: 7, collapsed: false, initial: 240, scroll: 220 },
-    { view: 'unread', selected: 7, collapsed: false, initial: 80, scroll: 80 },
-    { view: 'working', selected: 7, collapsed: false, initial: 80, scroll: 80 },
-    { view: 'all', selected: 7, collapsed: true, initial: 80, scroll: 80 },
-  ]) {
+test('cold open restores rows without changing sidebar view, focus, scroll or recency', async () => {
+  for (const view of ['all', 'unread', 'working']) {
     let restore!: () => void;
     const windowWorkspaceGate = new Promise<void>(resolve => { restore = resolve; });
-    // Hold connection completion: its existing composer focus policy is separate
-    // from startup navigation, which must not focus anything or await the launch.
-    const startGate = new Promise<void>(() => {});
     const key = 'nimrod.tabs.v1:/project';
-    const entries = Array.from({ length: 8 }, (_, index) => ({ path: `/sessions/${index}`, sessionId: 'fixture-id', name: `Session ${index}`, lastUsed: 100 - index }));
-    const f = await fixture(startGate, { windowWorkspace: '/project', windowWorkspaceGate, appState: {
-      [key]: { tabs: entries, active: entries[scenario.selected].path },
-      'nimrod.sidebar.view:/project': scenario.view,
-      'nimrod.sidebar.visible': !scenario.collapsed,
+    const entries = Array.from({ length: 8 }, (_, index) => ({ path: `/sessions/${index}`, sessionId: 'fixture-id', name: `Session ${index}`, lastUsed: 100 - index, pinned: index === 1 }));
+    const f = await fixture(undefined, { windowWorkspace: '/project', windowWorkspaceGate, startupBlank: true, appState: {
+      [key]: { tabs: entries, active: entries[7].path },
+      'nimrod.sidebar.view:/project': view,
     } });
     try {
       const panel = f.element('sidebar-session-panel');
-      Object.defineProperty(panel, 'offsetHeight', { get: () => f.element('session-sidebar').hidden ? 0 : 100 });
-      const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 200, width: 200, height, x: 0, y: top, toJSON() {} });
-      panel.getBoundingClientRect = () => rect(0, 100);
-      panel.scrollTop = scenario.initial;
-      const originalRect = f.win.HTMLElement.prototype.getBoundingClientRect;
-      f.win.HTMLElement.prototype.getBoundingClientRect = function () {
-        if (!this.classList.contains('open-session')) return originalRect.call(this);
-        const siblings = [...this.parentElement!.children].filter(row => !(row as HTMLElement).hidden);
-        return rect(siblings.indexOf(this) * 40 - panel.scrollTop, 40);
-      };
+      Object.defineProperty(panel, 'offsetHeight', { value: 100 });
+      panel.scrollTop = 80;
       f.win.document.body.tabIndex = -1; f.win.document.body.focus();
       const focused = f.win.document.activeElement;
       restore(); await f.tick(); await f.tick();
-      assert.equal(panel.scrollTop, scenario.scroll, JSON.stringify(scenario));
-      assert.equal(f.win.document.activeElement, focused, 'startup navigation adds no focus effect');
-      assert.equal(f.element(`sidebar-${scenario.view}`).getAttribute('aria-selected'), 'true');
-      assert.equal(f.element('session-sidebar').hidden, scenario.collapsed);
-      assert.deepEqual([...f.element('open-sessions').children].map(row => row.querySelector('.session-row-label')!.textContent), entries.map(entry => entry.name));
+      assert.equal(panel.scrollTop, 80);
+      assert.equal(f.win.document.activeElement, focused);
+      assert.equal(f.element(`sidebar-${view}`).getAttribute('aria-selected'), 'true');
+      assert.equal(f.element('conversation').hidden, true);
+      assert.equal(f.element('workspace-empty').hidden, true);
+      assert.ok(f.rows().every(row => row.getAttribute('aria-current') !== 'true'));
+      assert.equal(f.rows()[1].parentElement!.querySelector('.session-pin')!.getAttribute('aria-pressed'), 'true');
       assert.deepEqual((f.preferences.value.state[key] as { tabs: { lastUsed: number }[] }).tabs.map(entry => entry.lastUsed), entries.map(entry => entry.lastUsed));
-      if (scenario.view === 'all') {
-        assert.equal(f.rows()[scenario.selected].getAttribute('aria-current'), 'true');
-        assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 1);
-        panel.scrollTop = 80;
-        f.emit({ type: 'agent_start' }); await f.tick();
-        assert.equal(panel.scrollTop, 80, 'later activity does not repeat startup reveal');
-        assert.equal(f.win.document.activeElement, focused);
-      } else {
-        assert.equal(f.element('conversation').hidden, true);
-        assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 0, 'filtered-out restoration never launches');
-      }
+      assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 0);
     } finally { f.win.close(); }
   }
 });
@@ -3772,7 +3839,7 @@ test('Close and Delete clear the final presentation even when the selection is h
   }
 });
 
-test('returning to All loads and connects its selected restored session without sending a prompt', async () => {
+test('switching to All after restart stays blank until a restored session is selected', async () => {
   const file = '/sessions/restored.jsonl';
   const f = await fixture(undefined, { windowWorkspace: '/project', history: [{ role: 'user', content: [{ type: 'text', text: 'Restored conversation' }] }],
     appState: { 'nimrod.sidebar.view:/project': 'unread', 'nimrod.tabs.v1:/project': { active: file, tabs: [{ path: file, sessionId: 'fixture-id', name: 'Restored' }] } } });
@@ -3782,6 +3849,9 @@ test('returning to All loads and connects its selected restored session without 
     assert.equal(f.element('project-session-name').textContent, '');
     assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 0);
     f.element<HTMLButtonElement>('sidebar-all').click(); await f.tick(); await f.tick();
+    assert.equal(f.element('conversation').hidden, true);
+    assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 0);
+    f.rows()[0].click(); await f.tick(); await f.tick();
     assert.equal(f.rows()[0].getAttribute('aria-current'), 'true');
     assert.equal(f.element('project-session').hidden, false);
     assert.equal(f.element('project-session-name').textContent, f.rows()[0].querySelector('.session-row-label')!.textContent);
@@ -5783,7 +5853,7 @@ test('Resume marks sidebar membership independently of connectivity and filters 
   const isOpen = (row: HTMLElement) => row.getAttribute('aria-label')!.endsWith(' — Open');
   try {
     await f.tick(); await f.tick();
-    assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 1, 'only the selected restored entry connects');
+    assert.equal(f.calls.filter(c => c.command === 'start_pi').length, 1, 'only the explicitly selected entry connects');
     f.element<HTMLButtonElement>('sidebar-unread').click();
     key('k'); await f.tick(); await f.tick();
     assert.deepEqual(pickerRows().map(row => row.querySelector('.palette-item-label')!.textContent), ['Selected root', 'Inactive root', 'Closed root']);

@@ -26,6 +26,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Hover over an image thumbnail to reveal the same **Copy** icon as in the viewer. Copy the full-resolution image without opening the viewer.
 
+- Copilot can reopen an unanswered question directly from saved history on Resume, including questions asked before this feature. **Send reply** sends a new message without replacing your Composer draft or replaying the old prompt.
+
 - Play or pause linked MP3 and WAV files directly in assistant replies with a compact inline media button. Nimrod loads the audio only when you click Play.
 
 - V2 extensions can replace the whole collection panel body with a Solid view, including the toolbar, groups, rows, and linked sessions, while using Nimrod’s scoped navigation and edit actions.
@@ -115,6 +117,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Public card-plugin presentation/shell-output helpers, explicit harness/agent targeting and mount-time applicability, preserving legacy plugins as Pi-only by default.
 
 ### Changed
+
+- Opening a project restores session rows, pins and drafts without selecting or connecting a conversation. Sidebar collections hide unrelated conversations, and Reload customizations keeps the selected collection when it remains available.
 
 - The Project bar places the settings gear after the project path, centers the session title, and groups the harness indicator with Reload and Delete on the right.
 
@@ -207,6 +211,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Drag the image viewer by its title bar; it opens centered each time. Viewer controls hide over the backdrop, and the thumbnail’s Copy icon is smaller.
 
 - Adjacent Transcript image previews no longer touch, and closing the viewer no longer leaves a focus border around the preview.
+
+- The answer field in agent question modals shows a complete focus border, including when reopening an unanswered question.
 
 - Transcript image links preview correctly when the project path uses an equivalent directory alias, such as `/home` versus `/var/home`. The shared image viewer fits the whole image above its controls and can copy the full-resolution image to the clipboard.
 

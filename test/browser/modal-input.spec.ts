@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
 import { solidTransform } from '../solid-transform';
 import { demoFixture, visible } from './demo-fixture';
 
@@ -61,3 +62,38 @@ for (const fallback of [false, true]) {
     } finally { await demo.close(); }
   });
 }
+
+test('the recovered question draws focus inside the scrollable form', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const css = ['src/theme.css', 'src/modal.css', 'src/pi/transcript.css', 'src/copilot/permission-interaction.css', 'src/acp/session.css']
+    .map(path => readFileSync(path, 'utf8')).join('\n');
+  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '');
+  await page.setContent(html.replace('</head>', `<style>${css}</style></head>`));
+  const bundle = await build({ plugins: [solidTransform], stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
+    import { installCommandPalette } from './src/command-palette';
+    import { recoveredQuestionPicker } from './src/recovered-question';
+    const dialog = document.querySelector('#command-palette');
+    const palette = installCommandPalette(window, dialog, {
+      commands: () => [], canOpen: () => true, sessions: async () => ({ items: [] }), openSessions: () => ({ items: [] }),
+    });
+    const picker = recoveredQuestionPicker({ ui: { document, palette, canPresent: () => true }, effects: { notice() {}, resolve() {} } });
+    void picker.request({ question: 'Which PR?', choices: [], freeform: true }, new AbortController().signal);
+  ` }, bundle: true, format: 'iife', platform: 'browser', write: false });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const field = page.locator('#palette-context .question-answer-input');
+  await expect(field).toBeFocused();
+  await expect(page.locator('#palette-context')).toHaveCSS('overflow', 'auto');
+  const focusColor = await field.evaluate(node => {
+    const color = document.createElement('span');
+    color.style.color = 'var(--vscode-focusBorder)';
+    node.parentElement!.append(color);
+    const result = getComputedStyle(color).color;
+    color.remove();
+    return result;
+  });
+  await expect(field).toHaveCSS('border-color', focusColor);
+  await expect(field).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Tab');
+  await expect(field).not.toBeFocused();
+  await expect(field).not.toHaveCSS('border-color', focusColor);
+});

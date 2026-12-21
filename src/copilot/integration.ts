@@ -7,6 +7,7 @@ import { CopilotSessionHistory, copilotHistoryKey } from './session-history';
 import { copilotSessionDeletion } from './session-deletion';
 import { copilotTransport } from './native';
 import { copilotIntegrationUi } from './integration-ui';
+import { recoverableQuestion, recoveredQuestionPicker, recoveredReply } from '../recovered-question';
 import { copilotMcpPage } from './integration-inspection';
 import { createMcpInspector } from '../mcp-inspector';
 import { bundledCopilotPlugin } from './card-plugins';
@@ -66,6 +67,21 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
   const transport = copilotTransport(host.project, project.runtime, generation);
   const stopToken = ownedProcessStop(transport.stop);
   const ui = copilotIntegrationUi(host);
+  const recovery = recoveredQuestionPicker(host);
+  let recovered: AbortController | undefined;
+  const hideRecovery = () => { recovered?.abort(); recovered = undefined; };
+  const saveQuestion = (value: unknown) => {
+    try { host.drafts.writeQuestion(value); }
+    catch (error) { effects.storageFailure(error); }
+  };
+  const flushQuestion = () => effects.flushDrafts?.().catch(effects.storageFailure);
+  const forgetQuestion = (cursor?: string) => {
+    hideRecovery();
+    const previous = host.drafts.readQuestion() as { dismissedCursor?: unknown } | undefined;
+    if (cursor ? previous?.dismissedCursor === cursor : previous === undefined) return;
+    saveQuestion(cursor ? { dismissedCursor: cursor } : undefined);
+    void flushQuestion();
+  };
   const inspection = createMcpInspector(host, () => backend.session, copilotMcpPage);
   let signature = '', sequence = 0, retiring = false;
   let initialName = request.mode === 'saved' && request.initialName !== undefined ? copilotSessionName(request.initialName) : undefined;
@@ -104,11 +120,19 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       },
       notice: message => { if (valid() && !lifetime.closing()) effects.notice({ id: `copilot:${++sequence}`, operation: 'Copilot', message }); },
       decision: (kind, request, signal) => valid() ? ui.decision(kind, request, signal) : Promise.resolve(undefined),
+      rememberQuestion: (cursor, request) => {
+        if (!valid()) return;
+        hideRecovery();
+        const question = request.isSecret === true ? undefined : recoverableQuestion(request.question, request.choices ?? [], request.allowFreeform !== false);
+        saveQuestion(question && { cursor, ...question });
+        void flushQuestion();
+      },
+      forgetQuestion: suppressHistory => { if (valid()) forgetQuestion(suppressHistory && session.questionFromHistory ? session.questionCursor : undefined); },
       trustFolder: signal => valid() ? ui.trustFolder(signal) : Promise.resolve(undefined),
       commandChoice: (title, choices, signal) => valid() ? ui.commandChoice(title, choices, signal) : Promise.resolve(undefined),
       disconnected: message => {
         if (!valid()) return;
-        owner.ended = true; inspection.cancel(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
+        hideRecovery(); owner.ended = true; inspection.cancel(); effects.retire(); effects.publish({ type: 'sessionDisconnected' });
         if (!retiring && !lifetime.closing() && !lifetime.deleting() && !effects.hasConnectionOutcome()) effects.connection(`${message}. Your draft and any saved identity remain. Nothing was replayed or replaced by a new session.`, !!lifecycle.identity);
         if (initialized && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting()) void stopToken(token).catch(error => { if (valid()) effects.connection(`Could not stop Copilot: ${String(error)}`, !!lifecycle.identity); });
         effects.changed();
@@ -130,6 +154,29 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       session.disconnect(String(error));
       try { await stopToken(token); } catch (error) { if (valid()) effects.connection(String(error), !!savedId); }
     } finally { if (owner.token === token) { owner.starting = false; if (valid()) effects.changed(); } }
+    if (initialized && savedId && valid() && !owner.ended && session.canSendRecoveredReply) {
+      const cursor = session.questionCursor;
+      const saved = host.drafts.readQuestion() as { cursor?: unknown; dismissedCursor?: unknown; question?: unknown; choices?: unknown; freeform?: unknown } | undefined;
+      if (cursor && saved?.dismissedCursor !== cursor) {
+        const checkpoint = saved?.cursor === cursor ? recoverableQuestion(saved.question, saved.choices, saved.freeform) : undefined;
+        const question = session.questionFromHistory ?? checkpoint;
+        if (!question) forgetQuestion();
+        else {
+          hideRecovery(); const controller = new AbortController(); recovered = controller;
+          void recovery.request(question, controller.signal).then(async answer => {
+            if (answer === undefined || controller.signal.aborted || !valid()) return;
+            // Retire durably before any possible delivery. Never replay a reply after restart.
+            host.drafts.writeQuestion({ dismissedCursor: cursor });
+            hideRecovery();
+            await effects.flushDrafts?.();
+            if (!answer) return;
+            if (!valid() || lifetime.closing() || lifetime.reloading() || lifetime.deleting() || !session.canSendRecoveredReply || session.questionCursor !== cursor)
+              throw new Error('The session is no longer ready. Nothing was sent.');
+            await session.messageInput.submit({ id: crypto.randomUUID(), mode: 'normal', text: recoveredReply(question.question, answer) });
+          }).catch(error => { if (valid()) effects.notice({ id: 'recovered-reply', operation: 'Send reply', message: String(error) }); });
+        }
+      }
+    }
     // Naming is not part of startup success and must not tear down a created session.
     if (initialized && valid() && !owner.ended && !lifetime.closing() && !lifetime.reloading() && !lifetime.deleting() && attemptName !== undefined) {
       void session.rename(attemptName).catch(error => {
@@ -178,6 +225,6 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       },
     },
     references: noReferences,
-    interactions: { setActive(active) { if (!active) { backend.session?.cancelCommands(); inspection.cancel(); } ui.setActive(active); }, dispose() { inspection.cancel(); ui.dispose(); } },
+    interactions: { setActive(active) { if (!active) { backend.session?.cancelCommands(); inspection.cancel(); } ui.setActive(active); recovery.setActive(active); }, dispose() { hideRecovery(); recovery.dispose(); inspection.cancel(); ui.dispose(); } },
   };
 }

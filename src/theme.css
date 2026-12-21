@@ -205,6 +205,8 @@ h1 { font-size:clamp(28px,4vw,42px); line-height:1.12; letter-spacing:-1.4px; ma
   #host-dialog-input, .question-answer-input { field-sizing:content; height:auto; overflow-y:auto; }
 }
 .question-answer-input { display:block; margin-top:10px; overflow-y:auto; }
+/* The retained form scrolls and clips outside the field's border box. */
+.question-answer-input:focus { border-color:var(--vscode-focusBorder); outline:none; }
 @media (prefers-color-scheme:light) {
   :root { color-scheme:light; --vscode-foreground:#23343d; --vscode-editor-background:#f7f9f8; --vscode-descriptionForeground:#586d76; --vscode-panel-border:#ccd8d8; --vscode-input-border:#b8caca; --vscode-input-foreground:#23343d; --vscode-input-background:#fff; --vscode-editorWidget-background:#eef3f1; --vscode-textCodeBlock-background:#eaf0ee; --vscode-textBlockQuote-background:#edf4f2; --vscode-textLink-foreground:#156c83; --vscode-textLink-activeForeground:#084858; --vscode-focusBorder:#287c69; --vscode-progressBar-background:#287c69; --vscode-button-secondaryBackground:#e2ebe7; --vscode-button-secondaryForeground:#23343d; --vscode-list-focusBackground:#d3e8e1; --vscode-list-focusForeground:#23343d; --vscode-errorForeground:#a32d38; --vscode-editorWarning-foreground:#805316; --vscode-widget-shadow:#0002; }
 }

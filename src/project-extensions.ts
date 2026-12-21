@@ -137,6 +137,7 @@ export function installProjectExtensions(window: Window, host: ExtensionHost, ba
   }
   return {
     load, decide,
+    get reloading() { return !!loading; },
     undecided: () => entries.flatMap(({ found }) => found.trusted || found.denied ? [] : [found]),
     get active() { return entries.some(entry => entry.runtime?.ready); },
     available(enable: boolean) { return loading || management ? [] : entries.filter(entry => entry.found.trusted !== enable && !entry.busy); },

@@ -261,7 +261,7 @@ const extensions = extensionHost(scope, state, windowNotices, {
 }, {
   get harnesses() { return harnesses; },
   get opening() { return opening; },
-  recency: bookkeeping.recency, deletionPending: () => deletions.pending, beginNavigation, activate,
+  recency: bookkeeping.recency, deletionPending: () => deletions.pending, beginNavigation, activate, collectionPresentationChanged,
 });
 const { projectExtensions, extensionSidebar, manageExtension } = extensions;
 
@@ -375,7 +375,7 @@ function controls(): void {
   const primary = harnesses.get(harnesses.primaryId);
   const preferred = preferences.defaultHarness();
   shell.setState({
-    ready, project: !!workspace, empty: !!workspace && !active && sidebarView === 'all',
+    ready, project: !!workspace, empty: !!workspace && !tabs.length && sidebarView === 'all' && !extensionSidebar.active,
     sidebar: !!workspace && sidebarVisible, saved: !!creationChoices(harnesses.projects, 'saved').length,
     temporary: !!creationChoices(harnesses.projects, 'temporary').length,
     newTitle: 'New session · ' + (harnesses.projects.find(project => project.id === preferred)?.label ?? preferred),
@@ -445,13 +445,27 @@ function reconcileSidebar(moved?: HTMLElement): void {
   settingsSurface.performanceProbe.count?.('sidebar-rows', tabs.length);
   const visible = sidebarTabs();
   const membership = new Set(visible);
-  if (presentation.current && !membership.has(presentation.current)) presentation.show(undefined);
+  const current = presentation.current;
+  if (current && !(extensionSidebar.active ? extensions.presentInCollection(current) : membership.has(current)))
+    presentation.show(undefined);
   shell.setSidebar({
     view: sidebarView, counts: navigation.counts(), collection: extensionSidebar.active,
     rows: [...visible, ...tabs.filter(tab => !membership.has(tab))].map(tab => tab.rowNode),
     visibleCount: visible.length,
     pinBoundary: visible[0]?.pinned ? visible.find(tab => !tab.pinned)?.rowNode : undefined,
   }, moved);
+}
+function collectionPresentationChanged(intent: 'navigation' | 'inventory'): void {
+  if (!ready || unloading) return;
+  const target = extensionSidebar.active
+    ? active && extensions.presentInCollection(active) ? active : undefined
+    : navigation.presented(navigationSnapshot());
+  const changed = target !== presentation.current;
+  if (changed) {
+    presentation.show(target);
+    if (intent === 'navigation' || !target) selectedConnection.request();
+  }
+  if (changed || intent === 'navigation' || !extensionSidebar.active) controls();
 }
 function selectSidebarView(view: SessionView): void {
   extensionSidebar.leave();
@@ -526,10 +540,11 @@ async function enterWorkspace(path: string): Promise<void> {
     if (tabs.some(tab => tab.project === project)) project.history.associate();
     else project.history.source();
   }
-  const selected = tabs.find(t => t.lifecycle.key === layout?.active) || navigation.all()[0];
-  if (selected) activate(selected, 'startup');
+  // Restore membership and drafts, not the previously selected conversation.
+  presentation.show(undefined);
+  publishAllRows();
   void extensions.reviewAtStartup();
-  controls();
+  controls(); syncPopouts();
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }
 async function ensureWorkspace(): Promise<boolean> { return !!workspace || await openWorkspace(cwd.value.trim()); }
@@ -655,6 +670,7 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
       connection: (message, retry, details) => { if (current() && !tab.closing && !tab.deleting) showNotice(tab, message, retry, details); },
       hasConnectionOutcome: () => !!tab.view.hasConnectionOutcome?.(),
       storageFailure: persistenceError,
+      flushDrafts: async () => { await nativeDrafts?.flush(); },
     },
     ui: { document, root: tab.root, palette, dialogs, focusComposer,
       canPresent: () => current() && selected() && !tab.closing && !tab.reloading && !tab.deleting && !tab.ended
@@ -746,7 +762,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     getState: () => tab.drafts.read(),
     setState: value => {
       const previous = tab.drafts.read() as { draft?: string; recovered?: unknown; attachments?: unknown } | undefined;
-      try { tab.drafts.write(value); } catch (e) { persistenceError(e); }
+      try { tab.drafts.writeComposer(value); } catch (e) { persistenceError(e); }
       const next = value as typeof previous;
       temporary?.retainDraft(tab.drafts.read());
       // Best-effort durability of cleared drafts, not a gate on prompt dispatch.
@@ -791,9 +807,9 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
   extensions.opened(tab, link);
   return tab;
 }
-function revealSelection(tab: Tab, intent: 'prefer-top' | 'nearest' = 'nearest'): void {
+function revealSelection(tab: Tab): void {
   shell.scrollSidebar(panel => {
-    if (presentation.current === tab) revealSidebarRow(panel, tab.rowNode, intent);
+    if (presentation.current === tab) revealSidebarRow(panel, tab.rowNode);
   });
 }
 function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
@@ -801,20 +817,22 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   const plan = navigation.selection(tab, navigationSnapshot(), intent);
   if (!plan) return;
   // Selection policy belongs to the application, not individual harnesses.
-  // Only deletion teardown sets this guard; startup must not release it.
-  if (intent !== 'startup') tab.awaitingSelection = false;
+  // Only a new selection, not project restoration, releases deletion teardown's guard.
+  tab.awaitingSelection = false;
   navigationRevision++;
-  if (plan.view !== sidebarView) {
+  const inCollection = extensions.presentInCollection(tab);
+  if (extensionSidebar.active && !inCollection) extensionSidebar.leave();
+  if (!inCollection && plan.view !== sidebarView) {
     sidebarView = plan.view;
     if (workspace) save(`nimrod.sidebar.view:${workspace}`, sidebarView);
   }
   active = plan.target;
-  presentation.show(navigation.presented(navigationSnapshot()), plan.focus);
+  presentation.show(inCollection ? tab : navigation.presented(navigationSnapshot()), plan.focus);
   if (presentation.current === tab) tab.unread = false;
   // Effects live at this one boundary; the model never touches Pi or drafts.
   publishAllRows();
   persistTabs(); controls(); syncPopouts();
-  if (plan.reveal && presentation.current === tab) revealSelection(tab, intent === 'startup' ? 'prefer-top' : 'nearest');
+  if (!inCollection && plan.reveal && presentation.current === tab) revealSelection(tab);
   selectedConnection.request();
 }
 function refreshTime(tab: Tab): void {

@@ -187,8 +187,7 @@ The SDK owns conversation files. Nimrod stores only sidebar membership, title,
 recency/selection and its separate draft. Discovery association is
 `nimrod.history.copilot-sdk.v1:<canonical cwd>`; it survives closing all rows.
 
-Opening/restoring a project never prompts a conversation. Its restored selected
-Copilot row reconnects automatically; restored background rows remain disconnected.
+Opening/restoring a project neither prompts nor connects a conversation. Restored rows remain disconnected until selected.
 Associated projects can also warm up one **discovery-only** SDK client. Explicit
 Resume/Delete pickers discover Copilot even without that association; the
 [shared history contract](session-history.md) owns source eligibility, independent
@@ -361,6 +360,8 @@ shared modal system, with separate SDK response semantics. Plan continuations
 retain the shared mounted decision surface and their existing native choices/cancellation.
 
 ### Questions and custom answers
+
+**Restart recovery.** After exact-ID Resume with no live decision, `src/copilot/session.ts` recognizes a final incomplete root `tool.execution_start` for built-in `ask_user` with simple `{question, choices?, allowFreeform?}` arguments. An interrupted tool card is a presentation of a start with no completion, not a native completion. Any matching tool completion or later root user/assistant message or tool start prevents history recovery. The adapter otherwise falls back to a live checkpoint with the same durable root history cursor. The cursor also scopes the local suppression marker for an answer or discard, so an unchanged interrupted history does not reopen it again. Schema elicitation, MCP lookalikes, secret/unknown argument shapes, and inferred questions from prose are excluded from history recovery. A recovered question is not a native pending callback; see [interrupted question recovery](dismiss-and-resume.md#interrupted-question-recovery).
 
 Agent questions implement the shared [dismiss-and-resume workflow](dismiss-and-resume.md), with SDK user-input semantics retained below.
 

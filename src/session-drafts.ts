@@ -55,6 +55,19 @@ export class SessionDrafts {
     // every saved sibling on each temporary-session keystroke.
     if (!ephemeral(this.active)) { this.changed?.(this.active, value); if (!this.changed) this.flush(); }
   }
+  /** Host-owned question context is independent of the Composer's cached state. */
+  readQuestion(): unknown { return isSavedDraftScope(this.active) ? record(this.read()).unansweredQuestion : undefined; }
+  writeQuestion(value: unknown): void {
+    if (!isSavedDraftScope(this.active) || this.discarded) return;
+    const { unansweredQuestion: previous, ...state } = record(this.read());
+    if (value === undefined && previous === undefined) return;
+    this.write(value === undefined ? state : { ...state, unansweredQuestion: value });
+  }
+  writeComposer(value: unknown): void {
+    const { unansweredQuestion: _cached, ...composer } = record(value);
+    const question = this.readQuestion();
+    this.write(question === undefined ? composer : { ...composer, unansweredQuestion: question });
+  }
   /** Retire runtime-only state after the owned child has stopped and the view is disposed. */
   discardTemporary(): void {
     if (!ephemeral(this.active)) return;
@@ -72,7 +85,7 @@ export class SessionDrafts {
   select(key: string, copyFrom?: string): unknown {
     this.active = key;
     if (copyFrom) {
-      const { recoverableAfterClose: _marker, ...composer } = record(this.drafts[copyFrom]);
+      const { recoverableAfterClose: _marker, unansweredQuestion: _question, ...composer } = record(this.drafts[copyFrom]);
       this.write(composer);
     }
     return this.read();

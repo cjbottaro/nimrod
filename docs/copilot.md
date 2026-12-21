@@ -43,9 +43,7 @@ verification.
 ### Folder trust
 
 When a Copilot session connects to an untrusted folder, Nimrod shows **Trust this
-folder for Copilot?** before making the session ready. This also applies when
-opening a project restores its selected Copilot session. Merely opening a project
-without connecting Copilot does not ask for Copilot trust.
+folder for Copilot?** before making the session ready. Opening a project does not connect a restored Copilot session or ask for Copilot trust until you select one.
 
 - **Trust for this and future sessions** saves the folder grant in Copilot's own
   trust state, shared with its CLI, then reloads Copilot's configuration and
@@ -124,6 +122,8 @@ without approving and remove the pending banner. The modal interaction still nee
 acceptance after a requested build.
 
 ### Answer agent questions
+
+On Resume, Nimrod can reopen the final unanswered question from a saved Copilot turn, even if it was asked before Nimrod supported recovery. A later turn or a recorded tool completion prevents it from reopening. **Send reply** sends a new message with the question and your answer, not a reply to the old tool call. Nothing is sent on Resume. Escape leaves the question available in the session banner; **Discard question** removes it. Your Composer draft stays untouched.
 
 After Copilot reports your answer, a compact [question/answer card](reading-conversations.md#copilot-questionanswer-cards) records the exchange in the transcript. It is read-only; answering happens in the Question picker.
 
@@ -464,9 +464,7 @@ but unrun. This is not a claim of complete Copilot TUI command parity.
 ## History, Close and Delete
 
 Nimrod remembers SDK session IDs, titles, recency, sidebar membership and separate
-drafts; Copilot owns conversation history. Reopening a project reconnects the
-last selected Copilot row automatically. Other restored rows stay disconnected
-until selected. Reconnection uses the exact ID without sending a prompt or
+drafts; Copilot owns conversation history. Reopening a project restores its sidebar rows without connecting any of them until you select one. Reconnection uses the exact ID without sending a prompt or
 continuing pending work.
 
 **Resume session… / ⌘/Ctrl+K** and **Delete sessions…** query
