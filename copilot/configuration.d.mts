@@ -6,6 +6,7 @@ interface Defaults {
 }
 interface Snapshot {
   modelId?: string;
+  modelFromDefaults?: true;
   reasoningEffort?: string;
   contextTier?: string;
 }

@@ -86,6 +86,7 @@ export class CopilotSession {
   private shellSequences = new Map<string, number | undefined>();
   private models: Model[] = [];
   private model?: string;
+  confirmedModel?: string;
   private effort?: string;
   private mode?: string;
   private contextTier?: string;
@@ -475,6 +476,7 @@ export class CopilotSession {
     const model = typeof snapshot.modelId === 'string' ? snapshot.modelId : undefined;
     const changed = this.model !== model;
     this.model = model;
+    this.confirmedModel = snapshot.modelFromDefaults === true ? undefined : model;
     this.effort = typeof snapshot.reasoningEffort === 'string' ? snapshot.reasoningEffort : undefined;
     const contextTier = typeof snapshot.contextTier === 'string' ? snapshot.contextTier : undefined;
     const contextChanged = this.contextTier !== contextTier;
@@ -648,7 +650,7 @@ export class CopilotSession {
       this.configurationVersion++;
       const model = string('newModel') || undefined;
       const changed = this.model !== model;
-      this.model = model;
+      this.model = this.confirmedModel = model;
       this.effort = typeof data.reasoningEffort === 'string' ? data.reasoningEffort : undefined;
       const contextTier = typeof data.contextTier === 'string' ? data.contextTier : changed ? undefined : this.contextTier;
       const contextChanged = this.contextTier !== contextTier;
@@ -656,7 +658,7 @@ export class CopilotSession {
       if (changed || contextChanged) this.invalidateContext();
       this.publish([]);
     } else if (type === 'session.model_deselected' && !raw.agentId) {
-      this.configurationVersion++; this.model = undefined; this.effort = undefined; this.contextTier = undefined; this.invalidateContext(); this.publish([]);
+      this.configurationVersion++; this.model = this.confirmedModel = undefined; this.effort = undefined; this.contextTier = undefined; this.invalidateContext(); this.publish([]);
     }
     else if (type === 'session.usage_info' && !raw.agentId && !this.configuring && typeof data.currentTokens === 'number' && typeof data.tokenLimit === 'number') {
       this.usage.context({ currentTokens: data.currentTokens, tokenLimit: data.tokenLimit });

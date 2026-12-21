@@ -1,4 +1,5 @@
 import { readSavedSidebarSession, type SavedSessionIdentity } from './session-lifecycle';
+import { modelLabel, savedSessionKey } from './session-list';
 import type { Metadata } from './extension-api';
 
 interface Target { lifecycle: { key?: string; identity?: SavedSessionIdentity }; title?: string; lastUsed?: number }
@@ -41,7 +42,7 @@ export function extensionState(host: {
         const data = host.read(key) as RecordSet | undefined;
         const linked = data?.[id];
         if (data && typeof linked === 'string' && (item === undefined || linked === item))
-          matches.push({ key: scope[1], item: linked, model: typeof data['@model'] === 'string' ? data['@model'].slice(0, 256) : undefined, reference: readSavedSidebarSession(data['@session']) });
+          matches.push({ key: scope[1], item: linked, model: modelLabel(data['@model']), reference: readSavedSidebarSession(data['@session']) });
       }
       return matches;
     },
@@ -61,10 +62,14 @@ export function extensionState(host: {
       persist(tab, { ...records(tab), ...values });
       pending.delete(tab);
     },
-    rememberClosed(tab: Target, model?: string) {
+    legacyModel(tab: Target) {
+      const data = records(tab), identity = tab.lifecycle.identity, previous = readSavedSidebarSession(data['@session']);
+      return identity && previous && savedSessionKey(identity) === savedSessionKey(previous) ? modelLabel(data['@model']) : undefined;
+    },
+    rememberClosed(tab: Target) {
       if (!tab.lifecycle.key || !tab.lifecycle.identity) return;
       const values = records(tab);
-      if (Object.keys(values).some(id => !id.startsWith('@'))) persist(tab, model ? { ...values, '@model': model } : { ...values });
+      if (Object.keys(values).some(id => !id.startsWith('@'))) persist(tab, { ...values });
     },
     removeSessions(sessions: readonly string[]) {
       if (sessions.length) host.remove(sessions.map(session => stateKey(host.project(), session)));

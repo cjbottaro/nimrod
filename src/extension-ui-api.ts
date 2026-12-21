@@ -18,8 +18,9 @@ export interface SessionProps {
   readonly item: Readonly<SidebarItem>;
   readonly selected: boolean;
   readonly open: boolean;
-  /** Current model, or last known at Close; absent when the harness has not reported one. */
+  /** Current or last known model; absent when none has been reported. */
   readonly model?: string;
+  readonly modelCached?: boolean;
 }
 export interface CollectionSession {
   /** Opaque to the extension, scoped to this view. */
@@ -28,6 +29,8 @@ export interface CollectionSession {
   readonly label: string;
   readonly harness: string;
   readonly model?: string;
+  /** True when the row displays a last-known value rather than a live report. */
+  readonly modelCached?: boolean;
   readonly timestamp?: number;
   readonly open: boolean;
   readonly selected: boolean;

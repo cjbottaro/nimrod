@@ -22,6 +22,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Session rows and linked collection sessions show the last harness-confirmed model after the harness name, including after a restart without connecting the session.
+
 - Extensions can render an icon-only copy button backed by Nimrod’s native clipboard.
 
 - Extension item details can render sanitized Markdown and show live linked sessions and title-edit controls.

@@ -50,7 +50,8 @@ export function mountPaletteRows(list: HTMLElement, mode: PaletteMode, matches: 
       if (!sessionId) createRenderEffect(() => {
         content.rowTime.id = `${id()}-time`;
         content.rowHarness.id = `${id()}-time-harness`;
-        row.setAttribute('aria-describedby', `${content.rowTime.id} ${content.rowHarness.id}`);
+        content.rowModel.id = `${id()}-time-model`;
+        row.setAttribute('aria-describedby', `${content.rowTime.id} ${content.rowHarness.id}${entry().model ? ` ${content.rowModel.id}` : ''}`);
       });
     }
     return row;

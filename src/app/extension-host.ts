@@ -34,6 +34,7 @@ interface LinkedNavigation {
   readonly harnesses: Pick<HarnessRegistry, 'projects' | 'forReference'>;
   readonly opening: Pick<SessionOpening, 'openSavedReference' | 'createLinked'>;
   recency(): SessionRecency;
+  model(key: string, reference: SessionListEntry['reference']): string | undefined;
   deletionPending(): boolean;
   beginNavigation(): () => boolean;
   collectionPresentationChanged(intent: 'navigation' | 'inventory' | 'details'): void;
@@ -125,9 +126,10 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       const reference = saved.reference ?? navigation.recency().reference(saved.key);
       const project = reference && navigation.harnesses.projects.find(candidate => candidate.saved.accepts(reference));
       const timestamp = (reference && navigation.recency().get(reference)) || saved.reference?.lastUsed || 0;
+      const model = navigation.model(saved.key, reference) ?? saved.model;
       const entry: SessionListEntry = {
         key: saved.key, title: saved.reference?.name || 'Saved session', harnessLabel: project?.label ?? 'Unavailable',
-        timestamp, reference, model: saved.model, open: false, status: 'closed',
+        timestamp, reference, model, modelCached: !!model, open: false, status: 'closed',
       };
       links.push({ id: saved.key, item: saved.item, entry, lastUsed: timestamp });
     }
@@ -224,6 +226,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       if (scope.unloading) return;
       startupReview = reviewExtensions(document, projectExtensions.undecided(), projectExtensions.decide);
     },
+    legacyModel: (tab: Tab) => metadata.legacyModel(tab),
     has: (tab: Tab) => extensionTabs.get(tab.id) === tab,
     link(tab: Tab, link: ItemLink) { metadata.set(tab, link.extension, link.item); },
     register(tab: Tab) { extensionTabs.set(tab.id, tab); },
@@ -238,7 +241,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
     closed(tab: Tab, reason: 'deleted' | 'detached') {
       projectExtensions.event('closed', tab.id);
       extensionTabs.delete(tab.id);
-      if (reason === 'detached') metadata.rememberClosed(tab, tab.lastModel);
+      if (reason === 'detached') metadata.rememberClosed(tab);
     },
     removeSessions(keys: string[]) {
       if (scope.workspace) metadata.removeSessions(keys);

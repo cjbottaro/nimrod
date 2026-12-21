@@ -11,11 +11,16 @@ export interface SessionListEntry {
   readonly title: string;
   readonly harnessLabel: string;
   readonly model?: string;
+  readonly modelCached?: boolean;
   readonly timestamp?: number;
   readonly open: boolean;
   readonly status: SessionStatus;
   readonly reference?: SavedSessionIdentity;
   readonly keywords?: string;
+}
+
+export function modelLabel(value: unknown): string | undefined {
+  return typeof value === 'string' && !/[\x00-\x1f\x7f]/.test(value) ? value.trim().slice(0, 256) || undefined : undefined;
 }
 
 export function savedSessionKey(reference: SavedSessionIdentity): string {

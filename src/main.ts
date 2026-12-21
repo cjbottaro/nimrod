@@ -261,7 +261,7 @@ const extensions = extensionHost(scope, state, windowNotices, {
 }, {
   get harnesses() { return harnesses; },
   get opening() { return opening; },
-  recency: bookkeeping.recency, deletionPending: () => deletions.pending, beginNavigation, activate, collectionPresentationChanged,
+  recency: bookkeeping.recency, model: bookkeeping.model, deletionPending: () => deletions.pending, beginNavigation, activate, collectionPresentationChanged,
 });
 const { projectExtensions, extensionSidebar, manageExtension } = extensions;
 
@@ -568,6 +568,7 @@ const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(
   },
   ...sessionPages(scope, windowNotices, {
     projects: harnesses.projects, deletions, recency: bookkeeping.recency,
+    model: reference => bookkeeping.model(harnesses.forReference(reference).saved.key(reference), reference),
     ordered: () => navigation.all(), activate, openSavedReference, deleteSavedSession,
     changed: () => { publishAllRows(); controls(); },
   }),
@@ -708,6 +709,10 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
   catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
+  const savedKey = tab.lifecycle.key;
+  tab.lastModel = bookkeeping.model(savedKey, tab.lifecycle.identity);
+  if (tab.lastModel) tab.modelCacheKey = savedKey;
+  else tab.lastModel = extensions.legacyModel(tab);
   tab.failed = blocked(tab);
   root.addEventListener('focusin', event => { if (event.target instanceof HTMLElement) tab.focus = event.target; });
   tab.drafts.select(integration.lifecycle.draftScope ?? (integration.drafts.durability === 'memory' ? `temporary:${workspace}:${id}` : `unassigned:${id}`), copyDraft);
@@ -855,7 +860,15 @@ function updateTab(tab: Tab, reconcile = true): void {
 }
 function updateTabPresentation(tab: Tab) {
   const row = rowPresentation(tab);
-  tab.lastModel = row.projection.modelLabel?.trim().slice(0, 256) || tab.lastModel;
+  const key = tab.lifecycle.key;
+  if (row.reportedModel && (row.reportedModel !== tab.lastModel || tab.modelCacheKey !== key)) {
+    tab.lastModel = row.reportedModel;
+    const reference = tab.lifecycle.identity;
+    if (key && reference) {
+      bookkeeping.recordModel(key, reference, row.reportedModel);
+      tab.modelCacheKey = key;
+    }
+  }
   const mcp = row.connected ? tab.integration.mcp : undefined;
   const count = mcp?.count, preventMcp = locked(tab);
   const inactive = tab.closing || tab.reloading || tab.deleting;
@@ -866,7 +879,8 @@ function updateTabPresentation(tab: Tab) {
   }
   const preventPin = !canPin(tab, preventMcp);
   tab.sidebar.patch({
-    title: tab.title, harnessLabel: row.projection.harnessLabel, status: row.status, timestamp: tab.lastUsed || undefined,
+    title: tab.title, harnessLabel: row.projection.harnessLabel, model: row.model, modelCached: row.modelCached,
+    status: row.status, timestamp: tab.lastUsed || undefined,
     busy: row.projection.busy, disabled: !ready,
     preventPin, preventClose: preventPin || tab.starting, pinned: tab.pinned, preventMcp,
     mcpLabel: count ? `${count} MCP ${count === 1 ? 'server' : 'servers'}` : '',

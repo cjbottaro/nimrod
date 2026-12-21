@@ -7,6 +7,8 @@ import { disposeExtensionIndicators } from './extension-indicators';
 interface RowState {
   title: string;
   harnessLabel: string;
+  model?: string;
+  modelCached?: boolean;
   timestamp?: number;
   status: SessionListEntry['status'];
   pinned: boolean;
@@ -54,20 +56,18 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
       </button>
       <button type="button" class="session-close" onClick={actions.close} aria-label={`Close ${name()}`} disabled={state.preventClose}>×</button>
     </div> as HTMLDivElement);
-    const content = mountSessionRow(row, `session-time-${id}`, () => state, { pinned: () => state.pinned });
+    const content = mountSessionRow(row, `session-time-${id}`, () => state, { pinned: () => state.pinned, descriptionId: extensionIndicator.id });
     root.setAttribute('aria-labelledby', row.id);
-    row.setAttribute('aria-describedby', `${content.rowTime.id} ${content.rowHarness.id} ${extensionIndicator.id}`);
     createRenderEffect(() => root.setAttribute('aria-busy', String(state.busy)));
     const mcp = <button type="button" class="ghost-button mcp-inspector-action" hidden={!state.mcpLabel}
       disabled={state.preventMcp} title={mcpTitle} onClick={actions.inspect}>{state.mcpLabel}</button> as HTMLButtonElement;
     root.querySelector('[data-pi-id="status-controls"]')!.before(mcp);
     onCleanup(() => { disposeExtensionIndicators(extensionIndicator); mcp.remove(); });
-    // Compare to the store itself, not a second cached snapshot. Only the
-    // four shared fields also invalidate a linked-session view.
+    // Compare to the store itself, not a second cached snapshot.
     function patch(next: RowState): boolean {
       const current = unwrap(state);
       const content = next.title !== current.title || next.harnessLabel !== current.harnessLabel
-        || next.timestamp !== current.timestamp || next.status !== current.status;
+        || next.model !== current.model || next.modelCached !== current.modelCached || next.timestamp !== current.timestamp || next.status !== current.status;
       if (content || next.pinned !== current.pinned || next.disabled !== current.disabled
         || next.busy !== current.busy || next.preventPin !== current.preventPin || next.preventClose !== current.preventClose
         || next.preventMcp !== current.preventMcp || next.mcpLabel !== current.mcpLabel) setState(next);

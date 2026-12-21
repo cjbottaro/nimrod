@@ -1,6 +1,7 @@
 import type { installNativePreferences } from '../native-preferences';
 import { SessionRecency } from '../session-recency';
-import type { SavedSidebarSession } from '../session-lifecycle';
+import { modelLabel, savedSessionKey } from '../session-list';
+import type { SavedSessionIdentity, SavedSidebarSession } from '../session-lifecycle';
 import type { Tab } from './project-session';
 
 type Preferences = Awaited<ReturnType<typeof installNativePreferences>>;
@@ -37,11 +38,24 @@ export function sessionBookkeeping(state: ProjectState, project: () => string | 
   let recency = new SessionRecency(undefined);
   const recencyKey = () => `nimrod.recency.v1:${project()}`;
   const layoutKey = () => `nimrod.tabs.v1:${project()}`;
+  const modelKey = (key: string) => 'nimrod.session-model.v1:' + JSON.stringify([project(), key]);
+  function model(key: string | undefined, reference: SavedSessionIdentity | undefined): string | undefined {
+    if (!project() || !key || !reference) return;
+    const record = state.read(modelKey(key));
+    if (!record || typeof record !== 'object' || !('identity' in record) || record.identity !== savedSessionKey(reference) || !('label' in record)) return;
+    return modelLabel(record.label);
+  }
   function remove(keys: string[]) {
+    const models = project() ? keys.map(modelKey).filter(key => state.read(key) !== undefined) : [];
+    if (models.length) state.remove(models);
     if (recency.delete(keys) && project()) state.save(recencyKey(), recency.dump());
   }
   return {
     recency: () => recency,
+    model,
+    recordModel(key: string, reference: SavedSessionIdentity, label: string) {
+      if (project() && label !== model(key, reference)) state.save(modelKey(key), { identity: savedSessionKey(reference), label });
+    },
     loadRecency(removed: (key: string) => boolean) {
       recency = new SessionRecency(state.read(recencyKey()));
       remove(Object.keys(recency.dump()).filter(removed));

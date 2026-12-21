@@ -442,7 +442,9 @@ test('SDK creation defaults never revive an omitted value in a later configurati
   const f = bridge('interactive', undefined, 'unresolved', { model: 'small', effortLevel: 'high' });
   try {
     await f.request('initialize'); await f.request('connect');
-    assert.equal(f.packets.find(packet => packet.kind === 'connected')!.model.reasoningEffort, 'high');
+    const initial = f.packets.find(packet => packet.kind === 'connected')!.model;
+    assert.equal(initial.reasoningEffort, 'high');
+    assert.equal(initial.modelFromDefaults, true);
     const changed = await f.request('configure', { setting: 'model', value: 'large' });
     assert.equal(changed.model.modelId, 'large');
     assert.equal(changed.model.reasoningEffort, undefined);

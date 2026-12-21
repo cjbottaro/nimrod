@@ -58,7 +58,7 @@ function samePlacement(last: LinkPlacement, link: LinkedSession): boolean {
 }
 
 function samePresentation(a: SessionListEntry, b: SessionListEntry): boolean {
-  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.model === b.model && a.open === b.open
+  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.model === b.model && a.modelCached === b.modelCached && a.open === b.open
     && Object.is(a.timestamp, b.timestamp) && a.status === b.status && a.keywords === b.keywords;
 }
 
@@ -358,6 +358,7 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
     const item = createMemo(() => data().item);
     const open = createMemo(() => data().entry.open);
     const model = createMemo(() => data().entry.model);
+    const modelCached = createMemo(() => !!data().entry.modelCached);
     const button = doc.createElement('button'); button.type = 'button';
     const content = mountSessionRow(button, 'linked-time-' + ++serial, () => data().entry, {
       compact: true,
@@ -369,12 +370,13 @@ function mountSidebar(tablist: HTMLElement, sessions: HTMLElement, host: Sidebar
           get selected() { return currentSession(id); },
           get open() { return open(); },
           get model() { return model(); },
+          get modelCached() { return modelCached(); },
         }, () => arrange(ui.SessionStatus(), ui.SessionName(), ui.SessionHarness(), ui.SessionAge()));
       },
     });
     createRenderEffect(() => {
       const { entry } = data();
-      const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel + (entry.model ? ' · ' + entry.model : '');
+      const title = (entry.open ? 'Switch to ' : 'Resume ') + entry.title + ' · ' + entry.harnessLabel + (entry.model ? ' · ' + entry.model + (entry.modelCached ? ' (last known)' : '') : '');
       if (button.title !== title) button.title = title;
     });
     createRenderEffect(() => {

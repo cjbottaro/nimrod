@@ -12,6 +12,7 @@ interface HistoryHost {
   readonly projects: readonly HarnessProject[];
   readonly deletions: Pick<SessionDeletionCoordinator, 'operation' | 'removed'>;
   recency(): SessionRecency;
+  model(reference: SavedSessionIdentity): string | undefined;
   ordered(): readonly Tab[];
   activate(tab: Tab): void;
   changed(): void;
@@ -56,7 +57,11 @@ export function sessionPages(scope: ProjectWindow, notices: WindowNotices, host:
     const project = scope.workspace;
     const page = (snapshot: SessionHistorySnapshot): PalettePage => {
       const open = tabs.map(sessionRow);
-      const entries = snapshot.entries.map(entry => resolveSessionListEntry({ ...entry, timestamp: Math.max(lastUsed(entry.timestamp), entry.reference ? host.recency().get(entry.reference) : 0) || undefined }, open))
+      const entries = snapshot.entries.map(entry => {
+        const model = entry.reference ? host.model(entry.reference) : undefined;
+        return resolveSessionListEntry({ ...entry, model, modelCached: !!model,
+          timestamp: Math.max(lastUsed(entry.timestamp), entry.reference ? host.recency().get(entry.reference) : 0) || undefined }, open);
+      })
         .filter(entry => !deletions.removed(sessionListItem(entry).id))
         .filter(entry => kind !== 'delete' || !!entry.reference && !!deletions.operation(entry.reference, entry.title)?.supported);
       return {

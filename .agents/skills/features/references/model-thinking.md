@@ -4,6 +4,10 @@ This reference owns configuration interface/intent semantics and local transcrip
 
 Human guide: [Model and thinking preferences](../../../../docs/model-thinking.md).
 
+## Last-known model in session lists
+
+Only the adapter’s confirmed `SessionPresentation.modelLabel` seeds or updates the cache. Persist a changed label for the exact saved identity (including Pi file and session ID) under project-local `nimrod.session-model.v1` keys. Pending or failed selection, an absent readback, and Copilot’s provisional creation fallback do not overwrite it. Unsaved models are memory-only; Close retains the cache and confirmed deletion purges it. The shared session rows and collection SDK expose live labels first and mark fallback labels as last known. Read the cache without connecting a session. Legacy extension `@model` rows are read-compatible, not a second write path.
+
 ## Consumer interface
 
 `src/session-configuration.ts::SessionConfiguration` is a small session-bound consumer port, not a universal session/controller or wire protocol. `src/app/session-actions.ts` and `src/configuration-picker.ts` no longer dispatch model/effort selection by backend:

@@ -40,6 +40,17 @@ async function fixture(events: unknown[] = [], decision: CopilotSessionUi['decis
   return { session, sent, published, completed, responses, captured, last, reply, event };
 }
 
+test('a provisional creation model is never exposed as confirmed', async () => {
+  const f = await fixture([], undefined, true, true, models, { modelId: 'small', modelFromDefaults: true });
+  try {
+    assert.equal(f.session.confirmedModel, undefined);
+    f.event('session.model_change', { newModel: 'large' });
+    assert.equal(f.session.confirmedModel, 'large');
+    f.event('session.model_deselected', {});
+    assert.equal(f.session.confirmedModel, undefined);
+  } finally { f.session.disconnect('fixture complete'); }
+});
+
 test('native Copilot rename confirms its name in channel order without a prompt or slash command', async () => {
   const f = await fixture();
   try {

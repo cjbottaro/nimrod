@@ -25,7 +25,7 @@ interface CollectionViewHost {
 
 const sameOrder = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 function sameEntry(a: SessionListEntry, b: SessionListEntry) {
-  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.model === b.model && a.timestamp === b.timestamp
+  return a.title === b.title && a.harnessLabel === b.harnessLabel && a.model === b.model && a.modelCached === b.modelCached && a.timestamp === b.timestamp
     && a.open === b.open && a.status === b.status;
 }
 
@@ -57,6 +57,7 @@ export function mountCollectionView(node: HTMLElement, scope: string | undefined
       get label() { return entry().title === snapshot().sessionName ? snapshot().sessionLabel ?? entry().title : entry().title; },
       get harness() { return entry().harnessLabel; },
       get model() { return entry().model; },
+      get modelCached() { return !!entry().modelCached; },
       get timestamp() { return entry().timestamp; },
       get open() { return entry().open; },
       get selected() { return selected(id); },

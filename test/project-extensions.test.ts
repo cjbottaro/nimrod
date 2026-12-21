@@ -296,7 +296,11 @@ test('session data isolates extension IDs, follows late identity and purges with
   assert.equal(state.read(tab, 'beta'), 'other');
   assert.equal(state.saved('beta', 'other')[0].reference?.sessionId, '123');
   assert.equal(state.saved('alpha', 'other').length, 0);
-  state.rememberClosed({ ...tab, title: 'Renamed', lastUsed: 123 }, 'review-model');
+  // Existing versions could store a model on Close. Read those records for compatibility.
+  const key = [...values.keys()][0];
+  values.set(key, { ...values.get(key) as Record<string, unknown>, '@model': 'review-model' });
+  state.rememberClosed({ ...tab, title: 'Renamed', lastUsed: 123 });
+  assert.equal(state.legacyModel(tab), 'review-model');
   const another = { lifecycle: { key: 'second', identity: { kind: 'fixture', sessionId: '456' } } };
   state.set(another, 'beta', 'other');
   assert.deepEqual(state.saved('beta').map(row => row.reference?.sessionId), ['123', '456']);

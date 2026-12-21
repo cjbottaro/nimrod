@@ -6289,6 +6289,32 @@ test('Copilot MCP inspection rereads on reopen, labels reported states and hides
   } finally { f.win.close(); }
 });
 
+for (const rejected of [false, true]) test(`restored rows show a cached model and persist only the confirmed picker result (${rejected})`, async () => {
+  const path = '/sessions/cached-model.jsonl', sessionId = 'fixture-id';
+  const key = 'nimrod.session-model.v1:' + JSON.stringify(['/project', path]);
+  const identity = 'pi:' + JSON.stringify([path, sessionId]);
+  const f = await fixture(undefined, { windowWorkspace: '/project', startupBlank: true, modelFixture: true,
+    modelChangeError: rejected ? 'Rejected' : undefined,
+    appState: { [key]: { identity, label: 'previous-model' },
+      'nimrod.tabs.v1:/project': { tabs: [{ path, sessionId, name: 'Model fixture' }] } },
+  });
+  try {
+    const row = f.rows()[0], model = row.querySelector('.session-row-model')!;
+    assert.equal(model.textContent, ' · previous-model');
+    assert.equal(model.getAttribute('title'), 'Last known model: previous-model');
+    assert.equal(f.calls.filter(call => call.command === 'start_pi').length, 0);
+    row.click(); await f.tick(); await f.tick();
+    assert.equal(model.textContent, ' · previous-model', 'a missing model report does not clear the cache');
+    f.element<HTMLButtonElement>('model').click(); await f.tick();
+    f.element('palette-input').dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await f.tick(); await f.tick();
+    const label = rejected ? 'previous-model' : 'reasoner';
+    assert.deepEqual(f.preferences.value.state[key], { identity, label });
+    assert.equal(model.textContent, ` · ${label}`);
+    assert.equal(model.getAttribute('title'), rejected ? 'Last known model: previous-model' : 'reasoner');
+  } finally { f.win.close(); }
+});
+
 test('model apply failure after picker acceptance remains session-local and preserves the draft', async () => {
   const f = await fixture(undefined, { modelFixture: true, modelChangeError: 'Fixture model change rejected' });
   try {

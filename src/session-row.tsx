@@ -4,6 +4,8 @@ import type { SessionStatus } from './session-list';
 interface Fields {
   label: Accessor<string>;
   harness: Accessor<string>;
+  model: Accessor<string | undefined>;
+  modelCached: Accessor<boolean | undefined>;
   status: Accessor<SessionStatus>;
   mark: Accessor<string>;
 }
@@ -17,13 +19,18 @@ export function sessionRowFields(doc: Document, timeId: string, compact: boolean
     rowIndicator: doc.adoptNode(<span class="session-indicator" aria-hidden="true" data-state={fields.status()}>{fields.mark()}</span> as HTMLSpanElement),
     rowTime: doc.adoptNode(<time id={timeId} data-relative={compact ? 'true' : undefined}/> as HTMLTimeElement),
     rowHarness: doc.adoptNode(<span id={`${timeId}-harness`} class="session-row-harness">{fields.harness()}</span> as HTMLSpanElement),
+    rowModel: doc.adoptNode(<span id={`${timeId}-model`} class="session-row-model" hidden={!fields.model()}
+      title={fields.modelCached() ? `Last known model: ${fields.model()}` : fields.model()}
+      aria-label={fields.modelCached() ? `Last known model: ${fields.model()}` : undefined}>
+      {fields.model() && `${compact ? '' : ' · '}${fields.model()}`}
+    </span> as HTMLSpanElement),
   };
 }
 
-export function arrangeSessionRow(doc: Document, compact: boolean, status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement): HTMLElement[] {
+export function arrangeSessionRow(doc: Document, compact: boolean, status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement, model: HTMLElement): HTMLElement[] {
   const text = <span class="session-row-text">
     <span class="session-row-heading">{name}</span>
-    {compact ? <small>{harness}{age}</small> : <small>{age}{' · '}{harness}</small>}
+    {compact ? <small>{harness}{model}{age}</small> : <small>{age}{' · '}{harness}{model}</small>}
   </span> as HTMLSpanElement;
   return [status, doc.adoptNode(text)];
 }

@@ -4,7 +4,7 @@ import type { ConversationViewMessage, ConversationView } from '../conversation-
 import type { SessionDrafts } from '../session-drafts';
 import type { installApplicationNotices } from '../application-notices';
 import type { mountOpenSession } from '../open-session';
-import { savedSessionKey, type SessionListEntry } from '../session-list';
+import { modelLabel, savedSessionKey, type SessionListEntry } from '../session-list';
 import { sessionStatus } from '../session-sidebar';
 
 /** A mounted session, not a saved reference or a reactive copy of the harness. */
@@ -12,7 +12,7 @@ export interface Tab {
   readonly project: HarnessProject;
   readonly integration: HarnessSession;
   readonly lifecycle: SessionLifecycle;
-  id: string; token?: string; title: string; lastUsed: number; pinned: boolean; lastModel?: string;
+  id: string; token?: string; title: string; lastUsed: number; pinned: boolean; lastModel?: string; modelCacheKey?: string;
   root: HTMLElement; view: ConversationView; drafts: SessionDrafts; receive?: (message: ConversationViewMessage) => void;
   starting: boolean; closing: boolean; reloading: boolean; deleting: boolean; deletionExecuting: boolean; ended: boolean;
   awaitingSelection: boolean;
@@ -62,6 +62,7 @@ export function rowPresentation(tab: Tab) {
   const projection = tab.integration.presentation.snapshot();
   const connected = tab.lifecycle.connection === 'connected';
   const recovery = blocked(tab);
+  const reportedModel = connected && !tab.ended && !recovery ? modelLabel(projection.modelLabel) : undefined;
   const status = sessionStatus({
     // A preview lock is not activity; show Deleting only after confirmation.
     deleting: tab.deletionExecuting, blocked: recovery, reloading: tab.reloading,
@@ -70,17 +71,18 @@ export function rowPresentation(tab: Tab) {
     compacting: projection.compacting, busy: projection.working, pending: projection.pending,
   });
   return {
-    projection, status, working: mayWork(tab) && connected && projection.working,
+    projection, status, reportedModel, model: reportedModel ?? tab.lastModel, modelCached: !reportedModel && !!tab.lastModel,
+    working: mayWork(tab) && connected && projection.working,
     connected: connected && !tab.closing && !tab.reloading && !tab.deleting && !recovery,
   };
 }
 
 /** Only history and linked rows need a serialized saved identity. */
-export function openEntry(tab: Tab, { projection, status }: ReturnType<typeof rowPresentation>): SessionListEntry {
+export function openEntry(tab: Tab, { projection, status, model, modelCached }: ReturnType<typeof rowPresentation>): SessionListEntry {
   const reference = tab.lifecycle.identity;
   return {
     key: reference ? savedSessionKey(reference) : tab.id,
-    title: tab.title, harnessLabel: projection.harnessLabel, model: projection.modelLabel?.trim().slice(0, 256) || tab.lastModel,
+    title: tab.title, harnessLabel: projection.harnessLabel, model, modelCached,
     timestamp: tab.lastUsed || undefined, open: true, status, reference,
   };
 }

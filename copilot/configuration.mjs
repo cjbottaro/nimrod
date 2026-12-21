@@ -22,6 +22,7 @@ export function createCopilotConfiguration(client, observe = () => {}) {
     // effort configured for the requested model to that authoritative selection.
     const sameModel = !model || !createdDefaults.model || model === createdDefaults.model;
     const resolved = { ...current, modelId: model ?? createdDefaults.model,
+      ...(!model && createdDefaults.model ? { modelFromDefaults: true } : {}),
       reasoningEffort: effort ?? (sameModel ? createdDefaults.reasoningEffort : undefined),
       contextTier: contextTier ?? (sameModel ? createdDefaults.contextTier : undefined) };
     diagnostic('model.snapshot', { raw: current, resolved });

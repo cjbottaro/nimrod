@@ -218,6 +218,11 @@ export function controls(
       const named = row?.value === 'default' ? find(row.resolvedModel) : row;
       return named?.value === 'default' ? (named.resolvedModel ?? named.label) : (named?.label ?? model);
     },
+    get confirmedModelLabel() {
+      if (model !== 'default') return this.modelLabel;
+      const resolved = find(model)?.resolvedModel;
+      return resolved && resolved !== 'default' ? find(resolved)?.label ?? resolved : undefined;
+    },
     get modeLabel() {
       return mode && (modeLabels[mode] ?? mode);
     },

@@ -71,6 +71,7 @@ export interface SessionRowContent {
   rowIndicator: HTMLElement;
   rowTime: HTMLTimeElement;
   rowHarness: HTMLElement;
+  rowModel: HTMLElement;
 }
 
 export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, now = Date.now()): void {
@@ -84,10 +85,11 @@ export function updateSessionRowTime(time: HTMLTimeElement, timestamp: unknown, 
   }
 }
 
-type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'status' | 'timestamp'>;
+type RowSnapshot = Pick<SessionListEntry, 'title' | 'harnessLabel' | 'model' | 'modelCached' | 'status' | 'timestamp'>;
 interface RowOptions {
   compact?: boolean;
   compose?(content: SessionRowContent, arrange: (status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) => HTMLElement[]): void;
+  descriptionId?: string;
   label?: Accessor<string | undefined>;
   pinned?: Accessor<boolean>;
   membership?: Accessor<boolean>;
@@ -104,15 +106,21 @@ export function mountSessionRow(row: HTMLElement, timeId: string, read: Accessor
   const content = { row, ...sessionRowFields(doc, timeId, compact, {
     label: display,
     harness: () => read().harnessLabel,
+    model: () => read().model,
+    modelCached: () => read().modelCached,
     status,
     mark: () => statusPresentation[status()].mark,
   }) };
   if (!row.classList.contains('session-row')) row.classList.add('session-row');
-  row.setAttribute('aria-describedby', `${timeId} ${content.rowHarness.id}`);
   const arrange = (indicator: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement) =>
-    arrangeSessionRow(doc, compact, indicator, name, harness, age);
+    arrangeSessionRow(doc, compact, indicator, name, harness, age, content.rowModel);
   if (options.compose) options.compose(content, arrange);
   else row.append(...arrange(content.rowIndicator, content.rowLabel, content.rowHarness, content.rowTime));
+  createRenderEffect(() => {
+    const description = [timeId, content.rowHarness.id, read().model && row.contains(content.rowModel) ? content.rowModel.id : undefined, options.descriptionId]
+      .filter(Boolean).join(' ');
+    if (row.getAttribute('aria-describedby') !== description) row.setAttribute('aria-describedby', description);
+  });
 
   createRenderEffect(() => updateSessionRowTime(content.rowTime, timestamp()));
   createRenderEffect(() => {
