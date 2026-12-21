@@ -20,6 +20,7 @@ import { pickConfiguration } from '../configuration-picker';
 import { claudeSessionName } from './name';
 import { ClaudeTranscript, type ClaudeMessage } from './transcript';
 import { id, label, scope, type ClaudeCatalog } from './catalog';
+import type { ImageContent } from '../image-attachments';
 import { skillUserText } from '../skill-invocation';
 import { ClaudeClient, ClaudeHistoryUnavailable, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
 import { controls } from './controls';
@@ -58,6 +59,7 @@ export function createClaudeSession(
     control: ReturnType<typeof controls> | undefined;
   let cost: number | undefined, skillDone: ((error?: Error) => void) | undefined, skillText: string | undefined;
   let skillExpansion: string | undefined, skillBodyFinished = false;
+  let skillImages: ImageContent[] | undefined;
   const decisions = permissions(host),
     inspector = createMcpInspector(host, () => (ready ? client : undefined), inspect);
   const pending = () => [...submissions.values()].filter((entry) => !entry.uncertain);
@@ -149,7 +151,9 @@ export function createClaudeSession(
     if (submission !== activeSkill || skillText === undefined) return;
     const key = `user:${submission}`;
     effects.publish({ type: 'submissionMessage', id: submission, key, exact: true });
-    transcript.put({ key, role: 'user', content: skillExpansion ?? '', skillCommand: skillText, skillBodyPending: !skillBodyFinished });
+    const body = skillExpansion ?? '';
+    transcript.put({ key, role: 'user', content: skillImages?.length ? [{ type: 'text', text: body }, ...skillImages] : body, skillCommand: skillText, skillBodyPending: !skillBodyFinished });
+    skillImages = undefined;
     skillText = skillExpansion = undefined;
     control?.handoffSkill(submission);
     skillDone?.();
@@ -161,7 +165,7 @@ export function createClaudeSession(
     ready = busyInput = streaming = compacting = false;
     followup = backgroundTasks = undefined;
     tasks.clear();
-    activeSkill = skillText = skillExpansion = undefined;
+    activeSkill = skillText = skillExpansion = skillImages = undefined;
     submissions.clear();
     inspector.cancel();
     decisions.clear();
@@ -291,7 +295,7 @@ export function createClaudeSession(
           if (!e.failed && !e.interrupted) for (const submission of e.ids) revealSkill(submission);
           const skill = activeSkill && e.ids.includes(activeSkill) ? skillDone : undefined;
           if (activeSkill && e.ids.includes(activeSkill)) {
-            activeSkill = skillText = undefined;
+            activeSkill = skillText = skillImages = undefined;
             skillDone = undefined;
             skill?.(
               e.interrupted
@@ -307,7 +311,7 @@ export function createClaudeSession(
           }
           for (const submission of e.uncertain) {
             if (submission === activeSkill) {
-              activeSkill = skillText = undefined;
+              activeSkill = skillText = skillImages = undefined;
               const message = 'Claude Code did not confirm the skill result. Nothing was replayed.';
               if (skillDone) skillDone(new CommandUncertain(message));
               else effects.notice({ id: `claude:${submission}`, operation: label, message });
@@ -363,12 +367,13 @@ export function createClaudeSession(
         () => ready && !busy(),
         () => transcript.lastKey,
         publish,
-        (id, text) =>
+        (id, text, attachments) =>
           new Promise<void>((resolve, reject) => {
             if (busy() || !valid(c) || !ready) {
               reject(new Error('Claude Code is not ready'));
               return;
             }
+            skillImages = validateMessageImages(attachments, { images: DEFAULT_IMAGE_INPUT });
             activeSkill = id;
             skillText = text;
             skillExpansion = undefined;
@@ -376,10 +381,10 @@ export function createClaudeSession(
             skillDone = (error) => (error ? reject(error) : resolve());
             publish();
             effects.changed();
-            void c.request('skill', { text }, id).catch((error) => {
+            void c.request('skill', { text, ...(skillImages.length ? { images: skillImages } : {}) }, id).catch((error) => {
               if (valid(c) && activeSkill === id && skillDone) {
                 if (error instanceof ClaudeRequestRejected) {
-                  activeSkill = skillText = undefined;
+                  activeSkill = skillText = skillImages = undefined;
                   skillDone = undefined;
                   publish();
                   effects.changed();

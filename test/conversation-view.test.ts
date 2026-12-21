@@ -11,6 +11,8 @@ import { isStandaloneImageLink } from '../src/image-link';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
 import { parseCustomizationMessage } from '../src/customization-message';
+import { DEFAULT_IMAGE_INPUT } from '../src/session-message-input';
+import type { CommandInvocation } from '../src/session-commands';
 import { unsupportedCommands } from '../src/session-commands';
 import { genericInteraction } from '../src/harness-defaults';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
@@ -74,19 +76,21 @@ test('session action contributions expose only the owning integration operations
 const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
   bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief'> = {}) {
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief' | 'attachments' | 'messageInput' | 'getState'> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
   win.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
   win.cancelAnimationFrame = id => { frames.delete(id); };
+  Object.assign(win.URL, { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} });
   let receive: (message: ConversationViewMessage) => void = () => {};
   const sent: Record<string, unknown>[] = [];
   const host: ConversationViewHost = {
-    ...options, interaction,
+    interaction,
     messageInput: { capabilities: () => ({}), submit: async message => { sent.push({ ...message, type: 'prompt' }); } },
     getState: () => undefined, setState() {}, postMessage: message => sent.push(message),
     onMessage: listener => { receive = listener; },
+    ...options,
   };
   Object.assign(win, { testHost: host });
   win.eval(bundle + '\nwindow.testView = Conversation.mountConversationView(window.testHost);');
@@ -675,6 +679,54 @@ test('skill Send immediately projects the literal invocation, reconciles by iden
     assert.match(failedDisclosure.querySelector('.skill-body')!.textContent!, /Skill instructions unavailable/);
     assert.equal(failedDisclosure.querySelector('.tool-card-spinner'), null);
     assert.equal(f.win.document.querySelector('.message.configuration'), null);
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
+test('skill staging preserves images; only a catalog skill can send them with slash input', { timeout: 5000 }, async () => {
+  const attachment = { id: 'screenshot', name: 'screenshot.png', mimeType: 'image/png', size: 3 };
+  let report!: (invocation: CommandInvocation) => void;
+  const invoked = new Promise<CommandInvocation>(resolve => { report = resolve; });
+  let count = 0;
+  let read!: () => Blob;
+  const f = fixture(piInteraction, {
+    getState: () => ({ attachments: [attachment] }),
+    attachments: { put: async () => attachment, get: async () => read() },
+    messageInput: { capabilities: () => ({ images: DEFAULT_IMAGE_INPUT }), async submit() { assert.fail('Not an ordinary message'); } },
+    commands: {
+      catalog: () => ({ revision: 1, commands: [
+        { name: 'skill:review', source: 'Skill', description: 'Review' },
+        { name: 'compact', source: 'GUI', description: 'Compact' },
+      ] }),
+      validate: () => undefined, operations: [], cancel() {},
+      async invoke(invocation) { count++; report(invocation); },
+    },
+  });
+  read = () => new f.win.Blob(['abc'], { type: 'image/png' });
+  try {
+    f.snapshot({ sessionUnavailable: false, messages: [] });
+    const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+    const set = (text: string) => {
+      prompt.value = text; prompt.dispatchEvent(new f.win.Event('input'));
+    };
+    const send = () => prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    set('/compact'); send();
+    assert.equal(prompt.value, '/compact');
+    assert.equal(count, 0);
+    set('Review this');
+    assert.equal(f.view.stageSlashCommand('/skill:review'), undefined);
+    assert.equal(String(prompt.value), '/skill:review Review this');
+    send();
+    assert.equal(String(prompt.value), '', 'clear the draft without waiting for image preparation');
+    set('Newer draft');
+    const result = await invoked;
+    f.flush();
+    const images = [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }];
+    assert.deepEqual(JSON.parse(JSON.stringify(result.images)), images);
+    assert.equal(result.text, '/skill:review Review this');
+    assert.equal(count, 1);
+    assert.ok(f.win.document.querySelector('article.user .skill-card'));
+    assert.ok(f.win.document.querySelector('article.user img'));
+    assert.equal(String(prompt.value), 'Newer draft');
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 

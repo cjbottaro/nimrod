@@ -44,12 +44,12 @@ not config files, raw skill bodies, aliases or inferred command syntax. The
 Composer reserves `/` for invocable skills: filter suggestions and validate typed
 submissions against `Skill` entries. Non-skills keep the draft and are never
 submitted as chat. This does not change application actions backed by the command
-port. Antigravity's ACP catalog does not identify native skills.
+port. Existing draft attachments are preserved when staging and can be sent with a skill; see [skill image delivery](image-paste.md#skill-image-delivery). Antigravity's ACP catalog does not identify native skills.
 
 The searchable selection page stages the exact advertised slash command plus a
 space before the ordinary draft text, retaining that text as arguments. Selection
 focuses the composer; sending remains explicit. Escape leaves the draft intact.
-If the draft has images or already starts with a slash command, leave it intact
+If the draft already starts with a slash command, leave it intact
 and report the rejection to the owning session. Revalidate the originating
 session, connection, picker and catalog on acceptance. Staging uses the normal
 local draft update path; it performs no harness RPC, creates no Command card

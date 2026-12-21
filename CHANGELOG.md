@@ -20,6 +20,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Typing `/` in the Composer now offers only invocable skills, including local Codex skills. Harness built-ins no longer run from the Composer; unsupported input stays in the draft.
 
+- Send images with skill invocations in Pi, Copilot, Claude Code, and Codex. Browsing and inserting a skill preserves attached images.
+
 ### Added
 
 - Drag local PNG, JPEG, WebP or GIF files anywhere in the conversation area to attach them to the current draft without sending it. Drops share the same image limits as paste.

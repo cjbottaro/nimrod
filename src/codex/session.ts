@@ -3,6 +3,7 @@ import { commandCatalog, findCommand, parseCommand, SessionCommandQueue, Command
 import type { ConfigurationAdapter, ConfigurationOperation } from '../session-configuration';
 import { CodexAsyncQuestions, codexAsyncReplies, type CodexAsyncQuestion } from './async-questions';
 import type { QuestionAnswer } from '../question-interaction';
+import type { ImageContent } from '../image-attachments';
 import type { OutgoingMessage } from '../session-message-input';
 import { terminalReport, skillReport, hookReport, mcpServerKey } from './command-reports';
 import { codexSkills, type CodexSkill } from './skills';
@@ -17,6 +18,8 @@ import { DEFAULT_IMAGE_INPUT, validateMessageImages, type SessionMessageInput } 
 import { ConfigurationDeferred, ConfigurationSuperseded, SessionConfigurationController } from '../session-configuration';
 import { immutableSnapshot } from '../pi/immutable-snapshot';
 import type { TranscriptLogSink } from '../transcript-logs';
+
+const skillContent = (images: ImageContent[]) => images.length ? [{ type: 'text', text: '' }, ...images] : '';
 
 export interface CodexSessionUi {
   publish(message: ConversationViewMessage): void;
@@ -66,7 +69,7 @@ export class CodexSession {
   private commandSkills?: CodexSkill[];
   private skillsRevision = 0;
   private skillsLoading = false;
-  private skillSubmission?: { id: string; text: string };
+  private skillSubmission?: { id: string; text: string; images: ImageContent[] };
   private selected: Record<string, string | undefined> = {};
   private settingsRevision = 0;
   private positions = new Map<string, number>();
@@ -150,6 +153,7 @@ export class CodexSession {
         const error = this.validateCommand(text); if (error) return Promise.reject(new Error(error));
         const parsed = parseCommand(text)!;
         const skill = this.skills.find(skill => skill.name.toLowerCase() === parsed.name.toLowerCase());
+        if (invocation.images?.length && !skill) return Promise.reject(new Error('Only Codex skills can be sent with images.'));
         return skill ? this.invokeSkill(invocation, skill, parsed.input)
           : this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null);
       },
@@ -190,20 +194,21 @@ export class CodexSession {
       if (!['model', 'rename'].includes(command.name)) return `/${command.name} does not accept arguments. Your draft was kept.`;
     }
   }
-  private async invokeSkill({ id, text, onSkillOutcome }: CommandInvocation, skill: CodexSkill, input?: string): Promise<void> {
+  private async invokeSkill({ id, text, images: attachments, onSkillOutcome }: CommandInvocation, skill: CodexSkill, input?: string): Promise<void> {
+    const images = validateMessageImages(attachments, this.messageInput.capabilities());
     const key = `codex:local:${id}`;
     this.aliases.set(id, key);
-    this.skillSubmission = { id, text };
+    this.skillSubmission = { id, text, images };
     this.asyncQuestions.clear(); this.deferredAsyncItems.clear();
     this.submitting++; this.state = { ...this.state, busy: true, status: 'Working…' }; this.publish([]);
     try {
       // Match Codex's native skill mention and use the exact catalog path. The
       // request body is not a local expansion and Nimrod never reads SKILL.md.
       const mention = `$${skill.name}${input === undefined ? '' : ` ${input}`}`;
-      await this.client.startTurn(mention, id, [], skill);
+      await this.client.startTurn(mention, id, images, skill);
       if (!this.ended && !this.positions.has(key)) {
         this.ui.publish({ type: 'submissionMessage', id, key, exact: true });
-        this.replace({ key, role: 'user', content: '', skillCommand: text });
+        this.replace({ key, role: 'user', content: skillContent(images), skillCommand: text });
       }
     } catch (error) {
       const outcome = error instanceof RpcConnectionError ? 'unknown' : 'failed';
@@ -574,8 +579,11 @@ export class CodexSession {
       const mention = nativeSkill && `$${string(nativeSkill.name)}`;
       const mentionText = inputs.find(input => input.type === 'text' && (input.text === mention || typeof input.text === 'string' && input.text.startsWith(`${mention} `)));
       const skillCommand = liveSkill?.text ?? previousRow?.skillCommand ?? (mention && mentionText ? `/${string(mentionText.text).slice(1)}` : undefined);
-      if (skillCommand) return { ...base, role: 'user', content: '', skillCommand };
-      const content = inputs.map(input => input.type === 'text' ? { type: 'text', text: string(input.text) } : input.type === 'image' && typeof input.url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(input.url) ? { type: 'image', mimeType: input.url.slice(5, input.url.indexOf(';')), data: input.url.slice(input.url.indexOf(',') + 1) } : { type: 'raw', text: json(input) });
+      const content = inputs.map(input => input.type === 'text' ? { type: 'text', text: string(input.text) } : input.type === 'image' && typeof input.url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(input.url) ? ({ type: 'image', mimeType: input.url.slice(5, input.url.indexOf(';')), data: input.url.slice(input.url.indexOf(',') + 1) } as const) : { type: 'raw', text: json(input) });
+      if (skillCommand) {
+        const images = content.filter((block): block is ImageContent => block.type === 'image');
+        return { ...base, role: 'user', content: images.length ? skillContent(images) : liveSkill ? skillContent(liveSkill.images) : previousRow?.content ?? '', skillCommand };
+      }
       return { ...base, role: 'user', content };
     }
     if (value.type === 'agentMessage' || value.type === 'plan') return { ...base, role: 'assistant', content: [{ type: 'text', text: string(value.text) }] };

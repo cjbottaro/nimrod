@@ -1,3 +1,4 @@
+import type { ImageContent } from './image-attachments';
 import type { ConfigurationOperation } from './session-configuration';
 
 /** Composer-facing metadata, not a harness wire schema. Arguments remain literal. */
@@ -22,6 +23,8 @@ export type SkillPreviewOutcome = 'completed' | 'cancelled' | 'failed' | 'unknow
 export interface CommandInvocation {
   readonly id: string;
   readonly text: string;
+  /** Prepared inline images, only for invocable skills. */
+  readonly images?: readonly ImageContent[];
   /** Return true if the inline preview owns an error; reports stay command output. */
   readonly onSkillOutcome?: (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => boolean;
 }
@@ -100,6 +103,8 @@ export function bindSessionCommands(read: () => SessionCommands | undefined, ava
       const owner = read();
       if (!available() || !owner) throw new Error(unavailable);
       const error = owner.validate(invocation.text); if (error) throw new Error(error);
+      if (invocation.images?.length && findCommand(owner.catalog().commands, parseCommand(invocation.text)?.name ?? '')?.source !== 'Skill')
+        throw new Error('Only invocable skills can be sent with images. Nothing was sent.');
       await owner.invoke(invocation);
     },
     get operations() { return read()?.operations ?? []; },
@@ -114,7 +119,7 @@ export function unsupportedCommands(reason: string): SessionCommands {
 export class CommandUncertain extends Error {}
 
 interface CommandIntent {
-  id: string; text: string; signal: AbortController; dispatched: boolean; resolve(): void;
+  id: string; text: string; images?: readonly ImageContent[]; signal: AbortController; dispatched: boolean; resolve(): void;
   card: ConfigurationOperation; quiet: boolean; dismissed?: boolean; onSkillOutcome?: CommandInvocation['onSkillOutcome'];
 }
 /** FIFO intent mechanics extracted from Copilot; readiness remains integration-owned. */
@@ -124,14 +129,14 @@ export class SessionCommandQueue {
   private active?: CommandIntent;
   private disposed = false;
   constructor(private ready: (text: string) => boolean,
-    private run: (id: string, text: string, signal: AbortSignal, dispatched: () => void) => Promise<void | boolean>,
+    private run: (id: string, text: string, signal: AbortSignal, dispatched: () => void, images?: readonly ImageContent[]) => Promise<void | boolean>,
     private changed: () => void, private label = 'Harness') {}
   get occupied(): boolean { return !!this.active || this.pending.length > 0; }
-  enqueue(id: string, text: string, settlementAnchor: string | null, options: { quiet?: boolean; onSkillOutcome?: CommandInvocation['onSkillOutcome'] } = {}): Promise<void> {
+  enqueue(id: string, text: string, settlementAnchor: string | null, options: { quiet?: boolean; images?: readonly ImageContent[]; onSkillOutcome?: CommandInvocation['onSkillOutcome'] } = {}): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('The command connection ended. Nothing was invoked.'));
     return new Promise(resolve => {
       const card: ConfigurationOperation = { key: `command-intent:${crypto.randomUUID()}`, phase: 'queued', title: `${this.label} command`, text, settlementAnchor, cancellable: true };
-      const intent: CommandIntent = { id, text, signal: new AbortController(), dispatched: false, resolve, card, quiet: options.quiet === true, onSkillOutcome: options.quiet ? options.onSkillOutcome : undefined };
+      const intent: CommandIntent = { id, text, images: options.images, signal: new AbortController(), dispatched: false, resolve, card, quiet: options.quiet === true, onSkillOutcome: options.quiet ? options.onSkillOutcome : undefined };
       this.pending.push(intent);
       if (!intent.quiet) this.operations = [...this.operations, card];
       this.changed(); this.update();
@@ -143,7 +148,7 @@ export class SessionCommandQueue {
     this.progress(intent, 'applying');
     void this.run(intent.id, intent.text, intent.signal.signal, () => {
       intent.dispatched = true; this.progress(intent, 'applying');
-    }).then(result => {
+    }, intent.images).then(result => {
       if (!intent.signal.signal.aborted) {
         if (result === false && !intent.dispatched) { this.withdraw(intent); this.changed(); }
         else if (result === false) this.progress(intent, 'not-applied', 'The command interaction was cancelled. No further invocation was made; earlier command steps were not rolled back.');

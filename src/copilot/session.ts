@@ -150,14 +150,14 @@ export class CopilotSession {
         return !this.ended && !this.state.sessionUnavailable && !this.configuring && !this.commandOperation
           && (!this.state.busy || command?.allowDuringAgentExecution === true);
       },
-      (id, text, signal, dispatched) => this.runCommand(id, text, { signal }, dispatched), () => this.publish([]), 'Copilot');
+      (id, text, signal, dispatched, images) => this.runCommand(id, text, { signal }, dispatched, images), () => this.publish([]), 'Copilot');
     this.usage = new CopilotUsageController(() => this.connection.request('usage', {}, 'reject'), () => this.publish([]),
       () => this.configuring ? Promise.resolve(null) : this.connection.request('context', {}, 'reject'));
     const session = this;
     this.slashCommands = {
       catalog: commandCatalog(() => this.ended || this.state.sessionUnavailable ? [] : this.commands),
       validate: text => this.validatePrompt(text) || (!parseCopilotCommand(text) ? 'A harness slash command is required.' : undefined),
-      invoke: ({ id, text, onSkillOutcome }) => this.handle({ type: 'command', id, text }, onSkillOutcome),
+      invoke: ({ id, text, images, onSkillOutcome }) => this.handle({ type: 'command', id, text, images }, onSkillOutcome),
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
     };
@@ -260,18 +260,23 @@ export class CopilotSession {
     if (message.type !== 'prompt' && message.type !== 'command') return;
     const id = String(message.id ?? ''), text = typeof message.text === 'string' ? message.text : '';
     const invalid = this.validatePrompt(text);
+    const invocation = parseCopilotCommand(text);
+    const quiet = !!invocation && findCopilotCommand(this.commands, invocation.name)?.kind === 'skill';
     let images: ImageContent[];
     try { images = validateMessageImages(message.images, this.messageInput.capabilities()); }
-    catch (error) { this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: String(error) }); return; }
-    if (invalid || !id || text.length > 1_000_000 || !text.trim() && !images.length || images.length && text.trimStart().startsWith('/')) {
-      this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: invalid || 'Invalid Copilot message. Images require a message, not a slash command.' }); return;
+    catch (error) {
+      if (message.type === 'command') throw error;
+      this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: String(error) }); return;
+    }
+    if (invalid || !id || text.length > 1_000_000 || !text.trim() && !images.length || images.length && text.trimStart().startsWith('/') && !(message.type === 'command' && quiet)) {
+      const error = invalid || 'Invalid Copilot message. Images can be sent with a message or an invocable skill.';
+      if (message.type === 'command' && onSkillOutcome) throw new Error(error);
+      this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error }); return;
     }
     this.ui.forgetQuestion?.(true);
     if (text.trimStart().startsWith('/')) {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
-      const invocation = parseCopilotCommand(text);
-      const quiet = !!invocation && findCopilotCommand(this.commands, invocation.name)?.kind === 'skill';
-      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, onSkillOutcome }); return;
+      await this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, images, onSkillOutcome }); return;
     }
     if (message.type === 'command') {
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'rejected', error: 'Invalid Copilot slash command. Nothing was invoked.' }); return;
@@ -294,7 +299,7 @@ export class CopilotSession {
         this.commandQueue.handoff(id);
         if (!this.ended && !this.message(key)) {
           this.ui.publish({ type: 'submissionMessage', id, key, exact: true });
-          this.replace(key, { key, role: 'user', skillCommand, content: display }, position);
+          this.replace(key, { key, role: 'user', skillCommand, content: images.length ? [{ type: 'text', text: display }, ...images] : display }, position);
         }
       }
       this.ui.publish({ type: 'submissionReceipt', id, outcome: 'accepted' });
@@ -307,7 +312,7 @@ export class CopilotSession {
   private commandOutput(text: string, _command: string, markdown = false): void {
     this.commandQueue.output(text, markdown);
   }
-  private async runCommand(id: string, text: string, operation: { signal: AbortSignal }, dispatched: () => void): Promise<void | boolean> {
+  private async runCommand(id: string, text: string, operation: { signal: AbortSignal }, dispatched: () => void, attachments?: readonly ImageContent[]): Promise<void | boolean> {
     const invocation = parseCopilotCommand(text)!;
     let invoked = false;
     this.commandOperation = operation.signal;
@@ -317,6 +322,7 @@ export class CopilotSession {
       let name = invocation.name, input = invocation.input;
       const command = findCopilotCommand(this.commands, name);
       if (!command) throw new Error('This slash command is no longer supported in this Copilot session. Nothing was invoked.');
+      if (attachments?.length && command.kind !== 'skill') throw new Error('Only Copilot skills can be sent with images.');
       if (command.input?.required && !command.input.choices?.length && !input?.trim())
         throw new Error(`/${command.name} now requires input: ${command.input.hint}. Nothing was invoked.`);
       // CLI 1.0.98 advertises builtin /model (alias /models) with only a
@@ -357,6 +363,8 @@ export class CopilotSession {
         const result = await this.connection.request('command', { name, ...(input !== undefined ? { input } : {}) });
         if (operation.signal.aborted || this.ended) return;
         if (!record(result) || typeof result.kind !== 'string') throw new Error('Copilot returned an invalid command result.');
+        if (attachments?.length && result.kind !== 'agent-prompt' && result.kind !== 'command-effect-failed')
+          throw new Error('Copilot did not return a skill prompt. No images were sent.');
         if (result.mode !== undefined && !['interactive', 'plan', 'autopilot'].includes(String(result.mode)))
           throw new Error(`Copilot requested unknown mode "${String(result.mode)}". No follow-on prompt was sent.`);
         if (result.kind === 'select-subcommand') {
@@ -406,7 +414,8 @@ export class CopilotSession {
           const skill = command.kind === 'skill' ? parseCopilotSkillInvocation(result.prompt) : undefined;
           const skillTurn = skill?.label === `/${command.name}`;
           const skillCommand = command.kind === 'skill' ? text : undefined;
-          await this.sendPrompt(id, result.prompt, skillTurn ? result.prompt : skillCommand ?? result.displayPrompt, [], skillCommand);
+          const images = validateMessageImages(attachments, this.messageInput.capabilities());
+          await this.sendPrompt(id, result.prompt, skillTurn ? result.prompt : skillCommand ?? result.displayPrompt, images, skillCommand);
           return;
         } else if (result.kind === 'set-model') {
           if (result.commandApplied !== true || !record(result.configuration)) throw new Error('Copilot returned an incomplete applied model command.');

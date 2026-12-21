@@ -348,22 +348,27 @@ for (const withArguments of [false, true]) test(`skill handoff removes the comma
     const plain = body + (input ? `\n\nARGUMENTS: ${input}` : '');
     const prompt = withArguments ? plain.replace('\n\nBase directory', '\n\n<skill-context name="review-pr">\nBase directory') + '\n</skill-context>' : plain;
     const invocation = `/review${input ? `  ${input}` : ''}`;
-    const handling = f.session.handle({ type: 'command', id: 'skill', text: invocation });
+    const images = withArguments ? [{ type: 'image' as const, mimeType: 'image/png', data: 'YWJj' }] : undefined;
+    const handling = f.session.slashCommands.invoke({ id: 'skill', text: invocation, images });
     assert.deepEqual(f.session.slashCommands.operations, [], 'pending skill has no Command card');
     f.reply({ kind: 'agent-prompt', prompt, displayPrompt: `/review-pr ${input}` }); await flush();
     assert.equal(f.session.state.messages.length, 0, 'do not show a skill turn until delivery is confirmed');
     assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1);
-    f.session.receive({ kind: 'event', event: { id: 'skill-echo', type: 'user.message', data: { content: prompt } } });
+    assert.deepEqual(f.sent.find(request => request.method === 'prompt')?.images, images);
+    f.session.receive({ kind: 'event', event: { id: 'skill-echo', type: 'user.message', data: {
+      content: prompt, attachments: images?.map(image => ({ ...image, type: 'blob' })),
+    } } });
     const user = f.session.state.messages[0];
-    assert.equal(user.content, prompt);
+    const content = images ? [{ type: 'text', text: prompt }, ...images] : prompt;
+    assert.deepEqual(user.content, content);
     assert.equal(user.skillCommand, invocation);
     assert.deepEqual(f.session.slashCommands.operations, [], 'the correlated user echo shows only the skill turn');
     f.reply({ messageId: 'accepted' }, 'prompt'); await handling;
     assert.deepEqual(f.session.slashCommands.operations, []);
     assert.equal(f.session.state.messages.length, 1);
     assert.equal(f.session.state.messages[0].key, user.key);
-    assert.equal(f.session.state.messages[0].content, prompt);
+    assert.deepEqual(f.session.state.messages[0].content, content);
     assert.equal(f.session.state.messages[0].skillCommand, invocation);
   } finally { f.session.disconnect('fixture complete'); }
 });

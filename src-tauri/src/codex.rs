@@ -379,8 +379,13 @@ fn validate_message(value: &Value) -> Result<(), String> {
         if matches!(method.as_str(), Some("turn/start" | "turn/steer")) {
             let params = &value["params"];
             let input = params["input"].as_array().ok_or("Invalid Codex input")?;
+            let max_parts = if input.last().is_some_and(|part| part["type"] == "skill") {
+                10
+            } else {
+                9
+            };
             if input.is_empty()
-                || input.len() > 9
+                || input.len() > max_parts
                 || params["clientUserMessageId"]
                     .as_str()
                     .is_none_or(|id| id.is_empty() || id.len() > 128)
@@ -389,7 +394,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
             }
             let mut images = 0;
             let mut image_bytes = 0;
-            for part in input {
+            for (index, part) in input.iter().enumerate() {
                 match part["type"].as_str() {
                     Some("text")
                         if part["text"]
@@ -401,8 +406,9 @@ fn validate_message(value: &Value) -> Result<(), String> {
                         // the host never opens a renderer-supplied path.
                         let name = part["name"].as_str().ok_or("Invalid Codex skill name")?;
                         let path = part["path"].as_str().ok_or("Invalid Codex skill path")?;
-                        if input.len() != 2
+                        if index + 1 != input.len()
                             || input[0]["type"] != "text"
+                            || input[1..index].iter().any(|block| block["type"] != "image")
                             || part.as_object().is_none_or(|object| object.len() != 3)
                             || name.len() > 128
                             || !name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)

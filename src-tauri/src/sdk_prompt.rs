@@ -2,6 +2,14 @@
 use serde_json::Value;
 
 pub(crate) fn validate_prompt(value: &Value) -> Result<(), String> {
+    validate_envelope(value, false)
+}
+
+pub(crate) fn validate_skill_prompt(value: &Value) -> Result<(), String> {
+    validate_envelope(value, true)
+}
+
+fn validate_envelope(value: &Value, skill: bool) -> Result<(), String> {
     let text = value["text"].as_str().ok_or("Invalid prompt")?;
     if text.chars().count() > 1_000_000
         || serde_json::to_vec(value)
@@ -45,7 +53,7 @@ pub(crate) fn validate_prompt(value: &Value) -> Result<(), String> {
             }
         }
     }
-    if text.trim().is_empty() && count == 0 || count > 0 && text.trim_start().starts_with('/') {
+    if text.trim().is_empty() && count == 0 || !skill && count > 0 && text.trim_start().starts_with('/') {
         return Err("Images require a message, not a slash command".into());
     }
     Ok(())

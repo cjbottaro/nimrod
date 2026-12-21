@@ -132,6 +132,9 @@ test('skill body comes only from the correlated native meta row', { timeout: 800
         supportedCommands: async () => commands,
         async *[Symbol.asyncIterator]() {
           for await (const input of prompt) {
+            const content = input.message.content;
+            if (content[0]?.text !== '/review-pr 7147' || content[1]?.source?.data !== 'YWJj' || content[1]?.source?.media_type !== 'image/png')
+              throw new Error('Expected the literal skill and image in a single SDK input');
             const row = {sessionId:id, type:'user', parentUuid:input.uuid, isMeta:true};
             const body = 'Base directory for this skill: /fixture\\n\\nRead the diff.';
             await writeFile(path, [
@@ -149,7 +152,7 @@ test('skill body comes only from the correlated native meta row', { timeout: 800
     }
   `);
   assert.ok(!(await f.request('open', {mode:'resume', sessionId})).error);
-  const started = await f.request('skill', {text:'/review-pr 7147'});
+  const started = await f.request('skill', {text:'/review-pr 7147', images:[{type:'image', mimeType:'image/png', data:'YWJj'}]});
   const packets = [await f.read(), await f.read(), await f.read()];
   assert.deepEqual(packets.find(packet => packet.kind === 'skill-expansion'), {
     kind:'skill-expansion', id:started.id, prompt:'Base directory for this skill: /fixture\n\nRead the diff.',

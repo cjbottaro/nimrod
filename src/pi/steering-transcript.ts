@@ -46,9 +46,9 @@ export class SteeringTranscript {
     });
   }
 
-  beginSkill(id: string, text: string, anchor?: string): void {
+  beginSkill(id: string, text: string, anchor?: string, images?: ImageContent[]): void {
     this.pending.push({ key: `steering:${id}`, submissionId: id, text, status: 'sending',
-      kind: 'steering', skill: true, anchored: true, anchor });
+      kind: 'steering', skill: true, anchored: true, anchor, images });
   }
 
   /** Returns whether the existing card owns this result (and its error details). */
@@ -166,7 +166,7 @@ export class SteeringTranscript {
     for (const entry of this.pending) {
       const card = operation(entry);
       const row: SteeringMessage = { key: entry.key, role: 'user',
-        content: entry.skill ? '' : entry.images?.length ? [{ type: 'text', text: entry.text }, ...entry.images] : entry.text,
+        content: entry.images?.length ? [{ type: 'text', text: entry.skill ? '' : entry.text }, ...entry.images] : entry.skill ? '' : entry.text,
         ...(entry.skill ? { skillCommand: entry.text, skillBodyPending: entry.status === 'sending' || entry.status === 'pending' } : {}),
         steeringStatus: entry.status, operation: card,
         ...(entry.kind === 'followUp' ? { queued: true } : entry.steering ? { steering: true } : {}),

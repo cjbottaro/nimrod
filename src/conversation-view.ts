@@ -16,7 +16,7 @@ import { installComposerHints, newlineHint } from "./composer-hints";
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { SteeringTranscript } from "./pi/steering-transcript";
-import { clipboardImages, droppedImage, fitPastedImage, imageContent, validateAttachments } from './image-attachments';
+import { clipboardImages, droppedImage, fitPastedImage, imageContent, validateAttachments, type ImageContent } from './image-attachments';
 import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 
 import type { ConversationViewHost, ConversationView, NativeImageDrop, ConversationViewState as State, RenderMessage as DisplayMessage, ConversationViewMessage } from './conversation-view-host';
@@ -408,40 +408,79 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       && host.messageInput.capabilities().imageSteering === false;
   }
 
+  function readDraftImages(): Promise<ImageContent[]> | undefined {
+    // Capture reads before clearing the draft releases temporary storage.
+    return composer.attachments?.length ? Promise.all(composer.attachments.map(async image => {
+      if (!host.attachments) throw new Error('Image storage is unavailable.');
+      return imageContent(await host.attachments.get(image));
+    })) : undefined;
+  }
+
+  function withPreparedImages(ready: Promise<ImageContent[]>, dispatch: (images: ImageContent[], state: State) => void): void {
+    const generation = composerGeneration;
+    setPreparing(count => count + 1);
+    void (async () => {
+      try {
+        const images = await ready;
+        if (disposed || generation !== composerGeneration) return;
+        const state = latestState();
+        if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
+        validateMessageImages(images, host.messageInput.capabilities());
+        dispatch(images, state);
+      } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
+      finally { if (!disposed && generation === composerGeneration) setPreparing(count => count - 1); }
+    })();
+  }
+
   function submit(mode: SubmissionMode = "normal"): void {
     if (deletionLocked || preparing()) return;
-    if (composer.attachments?.length && blocksImageDelivery(mode, latestState().busy)) return;
     const text = composer.draft.trim();
     const extensionRequest = hasExtensionSkill() ? nimrodExtensionRequest(composer.draft) : undefined;
-    if (composer.attachments?.length && text.startsWith('/') && extensionRequest === undefined) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
+    if (composer.attachments?.length && text.startsWith('/') && extensionRequest === undefined && !host.commands) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
     try { validateImageSelection(composer.attachments ?? [], host.messageInput.capabilities()); }
     catch (error) { updateComposer({ ...composer, lastError: String(error) }); return; }
     if (text.startsWith('/') && host.commands && extensionRequest === undefined) {
+      const commands = host.commands;
       const submittedText = composer.draft.trimStart();
       const invocation = parseCommand(submittedText);
       const skill = invocation && findCommand(composerSkills()?.commands ?? [], invocation.name);
-      const native = invocation && findCommand(host.commands.catalog().commands, invocation.name);
-      const error = skill && native?.source === 'Skill' ? host.commands.validate(submittedText)
+      const catalog = commands.catalog();
+      const native = invocation && findCommand(catalog.commands, invocation.name);
+      const error = skill && native?.source === 'Skill' ? commands.validate(submittedText)
         : 'The Composer only accepts available skills after /. Nothing was sent; your draft was kept.';
       if (error) { updateComposer({ ...composer, lastError: error }); return; }
       if (paintedState().sessionUnavailable || paintedState().inputLocked) return;
       const id = `submission-${Date.now()}-${++nextSubmissionId}`;
+      const imagesReady = readDraftImages();
       updateComposer(clearDraft(composer));
       const onSkillOutcome = (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => {
         if (disposed || !steeringTranscript.skillOutcome(id, outcome, details, connection)) return false;
         queueRender(latestState());
         return true;
       };
-      const state = latestState();
-      steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
-      queueRender(state);
-      // Skills show the invocation, but slash submissions do not trigger Send recency or navigation.
-      void host.commands.invoke({ id, text: submittedText, onSkillOutcome }).catch(error => {
-        if (!disposed && !onSkillOutcome('failed', String(error)))
-          updateComposer({ ...composer, lastError: String(error) });
+      const anchor = latestState().messages?.at(-1)?.key;
+      const dispatch = (images?: ImageContent[]) => {
+        steeringTranscript.beginSkill(id, submittedText, anchor, images);
+        queueRender(latestState());
+        // Slash submissions do not trigger Send recency or navigation.
+        void commands.invoke({ id, text: submittedText, ...(images ? { images } : {}), onSkillOutcome }).catch(error => {
+          if (!disposed && !onSkillOutcome('failed', String(error)))
+            updateComposer({ ...composer, lastError: String(error) });
+        });
+      };
+      if (imagesReady) withPreparedImages(imagesReady, images => {
+        const current = commands.catalog();
+        if (current.ownerGeneration !== catalog.ownerGeneration
+          || findCommand(current.commands, invocation!.name)?.source !== 'Skill')
+          throw new Error('The skill became unavailable while preparing images. Nothing was sent.');
+        const error = commands.validate(submittedText);
+        if (error) throw new Error(error);
+        dispatch(images);
       });
+      else dispatch();
       return;
     }
+    if (composer.attachments?.length && blocksImageDelivery(mode, latestState().busy)) return;
     let submittedText = composer.draft;
     if (extensionRequest !== undefined) {
       if (disposed || !active || paintedState().sessionUnavailable || paintedState().inputLocked) return;
@@ -455,13 +494,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       updateComposer({ ...composer, lastError: 'This session cannot accept an ordinary message right now. Your draft was kept.' }); return;
     }
     const id = `submission-${Date.now()}-${++nextSubmissionId}`;
-    const generation = composerGeneration;
-    // Start every image read before clearing the draft releases temporary storage.
-    // These promises own the bytes locally; no submission state survives dispatch.
-    const imagesReady = composer.attachments?.length ? Promise.all(composer.attachments.map(async image => {
-      if (!host.attachments) throw new Error('Image storage is unavailable.');
-      return imageContent(await host.attachments.get(image));
-    })) : undefined;
+    const imagesReady = readDraftImages();
     // Slash commands may be controls or expand into different content.
     if (!imagesReady && submission.preview) {
       previewSubmission(id, submittedText, mode);
@@ -469,22 +502,12 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     updateComposer(clearDraft(composer));
     // Local interaction effects belong to Send, never to a late RPC result.
     submissionEffects(submission.navigate);
-    if (imagesReady) {
-      setPreparing(count => count + 1);
-      void (async () => {
-        try {
-          const images = await imagesReady;
-          if (disposed || generation !== composerGeneration) return;
-          const state = latestState();
-          if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
-          if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
-          validateMessageImages(images, host.messageInput.capabilities());
-          steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
-          dispatchPrompt({ id, text: submittedText, mode, images });
-        } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
-        finally { if (!disposed && generation === composerGeneration) setPreparing(count => count - 1); }
-      })();
-    } else if (submission.message.type === 'prompt') dispatchPrompt({ id, text: submittedText, mode });
+    if (imagesReady) withPreparedImages(imagesReady, (images, state) => {
+      if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
+      steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
+      dispatchPrompt({ id, text: submittedText, mode, images });
+    });
+    else if (submission.message.type === 'prompt') dispatchPrompt({ id, text: submittedText, mode });
     else host.postMessage({ id, text: submittedText, mode, ...submission.message });
   }
 
@@ -768,7 +791,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (disposed || !active || deletionLocked || prompt.readOnly || document.querySelector('dialog[open]'))
         return 'The composer is not available. Your draft was kept.';
       const extension = command === `/${NIMROD_EXTENSION_COMMAND}` && hasExtensionSkill();
-      if (preparing() || (!extension && composer.attachments?.length)) return 'Finish preparing or remove the images from your draft before inserting a skill.';
+      if (preparing()) return 'Wait for image preparation to finish before inserting a skill.';
       const alreadyStaged = extension && nimrodExtensionRequest(composer.draft) !== undefined;
       if (!alreadyStaged) {
         if (composer.draft.trimStart().startsWith('/')) return 'Finish or clear the slash command in your draft before inserting a skill.';

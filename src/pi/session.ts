@@ -4,6 +4,7 @@ import { slashCommands } from './slash-completion';
 import type { ConfigurationOperation } from '../session-configuration';
 import { PiTranscriptLog } from './transcript-logs';
 import { measureWork, type PerformanceProbe, type WorkKind } from '../performance-diagnostics';
+import type { ImageContent } from '../image-attachments';
 import { DEFAULT_IMAGE_INPUT, validateMessageImages, type SessionMessageInput } from '../session-message-input';
 import { PiTransport, RpcResponseError } from './transport';
 import { initialConversationState, messagesToDisplay, reduceRpcEvent, sanitizeExtensionUiText, setExtensionStatus, setExtensionWidget } from './reducer';
@@ -113,7 +114,7 @@ export class PiSession {
       () => !this.disconnected && !this.state.sessionUnavailable && !this.state.busy && !this.state.compacting
         && !this.state.modelControls.changing && !rpc.hasPendingRequest('prompt', 'set_session_name', 'compact')
         && !this.configuration.operations.some(operation => operation.phase === 'queued' || operation.phase === 'applying'),
-      (id, text, signal, dispatched) => this.runCommand(id, text, signal, dispatched), () => this.publish(), 'Pi');
+      (id, text, signal, dispatched, images) => this.runCommand(id, text, signal, dispatched, images), () => this.publish(), 'Pi');
     const session = this;
     let source: unknown, entries: SlashCommand[] = [];
     this.slashCommands = {
@@ -123,10 +124,10 @@ export class PiSession {
         return entries;
       }),
       validate: text => this.validateCommand(text),
-      invoke: ({ id, text, onSkillOutcome }) => {
+      invoke: ({ id, text, images, onSkillOutcome }) => {
         const error = this.validateCommand(text); if (error) return Promise.reject(new Error(error));
         const quiet = parseCommand(text)?.name.startsWith('skill:') === true;
-        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, onSkillOutcome });
+        return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null, { quiet, images, onSkillOutcome });
       },
       get operations() { return session.commandQueue.operations; },
       cancel: key => this.commandQueue.cancel(undefined, key),
@@ -142,9 +143,11 @@ export class PiSession {
     if (!supported)
       return 'This slash command is not supported in this Pi session. Nothing was invoked; your draft was kept.';
   }
-  private async runCommand(id: string, text: string, signal: AbortSignal, dispatched: () => void): Promise<void | boolean> {
+  private async runCommand(id: string, text: string, signal: AbortSignal, dispatched: () => void, attachments?: readonly ImageContent[]): Promise<void | boolean> {
     const error = this.validateCommand(text); if (error) throw new Error(error);
     const invocation = parseCommand(text)!;
+    const images = validateMessageImages(attachments, this.messageInput.capabilities());
+    if (images.length && !invocation.name.startsWith('skill:')) throw new Error('Only Pi skills can be sent with images.');
     this.commandRunning = true;
     let invoked = false;
     const dispatch = () => { invoked = true; dispatched(); };
@@ -171,7 +174,7 @@ export class PiSession {
         if (!slashCommands(commands).some(command => command.source === 'Skill' && command.name === invocation.name))
           throw new Error('This skill is no longer advertised by Pi. Nothing was invoked.');
         dispatch();
-        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer' }, undefined, packet => {
+        const response = await this.rpc.request('prompt', { message: text.trimStart(), streamingBehavior: 'steer', ...(images.length ? { images } : {}) }, undefined, packet => {
           if (record(packet.data).disposition === 'started') {
             this.startedSkillSubmission = id;
             this.commandQueue.handoff(id);
@@ -452,7 +455,7 @@ export class PiSession {
     const receipt = (outcome: 'accepted' | 'rejected' | 'cancelled' | 'unknown', error?: string) => this.ui.publish({ type: 'submissionReceipt', id, outcome, error });
     let images;
     try { images = validateMessageImages(message.images, this.messageInput.capabilities()); } catch (error) { receipt('rejected', String(error)); return; }
-    if (images.length && text.trim().startsWith('/')) { receipt('rejected', 'Image attachments cannot be sent with slash commands.'); return; }
+    if (images.length && text.trim().startsWith('/')) { receipt('rejected', 'Use the skill invocation interface to send images with a skill.'); return; }
     if (!id || (!text.trim() && !images.length) || text.length > 1_000_000 || this.commandRunning || this.state.sessionUnavailable || this.state.compacting || this.state.modelControls.changing) {
       receipt('rejected', 'Pi is not ready for this submission. Nothing was sent.'); return;
     }

@@ -164,6 +164,16 @@ fn skill_input_allows_one_named_selector_only_on_turn_start() {
         ]
     }});
     assert!(validate_message(&packet).is_ok());
+    let mut attached = packet.clone();
+    let input = attached["params"]["input"].as_array_mut().unwrap();
+    let selector = input.pop().unwrap();
+    for _ in 0..8 {
+        input.push(serde_json::json!({"type":"image","url":"data:image/png;base64,YWJj"}));
+    }
+    input.push(selector);
+    assert!(validate_message(&attached).is_ok());
+    attached["params"]["input"][1] = serde_json::json!({"type":"image","url":"file:///fixture.png"});
+    assert!(validate_message(&attached).is_err());
     packet["method"] = serde_json::json!("turn/steer");
     assert!(validate_message(&packet).is_err());
     packet["method"] = serde_json::json!("turn/start");

@@ -64,7 +64,8 @@ Type `/` in the Composer for invocable skills. To search by name or
 description, open **Browse skills…** from the command palette. Selecting a
 skill there inserts its invocation before any ordinary draft text; it does not
 send. Review or edit its arguments before sending. Escape keeps the draft
-unchanged, and existing slash input or image drafts are not replaced.
+unchanged. Existing slash input is not replaced; attached images stay in the
+Composer and can be [sent with the skill](image-paste.md#images-with-skills).
 
 Harness built-ins, prompt templates and arbitrary extension commands are not
 Composer commands. Unsupported slash input keeps the draft and is not sent as
