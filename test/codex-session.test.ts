@@ -537,13 +537,18 @@ test('Codex terminal delivery during hydration cannot revive stale history spinn
   f.session.disconnect('done');
 });
 
-test('Codex applies advertised effort through native settings confirmation without a prompt', async () => {
-  const f = fixture(); await f.session.initialize(cwd);
+test('Codex applies advertised persistent effort through native settings confirmation without a prompt', async () => {
+  const f = fixture((packet, reply) => {
+    if (packet.method !== 'model/list') return false;
+    reply({ data: [{ ...model, supportedReasoningEfforts: [...model.supportedReasoningEfforts, { reasoningEffort: 'persistent', description: 'Persistent' }] }], nextCursor: null });
+    return true;
+  });
+  await f.session.initialize(cwd);
   const choices = await f.session.configuration.choices('effort');
-  f.session.configuration.set('effort', choices.find(choice => choice.value === 'high')!);
+  f.session.configuration.set('effort', choices.find(choice => choice.value === 'persistent')!);
   await flush();
-  assert.equal(f.session.configuration.get('effort'), 'high');
-  assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'high' });
+  assert.equal(f.session.configuration.get('effort'), 'persistent');
+  assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'persistent' });
   assert.equal(f.sent.some(packet => ['thread/resume', 'turn/start'].includes(String(packet.method))), false);
   assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed'); f.session.disconnect('done');
 });

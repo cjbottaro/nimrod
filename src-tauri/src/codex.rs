@@ -347,24 +347,12 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 || params
                     .keys()
                     .any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
+                // Codex defines effort as an open string; the session adapter
+                // checks the active model's advertised catalog before dispatch.
                 || params
                     .get("model")
-                    .is_some_and(|model| model.as_str().is_none_or(|model| model.trim().is_empty()))
-                || params.get("effort").is_some_and(|effort| {
-                    !matches!(
-                        effort.as_str(),
-                        Some(
-                            "none"
-                                | "minimal"
-                                | "low"
-                                | "medium"
-                                | "high"
-                                | "xhigh"
-                                | "max"
-                                | "ultra"
-                        )
-                    )
-                })
+                    .or_else(|| params.get("effort"))
+                    .is_none_or(|value| value.as_str().is_none_or(|value| value.trim().is_empty()))
             {
                 return Err("Unsupported Codex settings update".into());
             }

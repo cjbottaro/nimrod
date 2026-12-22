@@ -188,6 +188,8 @@ fn live_settings_allow_only_one_model_or_effort_change() {
     for params in [
         serde_json::json!({"threadId":"thread","model":"gpt-fixture"}),
         serde_json::json!({"threadId":"thread","effort":"high"}),
+        serde_json::json!({"threadId":"thread","effort":"persistent"}),
+        serde_json::json!({"threadId":"thread","effort":"future-effort"}),
     ] {
         assert!(
             validate_message(
@@ -201,7 +203,10 @@ fn live_settings_allow_only_one_model_or_effort_change() {
         serde_json::json!({"threadId":"","model":"gpt-fixture"}),
         serde_json::json!({"threadId":"thread"}),
         serde_json::json!({"threadId":"thread","model":""}),
-        serde_json::json!({"threadId":"thread","effort":"invented"}),
+        serde_json::json!({"threadId":"thread","effort":""}),
+        serde_json::json!({"threadId":"thread","effort":"  "}),
+        serde_json::json!({"threadId":"thread","effort":null}),
+        serde_json::json!({"threadId":"thread","effort":{"level":"high"}}),
         serde_json::json!({"threadId":"thread","model":"gpt-fixture","effort":"high"}),
         serde_json::json!({"threadId":"thread","approvalPolicy":"never"}),
         serde_json::json!({"threadId":"thread","cwd":"/other"}),
