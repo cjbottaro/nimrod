@@ -208,6 +208,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const callbacks = new Map<number, (event: unknown) => void>();
   let menu: { request: string; options: JsonRecord } | undefined;
   let sessionMenuEvent: ((request: string, action: string) => void) | undefined;
+  let transcriptLinkMenuEvent: ((request: string, action: string) => void) | undefined;
   const preferenceCallbacks = new Set<number>();
   let deletionEvent: ((event: DeletionEvent, target?: string) => void) | undefined;
   let notificationClick: ((event: unknown, target?: string) => void) | undefined;
@@ -260,6 +261,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           if (!target || listenerTarget.label === target) callbacks.get(Number(args.handler))?.({ payload: { requestId } });
         };
         if (args.event === 'nimrod-session-menu') sessionMenuEvent = (request, action) => callbacks.get(Number(args.handler))?.({ payload: { request, action } });
+        if (args.event === 'nimrod-transcript-link-menu') transcriptLinkMenuEvent = (request, action) => callbacks.get(Number(args.handler))?.({ payload: { request, action } });
         if (args.event === 'nimrod-open-project') projectPicker = target => {
           const listenerTarget = args.target as { kind: string; label?: string };
           if (!target || listenerTarget.kind === 'Any' || listenerTarget.label === target) {
@@ -606,6 +608,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
     projectPicker: (target?: string) => projectPicker?.(target),
     cliAction: (requestId: string, target?: string) => cliAction?.(requestId, target),
     linkError: (message: string, target?: string) => linkError?.(message, target),
+    transcriptLinkMenuEvent: (request: string, action: string) => transcriptLinkMenuEvent?.(request, action),
     nativeBlurFailure: (payload: { request: string; message: string }, target?: string) => nativeBlurFailure?.(payload, target),
     notificationClick: (event: unknown, target?: string) => notificationClick?.(event, target),
     captureChannel: () => channel,
@@ -1550,6 +1553,39 @@ test('keyboard row menu suppresses the webview default and native failures stay 
     const repeat = new f.win.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, repeat: true, bubbles: true, cancelable: true });
     row.dispatchEvent(repeat); await f.tick();
     assert.equal(f.calls.filter(call => call.command === 'popup_session_menu').length, 1);
+  } finally { f.win.close(); }
+});
+
+test('Transcript Open location targets the selected local link, not an earlier popup or a web link', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project' });
+  try {
+    f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
+    const transcript = f.element('messages');
+    function link(href: string) {
+      const anchor = f.win.document.createElement('a');
+      anchor.setAttribute('href', href); transcript.append(anchor);
+      return anchor;
+    }
+    function rightClick(anchor: HTMLElement) {
+      const event = new f.win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
+      anchor.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    assert.equal(rightClick(link('https://example.com/file.txt')), false);
+    assert.equal(rightClick(link('assets/old.txt')), true);
+    await f.tick();
+    const current = link('assets/a%20file.txt#L12');
+    const keyboard = new f.win.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+    current.dispatchEvent(keyboard);
+    assert.equal(keyboard.defaultPrevented, true);
+    await f.tick();
+    const popups = f.calls.filter(call => call.command === 'popup_transcript_link_menu');
+    assert.equal(popups.length, 2);
+    f.transcriptLinkMenuEvent(String(popups[0].args.request), 'location');
+    f.transcriptLinkMenuEvent(String(popups[1].args.request), 'location');
+    f.transcriptLinkMenuEvent(String(popups[1].args.request), 'location');
+    assert.deepEqual(f.calls.filter(call => call.command === 'open_card_location').map(call => call.args.href),
+      ['assets/a%20file.txt#L12']);
   } finally { f.win.close(); }
 });
 

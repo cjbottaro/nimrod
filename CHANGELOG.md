@@ -24,6 +24,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- Right-click a local file link in the Transcript and choose **Open location** to reveal it in Finder or your Linux file manager.
+
 - Drag local PNG, JPEG, WebP or GIF files anywhere in the conversation area to attach them to the current draft without sending it. Drops share the same image limits as paste.
 
 - Hover over an image thumbnail to reveal the same **Copy** icon as in the viewer. Copy the full-resolution image without opening the viewer.

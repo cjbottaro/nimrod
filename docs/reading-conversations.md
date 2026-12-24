@@ -114,6 +114,8 @@ Use a language label after a Markdown fence for reliable [syntax highlighting](s
 
 Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself.
 
+Right-click a local file link in the Transcript (or focus it and press **Shift+F10**) and choose **Open location** to reveal the file in Finder on macOS or your file manager on Linux. On Linux desktops without file-selection support, Nimrod opens the containing folder instead. This ignores any line or column in the link and doesn’t open the file itself.
+
 ### Image links
 
 Assistant replies across harnesses show previews for links to PNG, JPEG, GIF, or WebP files in the project or a supported harness artifact directory. If a local image link is the only content in its paragraph or list item, the loaded preview replaces the link. A lone unordered bullet is removed; numbering and multi-item lists stay intact. With any other text or content, the link stays in place and the thumbnail appears beside it. Missing or unreadable local images stay as links.

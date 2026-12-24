@@ -14,6 +14,7 @@ mod drafts;
 mod fonts;
 mod image_drop;
 mod keybindings;
+mod link_menu;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux_window_appearance;
@@ -357,14 +358,33 @@ async fn open_card_link(
     workspaces: tauri::State<'_, WorkspaceWindows>,
     href: String,
 ) -> Result<(), String> {
-    let cwd = workspaces
+    let cwd = project_link_cwd(&window, &workspaces)?;
+    open_link_at(&href, &cwd).await
+}
+
+#[tauri::command]
+async fn open_card_location(
+    window: tauri::Window,
+    workspaces: tauri::State<'_, WorkspaceWindows>,
+    href: String,
+) -> Result<(), String> {
+    let cwd = project_link_cwd(&window, &workspaces)?;
+    tauri::async_runtime::spawn_blocking(move || links::open_location(&href, &cwd))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn project_link_cwd(
+    window: &tauri::Window,
+    workspaces: &WorkspaceWindows,
+) -> Result<PathBuf, String> {
+    workspaces
         .directories
         .lock()
         .unwrap()
         .get(window.label())
         .cloned()
-        .ok_or("Card links require an owned project window")?;
-    open_link_at(&href, &cwd).await
+        .ok_or_else(|| "Card links require an owned project window".into())
 }
 
 async fn open_link_at(href: &str, cwd: &Path) -> Result<(), String> {
@@ -520,6 +540,7 @@ fn main() {
         .manage(native_menu::ProjectPickerRequests::default())
         .manage(project_extensions::Activations::default())
         .manage(session_menu::SessionMenus::default())
+        .manage(link_menu::LinkMenus::default())
         .manage(cli::CliRequests::default())
         .manage(cli_actions::CliActions::default());
     // Keep the existing Linux/Windows integration. macOS elects/binds above,
@@ -685,10 +706,13 @@ fn main() {
             write_pi,
             stop_pi,
             open_link,
-            open_card_link
+            open_card_link,
+            open_card_location,
+            link_menu::popup_transcript_link_menu,
         ])
         .on_menu_event(|app, event| {
             session_menu::dispatch(app, event.id().as_ref());
+            link_menu::dispatch(app, event.id().as_ref());
             if native_menu::is_quit(event.id().as_ref()) {
                 request_exit(app);
             } else if event.id().as_ref() == native_menu::SETTINGS_ID {
@@ -727,6 +751,7 @@ fn main() {
                 window.state::<image_drop::ImageDrops>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
+                link_menu::forget(window);
                 project_extensions::forget(window);
             }
             if window.label() == settings_window::LABEL {

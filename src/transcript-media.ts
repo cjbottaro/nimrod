@@ -18,7 +18,7 @@ export interface MediaSurface {
   reportRenderError(error: unknown): void;
 }
 
-export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
+export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showFileLinkMenu' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
 
 /** Media, rich text and code actions have the lifetime of the mounted Transcript.
  * A hidden session defers geometry changes until its own activation. */
@@ -214,6 +214,24 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     pendingCopies.delete(id);
     setCopyStatus(pending.button, pending.status, success);
   }
+
+  function showFileLinkMenu(event: MouseEvent | KeyboardEvent): void {
+    if (!host.showFileLinkMenu || !view.active || view.deletionLocked || ('repeat' in event && event.repeat)) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const href = link?.getAttribute('href');
+    if (!link || !href || !isSafeLink(href) || /^https?:/i.test(href)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const position = 'clientX' in event && (event.clientX || event.clientY)
+      ? { x: event.clientX, y: event.clientY }
+      : { x: link.getBoundingClientRect().left, y: link.getBoundingClientRect().bottom };
+    host.showFileLinkMenu(href, { x: position.x * window.devicePixelRatio, y: position.y * window.devicePixelRatio });
+  }
+
+  messages.addEventListener('contextmenu', showFileLinkMenu, { signal });
+  messages.addEventListener('keydown', event => {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) showFileLinkMenu(event);
+  }, { signal });
 
   messages.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;

@@ -34,6 +34,7 @@ import { SessionConnection } from './session-connection';
 import { SessionPresenter } from './session-presenter';
 import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
+import { installTranscriptLinkMenu } from './transcript-link-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, revealSidebarRow } from './session-recency';
 import { installSessionTimeRefresh } from './session-sidebar';
@@ -221,6 +222,7 @@ let active: Tab | undefined;
 // Navigation selection remains independent from the conversation shown by the filter.
 const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isConnected });
 const sessionContextMenu = installSessionContextMenu();
+const transcriptLinkMenu = installTranscriptLinkMenu(writeText);
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
 const scope: ProjectWindow = {
@@ -354,7 +356,7 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); dialogs.dispose();
-  extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
+  extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); transcriptLinkMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   shell.dispose();
@@ -742,6 +744,19 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     cardRenderers: cardPlugins,
     cardRenderer: data => cardPlugins.select(data),
     customMessageRenderer: data => cardPlugins.selectCustomMessage(data),
+    showFileLinkMenu: (href, position) => {
+      void transcriptLinkMenu.show({
+        href,
+        valid: () => {
+          if (unloading || settings.isOpen) return false;
+          try { guardCardAction(); return true; } catch { return false; }
+        },
+        error: (operation, error) => {
+          if (unloading || tab.closing || !tabs.includes(tab)) return;
+          notices.report({ id: `transcript-link:${++noticeSequence}`, owner: tab.id, operation, message: String(error) });
+        },
+      }, position);
+    },
     cardActions: {
       copy: async text => { guardCardAction(); await writeText(text); },
       openLink: async href => { guardCardAction(); await invoke('open_card_link', { href }); },
