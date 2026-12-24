@@ -23,28 +23,55 @@ export function imageBlob(buffer: ArrayBuffer): Blob {
   return new Blob([bytes.subarray(1)], { type });
 }
 
+/** Host-owned input: a structured local path or inline bytes, never a renderer-supplied URL. */
+export type ToolImageSource = string | { base64: string; name: string };
+
+function sameImage(a: ToolImageSource, b: ToolImageSource | undefined): boolean {
+  return a === b || typeof a !== 'string' && !!b && typeof b !== 'string' && a.name === b.name && a.base64 === b.base64;
+}
+
+async function inlineToolImage(base64: string): Promise<Blob> {
+  const limit = 32 * 1024 * 1024;
+  if (base64.length > Math.ceil(limit / 3) * 4) throw new Error('Image unavailable');
+  const prefix = atob(base64.slice(0, 16));
+  const type = prefix.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
+    : prefix.startsWith('\xff\xd8\xff') ? 'image/jpeg'
+    : prefix.startsWith('GIF87a') || prefix.startsWith('GIF89a') ? 'image/gif'
+    : prefix.startsWith('RIFF') && prefix.slice(8) === 'WEBP' ? 'image/webp' : undefined;
+  if (!type) throw new Error('Image unavailable');
+  const binary = atob(base64);
+  if (binary.length > limit) throw new Error('Image unavailable');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
 /** A shared mounted card component; harness adapters alone recognize native image results. */
 export function toolImagePreview(context: CardPluginContext, load = readLocalImagePreview) {
-  let current: { path: string; dispose(): void } | undefined;
+  let current: { source: ToolImageSource; dispose(): void } | undefined;
   return {
-    update(path: string | undefined): CardPresentation | undefined {
-      if (current && current.path !== path) { current.dispose(); current = undefined; }
-      if (!path) return;
-      const name = path.split(/[\\/]/).pop() || path;
-      if (!current) current = { path, dispose: mountThumbnail(context, path, name, load) };
-      return { title: 'Image viewed', preview: name, sections: [], rawOutputDisclosure: true };
+    update(source: ToolImageSource | undefined): CardPresentation | undefined {
+      if (current && !sameImage(current.source, source)) { current.dispose(); current = undefined; }
+      if (!source) return;
+      const title = typeof source === 'string' ? 'Image viewed' : 'Generate image';
+      const name = typeof source === 'string' ? source.split(/[\\/]/).pop() || source : source.name;
+      if (!current) {
+        const read = typeof source === 'string' ? () => load(source) : () => inlineToolImage(source.base64);
+        current = { source, dispose: mountThumbnail(context, title, name, read) };
+      }
+      return { title, preview: typeof source !== 'string' && name === 'Generated image' ? undefined : name, sections: [], rawOutputDisclosure: true };
     },
     dispose() { current?.dispose(); current = undefined; },
   };
 }
 
-function mountThumbnail(context: CardPluginContext, path: string, name: string, load: (path: string) => Promise<Blob>): () => void {
+function mountThumbnail(context: CardPluginContext, title: string, name: string, load: () => Promise<Blob>): () => void {
   const { document, summary } = context;
   const disclosure = summary.closest('summary') ?? summary;
   disclosure.classList.add('tool-image-summary');
-  const label = `Image viewed: ${name}`;
+  const label = `${title}: ${name}`;
   summary.setAttribute('aria-label', label);
-  const preview = createImagePreview(document, name, () => load(path), (_node, change) => context.mutate(change),
+  const preview = createImagePreview(document, name, load, (_node, change) => context.mutate(change),
     (button, click) => context.on(button, 'click', click), { width: 220, height: 144 });
   disclosure.append(preview.node);
   return () => {

@@ -97,7 +97,7 @@ export interface CardPluginContext {
   markdown(source: string): HTMLElement;
   renderPresentation(presentation: CardPresentation): void;
   registerOutput(key: string, element: HTMLElement): () => void;
-  /** Mount a preview of the current harness-reported image, if any. Takes no path. */
+  /** Mount the current harness-reported image, backed by a local file or inline bytes. Takes no source argument. */
   toolImagePreview?(): { update(): CardPresentation | undefined; dispose(): void };
   /** Synchronous mutation wrapper; captures scroll intent before later layout changes. */
   mutate(change: () => void): void;

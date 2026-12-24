@@ -589,11 +589,21 @@ export class CodexSession {
     if (value.type === 'agentMessage' || value.type === 'plan') return { ...base, role: 'assistant', content: [{ type: 'text', text: string(value.text) }] };
     if (value.type === 'reasoning') return { ...base, role: 'assistant', content: [{ type: 'thinking', thinking: [...(Array.isArray(value.summary) ? value.summary : []), ...(Array.isArray(value.content) ? value.content : [])].filter(entry => typeof entry === 'string').join('\n\n'), thinkingComplete: completed }] };
     const status = string(value.status); const terminal = completed || ['completed', 'failed', 'declined'].includes(status);
-    const output = value.type === 'commandExecution' ? string(value.aggregatedOutput) : value.type === 'fileChange' ? json(value.changes) : json(value.result ?? value.error ?? value);
-    return { ...base, ...(completed && status === 'inProgress' ? { uiPhase: 'stopped' as const } : {}), role: 'tool', toolCallId: identity, toolName: value.type, toolSource: { backend: 'codex', agent: 'codex' }, toolTitle: string(value.command) || (value.type === 'mcpToolCall' ? `${string(value.server)} · ${string(value.tool)}` : value.type),
+    const imageGeneration = value.type === 'imageGeneration';
+    let output: string;
+    if (imageGeneration) {
+      // The result field carries image bytes, not text output. Keep it in the
+      // immutable native item for preview and logging, not in the output DOM.
+      const { result: _imageBytes, ...details } = value;
+      output = terminal ? json(details) : '';
+    } else {
+      output = value.type === 'commandExecution' ? string(value.aggregatedOutput) : value.type === 'fileChange' ? json(value.changes) : json(value.result ?? value.error ?? value);
+    }
+    const stopped = completed && (status === 'inProgress' || imageGeneration && status === 'in_progress');
+    return { ...base, ...(stopped ? { uiPhase: 'stopped' as const } : {}), role: 'tool', toolCallId: identity, toolName: value.type, toolSource: { backend: 'codex', agent: 'codex' }, toolTitle: imageGeneration ? 'Generate image' : string(value.command) || (value.type === 'mcpToolCall' ? `${string(value.server)} · ${string(value.tool)}` : value.type),
       toolArguments: previousRow && previous && previous.command === value.command && previous.cwd === value.cwd && previous.arguments === value.arguments && previous.changes === value.changes
         ? previousRow.toolArguments : immutableSnapshot(value.type === 'commandExecution' ? { command: value.command, cwd: value.cwd } : value.arguments ?? value.changes ?? {}), toolNative: immutableSnapshot(value),
-      output, hasStreamingOutput: !terminal && !!output, ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : { toolStatus: 'running' as const }), isError: status === 'failed' || status === 'declined' || typeof value.exitCode === 'number' && value.exitCode !== 0 || !!value.error || value.success === false };
+      output, hasStreamingOutput: !terminal && !!output, ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : { toolStatus: 'running' as const }), isError: status === 'failed' || status === 'declined' || typeof value.exitCode === 'number' && value.exitCode !== 0 || !!value.error || imageGeneration && !!value.failure || value.success === false };
   }
   private replace(row: DisplayMessage): void {
     this.live.add(row.key); const index = this.positions.get(row.key); const messages = this.state.messages.slice();

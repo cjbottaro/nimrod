@@ -39,6 +39,11 @@ export function codexCards(data: Readonly<ToolCardData>): CardPlugin {
 function codexToolPresentation(data: Readonly<ToolCardData>, projectDirectory?: string): CardPresentation {
   const native = isRecord(data.native) ? data.native : {};
   const raw = rawToolPresentation(data);
+  if (native.type === 'imageGeneration') {
+    return { ...raw, title: 'Generate image', sections: [], rawOutputDisclosure: true,
+      preview: !data.isError && data.uiPhase !== 'stopped' && data.toolStatus === 'result' && native.status === 'completed'
+        ? 'Preview unavailable' : undefined };
+  }
   if (native.type === 'commandExecution') {
     // Codex owns the aggregated final snapshot and exit status; no Copilot preview parsing.
     const exit = ['finished', 'result'].includes(data.toolStatus || '') && Number.isSafeInteger(native.exitCode) && native.exitCode !== 0

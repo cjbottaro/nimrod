@@ -566,6 +566,33 @@ test('Codex exposes text steering and cancellation, but never falls back to a fo
   assert.deepEqual(f.completions, []); f.session.disconnect('done');
 });
 
+test('Codex generation retains inline bytes in native data, not visible or raw text output', async () => {
+  const f = fixture();
+  try {
+    await f.session.initialize(cwd);
+    f.event('turn/started', { turn: turn() });
+    const start = { id: 'image', type: 'imageGeneration', status: 'in_progress', result: '', failure: null };
+    f.event('item/started', { turnId: 'turn', item: start });
+    const running = f.session.state.messages.at(-1)!;
+    assert.equal(running.toolStatus, 'running');
+    assert.equal(running.output, '');
+
+    const { result: _, ...metadata } = { ...start, status: 'completed', savedPath: '/fixture/image.png' };
+    const result = 'iVBORw0KGgoAAAANSUhEUg==';
+    f.event('item/completed', { turnId: 'turn', item: { ...metadata, result } });
+    const completed = f.session.state.messages.at(-1)!;
+    assert.equal(completed.key, running.key);
+    assert.equal(completed.toolStatus, 'result');
+    assert.deepEqual(completed.toolNative, { ...metadata, result });
+    assert.deepEqual(JSON.parse(completed.resultOutput!), metadata);
+
+    const failed = { ...start, id: 'failed-image', status: 'failed', failure: { type: 'usageLimitExceeded' } };
+    f.event('item/completed', { turnId: 'turn', item: failed });
+    assert.equal(f.session.state.messages.at(-1)?.isError, true);
+    assert.match(f.session.state.messages.at(-1)?.resultOutput ?? '', /usageLimitExceeded/);
+  } finally { f.session.disconnect('fixture ended'); }
+});
+
 test('Codex rejects slash commands and capability-unsupported images before transport work', async () => {
   const f = fixture(); await f.session.initialize(cwd);
   await f.session.messageInput.submit({ id: 'slash', text: '/model', mode: 'normal' });

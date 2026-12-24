@@ -92,7 +92,7 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     let recovery: HTMLDetailsElement | undefined;
     const rawOutputs = new Map<string, { section: HTMLElement; output: HTMLElement }>();
     const plugin = 'apiVersion' in renderer ? renderer : presentationPlugin(renderer);
-    const controller = new DomCardController(plugin, content, body, rawToolPresentation, { ...host, toolImagePath: observedToolImage, afterUpdate: syncRawRecovery });
+    const controller = new DomCardController(plugin, content, body, rawToolPresentation, { ...host, toolImageSource: observedToolImage, afterUpdate: syncRawRecovery });
     onCleanup(() => { controller.dispose(); associateOutputViewport(details); });
 
     function syncRawRecovery() {

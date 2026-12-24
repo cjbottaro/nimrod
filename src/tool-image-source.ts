@@ -1,4 +1,5 @@
 import type { ToolCardData } from './card-plugin-api';
+import type { ToolImageSource } from './tool-image-preview';
 import { isRecord } from './json-rpc-connection';
 
 export function codexImagePath(data: Readonly<ToolCardData>): string | undefined {
@@ -18,7 +19,16 @@ export function antigravityImagePath(data: Readonly<ToolCardData>): string | und
 }
 
 /** Read authority stays with the immutable tool event, not the renderer. */
-export function observedToolImage(data: Readonly<ToolCardData>): string | undefined {
-  if (data.source?.backend === 'codex') return codexImagePath(data);
+export function observedToolImage(data: Readonly<ToolCardData>): ToolImageSource | undefined {
+  if (data.source?.backend === 'codex') {
+    const native = data.native;
+    if (isRecord(native) && native.type === 'imageGeneration' && native.status === 'completed'
+      && data.toolStatus === 'result' && data.uiPhase !== 'stopped' && !data.isError
+      && typeof native.result === 'string' && native.result) {
+      const name = typeof native.savedPath === 'string' ? native.savedPath.split(/[\\/]/).pop() : undefined;
+      return { base64: native.result, name: name || 'Generated image' };
+    }
+    return codexImagePath(data);
+  }
   if (data.source?.backend === 'antigravity') return antigravityImagePath(data);
 }
