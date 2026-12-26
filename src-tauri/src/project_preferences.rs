@@ -8,10 +8,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
-const DESKTOP_APP_ID: &str = "window.desktopAppId";
-
 pub const KEYS: &[&str] = &[
-    DESKTOP_APP_ID,
     "appearance.theme",
     "runtime.piPath",
     "runtime.nodePath",
@@ -70,12 +67,7 @@ fn overrides(text: &str) -> Result<serde_json::Map<String, serde_json::Value>, S
 }
 
 fn validate(text: &str, global: &str) -> Result<(), String> {
-    let mut project = overrides(text)?;
-    if let Some(value) = project.remove(DESKTOP_APP_ID)
-        && !value.as_str().is_some_and(valid_desktop_app_id)
-    {
-        return Err("window.desktopAppId must be a Nimrod launcher ID (nimrod- followed by ASCII letters, digits, dots, underscores or hyphens)".into());
-    }
+    let project = overrides(text)?;
     if project.is_empty() {
         return Ok(());
     }
@@ -113,39 +105,17 @@ fn refresh(document: &mut Document, cwd: &Path, global: &str) -> bool {
     }
 }
 
-fn valid_desktop_app_id(id: &str) -> bool {
-    id.len() <= 247
-        && id.strip_prefix("nimrod-").is_some_and(|name| {
-            name.as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphanumeric)
-                && name
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
-                && !name.ends_with(".desktop")
-        })
-}
-
 impl ProjectPreferences {
-    fn document(&self, global: &str, cwd: &Path) -> Document {
-        let mut projects = self.0.lock().unwrap();
-        let document = projects.entry(cwd.to_owned()).or_insert_with(|| Document {
-            text: "{}\n".into(),
-            ..Document::default()
-        });
-        refresh(document, cwd, global);
-        document.clone()
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn desktop_app_id(&self, global: &str, cwd: &Path) -> Option<String> {
-        let document = self.document(global, cwd);
-        let settings = crate::preferences::jsonc(&document.text).ok()?;
-        settings.get(DESKTOP_APP_ID)?.as_str().map(str::to_owned)
-    }
-
     pub fn snapshot(&self, global: Snapshot, cwd: Option<&Path>) -> ScopedSnapshot {
-        let document = cwd.map(|cwd| self.document(&global.text, cwd));
+        let mut projects = self.0.lock().unwrap();
+        let document = cwd.map(|cwd| {
+            let document = projects.entry(cwd.to_owned()).or_insert_with(|| Document {
+                text: "{}\n".into(),
+                ..Document::default()
+            });
+            refresh(document, cwd, &global.text);
+            document.clone()
+        });
         ScopedSnapshot {
             global,
             project_text: document.as_ref().map(|document| document.text.clone()),
@@ -260,23 +230,6 @@ pub fn project_preferences_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn desktop_identity_is_project_only_and_rejects_unrelated_or_malformed_ids() {
-        let text = r#"{"window.desktopAppId":"nimrod-path-of-exile-ai"}"#;
-        assert!(validate(text, "{}").is_ok());
-        assert!(crate::preferences::validate(text).is_err());
-        for bad in [
-            "nimrod-",
-            "org.gnome.Nautilus",
-            "nimrod-/other",
-            "nimrod-work.desktop",
-            "0",
-        ] {
-            let text = serde_json::json!({ DESKTOP_APP_ID: bad }).to_string();
-            assert!(validate(&text, "{}").is_err(), "{bad}");
-        }
-    }
-
     #[test]
     fn default_harness_is_a_validated_project_override() {
         validate(

@@ -9,7 +9,7 @@ use std::{
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
-pub const HELP: &str = "Usage: nimrod [DIRECTORY]\n       nimrod -- DIRECTORY\n       nimrod --action reload-customizations [--project DIRECTORY] [--json]\n       nimrod extension [REF]\n\nOpen or focus a project. No session is started.\nThe terminal launcher defaults DIRECTORY to the current directory.\nActions target an already-open project (default: current directory), wait for completion,\nand never launch the app, open/focus a window or resume a session.\nRead the extension authoring skill or a named reference as raw Markdown, offline.\n";
+pub const HELP: &str = "Usage: nimrod [DIRECTORY]\n       nimrod -- DIRECTORY\n       nimrod --desktop-app-id ID [--] DIRECTORY  (Linux Wayland)\n       nimrod --action reload-customizations [--project DIRECTORY] [--json]\n       nimrod extension [REF]\n\nOpen or focus a project. No session is started.\nThe terminal launcher defaults DIRECTORY to the current directory.\nActions target an already-open project (default: current directory), wait for completion,\nand never launch the app, open/focus a window or resume a session.\nRead the extension authoring skill or a named reference as raw Markdown, offline.\n";
 
 const EXTENSION_REFERENCES: &[&str] = &[
     "manifest",
@@ -89,7 +89,7 @@ fn write_extension_skill(file: &Path) -> Result<(), String> {
 #[derive(Debug, PartialEq)]
 pub enum Request {
     Focus,
-    Workspace(PathBuf),
+    Workspace(PathBuf, Option<String>),
     Action(crate::cli_actions::ActionRequest, bool),
     Help,
     Error(String),
@@ -97,17 +97,37 @@ pub enum Request {
 
 pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Request, String> {
     let args: Vec<_> = args.into_iter().collect();
-    if args.first().is_none_or(|arg| arg != "--")
-        && args
-            .iter()
-            .any(|arg| arg == "--action" || arg == "--project" || arg == "--json")
-    {
-        return parse_action(&args, cwd);
-    }
-    let path = match args.as_slice() {
+    let (args, desktop_app_id) = if args.first().is_some_and(|arg| arg == "--desktop-app-id") {
+        if !cfg!(target_os = "linux") {
+            return Err("--desktop-app-id is only supported on Linux Wayland".into());
+        }
+        let id = args
+            .get(1)
+            .and_then(|value| value.to_str())
+            .filter(|id| valid_desktop_app_id(id))
+            .ok_or("Expected a launcher ID beginning with nimrod-, without .desktop")?;
+        if args.len() < 3 {
+            return Err("--desktop-app-id requires a project directory".into());
+        }
+        (&args[2..], Some(id.to_owned()))
+    } else {
+        if args.first().is_none_or(|arg| arg != "--")
+            && args
+                .iter()
+                .any(|arg| arg == "--action" || arg == "--project" || arg == "--json")
+        {
+            return parse_action(&args, cwd);
+        }
+        (args.as_slice(), None)
+    };
+    let path = match args {
         [] => return Ok(Request::Focus),
-        [arg] if arg == "--help" || arg == "-h" => return Ok(Request::Help),
-        [arg] if arg.to_string_lossy().starts_with("-psn_") => return Ok(Request::Focus),
+        [arg] if desktop_app_id.is_none() && (arg == "--help" || arg == "-h") => {
+            return Ok(Request::Help);
+        }
+        [arg] if desktop_app_id.is_none() && arg.to_string_lossy().starts_with("-psn_") => {
+            return Ok(Request::Focus);
+        }
         [flag, path] if flag == "--workspace" || flag == "--" => path,
         [path] if !path.to_string_lossy().starts_with('-') => path,
         _ => return Err("Expected one project directory. Use nimrod --help for usage.".into()),
@@ -124,7 +144,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Req
     if !path.is_dir() {
         return Err(format!("Project is not a directory: {}", path.display()));
     }
-    Ok(Request::Workspace(path))
+    Ok(Request::Workspace(path, desktop_app_id))
+}
+
+fn valid_desktop_app_id(id: &str) -> bool {
+    id.len() <= 247
+        && id.strip_prefix("nimrod-").is_some_and(|name| {
+            name.as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+                && !name.ends_with(".desktop")
+        })
 }
 
 fn parse_action(args: &[OsString], cwd: &Path) -> Result<Request, String> {
@@ -239,8 +272,8 @@ impl CliRequests {
                     break;
                 };
                 let result = match request {
-                    Request::Workspace(path) => {
-                        crate::workspace_windows::route_workspace(&app, None, path).map(|_| ())
+                    Request::Workspace(path, id) => {
+                        crate::workspace_windows::route_launch(&app, path, id).map(|_| ())
                     }
                     Request::Focus => crate::window_presentation::focus_existing(&app),
                     Request::Help => Ok(()),
@@ -273,6 +306,31 @@ mod tests {
         parse(args.iter().map(OsString::from), cwd)
     }
     #[test]
+    fn desktop_app_identity_is_only_a_linux_directory_launch_option() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().canonicalize().unwrap();
+        let id = "nimrod-path-of-exile-ai";
+        let result = request(&["--desktop-app-id", id, "--workspace", "."], &cwd);
+        if cfg!(target_os = "linux") {
+            assert_eq!(
+                result.unwrap(),
+                Request::Workspace(cwd.clone(), Some(id.into()))
+            );
+        } else {
+            assert!(result.unwrap_err().contains("Linux Wayland"));
+        }
+        for args in [
+            vec!["--desktop-app-id", id],
+            vec!["--desktop-app-id", id, "--help"],
+            vec!["--desktop-app-id", "org.gnome.Nautilus", "."],
+            vec!["--desktop-app-id", "nimrod-test.desktop", "."],
+            vec!["--desktop-app-id", id, "--action", "reload-customizations"],
+        ] {
+            assert!(request(&args, &cwd).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn parses_terminal_paths_and_rejects_invalid_invocations() {
         assert!(HELP.contains("Open or focus a project"));
         assert!(!HELP.contains("workspace"));
@@ -286,19 +344,19 @@ mod tests {
         assert_eq!(request(&["--help"], &cwd).unwrap(), Request::Help);
         assert_eq!(
             request(&["."], &cwd).unwrap(),
-            Request::Workspace(cwd.clone())
+            Request::Workspace(cwd.clone(), None)
         );
         assert_eq!(
             request(&["--workspace", "with spaces"], &cwd).unwrap(),
-            Request::Workspace(cwd.join("with spaces"))
+            Request::Workspace(cwd.join("with spaces"), None)
         );
         assert_eq!(
             request(&["--", "-leading-dash"], &cwd).unwrap(),
-            Request::Workspace(cwd.join("-leading-dash"))
+            Request::Workspace(cwd.join("-leading-dash"), None)
         );
         assert_eq!(
             request(&["--", "extension"], &cwd).unwrap(),
-            Request::Workspace(cwd.join("extension"))
+            Request::Workspace(cwd.join("extension"), None)
         );
         assert!(
             request(&["file"], &cwd)
@@ -378,7 +436,7 @@ mod tests {
         std::fs::create_dir(cwd.join("--action")).unwrap();
         assert_eq!(
             request(&["--", "--action"], &cwd).unwrap(),
-            Request::Workspace(cwd.join("--action"))
+            Request::Workspace(cwd.join("--action"), None)
         );
     }
     #[cfg(unix)]
@@ -399,12 +457,19 @@ mod tests {
         assert!(!queue.start());
         queue.ready = true;
         assert!(queue.start());
-        queue
-            .requests
-            .push_back(Request::Workspace("/fixture".into()));
+        queue.requests.push_back(Request::Workspace(
+            "/fixture".into(),
+            Some("nimrod-fixture".into()),
+        ));
         assert!(!queue.start());
         assert_eq!(queue.next(), Some(Request::Focus));
-        assert_eq!(queue.next(), Some(Request::Workspace("/fixture".into())));
+        assert_eq!(
+            queue.next(),
+            Some(Request::Workspace(
+                "/fixture".into(),
+                Some("nimrod-fixture".into())
+            ))
+        );
         assert_eq!(queue.next(), None);
         queue.requests.push_back(Request::Focus);
         assert!(queue.start());

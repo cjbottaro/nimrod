@@ -9,7 +9,7 @@ interface AppearancePreviewSnapshot { revision: number; opacity: number | null; 
 type PreviewValues = Pick<AppearancePreviewSnapshot, 'opacity' | 'blur'>;
 
 /** A narrow native boundary shared by project, Settings and reference windows. */
-export function installNativeWindowAppearance(host: Pick<AppearanceHost, 'read' | 'save' | 'report'>, controls?: AppearanceControls, onCapabilities?: (value: AppearanceCapabilities) => void) {
+export function installNativeWindowAppearance(host: Pick<AppearanceHost, 'read' | 'save' | 'report'>, controls?: AppearanceControls) {
   let disposed = false;
   let remote: AppearancePreviewSnapshot = { revision: -1, opacity: null, blur: null };
   let previewListener: (() => void) | undefined;
@@ -70,7 +70,6 @@ export function installNativeWindowAppearance(host: Pick<AppearanceHost, 'read' 
     capabilities: async () => {
       const observed = await failureReady;
       const next = await invoke<AppearanceCapabilities>('window_appearance_capabilities');
-      if (!disposed) onCapabilities?.(next);
       return observed ? next : { ...next, frost: false };
     },
     apply: async (blur, dark, updateTheme) => {

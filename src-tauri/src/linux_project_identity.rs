@@ -1,6 +1,12 @@
 //! Set the shell identity of one GTK Wayland toplevel, not the GTK application.
 use gtk::{glib::translate::from_glib, prelude::*};
-use std::ffi::{CString, c_char};
+use std::{
+    cell::RefCell,
+    ffi::{CString, c_char},
+    rc::Rc,
+};
+
+const WINDOW_ID: &str = "nimrod-project-desktop-app-id";
 
 #[link(name = "gdk-3")]
 unsafe extern "C" {
@@ -12,7 +18,7 @@ unsafe extern "C" {
     );
 }
 
-pub fn supported(window: &gtk::ApplicationWindow) -> bool {
+fn supported(window: &gtk::ApplicationWindow) -> bool {
     // SAFETY: GDK's registered Wayland display type; checked against the actual
     // window backend, not the session environment (which can also host XWayland).
     let wayland: gtk::glib::Type = unsafe { from_glib(gdk_wayland_display_get_type()) };
@@ -40,14 +46,21 @@ pub fn install(window: &tauri::WebviewWindow, id: String) -> tauri::Result<()> {
         }
         let Ok(id) = CString::new(id) else { return };
         if native.is_mapped() {
-            // A welcome window can already be visible when it becomes a project.
             set_id(&native, &id);
         }
+        // SAFETY: Only this module uses this object-data key. The GTK object
+        // owns the Rc and no code replaces or removes it after installation.
+        if let Some(saved) = unsafe { native.data::<Rc<RefCell<CString>>>(WINDOW_ID) } {
+            unsafe { saved.as_ref() }.replace(id);
+            return;
+        }
+        let saved = Rc::new(RefCell::new(id));
+        unsafe { native.set_data(WINDOW_ID, saved.clone()) };
         // GTK recreates the xdg_toplevel on remap. Its default map handler
         // creates the role and sets the default ID before we replace it.
         native.connect_local("map", true, move |values| {
             if let Ok(window) = values[0].get::<gtk::ApplicationWindow>() {
-                set_id(&window, &id);
+                set_id(&window, &saved.borrow());
             }
             None
         });

@@ -81,31 +81,6 @@ test('autocomplete acceptance defaults to Tab, layers project overrides and pres
   } finally { p.dispose(); f.dom.window.close(); }
 });
 
-test('desktop app identity only saves in the project and clears by deletion', async () => {
-  const f = fixture(), p = await f.install();
-  const key = 'window.desktopAppId';
-  const id = 'nimrod-path-of-exile-ai';
-  try {
-    assert.equal(p.desktopAppId(), undefined);
-    await assert.rejects(p.saveDesktopAppId(id));
-    f.host.value.projectPath = '/project/.nimrod/settings.json';
-    f.host.externalProject('// Project\n{}');
-    await p.saveDesktopAppId(id);
-    assert.equal(p.desktopAppId(), id);
-    assert.equal(parseProjectSettings(f.host.value.projectText!, {})[key], id);
-    assert.equal(parseSettings(f.host.value.text)[key], undefined);
-    assert.throws(() => parseSettings(JSON.stringify({ [key]: id })));
-    for (const bad of ['org.gnome.Nautilus', 'nimrod-', 'nimrod-other.desktop', 'nimrod-/other']) {
-      await assert.rejects(p.saveDesktopAppId(bad));
-      assert.equal(p.desktopAppId(), id);
-    }
-    await p.saveDesktopAppId('');
-    assert.equal(p.desktopAppId(), undefined);
-    assert.equal(Object.hasOwn(parseProjectSettings(f.host.value.projectText!, {}), key), false);
-    assert.match(f.host.value.projectText!, /Project/);
-  } finally { p.dispose(); f.dom.window.close(); }
-});
-
 test('typography saves globally, preserves JSONC/project settings, rejects malformed files and resets by deletion', async () => {
   const f = fixture(), p = await f.install();
   try {

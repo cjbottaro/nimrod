@@ -189,44 +189,6 @@ function mountSettingsSurface(
     },
   });
   onCleanup(() => themes.dispose());
-  const desktopApp = required('settings-project-desktop-app');
-  if (!global) {
-    const form = required<HTMLFormElement>('project-desktop-app-form');
-    const id = required<HTMLInputElement>('project-desktop-app-id');
-    const status = required('project-desktop-app-status');
-    const button = form.querySelector<HTMLButtonElement>('button')!;
-    const current = preference(() => preferences.desktopAppId() ?? '');
-    let dirty = false;
-    createRenderEffect(() => {
-      const saved = current();
-      if (!dirty) id.value = saved;
-    });
-    id.addEventListener('input', () => { dirty = id.value !== current(); status.textContent = ''; }, { signal });
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      if (button.disabled) return;
-      const value = id.value.trim();
-      if (value === current()) {
-        dirty = false;
-        id.value = value;
-        status.textContent = 'Already saved.';
-        return;
-      }
-      dirty = true;
-      id.readOnly = button.disabled = true;
-      status.textContent = 'Saving…';
-      void preferences.saveDesktopAppId(value).then(() => {
-        if (unloading) return;
-        dirty = false;
-        id.value = current();
-        status.textContent = 'Saved. Reopen this project window to apply.';
-      }).catch(error => {
-        if (!unloading) status.textContent = String(error);
-      }).finally(() => {
-        if (!unloading) id.readOnly = button.disabled = false;
-      });
-    }, { signal });
-  }
   const appearance = installNativeWindowAppearance({
     read: () => preferences.windowAppearance(),
     save: patch => preferences.saveWindowAppearance(patch),
@@ -236,9 +198,7 @@ function mountSettingsSurface(
     blur: required<HTMLInputElement>('background-blur'),
     blurValue: required<HTMLOutputElement>('background-blur-value'),
     blurGroup: required('settings-background-blur'), hint: required('translucency-hint'),
-  } : undefined, global ? undefined : capabilities => {
-    desktopApp.hidden = !capabilities.projectDesktopIdentity;
-  });
+  } : undefined);
   onCleanup(() => appearance.dispose());
   const zoom = installZoom(window, required<HTMLButtonElement>('zoom-level'), required('zoom-error'), {
     read: () => preferences.zoom(), save: percent => preferences.saveZoom(percent),

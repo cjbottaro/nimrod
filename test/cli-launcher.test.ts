@@ -21,7 +21,11 @@ function fixture() {
     script=$1; shift
     uname() { printf '%s\\n' "$FIXTURE_OS"; }
     exec() { printf '%s\\0' "$@"; }
+    nohup() { printf '%s\\0' "$@" > "$FIXTURE_LAUNCH_ARGS"; }
     source "$script" "$@"
+    status=$?
+    wait
+    exit "$status"
   `, '_', script, ...args], { cwd: workspace, encoding: 'utf8', env: { ...process.env, NIMROD_APP: '', FIXTURE_OS: 'Darwin', ...extraEnv } });
   return { root, repo, workspace, launcher, installer, app, run, close: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -76,6 +80,30 @@ test('CLI actions execute the control client synchronously on macOS and Linux, p
     assert.deepEqual(linux.stdout.split('\u0000').filter(Boolean), [linuxApp, ...args]);
     const defaultProject = f.run(['--action', 'reload-customizations']);
     assert.deepEqual(defaultProject.stdout.split('\u0000').filter(Boolean), [join(f.app, 'Contents/MacOS/nimrod'), '--action', 'reload-customizations']);
+  } finally { f.close(); }
+});
+
+test('Linux desktop launcher forwards the validated app ID with the canonical directory', { skip: !posix }, () => {
+  const f = fixture();
+  try {
+    const linuxApp = join(f.root, 'linux nimrod');
+    const capture = join(f.root, 'argv');
+    writeFileSync(linuxApp, 'intercepted fixture executable', { mode: 0o755 });
+    symlinkSync(f.workspace, join(f.root, 'alias'));
+    const env = { FIXTURE_OS: 'Linux', NIMROD_APP: linuxApp, FIXTURE_LAUNCH_ARGS: capture };
+    const args = ['--desktop-app-id', 'nimrod-fixture', '../alias'];
+    assert.notEqual(f.run(args).status, 0, 'macOS must not silently ignore this flag');
+    for (const bad of [args.slice(0, 2), ['--desktop-app-id', 'org.gnome.Nautilus', '.'], ['--desktop-app-id', 'nimrod-fixture.desktop', '.']]) {
+      assert.notEqual(f.run(bad, f.launcher, env).status, 0);
+      assert.equal(existsSync(capture), false);
+    }
+    const launched = f.run(args, f.launcher, env);
+    assert.equal(launched.status, 0, launched.stderr);
+    assert.deepEqual(readFileSync(capture, 'utf8').split('\u0000').filter(Boolean),
+      [linuxApp, '--desktop-app-id', 'nimrod-fixture', '--workspace', f.workspace]);
+    assert.equal(f.run(['.'], f.launcher, env).status, 0);
+    assert.deepEqual(readFileSync(capture, 'utf8').split('\u0000').filter(Boolean),
+      [linuxApp, '--workspace', f.workspace]);
   } finally { f.close(); }
 });
 

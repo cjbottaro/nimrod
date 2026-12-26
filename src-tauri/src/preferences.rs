@@ -140,9 +140,6 @@ pub(crate) fn jsonc(text: &str) -> Result<Value, String> {
 pub(crate) fn validate(text: &str) -> Result<(), String> {
     let value = jsonc(text)?;
     let object = value.as_object().ok_or("Settings must be a JSON object")?;
-    if object.contains_key("window.desktopAppId") {
-        return Err("window.desktopAppId is a project-only setting".into());
-    }
     if object
         .get("cards.autoLoad")
         .is_some_and(|value| !value.is_boolean())

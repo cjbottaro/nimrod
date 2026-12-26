@@ -592,7 +592,7 @@ fn main() {
             drafts::watch(app.handle());
             preferences::watch(app.handle());
             let workspace = match &initial {
-                cli::Request::Workspace(path) => Some(path.clone()),
+                cli::Request::Workspace(path, id) => Some((path.clone(), id.clone())),
                 _ => None,
             };
             workspace_windows::open_initial_window(app.handle(), workspace)

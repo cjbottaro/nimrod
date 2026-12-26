@@ -102,9 +102,12 @@ pub async fn open_workspace(
 /// Create exactly one initial window. Configured windows have `create: false`,
 /// so a cold CLI launch never creates a welcome window alongside its workspace.
 /// The workspace router registers the directory before mounting its frontend.
-pub fn open_initial_window(app: &tauri::AppHandle, cwd: Option<PathBuf>) -> Result<(), String> {
-    if let Some(cwd) = cwd {
-        route_workspace(app, None, cwd)?;
+pub fn open_initial_window(
+    app: &tauri::AppHandle,
+    launch: Option<(PathBuf, Option<String>)>,
+) -> Result<(), String> {
+    if let Some((cwd, id)) = launch {
+        route_launch(app, cwd, id)?;
     } else {
         let config = app
             .config()
@@ -123,13 +126,32 @@ pub fn open_initial_window(app: &tauri::AppHandle, cwd: Option<PathBuf>) -> Resu
     Ok(())
 }
 
-/// Shared route for GUI actions, initial CLI launch and forwarded CLI requests.
-/// An absent source creates a new workspace window rather than rebinding a live welcome page.
 pub fn route_workspace(
     app: &tauri::AppHandle,
     source: Option<&str>,
     cwd: PathBuf,
 ) -> Result<WorkspaceOpened, String> {
+    route(app, source, cwd, None)
+}
+
+pub fn route_launch(
+    app: &tauri::AppHandle,
+    cwd: PathBuf,
+    desktop_app_id: Option<String>,
+) -> Result<WorkspaceOpened, String> {
+    route(app, None, cwd, desktop_app_id)
+}
+
+/// A CLI launch never rebinds a live welcome page. An explicit desktop ID
+/// updates only the requested window, while ordinary focus leaves it alone.
+fn route(
+    app: &tauri::AppHandle,
+    source: Option<&str>,
+    cwd: PathBuf,
+    desktop_app_id: Option<String>,
+) -> Result<WorkspaceOpened, String> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = desktop_app_id;
     if source.is_some_and(|label| label != "main" && !label.starts_with("workspace-")) {
         return Err("This auxiliary window cannot be rebound to a project".into());
     }
@@ -150,6 +172,11 @@ pub fn route_workspace(
     let mut directories = workspaces.directories.lock().unwrap();
     if let Some((label, _)) = directories.iter().find(|(_, directory)| **directory == cwd) {
         if let Some(existing) = app.get_webview_window(label) {
+            #[cfg(target_os = "linux")]
+            if let Some(id) = desktop_app_id {
+                crate::linux_project_identity::install(&existing, id)
+                    .map_err(|error| error.to_string())?;
+            }
             crate::window_presentation::focus(app, &existing)?;
             return Ok(WorkspaceOpened {
                 cwd,
@@ -158,25 +185,12 @@ pub fn route_workspace(
         }
         return Err("Project window is closing; try again once it has closed".into());
     }
-    #[cfg(target_os = "linux")]
-    let desktop_app_id = app
-        .state::<crate::project_preferences::ProjectPreferences>()
-        .desktop_app_id(
-            &app.state::<crate::preferences::Preferences>()
-                .snapshot()
-                .text,
-            &cwd,
-        );
     if let Some(source) = source.filter(|label| !directories.contains_key(*label)) {
         let window = app
             .get_webview_window(source)
             .ok_or("Project window is no longer available")?;
         directories.insert(source.into(), cwd.clone());
         let _ = window.set_title(&format!("Nimrod — {}", cwd.display()));
-        #[cfg(target_os = "linux")]
-        if let Some(id) = desktop_app_id {
-            let _ = crate::linux_project_identity::install(&window, id);
-        }
         crate::window_state::restore(&window, Some(&cwd));
         return Ok(WorkspaceOpened { cwd, current: true });
     }
@@ -207,7 +221,7 @@ pub fn route_workspace(
     };
     #[cfg(target_os = "linux")]
     if let Some(id) = desktop_app_id {
-        let _ = crate::linux_project_identity::install(&window, id);
+        crate::linux_project_identity::install(&window, id).map_err(|error| error.to_string())?;
     }
     crate::window_state::restore(&window, Some(&cwd));
     crate::window_presentation::focus(app, &window)?;

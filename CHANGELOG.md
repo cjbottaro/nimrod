@@ -24,7 +24,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
-- On Linux Wayland, a project window can opt into a separate app-switcher identity by matching its desktop launcher ID.
+- On Linux Wayland, a project desktop launcher can use `--desktop-app-id` to give its Nimrod window a separate app-switcher entry.
 
 - Right-click a local file link in the Transcript and choose **Open location** to reveal it in Finder or your Linux file manager.
 

@@ -41,6 +41,22 @@ Terminal launches open/focus projects without starting or resuming agents. Rapid
 
 To reload customizations in an already-open project without opening/focusing its window, use `nimrod --action reload-customizations --project /path/to/project --json`. Unlike directory launches, [CLI actions](cli-actions.md) wait for the actual result.
 
+### Project desktop launchers (Linux Wayland)
+
+To show a project as a separate app in the GNOME app switcher and dock, create a `nimrod-my-project.desktop` entry in `~/.local/share/applications/`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=My Project
+Exec="/home/you/.local/bin/nimrod" --desktop-app-id nimrod-my-project "/absolute/path/to/project"
+Icon=/absolute/path/to/project-icon.png
+Terminal=false
+StartupNotify=false
+```
+
+Use a unique ID beginning with `nimrod-` and matching the launcher's filename without `.desktop`. Nimrod applies it to the project window, even if it is already open. The identity lasts for that window: ordinary opens don't change it, and opening a new window without the flag uses Nimrod's usual identity. The launcher provides the name and icon. This doesn't create another Nimrod process, alter session ownership, or change third-party launchers’ activation behavior. On X11, the option has no effect; on macOS, it is not supported. Other Wayland desktops may group windows differently.
+
 Native macOS launch forwarding/window cycling and Linux launcher behavior still need platform acceptance.
 
 See [Sessions](sessions.md) for conversations and [Keybindings](keybindings.md) to customize recent-project navigation.

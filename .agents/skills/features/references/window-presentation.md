@@ -36,9 +36,9 @@
 
 ### Project desktop identity
 
-`window.desktopAppId` is a project-only, opt-in launcher basename (without `.desktop`) beginning with `nimrod-`. The native workspace router reads it from the last valid project preferences when creating a window or assigning a directory to the welcome window. Focusing an existing project does not reassign the identity; saved changes apply on reopen. `linux_project_identity.rs` checks the real GDK backend and sets the per-toplevel ID via GTK 3.24.22+ on GTK’s main thread, after GTK creates the Wayland role. It reapplies on remap and does not change GTK application identity, singleton routing, settings/pop-out identity, project ownership, activation tokens or any harness paths. Project settings exposes it only on native Wayland; the desktop entry supplies the name and icon.
+Linux CLI launches can supply `--desktop-app-id ID` for one project window. The native workspace router applies it on new-window creation or before focusing an existing project; launches without the flag leave an existing identity alone. Identity lasts only for the window, with no persisted preference. `linux_project_identity.rs` checks the real GDK backend and sets the per-toplevel ID via GTK 3.24.22+ on GTK’s main thread, after GTK creates the Wayland role. It reapplies the latest ID on remap. GTK application identity, singleton routing, settings/pop-out identity, project ownership, activation tokens and harness paths are unchanged.
 
-Native acceptance remains pending: on GNOME Wayland, open an ordinary project and a configured project, verify distinct app-switcher/dock entries with a matching launcher, and repeat via warm CLI launch, welcome-window binding and clearing the setting. Also verify ordinary and opted-in projects retain their existing session ownership. X11 and macOS have no separate-app control.
+Native acceptance remains pending: on GNOME Wayland, open an ordinary project and a configured project, verify distinct switcher/dock entries with a matching launcher, and repeat via warm CLI launch targeting an already-open project. Check that a plain focus launch preserves the ID and opening the project without the flag after closing resets it.
 
 ## Audit scope and verification
 
