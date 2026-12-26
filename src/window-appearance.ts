@@ -8,6 +8,7 @@ export interface AppearanceCapabilities {
   /** Compatibility field name: runtime support for independent native blur. */
   frost: boolean;
   reducedTransparency: boolean;
+  projectDesktopIdentity?: boolean;
 }
 export const DEFAULT_WINDOW_APPEARANCE: WindowAppearance = { opacity: 100, blur: 20 };
 export const APPEARANCE_KEYS = {

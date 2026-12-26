@@ -24,6 +24,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Added
 
+- On Linux Wayland, a project window can opt into a separate app-switcher identity by matching its desktop launcher ID.
+
 - Right-click a local file link in the Transcript and choose **Open location** to reveal it in Finder or your Linux file manager.
 
 - Drag local PNG, JPEG, WebP or GIF files anywhere in the conversation area to attach them to the current draft without sending it. Drops share the same image limits as paste.

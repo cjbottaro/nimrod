@@ -158,12 +158,25 @@ pub fn route_workspace(
         }
         return Err("Project window is closing; try again once it has closed".into());
     }
+    #[cfg(target_os = "linux")]
+    let desktop_app_id = app
+        .state::<crate::project_preferences::ProjectPreferences>()
+        .desktop_app_id(
+            &app.state::<crate::preferences::Preferences>()
+                .snapshot()
+                .text,
+            &cwd,
+        );
     if let Some(source) = source.filter(|label| !directories.contains_key(*label)) {
         let window = app
             .get_webview_window(source)
             .ok_or("Project window is no longer available")?;
         directories.insert(source.into(), cwd.clone());
         let _ = window.set_title(&format!("Nimrod — {}", cwd.display()));
+        #[cfg(target_os = "linux")]
+        if let Some(id) = desktop_app_id {
+            let _ = crate::linux_project_identity::install(&window, id);
+        }
         crate::window_state::restore(&window, Some(&cwd));
         return Ok(WorkspaceOpened { cwd, current: true });
     }
@@ -174,6 +187,12 @@ pub fn route_workspace(
     directories.insert(label.clone(), cwd.clone());
     let builder =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()));
+    #[cfg(target_os = "linux")]
+    let builder = if desktop_app_id.is_some() {
+        builder.visible(false).focused(false)
+    } else {
+        builder
+    };
     let result = crate::window_presentation::prepare(builder, app, &label)
         .title(format!("Nimrod — {}", cwd.display()))
         .inner_size(1100.0, 800.0)
@@ -186,6 +205,10 @@ pub fn route_workspace(
             return Err(e.to_string());
         }
     };
+    #[cfg(target_os = "linux")]
+    if let Some(id) = desktop_app_id {
+        let _ = crate::linux_project_identity::install(&window, id);
+    }
     crate::window_state::restore(&window, Some(&cwd));
     crate::window_presentation::focus(app, &window)?;
     Ok(WorkspaceOpened {

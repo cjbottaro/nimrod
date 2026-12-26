@@ -39,7 +39,8 @@ const DIAGNOSTIC_LOGS_SETTING = 'diagnostics.diagnosticLogs';
 // Read compatibility only; an explicit save replaces this key in the same JSONC edit.
 const LEGACY_TRANSCRIPT_LOGS_SETTING = 'diagnostics.toolCapture';
 
-export const PROJECT_SETTING_KEYS = ['appearance.theme', 'runtime.piPath', 'runtime.nodePath', 'runtime.copilotPath', 'runtime.codexPath', 'runtime.claudePath', AUTOCOMPLETE_ACCEPT_SETTING, DEFAULT_HARNESS_SETTING] as const;
+const DESKTOP_APP_ID = 'window.desktopAppId';
+export const PROJECT_SETTING_KEYS = [DESKTOP_APP_ID, 'appearance.theme', 'runtime.piPath', 'runtime.nodePath', 'runtime.copilotPath', 'runtime.codexPath', 'runtime.claudePath', AUTOCOMPLETE_ACCEPT_SETTING, DEFAULT_HARNESS_SETTING] as const;
 // Retain these old project-file entries without applying or migrating them.
 const LEGACY_PROJECT_SETTING_KEYS = ['appearance.zoom', 'appearance.autoFollowAfterSending'];
 export type ProjectSettingKey = typeof PROJECT_SETTING_KEYS[number];
@@ -50,7 +51,10 @@ export function parseProjectSettings(text: string, global: Record<string, unknow
   if (errors.length || !project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Project settings must be a valid JSON/JSONC object.');
   for (const key of Object.keys(project)) if (!(PROJECT_SETTING_KEYS as readonly string[]).includes(key) && !LEGACY_PROJECT_SETTING_KEYS.includes(key)) throw new Error(`${key} is global-only; edit global Settings instead.`);
   const overrides = Object.fromEntries(Object.entries(project).filter(([key]) => (PROJECT_SETTING_KEYS as readonly string[]).includes(key)));
-  if (Object.keys(overrides).length) parseSettings(JSON.stringify({ ...global, ...overrides }));
+  const { [DESKTOP_APP_ID]: id, ...inheritable } = overrides;
+  if (id !== undefined && (typeof id !== 'string' || id.length > 247 || /[^A-Za-z0-9._-]/.test(id) || !/^nimrod-[A-Za-z0-9]/.test(id) || id.endsWith('.desktop')))
+    throw new Error('Enter a launcher ID starting with nimrod-, without the .desktop extension.');
+  if (Object.keys(inheritable).length) parseSettings(JSON.stringify({ ...global, ...inheritable }));
   return overrides;
 }
 
@@ -58,6 +62,7 @@ export function parseSettings(text: string): Record<string, unknown> {
   const errors: ParseError[] = [];
   const settings = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length || !settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Settings must be a valid JSON/JSONC object.');
+  if (Object.hasOwn(settings, DESKTOP_APP_ID)) throw new Error('window.desktopAppId is a project-only setting.');
   if (settings['notifications.enabled'] !== undefined && typeof settings['notifications.enabled'] !== 'boolean') throw new Error('notifications.enabled must be a boolean.');
   if (settings['diagnostics.performance'] !== undefined && typeof settings['diagnostics.performance'] !== 'boolean') throw new Error('diagnostics.performance must be a boolean.');
   for (const key of [TRANSCRIPT_LOGS_SETTING, LEGACY_TRANSCRIPT_LOGS_SETTING, DIAGNOSTIC_LOGS_SETTING]) {
@@ -222,6 +227,8 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
   return {
     refresh: async () => { receive(await host.snapshot()); },
     get projectPath() { return snapshot?.projectPath ?? undefined; },
+    desktopAppId() { return projectSettings[DESKTOP_APP_ID] as string | undefined; },
+    saveDesktopAppId(id: string) { return patch({ [DESKTOP_APP_ID]: id || undefined }, true); },
     isOverridden(key: ProjectSettingKey) { return Object.hasOwn(projectSettings, key); },
     useGlobal(key: ProjectSettingKey) { return patch({ [key]: undefined }, true); },
     subscribe(callback: () => void) { subscribers.add(callback); return () => { subscribers.delete(callback); }; },

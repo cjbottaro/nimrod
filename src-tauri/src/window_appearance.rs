@@ -6,6 +6,7 @@ pub struct Capabilities {
     transparency: bool,
     frost: bool,
     reduced_transparency: bool,
+    project_desktop_identity: bool,
 }
 
 fn capabilities() -> Capabilities {
@@ -27,6 +28,7 @@ fn capabilities() -> Capabilities {
             }
         },
         reduced_transparency,
+        project_desktop_identity: false,
     }
 }
 
@@ -61,9 +63,18 @@ pub async fn window_appearance_capabilities(
     on_main_thread(&window, move || {
         #[cfg(target_os = "linux")]
         crate::linux_window_appearance::prepare(&target)?;
+        #[cfg(target_os = "linux")]
+        return Ok(Capabilities {
+            project_desktop_identity: target
+                .gtk_window()
+                .is_ok_and(|window| crate::linux_project_identity::supported(&window)),
+            ..capabilities()
+        });
         #[cfg(not(target_os = "linux"))]
-        let _ = target;
-        Ok(capabilities())
+        {
+            let _ = target;
+            Ok(capabilities())
+        }
     })
     .await
 }

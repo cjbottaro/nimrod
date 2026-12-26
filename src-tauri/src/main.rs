@@ -17,6 +17,8 @@ mod keybindings;
 mod link_menu;
 mod links;
 #[cfg(target_os = "linux")]
+mod linux_project_identity;
+#[cfg(target_os = "linux")]
 mod linux_window_appearance;
 #[cfg(target_os = "macos")]
 mod macos_window_appearance;
