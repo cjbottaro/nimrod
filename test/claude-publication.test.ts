@@ -20,7 +20,8 @@ const delta = (text: string, index = 0, parent?: string) =>
 const result: Extract<ClaudeEvent, { kind: 'result' }> = { kind: 'result', ids: [], uncertain: [], retired: [], failed: false };
 const saved = (uuid: string) => ({ type: 'user', uuid, message: { content: uuid } });
 
-function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: ClaudeEvent[] = []) {
+function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: ClaudeEvent[] = [],
+  readContext = async (): Promise<unknown> => ({ model: 'm', tokens: 42, limit: 100, percentage: 42 })) {
   const host = harnessHostFixture();
   const clients: { send(e: ClaudeEvent): void; fail(error: Error): void }[] = [];
   const calls: string[] = [];
@@ -39,7 +40,7 @@ function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: Clau
             model: 'm', effort: 'high', permissionMode: 'default', modesConfirmed: true, busyInput: true };
         }
         if (method === 'prompt' && params.text === 'reject') throw new ClaudeRequestRejected('not dispatched');
-        if (method === 'context') return { model: 'm', tokens: 42, limit: 100, percentage: 42 };
+        if (method === 'context') return readContext();
         if (method === 'prompt' || method === 'skill') return;
         throw new Error('Unexpected request: ' + method);
       },
@@ -63,7 +64,7 @@ test('Claude long histories: publication, state reads, command anchors and turn 
   t.after(() => f.dom.window.close());
   await f.session.lifecycle.connect();
   const baseline = f.latest();
-  assert.deepEqual(baseline.update, { base: 0, revision: 1 });
+  assert.deepEqual(f.publications[1].transcript, { base: 0, revision: 1 });
   f.send(start('response'));
   assert.deepEqual(f.latest().update.rows, []);
   f.send(block(0, { type: 'text', text: 'a' }));
@@ -104,6 +105,26 @@ test('Claude long histories: publication, state reads, command anchors and turn 
   assert.equal(baseline.state.messages, old);
   assert.equal(finalRows.length, old.length + 1);
   old.forEach((row, i) => assert.equal(finalRows[i], row));
+});
+
+test('Claude refreshes usage without a command and ignores a snapshot taken before work', async t => {
+  const reads: ((report: unknown) => void)[] = [];
+  const f = fixture([], [], () => new Promise(resolve => reads.push(resolve)));
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+  t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  assert.equal(reads.length, 1);
+  f.send(start('usage'));
+  f.send({ ...result, cost: 0.387 });
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est.');
+  reads[0]({ tokens: 42, limit: 100, autoCompactionEnabled: false });
+  await flush();
+  assert.equal(reads.length, 2);
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est.');
+  reads[1]({ tokens: 75900, limit: 1_100_000, autoCompactionEnabled: true });
+  await flush();
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est. · 6.9% / 1.1M · Auto compact');
+  assert.deepEqual(f.latest().update.rows, []);
 });
 
 test('Claude ready controls, configuration operations, metadata-only publications and reconnect boundaries', async t => {

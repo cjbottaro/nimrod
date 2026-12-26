@@ -553,7 +553,8 @@ async function dispatch(r) {
     }
     case 'context': {
       const v = await query.getContextUsage({ detail: 'summary' });
-      return { model: v.model, tokens: v.totalTokens, limit: v.rawMaxTokens, percentage: v.percentage };
+      return { model: v.model, tokens: v.totalTokens, limit: v.rawMaxTokens, percentage: v.percentage,
+        autoCompactionEnabled: v.isAutoCompactEnabled };
     }
     case 'mcp':
       return (await query.mcpServerStatus()).map(({ name, status, error, source, tools }) => ({

@@ -703,7 +703,7 @@ consumer, separate from model configuration. The shared Status area only consume
 
 - Initial display is data, not a separate new/resume pipeline. `initialCopilotUsage`
   in `src/copilot/usage-seed.ts` is the sole policy: fresh sessions seed provisional
-  zero cost/utilization (`~$0.000 · 0% / —`), Resume seeds unknowns (`— · — / —`).
+  zero startup state; only utilization is displayed (`0% / —`), not provisional cost. Resume displays unknown context (`— / —`).
   Change the factory's `zero` mode to `unknown` to retire the experiment. New versus
   saved identity comes from the existing initialize argument, never transcript
   length or an assumed empty history. Both modes then use identical reads,
@@ -715,7 +715,7 @@ consumer, separate from model configuration. The shared Status area only consume
   live SDK work has occurred. This includes null/missing context, zero context
   without a usable window (0/0), and unreported AIC amounts; it does not hide
   malformed payloads or contradictory positive amounts.
-  Genuine values replace their field immediately; errors retire its seed to `—`.
+  Genuine values replace their field immediately; errors retire provisional context to `—`. Unreported accounting is omitted from the line.
   This changes display provenance only, not RPC ordering or measurement values.
 - The first locally valid Send (prompt or command, before any RPC result), or live
   root/child assistant/tool/usage activity, ends the untouched lifetime exactly once.

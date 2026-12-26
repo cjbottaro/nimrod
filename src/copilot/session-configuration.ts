@@ -1,5 +1,5 @@
 import { SessionConfigurationController, type ConfigurationAvailability } from '../session-configuration';
-import { compactTokenCount } from './usage';
+import { compactTokenCount } from '../usage-format';
 
 export function createCopilotConfiguration(host: {
   models(): readonly { id: string; label: string; efforts?: readonly string[]; maxContextTokens?: number;

@@ -57,7 +57,10 @@ test("native Pi stats distinguish zero, missing values, and post-compaction null
   assert.equal(formatNativeSessionStats(unknownAfterCompaction), "$0.000 · — / 1.1M · Auto compact off");
 
   const missing = nativeSessionStats({}, {});
-  assert.equal(formatNativeSessionStats(missing), "$??? · — / — · Auto compact —");
+  assert.equal(formatNativeSessionStats(missing), "");
+  assert.equal(formatNativeSessionStats(nativeSessionStats({
+    contextUsage: { percent: 6.9, contextWindow: 1_100_000 },
+  }, {})), "6.9% / 1.1M");
 });
 
 test("stats refreshes coalesce while streaming and timers are disposed", async () => {

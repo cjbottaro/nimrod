@@ -1,4 +1,5 @@
 import { JsonRecord, NativeSessionStats } from "./types";
+import { compactTokenCount, formatAutoCompaction, formatContextUsage } from "../usage-format";
 
 export type { NativeSessionStats } from "./types";
 
@@ -27,31 +28,12 @@ export function nativeSessionStats(stats: unknown, state: unknown): NativeSessio
 
 /** Compact status text: this is Pi's usage estimate, not an invoice amount. */
 export function formatNativeSessionStats(stats: NativeSessionStats): string {
-  const cost = stats.cost === undefined ? "$???" : `$${stats.cost.toFixed(3)}`;
-  const context = formatContext(stats.context);
-  const autoCompact = stats.autoCompactionEnabled === true ? "Auto compact" : stats.autoCompactionEnabled === false ? "Auto compact off" : "Auto compact —";
-  return `${cost} · ${context} · ${autoCompact}`;
-}
-
-function formatContext(context: NativeSessionStats["context"]): string {
-  if (!context) return "— / —";
-  const window = context.contextWindow === undefined ? "—" : formatTokenCount(context.contextWindow);
-  const percent = context.percent === null || context.percent === undefined ? "—" : `${formatPercent(context.percent)}%`;
-  return `${percent} / ${window}`;
-}
-
-function formatPercent(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, "");
-}
-
-function formatTokenCount(value: number): string {
-  if (value >= 1_000_000) return `${trimDecimal(value / 1_000_000)}M`;
-  if (value >= 1_000) return `${trimDecimal(value / 1_000)}K`;
-  return String(Math.round(value));
-}
-
-function trimDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/, "");
+  const cost = stats.cost === undefined ? undefined : `$${stats.cost.toFixed(3)}`;
+  const context = stats.context;
+  const usage = context && (context.percent != null || context.contextWindow !== undefined)
+    ? formatContextUsage(context.percent, context.contextWindow === undefined ? "—" : compactTokenCount(context.contextWindow))
+    : undefined;
+  return [cost, usage, formatAutoCompaction(stats.autoCompactionEnabled)].filter(Boolean).join(" · ");
 }
 
 function record(value: unknown): JsonRecord {

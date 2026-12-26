@@ -24,6 +24,7 @@ import type { ImageContent } from '../image-attachments';
 import { skillUserText } from '../skill-invocation';
 import { ClaudeClient, ClaudeHistoryUnavailable, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
 import { controls } from './controls';
+import { nonNegativeFinite } from '../usage-format';
 import { permissions, inspect } from './interactions';
 
 export function createClaudeSession(
@@ -93,12 +94,14 @@ export function createClaudeSession(
       buttons = next;
     }
     const quota = ready ? control?.quota : undefined;
-    const metrics = [cost === undefined ? '' : `$${cost.toFixed(3)} est.`, control?.metrics].filter(Boolean).join(' · ');
-    if (!statusArea || statusArea.controls !== buttons || statusArea.quota !== quota || statusArea.metrics !== metrics) {
-      statusArea = {
-        capabilities, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration',
-        metricsTitle: 'Claude Code usage estimate, not a billing statement',
-      };
+    const context = ready ? control?.context : undefined;
+    const estimate = ready && cost !== undefined ? `$${cost.toFixed(3)} est.` : undefined;
+    const metrics = [estimate, context?.text].filter(Boolean).join(' · ');
+    const metricsTitle = [estimate && 'Claude Code session cost estimate, not a billing statement', context?.title]
+      .filter(Boolean).join('\n');
+    if (!statusArea || statusArea.controls !== buttons || statusArea.quota !== quota ||
+        statusArea.metrics !== metrics || statusArea.metricsTitle !== metricsTitle) {
+      statusArea = { capabilities, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
     }
     return statusArea;
   }
@@ -273,10 +276,12 @@ export function createClaudeSession(
           if (e.notification || count !== taskCount()) publish();
           if (count !== taskCount()) effects.changed();
         } else if (e.kind === 'status') {
+          const wasCompacting = compacting;
           compacting = e.status === 'compacting';
           if (e.status === 'requesting') streaming = true;
           if (e.mode) control?.setMode(e.mode);
-          control?.invalidate();
+          control?.invalidate(compacting);
+          if (wasCompacting && !compacting) control?.refreshContext();
           publish();
           effects.changed();
         } else if (e.kind === 'event') {
@@ -332,11 +337,12 @@ export function createClaudeSession(
           streaming = compacting = false;
           control?.invalidate();
           updateSaved();
-          cost = typeof e.cost === 'number' && Number.isFinite(e.cost) ? e.cost : undefined;
+          cost = nonNegativeFinite(e.cost) && !(e.failed && e.cost === 0) ? e.cost : undefined;
           transcript.finish();
           publish();
           effects.changed();
           control?.update();
+          control?.refreshContext();
           if (!e.interrupted) effects.settled?.(c.token);
           if (!e.interrupted && (e.failed || (!busy() && !taskCount())))
             effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
@@ -462,7 +468,7 @@ export function createClaudeSession(
       effects.publish({ type: 'sessionReset', composerState: host.drafts.read() });
       publish();
       for (const e of early) receive(e);
-      if (!control.model) void control.primeModel();
+      control.refreshContext();
       effects.resolve('connection');
       effects.changed({ title: result.title || effects.title(), persist: !!ref });
     } catch (error) {

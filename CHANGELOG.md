@@ -128,6 +128,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- Align session usage metrics across harnesses: show context as a percentage of the reported window, refresh Claude Code context automatically, and omit unreported cost and auto-compaction state.
+
 - Opening a project restores session rows, pins and drafts without selecting or connecting a conversation. Sidebar collections hide unrelated conversations, and Reload customizations keeps the selected collection when it remains available.
 
 - The Project bar places the settings gear after the project path, centers the session title, and groups the harness indicator with Reload and Delete on the right.

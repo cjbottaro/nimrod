@@ -11,6 +11,7 @@ import { mcpSlashUnavailable } from '../mcp-inspector';
 import { CodexClient, CodexCompactionUncertain, type CodexClientHooks, type CodexWriter } from './client';
 import { item, nonempty, record, type CodexEvent, type CodexItem } from './protocol';
 import { formatQuota } from '../usage-limits';
+import { compactTokenCount, contextPercent, formatContextUsage, nonNegativeFinite } from '../usage-format';
 import { isRecord, RpcConnectionError, type RpcRecord } from '../json-rpc-connection';
 import type { DisplayMessage } from '../conversation-model';
 import type { ConversationViewMessage, ConversationViewState } from '../conversation-view-host';
@@ -462,7 +463,12 @@ export class CodexSession {
     if (!this.ended) { this.models = models; this.controls(); }
   }
   private applySettings(settings: RpcRecord): void {
-    if (typeof settings.model === 'string') this.selected.model = settings.model;
+    if (typeof settings.model === 'string') {
+      const statusArea = this.state.statusArea;
+      if (this.selected.model && this.selected.model !== settings.model && statusArea?.metrics)
+        this.state = { ...this.state, statusArea: { ...statusArea, metrics: undefined, metricsTitle: undefined } };
+      this.selected.model = settings.model;
+    }
     const effort = settings.reasoningEffort ?? settings.effort;
     this.selected.effort = typeof effort === 'string' ? effort : undefined;
     this.controls();
@@ -528,10 +534,19 @@ export class CodexSession {
     if (method === 'thread/name/updated') { this.nameRevision++; this.state = { ...this.state, sessionName: string(params.threadName) || undefined }; void this.confirmSavedHistory(); }
     else if (method === 'thread/settings/updated') { this.settingsRevision++; this.applySettings(record(params.threadSettings, 'thread settings')); }
     else if (method === 'thread/tokenUsage/updated') {
-      const usage = record(params.tokenUsage, 'usage'), last = record(usage.last, 'last usage'), total = record(usage.total, 'total usage');
-      const tokens = Number(last.totalTokens), window = Number(usage.modelContextWindow), lifetime = Number(total.totalTokens);
-      const metrics = [Number.isFinite(lifetime) ? `${lifetime.toLocaleString()} tokens` : '', Number.isFinite(tokens) && window > 0 ? `${tokens.toLocaleString()} last turn / ${window.toLocaleString()} window` : ''].filter(Boolean).join(' · ');
-      if (metrics !== this.state.statusArea?.metrics) this.state = { ...this.state, statusArea: { ...this.state.statusArea!, metrics } };
+      const usage = isRecord(params.tokenUsage) ? params.tokenUsage : {};
+      const used = isRecord(usage.last) ? usage.last.totalTokens : undefined;
+      const total = isRecord(usage.total) ? usage.total.totalTokens : undefined;
+      const limit = usage.modelContextWindow;
+      // Codex's TUI uses last.totalTokens as active context, not total.totalTokens.
+      const percent = contextPercent(used, limit);
+      const metrics = percent !== undefined && typeof limit === 'number'
+        ? formatContextUsage(percent, compactTokenCount(limit)) : undefined;
+      const metricsTitle = metrics
+        ? [`Context: ${used} / ${limit} tokens`, nonNegativeFinite(total) && `Session total: ${total} tokens`].filter(Boolean).join('\n')
+        : undefined;
+      if (metrics !== this.state.statusArea?.metrics || metricsTitle !== this.state.statusArea?.metricsTitle)
+        this.state = { ...this.state, statusArea: { ...this.state.statusArea!, metrics, metricsTitle } };
     } else if (method === 'turn/started') this.state = { ...this.state, busy: true, status: this.client.compacting ? 'Compacting context…' : 'Working…' };
     else if (method === 'turn/completed') {
       const turn = record(params.turn, 'completed turn');

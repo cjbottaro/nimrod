@@ -13,6 +13,7 @@ import { patchTool } from './tool-state';
 import type { StatusAreaSnapshot } from '../status-area';
 import { ConfigurationDeferred, ConfigurationSuperseded, SessionConfigurationController } from '../session-configuration';
 import { pickConfiguration } from '../configuration-picker';
+import { compactTokenCount, contextPercent, formatContextUsage, nonNegativeFinite } from '../usage-format';
 
 export interface AcpSessionUi {
   transcriptLog?: TranscriptLogSink;
@@ -351,13 +352,19 @@ export class AcpSession {
     else if (kind === 'current_mode_update') { this.options = this.options.map(option => option.legacy === 'mode' || option.category === 'mode' ? { ...option, current: text(update.currentModeId) } : option); this.controls(); }
     else if (kind === 'session_info_update' && typeof update.title === 'string') this.state = { ...this.state, sessionName: update.title };
     else if (kind === 'plan') this.state = { ...this.state, statusArea: { ...this.state.statusArea, information: Array.isArray(update.entries) ? update.entries.filter(isRecord).map(entry => ({ label: 'plan', text: `${text(entry.status)} · ${text(entry.content)}` })) : [] } };
-    else if (kind === 'usage_update' && typeof update.used === 'number' && Number.isFinite(update.used) && update.used >= 0 &&
-      typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0) {
-      const percent = Math.round(update.used / update.size * 100);
-      const cost = isRecord(update.cost) && typeof update.cost.amount === 'number' && Number.isFinite(update.cost.amount) &&
-        typeof update.cost.currency === 'string' && /^[A-Z]{3}$/.test(update.cost.currency) ? ` · ${update.cost.amount} ${update.cost.currency}` : '';
-      this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics: `Context ${percent}%${cost}`,
-        metricsTitle: `${update.used} / ${update.size} tokens${cost}` } };
+    else if (kind === 'usage_update') {
+      const percent = contextPercent(update.used, update.size);
+      const usage = percent !== undefined && typeof update.size === 'number'
+        ? formatContextUsage(percent, compactTokenCount(update.size)) : undefined;
+      const cost = isRecord(update.cost) && nonNegativeFinite(update.cost.amount) &&
+        typeof update.cost.currency === 'string' && /^[A-Z]{3}$/.test(update.cost.currency) ? update.cost : undefined;
+      const price = cost && typeof cost.amount === 'number' ? (cost.currency === 'USD'
+        ? `$${cost.amount.toFixed(3)}` : `${cost.amount} ${cost.currency}`) : undefined;
+      const metrics = [price, usage].filter(Boolean).join(' · ');
+      const metricsTitle = [cost && `Reported session cost: ${cost.amount} ${cost.currency}`,
+        usage && `Context: ${update.used} / ${update.size} tokens`].filter(Boolean).join('\n');
+      if (metrics !== this.state.statusArea.metrics || metricsTitle !== this.state.statusArea.metricsTitle)
+        this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics, metricsTitle } };
     }
     this.publish([]);
   }

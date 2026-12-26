@@ -56,6 +56,23 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
   return { session, sent, publications, notices, completions, ids, event };
 }
 
+test('Codex shows active context rather than lifetime token consumption', async () => {
+  const f = fixture();
+  try {
+    await f.session.initialize(cwd);
+    const tokenUsage = { last: { totalTokens: 75900 }, total: { totalTokens: 3_000_000 }, modelContextWindow: 1_100_000 };
+    f.event('thread/tokenUsage/updated', { tokenUsage });
+    const status = f.session.state.statusArea!;
+    assert.equal(status.metrics, '6.9% / 1.1M');
+    assert.match(status.metricsTitle!, /Session total: 3000000 tokens/);
+    assert.deepEqual(f.publications.at(-1)?.transcript?.rows, []);
+    f.event('thread/tokenUsage/updated', { tokenUsage });
+    assert.equal(f.session.state.statusArea, status);
+    f.event('thread/tokenUsage/updated', { tokenUsage: { ...tokenUsage, modelContextWindow: null } });
+    assert.equal(f.session.state.statusArea?.metrics, undefined);
+  } finally { f.session.disconnect('fixture ended'); }
+});
+
 test('Codex discovers exact-project enabled skills, dispatches one native selector and refreshes on catalog change', async () => {
   const skill = (name: string, enabled = true, dir = name) => ({ name, enabled, path: `${cwd}/${dir}/SKILL.md`, description: name });
   let skills = [skill('review'), skill('disabled', false), skill('duplicate'), skill('Duplicate', true, 'elsewhere')];
