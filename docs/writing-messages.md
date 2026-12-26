@@ -4,6 +4,10 @@ Focus the **prompt field** in the composer, write a message and press Enter. Pi 
 
 The send/steer/queue behavior below describes **Pi sessions**. Other harnesses use their own delivery behavior; see the [session guides](README.md).
 
+## Composer focus
+
+With a session visible, ordinary clicks return typing focus to the prompt field. You can select Transcript text normally; after copying it, type or paste back into the draft without clicking the Composer again. Pickers and dialogs, including Model and Thinking in the Status area, keep focus until dismissed. Closing the last dialog returns focus to the prompt field. Tab navigation and other text fields still work normally.
+
 ## Keyboard hint feedback
 
 Across harnesses, holding **Shift** while the prompt field is focused brightens the newline hint. Holding **Option** (macOS) or **Alt** (Linux) brightens a corresponding hint when the current harness offers one—for example, Pi's queue shortcut while working. Only the exact modifier combination matches; other hints stay muted. Release the modifier or leave the field/window to clear the emphasis. This changes only text color, without animation or layout movement; shortcut behavior is unchanged.

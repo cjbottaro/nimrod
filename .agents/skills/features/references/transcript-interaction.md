@@ -62,7 +62,9 @@ Global [typography](typography.md) changes content fonts/sizes independently of 
 
 Routine state/history refresh never focuses the composer. Explicit launch focuses once only when its session is still selected and no modal owns focus. Mounted view switching uses unique IDs and stable `data-pi-id` hooks; never reuse one renderer across sessions.
 
-Explicit resume/restart resets session-local disclosure/composer presentation through the established boundary, without resetting siblings or replaying prompts. Settings uses HTML modality over unchanged underlying layout and restores prior focus; startup cannot focus through it.
+The project shell (`src/app/composer-focus.ts`) returns pointer clicks to the presented Composer without scrolling, except while a field, modal or native Transcript selection owns the interaction. Leave selection and clipboard defaults intact; return to the prompt after the copy event’s default action. Keyboard traversal remains native. Deferred handoffs revalidate the active session, input revision and modality.
+
+Explicit resume/restart resets session-local disclosure/composer presentation through the established boundary, without resetting siblings or replaying prompts. Settings uses HTML modality over unchanged underlying layout; startup cannot focus through it. Closing the last project dialog restores the presented Composer (the Pi editor overlay restores it on Save/Cancel). Nested dismissals keep the remaining modal’s focus. No animation or harness result gates the handoff. This is a shared project-window policy across Pi, Copilot, Codex, Claude Code and Antigravity; separate Settings and Pop-out windows retain their own focus behavior.
 
 Whole-app native webview page zoom is global-only (including shortcuts invoked in a project window), 75–200%, default 125%; reset is 100%. Never use font-size or CSS transforms as replacement. Requests serialize and only successful changes persist. Zoom doesn't refocus, mutate drafts or change harness state; resize/follow owns resulting geometry. [Keybindings](keybindings.md) owns dispatch/modal policy.
 

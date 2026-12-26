@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Keep typing in the Composer after copying Transcript text or dismissing a picker, including Model and Thinking in the Status area.
+
 - [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
 
 - Missing UI template files no longer trigger a false load error. The Application notice strip stays in place when opening or closing a modal.

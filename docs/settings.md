@@ -4,7 +4,7 @@
 
 **Project settings** opens inside the current project window through the Project bar's gear, **⌘/Ctrl+Shift+,**, or the command palette. The header names the project and makes clear that changes apply only there and override Global Settings. **Back** or **Escape** returns to its conversation; **Global Settings…** opens the separate defaults window.
 
-Pi keeps running. Project settings preserves your draft, conversation and reading position and restores prior focus when available. Pi extension dialogs retain priority. Global Settings does not launch, resume, stop or restart agents.
+Pi keeps running. Project settings preserves your draft, conversation and reading position. When you close it, focus returns to the Composer if a session is visible. Pi extension dialogs retain priority. Global Settings does not launch, resume, stop or restart agents.
 
 ## Global defaults and project overrides
 

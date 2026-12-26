@@ -1,4 +1,5 @@
 import { measureWork } from './performance-diagnostics';
+import { hasTranscriptSelection } from './app/composer-focus';
 import { showModalOverlay, closeModalOverlay } from "./modal-motion";
 import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
@@ -698,15 +699,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       navigateDialogActions(event, required<HTMLButtonElement>("dialog-cancel"), required<HTMLButtonElement>("dialog-save"));
     }
   }, { signal: listeners.signal });
+  const closeEditor = () => {
+    closeModalOverlay(dialog);
+    if (active && !disposed && !document.querySelector('dialog[open]')) prompt.focus({ preventScroll: true });
+  };
   required("dialog-save").addEventListener("click", () => {
     if (editorRequest) post("uiResponse", { id: editorRequest, value: dialogText.value });
     editorRequest = undefined;
-    closeModalOverlay(dialog);
+    closeEditor();
   }, { signal: listeners.signal });
   required("dialog-cancel").addEventListener("click", () => {
     if (editorRequest) post("uiResponse", { id: editorRequest, cancelled: true });
     editorRequest = undefined;
-    closeModalOverlay(dialog);
+    closeEditor();
   }, { signal: listeners.signal });
   host.onMessage((data: ConversationViewMessage) => {
     if (disposed) return;
@@ -817,7 +822,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   // Tab re-entry can focus the document's BODY instead of restoring a control.
   // Fill only that empty focus slot, synchronously; never override another input.
   window.addEventListener("focus", () => {
-    if (active && !disposed && document.hasFocus() && document.activeElement === document.body && !editorRequest && !document.querySelector('dialog[open]') && !prompt.readOnly) {
+    if (active && !disposed && document.hasFocus() && document.activeElement === document.body && !editorRequest &&
+      !document.querySelector('dialog[open]') && !prompt.readOnly && !hasTranscriptSelection(dropArea)) {
       prompt.focus({ preventScroll: true });
     }
   }, { signal: listeners.signal });

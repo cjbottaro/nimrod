@@ -15,6 +15,7 @@ import { savedSessionKey } from './session-list';
 import { blocked, locked, isConnected, isWorking, needsAttention, openEntry, rowPresentation, sessionRow, type ProjectWindow, type Tab, type WindowNotices } from './app/project-session';
 import { projectState, sessionBookkeeping } from './app/project-state';
 import { extensionHost } from './app/extension-host';
+import { hasTranscriptSelection, installComposerFocus } from './app/composer-focus';
 import { projectPicker } from './app/project-picker';
 import { sessionPages } from './app/session-pages';
 import { creationActions, sessionOpening, type ItemLink } from './app/session-opening';
@@ -255,6 +256,7 @@ const presentation = new SessionPresenter<Tab>({
   emptyFocus: () => extensionSidebar.activeTab ?? required(`sidebar-${sidebarView}`),
   switched: () => { extensionSidebar.mark(); syncPopouts(); }, controlsChanged: reloadControl,
 });
+installComposerFocus(window, () => presentation.current?.root);
 const extensions = extensionHost(scope, state, windowNotices, {
   dialogs, settingsSurface, settingsRoot: required('project-extension-settings'),
   presentationChanged: applyExtensionPresentation, revokeCards: groups => cardPlugins.setExtensions(groups),
@@ -627,7 +629,8 @@ function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost
   const selected = () => presentation.current === tab;
   let noticeResetToken: string | undefined;
   const focusComposer = () => {
-    if (current() && selected() && !settings.isOpen && !tab.closing && !tab.reloading && !document.querySelector('dialog[open]'))
+    if (current() && selected() && !settings.isOpen && !tab.closing && !tab.reloading && !document.querySelector('dialog[open]') &&
+      !tab.root.querySelector('.modal-overlay.open') && !hasTranscriptSelection(tab.root))
       tab.root.querySelector<HTMLTextAreaElement>('[data-pi-id="prompt"]')?.focus({ preventScroll: true });
   };
   return {
