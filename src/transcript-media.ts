@@ -55,7 +55,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
     root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markMediaLinks: true });
-    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout);
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout, ownsBlock);
     const retained = previous && assistantPreviews.get(previous);
     const previews = new Map<string, LinkControl>();
     const occurrences = new Map<string, number>();
@@ -104,8 +104,13 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     return () => button.removeEventListener('click', handler);
   }
 
+  // A parked transcript still owns async completions; replaced rows do not.
+  function ownsBlock(block: HTMLElement): boolean {
+    return !signal.aborted && messages.contains(block);
+  }
+
   function mutateMediaLayout(block: HTMLElement, change: () => void): void {
-    if (signal.aborted || !block.isConnected) return;
+    if (!ownsBlock(block)) return;
     if (!view.active) { pendingMediaLayout.set(block, change); return; }
     const follow = transcriptScroll.capture();
     change();

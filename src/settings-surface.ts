@@ -21,14 +21,15 @@ import { updateRangeFill } from './range-input';
 import { pixelCapabilities } from './modal-pixel-surface';
 import { DEFAULT_MODAL_DURATIONS, DEFAULT_PIXEL_OPTIONS, DEFAULT_SCAN_SPEEDS, isScanStyle } from './modal-animation-defaults';
 import { installNativeWindowAppearance } from './native-window-appearance';
-import { installPerformanceDiagnostics } from './performance-diagnostics';
+import { installPerformanceDiagnostics, type PerformanceReport } from './performance-diagnostics';
 import { createTranscriptLog } from './transcript-logs';
 import { createDiagnosticLog } from './diagnostic-logs';
 import type { NotificationDispatch } from './notifications';
 import { installTypography } from './typography-controls';
 import type { InstalledFont } from './font-picker';
 
-export function installSettingsSurface(preferences: Awaited<ReturnType<typeof installPreferences>>, notices: ReturnType<typeof installApplicationNotices>, global = false, harnesses: readonly { id: string; label: string }[] = [], openButton?: HTMLButtonElement) {
+export function installSettingsSurface(preferences: Awaited<ReturnType<typeof installPreferences>>, notices: ReturnType<typeof installApplicationNotices>, global = false, harnesses: readonly { id: string; label: string }[] = [], openButton?: HTMLButtonElement,
+  domSnapshot?: () => NonNullable<PerformanceReport['dom']>) {
   return createRoot(dispose => {
     try { return mountSettingsSurface(preferences, notices, global, harnesses, openButton, dispose); }
     catch (error) { dispose(); throw error; }
@@ -309,6 +310,7 @@ function mountSettingsSurface(
       const report = await performanceDiagnostics.capture();
       if (unloading) return;
       if (!report) { performanceStatus.textContent = 'Capture cancelled; timing buffer cleared.'; notices.resolve('performance-capture'); return; }
+      if (domSnapshot) report.dom = domSnapshot();
       performanceStatus.textContent = 'Saving performance report…';
       const path = await invoke<string>('write_performance_report', { report });
       if (unloading) return;

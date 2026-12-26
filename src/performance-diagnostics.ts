@@ -16,7 +16,8 @@ export interface WorkSample {
   selfMs: number;
   maxMs: number;
 }
-export type PerformanceKind = 'frame-summary' | 'frame-gap' | 'timer-delay' | 'input-delay' | 'input-handler'
+type ModalTiming = 'modal-open' | 'modal-close' | 'modal-show-native' | 'modal-close-native';
+export type PerformanceKind = ModalTiming | 'frame-summary' | 'frame-gap' | 'timer-delay' | 'input-delay' | 'input-handler'
   | 'input-next-frame' | 'key-delay' | 'wheel-delay' | 'scroll-delay' | 'composer-layout' | 'transcript-render' | 'snapshot'
   | 'enabled' | 'visible' | 'hidden' | 'focused' | 'blurred' | 'capture';
 export interface TimingSample {
@@ -48,9 +49,10 @@ export interface PerformanceReport {
   work: WorkSample[];
   droppedWorkSamples: number;
   environmentAtStart: PerformanceEnvironment;
+  dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number }[] };
 }
 export interface PerformanceProbe {
-  measure<T>(kind: 'input-handler' | 'composer-layout' | 'transcript-render', work: () => T, active?: boolean): T;
+  measure<T>(kind: ModalTiming | 'input-handler' | 'composer-layout' | 'transcript-render', work: () => T, active?: boolean): T;
   record(kind: 'snapshot', active: boolean): void;
   scope?<T>(kind: WorkKind, work: () => T, active?: boolean): T;
   count?(kind: 'sidebar-rows', amount: number): void;
@@ -83,6 +85,14 @@ export class TimingBuffer<T extends { atMs: number } = TimingSample> {
     }
     return result;
   }
+}
+
+const modalProbes = new WeakMap<Document, PerformanceProbe>();
+
+export function measureModal(document: Document, kind: ModalTiming, work: () => void): void {
+  const probe = modalProbes.get(document);
+  if (probe) probe.measure(kind, work);
+  else work();
 }
 
 export function installPerformanceDiagnostics(win: Window, environment: () => PerformanceEnvironment) {
@@ -250,6 +260,8 @@ export function installPerformanceDiagnostics(win: Window, environment: () => Pe
     setEnabled(value: boolean) {
       if (disposed || value === enabled) return;
       enabled = value; generation++;
+      if (value) modalProbes.set(win.document, probe);
+      else if (modalProbes.get(win.document) === probe) modalProbes.delete(win.document);
       if (!value) {
         stopSampling(); cancelCapture(); history = new TimingBuffer();
         workHistory = new TimingBuffer<WorkSample>(MAX_WORK_SAMPLES); buckets.clear();

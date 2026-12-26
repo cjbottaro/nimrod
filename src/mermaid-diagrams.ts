@@ -16,27 +16,27 @@ function loadMermaid() {
 }
 
 /** Retain completed fences (and their Source disclosures) as surrounding Markdown streams. */
-export function renderMermaidFences(root: HTMLElement, previous: HTMLElement | undefined, layout: DiagramLayout): void {
+export function renderMermaidFences(root: HTMLElement, previous: HTMLElement | undefined, layout: DiagramLayout, owns: (block: HTMLElement) => boolean): void {
   const existing = previous?.querySelectorAll<HTMLElement>(FENCE);
   for (const [index, block] of [...root.querySelectorAll<HTMLElement>(FENCE)].slice(0, 8).entries()) {
     const source = codeBlockSource(block)?.trim();
     const old = existing?.[index];
     if (old && codeBlockSource(old)?.trim() === source) { block.replaceWith(old); continue; }
     if (!source || source.length > MAX_SOURCE || /^(?:\s*%%[^\n]*\n)*\s*---|%%\s*\{|@\s*\{/u.test(source)) continue;
-    // Serialize work and skip detached rows before invoking Mermaid, not only before mounting.
+    // Skip replaced rows, but allow retained rows in a parked transcript.
     queue = queue.then(async () => {
-      if (!block.isConnected) return;
+      if (!owns(block)) return;
       try {
         const mermaid = await loadMermaid();
-        if (!block.isConnected) return;
-        await renderDiagram(block, mermaid, source, layout);
+        if (!owns(block)) return;
+        await renderDiagram(block, mermaid, source, layout, owns);
       } catch { /* An unsupported diagram leaves the ordinary code block intact. */ }
     });
   }
 }
 
 async function renderDiagram(block: HTMLElement, mermaid: Awaited<ReturnType<typeof loadMermaid>>, source: string,
-  layout: DiagramLayout): Promise<void> {
+  layout: DiagramLayout, owns: (block: HTMLElement) => boolean): Promise<void> {
   const document = block.ownerDocument;
   const scratch = document.createElement('div');
   scratch.className = 'mermaid-scratch';
@@ -45,7 +45,7 @@ async function renderDiagram(block: HTMLElement, mermaid: Awaited<ReturnType<typ
   let svg: string;
   try { ({ svg } = await mermaid.render(`nimrod-diagram-${crypto.randomUUID()}`, source, scratch)); }
   finally { scratch.remove(); }
-  if (!block.isConnected || svg.length > 500_000) return;
+  if (!owns(block) || svg.length > 500_000) return;
 
   // Never mount generated SVG markup or Mermaid handlers in the transcript. An SVG image
   // does not execute script, navigate, or fetch external resources in the webview.
@@ -64,7 +64,7 @@ async function renderDiagram(block: HTMLElement, mermaid: Awaited<ReturnType<typ
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(safeSvg)}`;
   await image.decode();
   const pre = block.querySelector('pre');
-  if (!pre || !block.isConnected) return;
+  if (!pre || !owns(block)) return;
   const details = document.createElement('details');
   const summary = document.createElement('summary'); summary.textContent = 'Diagram source';
   details.className = 'mermaid-source'; details.append(summary);

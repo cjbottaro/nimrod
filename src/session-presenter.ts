@@ -29,6 +29,34 @@ interface SessionPresenterOptions<T> {
 export class SessionPresenter<T extends PresentedSession> {
   #current: T | undefined;
   #identity?: Identity;
+  readonly #parked = new WeakMap<T, { viewport: HTMLElement; slot: Comment }>();
+
+  /** Suspend with live geometry first. Keep the ARIA target and controls in place. */
+  park(session: T): void {
+    session.view.setActive(false);
+    session.root.hidden = true;
+    session.root.inert = true;
+    const viewport = session.root.querySelector<HTMLElement>('[data-pi-id="transcript-viewport"]');
+    if (viewport) {
+      const slot = session.root.ownerDocument.createComment('parked transcript');
+      this.#parked.set(session, { viewport, slot });
+      viewport.replaceWith(slot);
+    }
+  }
+
+  /** Explicit capture only; never walk transcript trees on navigation or modal paths. */
+  domSnapshot() {
+    const sessions = this.options.sessions();
+    return {
+      attachedElements: this.options.conversation.ownerDocument.getElementsByTagName('*').length,
+      sessionCount: sessions.length,
+      sessions: sessions.slice(0, 1024).map(session => {
+        const parked = this.#parked.get(session);
+        return { attachedElements: 1 + session.root.getElementsByTagName('*').length,
+          parkedElements: parked ? 1 + parked.viewport.getElementsByTagName('*').length : 0 };
+      }),
+    };
+  }
   constructor(private readonly options: SessionPresenterOptions<T>) {}
   get current(): T | undefined { return this.#current; }
 
@@ -45,14 +73,17 @@ export class SessionPresenter<T extends PresentedSession> {
           if (!session && !document.querySelector('dialog[open]')) this.options.emptyFocus().focus({ preventScroll: true });
         }
         previous.notices.setActive(false);
-        previous.view.setActive(false);
-        previous.root.hidden = true;
-        previous.root.inert = true;
+        this.park(previous);
         previous.row.setAttribute('aria-current', 'false');
       }
       this.#current = session;
       conversation.hidden = !session;
       if (session) {
+        const parked = this.#parked.get(session);
+        if (parked) {
+          parked.slot.replaceWith(parked.viewport);
+          this.#parked.delete(session);
+        }
         session.root.hidden = false;
         session.view.setActive(true);
         session.notices.setActive(true);

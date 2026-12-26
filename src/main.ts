@@ -166,7 +166,7 @@ const dialogs = new Dialogs();
 const deletionReview = installDeletionReview(required<HTMLDialogElement>('deletion-review'), {
   canCover: other => other.id === 'command-palette' && palette.isDeleting,
 });
-const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings);
+const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings, () => presentation.domSnapshot());
 const { settings, themes, zoom, runtime, notificationError, notificationProgress, capturePerformance } = settingsSurface;
 const settingsKey = 'nimrod.poc.launch';
 const state = projectState(preferences, persistenceError);
@@ -816,7 +816,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     },
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
-  tab.view.setActive(false);
+  presentation.park(tab);
   if (link) extensions.link(tab, link);
   navigation.add(tab); extensions.register(tab); updateTab(tab);
   extensions.opened(tab, link);

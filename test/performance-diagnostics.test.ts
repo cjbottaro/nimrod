@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { AFTER_MS, MAX_SAMPLES, MAX_WORK_SAMPLES, TimingBuffer, installPerformanceDiagnostics, type PerformanceEnvironment } from '../src/performance-diagnostics';
+import { AFTER_MS, MAX_SAMPLES, MAX_WORK_SAMPLES, TimingBuffer, installPerformanceDiagnostics, measureModal, type PerformanceEnvironment } from '../src/performance-diagnostics';
 
 function fixture(environment?: () => PerformanceEnvironment) {
   const dom = new JSDOM('<textarea></textarea>', { pretendToBeVisual: true });
@@ -28,6 +28,24 @@ function fixture(environment?: () => PerformanceEnvironment) {
     close() { diagnostics.dispose(); win.close(); },
   };
 }
+
+test('modal samples distinguish native work from inclusive lifecycle timing', async () => {
+  const f = fixture();
+  try {
+    const open = () => measureModal(f.win.document, 'modal-open', () => {
+      measureModal(f.win.document, 'modal-show-native', () => f.elapse(7));
+      f.elapse(3);
+    });
+    open();
+    f.diagnostics.setEnabled(true);
+    open();
+    const capture = f.diagnostics.capture();
+    f.elapse(AFTER_MS); f.runTimers();
+    const report = await capture;
+    assert.deepEqual(report?.samples.filter(s => s.kind.startsWith('modal-')).map(s => [s.kind, s.durationMs]),
+      [['modal-show-native', 7], ['modal-open', 10]]);
+  } finally { f.close(); }
+});
 
 test('disabled diagnostics have no samplers and execute measured work unchanged', async () => {
   const f = fixture();

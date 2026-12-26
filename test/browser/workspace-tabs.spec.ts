@@ -269,6 +269,7 @@ test('attention hides the entire conversation and restores mounted draft, disclo
     await expect(page.locator('#conversation')).toBeHidden();
     await expect(page.locator('#workspace-empty')).toBeHidden();
     await expect(page.locator('.session-view:not([hidden])')).toHaveCount(0);
+    await expect(page.locator('[data-pi-id="transcript-viewport"]')).toHaveCount(0);
     await expect(page.locator('#mode-badge')).toBeEmpty();
     await expect(page.locator('#reload-session')).toBeDisabled();
     await expect(page.locator('#delete-session')).toBeDisabled();

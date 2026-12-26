@@ -15,6 +15,9 @@
 
 ## Timing model and interpretation
 
+- Shared modal helpers emit inclusive synchronous `modal-open` / `modal-close` samples. For dialogs the nested `modal-show-native` / `modal-close-native` samples cover only DOM calls; do not sum them. Palette population outside these helpers, asynchronous motion and presentation are not measured by them.
+- Optional v2 `dom` is collected once after the sampling interval, never on interaction. Counts are light-DOM elements including each root: document total, sessionCount and first 1,024 anonymous attachedElements/parkedElements pairs. No IDs, selectors or content. Rust enforces the list bound.
+
 - A lightweight animation-frame callback aggregates count, total interval and maximum interval into approximately one-second `frame-summary` samples. Intervals ≥50 ms additionally produce `frame-gap`. This measures JS pre-paint callback cadence, **not actual compositor presentation**, and does not assume a 60 Hz display.
 - A 250 ms heartbeat stores only timer lateness ≥50 ms (`timer-delay`). No synchronous storage or serialization occurs on interaction/sampler paths.
 - Passive capture listeners record numeric event timestamp age for `key-delay`, `input-delay`, `wheel-delay` (≥16 ms) and `scroll-delay` (≥16 ms). No key, event target, text, wheel delta or scroll position enters the report. Epoch timestamps normalize to performance time origin; invalid, negative or ≥60-second ages are omitted. Browser timestamp semantics may exclude OS/input queue time; these are not end-to-end input latency.

@@ -20,6 +20,8 @@ Turning diagnostics off stops sampling, clears memory and cancels unfinished rec
 
 ## What is recorded
 
+For slow pickers, open and dismiss one several times before capturing. Reports include synchronous modal opening and closing times, with native dialog calls timed separately. At the end of capture, Nimrod counts elements in the document and in each session’s attached shell and detached transcript (up to 1,024 sessions, without identifiers). Inactive transcripts stay in memory for switching back. These counts measure DOM size, not memory usage or screen presentation time.
+
 - Animation-frame callback cadence, long gaps and event-loop timer delays.
 - Numeric keyboard/input/wheel/scroll event timestamp delays and input-to-next-callback timing.
 - Input-handler, composer-sizing and transcript-render durations; selected versus hidden session activity.

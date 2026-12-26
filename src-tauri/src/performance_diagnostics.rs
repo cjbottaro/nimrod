@@ -16,6 +16,10 @@ static WRITER: Mutex<()> = Mutex::new(());
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Kind {
+    ModalOpen,
+    ModalClose,
+    ModalShowNative,
+    ModalCloseNative,
     FrameSummary,
     FrameGap,
     TimerDelay,
@@ -118,7 +122,24 @@ struct Environment {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionDom {
+    attached_elements: u64,
+    parked_elements: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DomSnapshot {
+    attached_elements: u64,
+    session_count: u64,
+    sessions: Vec<SessionDom>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Report {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dom: Option<DomSnapshot>,
     version: u8,
     time_origin_ms: f64,
     marker_ms: f64,
@@ -153,6 +174,7 @@ fn finite(value: f64) -> bool {
 
 fn validate(report: &Report) -> Result<(), String> {
     if report.version != 2
+        || report.dom.as_ref().is_some_and(|dom| dom.sessions.len() > 1024)
         || report.samples.len() > MAX_SAMPLES
         || report.work.len() > MAX_WORK_SAMPLES
         || !finite(report.time_origin_ms)
