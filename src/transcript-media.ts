@@ -1,3 +1,4 @@
+import { measureWork } from './performance-diagnostics';
 import { renderMermaidFences } from './mermaid-diagrams';
 import { createImagePreview, createRemoteImagePreview, readTranscriptImagePreview } from './tool-image-preview';
 import { imageLinkKind, isStandaloneImageLink } from './image-link';
@@ -18,7 +19,7 @@ export interface MediaSurface {
   reportRenderError(error: unknown): void;
 }
 
-export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showFileLinkMenu' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
+export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showFileLinkMenu' | 'performance' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
 
 /** Media, rich text and code actions have the lifetime of the mounted Transcript.
  * A hidden session defers geometry changes until its own activation. */
@@ -27,7 +28,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   const document = messages.ownerDocument;
   const window = document.defaultView!;
   const { Element, HTMLElement, navigator } = window;
-  const markdown = createSafeMarkdownRenderer(window);
+  const markdown = createSafeMarkdownRenderer(window, host.performance);
   const pendingMediaLayout = new Map<HTMLElement, () => void>();
   type LinkControl = { node: HTMLElement; dispose(): void };
   const assistantPreviews = new WeakMap<HTMLElement, Map<string, LinkControl>>();
@@ -48,14 +49,16 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
 
   function renderMarkdown(value: unknown, detectUnlabeledCode = false): HTMLElement {
     const root = element("div", "markdown");
-    root.innerHTML = markdown.render(safeText(value), { detectUnlabeledCode });
+    const html = markdown.render(safeText(value), { detectUnlabeledCode });
+    measureWork(host.performance, 'markdown-insert', () => { root.innerHTML = html; });
     return root;
   }
 
   function renderAssistantMarkdown(value: unknown, previous?: HTMLElement): HTMLElement {
     const root = element('div', 'markdown');
-    root.innerHTML = markdown.render(safeText(value), { mermaidFences: true, markMediaLinks: true });
-    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout, ownsBlock);
+    const html = markdown.render(safeText(value), { mermaidFences: true, markMediaLinks: true });
+    measureWork(host.performance, 'markdown-insert', () => { root.innerHTML = html; });
+    if (root.querySelector('[data-mermaid-fence]')) renderMermaidFences(root, previous, mutateMediaLayout, ownsBlock, host.performance);
     const retained = previous && assistantPreviews.get(previous);
     const previews = new Map<string, LinkControl>();
     const occurrences = new Map<string, number>();
@@ -112,9 +115,11 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   function mutateMediaLayout(block: HTMLElement, change: () => void): void {
     if (!ownsBlock(block)) return;
     if (!view.active) { pendingMediaLayout.set(block, change); return; }
-    const follow = transcriptScroll.capture();
-    change();
-    transcriptScroll.request(follow); transcriptScroll.resize();
+    measureWork(host.performance, 'media-layout', () => {
+      const follow = transcriptScroll.capture();
+      change();
+      transcriptScroll.request(follow); transcriptScroll.resize();
+    }, true);
   }
 
   function disposeAssistantPreviews(block: HTMLElement): void {
@@ -146,9 +151,14 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     if (validImageContent(block) && previous?.querySelector('img')?.getAttribute('src') === `data:${block.mimeType};base64,${block.data}`) return previous;
     const container = element('div', 'transcript-image');
     if (!validImageContent(block)) { container.textContent = '[Unsupported or invalid image]'; return container; }
+    const loaded = host.performance?.start?.();
     const image = element('img'); image.alt = 'Attached image'; image.src = `data:${block.mimeType};base64,${block.data}`;
-    image.addEventListener('load', () => { if (!signal.aborted) transcriptScroll.resize(); }, { once: true });
+    image.addEventListener('load', () => {
+      loaded?.('image-load', undefined, view.active);
+      if (!signal.aborted) transcriptScroll.resize();
+    }, { once: true });
     image.addEventListener('error', () => {
+      loaded?.('image-load', undefined, view.active);
       if (signal.aborted) return;
       container.textContent = '[Image could not be decoded]'; transcriptScroll.resize();
     }, { once: true });
@@ -283,7 +293,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     cardDomHost, receiveCopyResult,
     suspend() { audio.stop(); },
     resume() {
-      for (const [block, change] of pendingMediaLayout) if (block.isConnected) change();
+      for (const [block, change] of pendingMediaLayout) if (block.isConnected) measureWork(host.performance, 'media-layout', change, true);
       pendingMediaLayout.clear();
     },
     clear() { audio.stop(); pendingMediaLayout.clear(); pendingCopies.clear(); },

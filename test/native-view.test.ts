@@ -150,6 +150,39 @@ test('send follow reads live preferences without navigating on changes or non-me
   } finally { f.dom.window.close(); }
 });
 
+test('history diagnostics separate empty startup, first paint, warm and parked reveal without reading lazy deltas', () => {
+  const samples: [string, number | undefined][] = [], work: string[] = [];
+  const f = fixture({ performance: {
+    measure(_kind, run) { return run(); }, record() {},
+    scope(kind, run) { work.push(kind); return run(); },
+    start: () => (kind, count) => { samples.push([kind, count]); },
+  } });
+  try {
+    const message = { key: 'private-key', role: 'assistant', content: '```js\nconst secret = 1;\n```' };
+    f.snapshot({ messages: [] });
+    assert.ok(!samples.some(([kind]) => kind === 'history-populate'));
+    f.receive({ type: 'snapshot', state: { messages: [message] }, transcript: { base: 0, revision: 1 } }); f.flush();
+    assert.ok(samples.some(([kind, count]) => kind === 'history-populate' && count === 1));
+    for (const kind of ['snapshot-receive', 'history-read', 'history-project', 'transcript-index', 'transcript-window',
+      'transcript-plan', 'transcript-commit', 'transcript-build', 'transcript-place', 'transcript-settle',
+      'markdown-parse', 'markdown-sanitize', 'markdown-decorate', 'markdown-highlight', 'markdown-serialize', 'markdown-insert'])
+      assert.ok(work.includes(kind), kind);
+    f.receive({ type: 'snapshot', state: { get messages(): never { throw new Error('unexpected history read'); } },
+      transcript: { base: 1, revision: 2, rows: [] } }); f.flush();
+    assert.ok(work.includes('transcript-patch'));
+    f.view.setActive(false); f.view.setActive(true); f.flush();
+    assert.ok(samples.some(([kind]) => kind === 'warm-reveal'));
+    f.receive({ type: 'sessionReset' }); f.flush();
+    f.view.setActive(false); f.snapshot({ messages: [message] });
+    f.view.setActive(true); f.flush();
+    assert.ok(samples.some(([kind]) => kind === 'history-reveal'));
+    f.snapshot({ messages: Array.from({ length: 40 }, (_, i) => ({ key: String(i), role: 'assistant', content: 'history' })) });
+    assert.ok(samples.some(([kind, count]) => kind === 'history-bulk' && count === 40));
+    assert.doesNotMatch(JSON.stringify({ samples, work }), /private-key|secret/);
+    assert.equal(f.sent.some(item => item.type === 'renderError'), false);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('hidden snapshots do no painting; reveal catches up synchronously and cancelled frames cannot paint', () => {
   const paints: boolean[] = [], snapshots: boolean[] = [];
   const f = fixture({ performance: {

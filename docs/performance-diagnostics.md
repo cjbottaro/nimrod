@@ -1,6 +1,6 @@
 # Performance reports
 
-Use local reports to investigate sluggish typing or scrolling. Diagnostics are **off by default** and do not start agents or make model requests.
+Use local reports to investigate slow session opening, typing or scrolling. Diagnostics are **off by default** and do not start agents or make model requests.
 
 ## Capture a slowdown
 
@@ -17,6 +17,14 @@ Captures belong to the invoking window; enablement synchronizes across project w
 History contains **up to** the preceding 60 seconds plus a five-second follow-up. Recent enablement supplies less history. Timing samples and aggregated work have independent caps/overwrite counters (`droppedSamples`, `droppedWorkSamples`); these counters include earlier history overwritten since enablement, not just missing data from this capture. Suspension or overload can delay completion beyond five seconds.
 
 Turning diagnostics off stops sampling, clears memory and cancels unfinished recording. A file save already dispatched may still finish. Existing reports remain on disk.
+
+## Investigating a slow session open
+
+Enable Performance diagnostics **before opening the session**. Start from a project window where the target conversation has not yet been loaded. Open it once and leave the window visible and focused for 5–10 seconds after the text appears. Switch to another session and back once for comparison, then choose **Capture performance report**. Capture promptly: waiting a full minute can push the original slowdown out of the history. You don't need to send a message.
+
+Look for `history-populate` (first nonempty render), `history-reveal` (first population during activation), `history-bulk` (later growth by at least 32 logical rows) and `warm-reveal` (return to a populated view). These describe what the view did, not whether a harness read from disk or a cache. `history-next-frame` is the delay from a population to a subsequent animation-frame callback, **not** when pixels appeared.
+
+Compare the render with later frame gaps and the timing of scroll adjustments, image loads and Mermaid diagrams. Asynchronous intervals include waiting and may overlap. They do not measure CPU usage or establish what caused a stall. The report records timing and counts, not Markdown, diagram source, images or URLs.
 
 ## What is recorded
 
@@ -41,7 +49,7 @@ The optional **cards** snapshot counts Activity groups and collapsed groups, def
 
 Version-2 reports add a bounded `work` array, grouped into roughly one-second buckets by metric, measured parent and selected/hidden context. `count` is calls (or logical rows for `sidebar-rows`); `totalMs` includes nested measured work; `selfMs` excludes directly nested work-probe durations; `maxMs` is the maximum single call. Do **not** add parent and child totals together. Raw input/render samples can also overlap these spans. Aggregates do not provide per-call percentiles or actual DOM-mutation/layout counts.
 
-`startedAtMs` is the earliest included operation start, and `atMs` is bucket flush time. Buckets flush at capture/visibility boundaries and may cover longer intervals when delivery is delayed. Whole buckets crossing the requested history boundary are retained, not proportionally trimmed. Appearance snapshots describe the marker/end, not every moment of preceding history, and do not prove native blur was successfully installed.
+`startedAtMs` is the earliest included operation start, and `atMs` is bucket flush time. When present, `peakStartedAtMs` marks the start of the longest individual operation in the bucket; use it with `maxMs` to compare that operation with a frame gap. Buckets flush at capture/visibility boundaries and may cover longer intervals when delivery is delayed. Whole buckets crossing the requested history boundary are retained, not proportionally trimmed. Appearance snapshots describe the marker/end, not every moment of preceding history, and do not prove native blur was successfully installed.
 
 ## Local files and “latest report”
 

@@ -1,3 +1,4 @@
+import { measureWork } from './performance-diagnostics';
 import { showModalOverlay, closeModalOverlay } from "./modal-motion";
 import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
@@ -81,7 +82,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   let composerResizeFrame: number | undefined;
   let steeringTranscript = new SteeringTranscript();
   let configurationTranscript = new ConfigurationTranscript();
-  const transcriptScroll = new TranscriptScroll(window, transcriptViewport);
+  const transcriptScroll = new TranscriptScroll(window, transcriptViewport, host.performance);
   const transcript = createTranscriptRenderer(host, {
     messages, transcriptViewport, queuedTurns, transcriptScroll, signal: listeners.signal,
     get active() { return active && !disposed; },
@@ -96,13 +97,15 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   updateMotion();
   const resizeTranscript = () => transcriptScroll.resize();
   const transcriptResizeObserver = "ResizeObserver" in window ? new window.ResizeObserver(entries => {
-    const height = entries[0]?.contentRect.height;
-    // Bound to the actual pane, not the window (composer growth and zoom matter).
-    if (height && height > 0) {
-      const maxHeight = `${height * 0.4}px`;
-      if (queuedTurns.style.maxHeight !== maxHeight) queuedTurns.style.maxHeight = maxHeight;
-    }
-    resizeTranscript();
+    measureWork(host.performance, 'viewport-observer', () => {
+      const height = entries[0]?.contentRect.height;
+      // Bound to the actual pane, not the window (composer growth and zoom matter).
+      if (height && height > 0) {
+        const maxHeight = `${height * 0.4}px`;
+        if (queuedTurns.style.maxHeight !== maxHeight) queuedTurns.style.maxHeight = maxHeight;
+      }
+      resizeTranscript();
+    }, active);
   }) : undefined;
   transcriptResizeObserver?.observe(transcriptViewport);
   window.addEventListener("resize", resizeTranscript, { passive: true, signal: listeners.signal });
@@ -328,8 +331,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   createRenderEffect(() => {
     if (!paintRequested()) return;
     const epoch = presentationEpoch;
+    const scheduled = host.performance?.start?.();
     const frame = window.requestAnimationFrame(() => {
       if (epoch !== presentationEpoch || disposed) return;
+      if (pendingFull) scheduled?.('render-wait');
       requestPaint(false);
       flushRender();
     });
@@ -743,21 +748,31 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     if (data.type === "snapshot") {
       host.performance?.record('snapshot', active);
-      if (typeof data.state?.deletionLocked === "boolean") deletionLocked = data.state.deletionLocked;
-      if (typeof data.build === "string") activeBuild = data.build;
-      if (data.restore && typeof data.restore === "object" && !Array.isArray(data.restore)) {
-        const retained = persistedState && typeof persistedState === "object" && !Array.isArray(persistedState) ? persistedState as Record<string, unknown> : {};
-        persistedState = { ...retained, restore: data.restore };
-        persistComposer();
-      }
-      const state = data.state || {};
-      if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
-      else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
-      const incremental = data.transcript?.rows !== undefined && data.transcript.base === (pendingState ? receivedRevision : committedRevision);
-      receivedRevision = data.transcript?.revision;
-      if (!incremental) steeringTranscript.snapshot(state.messages || [], state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);
-      if (state.sessionUnavailable) steeringTranscript.disconnect();
-      queueRender(state, incremental ? data.transcript!.rows : undefined);
+      const received = host.performance?.start?.();
+      let rowCount: number | undefined;
+      measureWork(host.performance, 'snapshot-receive', () => {
+        if (typeof data.state?.deletionLocked === "boolean") deletionLocked = data.state.deletionLocked;
+        if (typeof data.build === "string") activeBuild = data.build;
+        if (data.restore && typeof data.restore === "object" && !Array.isArray(data.restore)) {
+          const retained = persistedState && typeof persistedState === "object" && !Array.isArray(persistedState) ? persistedState as Record<string, unknown> : {};
+          persistedState = { ...retained, restore: data.restore };
+          persistComposer();
+        }
+        const state = data.state || {};
+        if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
+        else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
+        const incremental = data.transcript?.rows !== undefined && data.transcript.base === (pendingState ? receivedRevision : committedRevision);
+        receivedRevision = data.transcript?.revision;
+        if (!incremental) {
+          // Count only what this path already reads. Dirty publications keep lazy history untouched.
+          const history = measureWork(host.performance, 'history-read', () => state.messages || [], active);
+          rowCount = history.length;
+          steeringTranscript.snapshot(history, state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);
+        }
+        if (state.sessionUnavailable) steeringTranscript.disconnect();
+        queueRender(state, incremental ? data.transcript!.rows : undefined);
+      }, active);
+      if (rowCount !== undefined) received?.('history-receipt', rowCount, active);
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {

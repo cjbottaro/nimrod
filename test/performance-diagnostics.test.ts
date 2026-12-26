@@ -29,6 +29,47 @@ function fixture(environment?: () => PerformanceEnvironment) {
   };
 }
 
+test('population phases isolate nested work, peak timing, post-commit frames and async waits', async () => {
+  const f = fixture(), probe = f.diagnostics.probe;
+  try {
+    f.diagnostics.setEnabled(true);
+    const obsolete = probe.start!()!;
+    f.diagnostics.setEnabled(false); f.diagnostics.setEnabled(true);
+    obsolete('mermaid-render');
+    const paint = probe.start!()!;
+    probe.scope!('transcript-paint', () => {
+      f.elapse(2);
+      probe.scope!('transcript-build', () => {
+        probe.scope!('markdown-parse', () => f.elapse(1));
+        probe.scope!('markdown-parse', () => f.elapse(4));
+      });
+      f.elapse(3);
+    }, true);
+    probe.flushWork!();
+    paint('history-populate', 42);
+    const diagram = probe.start!()!;
+    f.frame(80);
+    diagram('mermaid-decode');
+    probe.scope!('transcript-paint', () => f.elapse(1), true);
+    const capture = f.diagnostics.capture();
+    f.elapse(AFTER_MS); f.runTimers();
+    const report = (await capture)!;
+    const sample = (kind: string) => report.samples.find(s => s.kind === kind);
+    assert.equal(sample('history-populate')?.count, 42);
+    assert.equal(sample('history-populate')?.durationMs, 10);
+    assert.equal(sample('history-next-frame')?.durationMs, 80);
+    assert.equal(sample('mermaid-render'), undefined);
+    assert.equal(sample('mermaid-decode')?.durationMs, 80);
+    const parse = report.work.find(w => w.kind === 'markdown-parse')!;
+    assert.deepEqual([parse.parent, parse.count, parse.totalMs, parse.maxMs, parse.peakStartedAtMs],
+      ['transcript-build', 2, 5, 4, 3]);
+    assert.deepEqual(report.work.filter(w => w.kind === 'transcript-paint').map(w => w.selfMs), [5, 1]);
+    probe.start!()!('history-reveal', 10);
+    f.visibility(true);
+    assert.equal(f.frames.size, 0);
+  } finally { f.close(); }
+});
+
 test('modal samples distinguish native work from inclusive lifecycle timing', async () => {
   const f = fixture();
   try {
@@ -93,6 +134,8 @@ test('work probes preserve exceptions, disabled no-clock work, cancellation and 
     Object.defineProperty(f.win.performance, 'now', { value: () => { clocks++; return 0; }, configurable: true });
     assert.equal(f.diagnostics.probe.scope!('pi-event', () => 42), 42);
     f.diagnostics.probe.count!('sidebar-rows', 24);
+    assert.equal(f.diagnostics.probe.start!(), undefined);
+    f.diagnostics.probe.flushWork!();
     assert.equal(clocks, 0);
     // Use another fixture for its ordinary fake clock and lifecycle boundaries.
   } finally { f.close(); }

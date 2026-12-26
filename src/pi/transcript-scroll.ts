@@ -1,3 +1,5 @@
+import { measureWork, type PerformanceProbe } from '../performance-diagnostics';
+
 export type SendAutoFollow = 'always' | 'whenIdle' | 'never';
 export const DEFAULT_SEND_AUTO_FOLLOW: SendAutoFollow = 'whenIdle';
 
@@ -13,7 +15,8 @@ export class TranscriptScroll {
   private lastMaxScroll: number;
   private viewportHeight: number;
   private viewportWidth: number;
-  private readonly onScroll = () => {
+  private readonly onScroll = () => measureWork(this.probe, 'transcript-scroll', this.handleScroll);
+  private readonly handleScroll = () => {
     if (this.suspended) return;
     // Resizing can anchor/clamp the scroll offset before observer delivery.
     // Preserve the old geometry until resize() has recovered follow intent.
@@ -73,7 +76,7 @@ export class TranscriptScroll {
     else if (["ArrowDown", "PageDown", "End", " "].includes(event.key) && this.isNearBottom()) this.interrupted = false;
   };
 
-  constructor(private readonly window: Window, private readonly viewport: HTMLElement) {
+  constructor(private readonly window: Window, private readonly viewport: HTMLElement, private readonly probe?: PerformanceProbe) {
     this.lastScrollY = viewport.scrollTop;
     this.viewportHeight = viewport.clientHeight;
     this.viewportWidth = viewport.clientWidth;
@@ -89,13 +92,15 @@ export class TranscriptScroll {
    * Recover follow intent from settled geometry, not the newly grown content. */
   resize(): void {
     if (this.suspended) return;
-    const follow = !this.interrupted && (this.pending || this.lastScrollY >= this.lastMaxScroll - 80);
-    this.viewportHeight = this.viewport.clientHeight;
-    this.viewportWidth = this.viewport.clientWidth;
-    this.request(follow);
-    this.flush();
-    this.lastScrollY = this.viewport.scrollTop;
-    this.lastMaxScroll = this.maxScroll();
+    measureWork(this.probe, 'transcript-resize', () => {
+      const follow = !this.interrupted && (this.pending || this.lastScrollY >= this.lastMaxScroll - 80);
+      this.viewportHeight = this.viewport.clientHeight;
+      this.viewportWidth = this.viewport.clientWidth;
+      this.request(follow);
+      this.flush();
+      this.lastScrollY = this.viewport.scrollTop;
+      this.lastMaxScroll = this.maxScroll();
+    });
   }
 
   private maxScroll(): number {
@@ -128,10 +133,12 @@ export class TranscriptScroll {
     if (this.frame !== undefined) this.window.cancelAnimationFrame(this.frame);
     this.frame = undefined;
     if (!this.pending) return;
-    this.pending = false;
-    this.viewport.scrollTop = this.viewport.scrollHeight;
-    this.lastScrollY = this.viewport.scrollTop;
-    this.lastMaxScroll = this.maxScroll();
+    measureWork(this.probe, 'transcript-follow', () => {
+      this.pending = false;
+      this.viewport.scrollTop = this.viewport.scrollHeight;
+      this.lastScrollY = this.viewport.scrollTop;
+      this.lastMaxScroll = this.maxScroll();
+    });
   }
 
   /** Explicit navigation overrides reading position and re-enables bottom-follow. */

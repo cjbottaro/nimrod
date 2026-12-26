@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
+
 - Missing UI template files no longer trigger a false load error. The Application notice strip stays in place when opening or closing a modal.
 
 - Pi/Codemode progress uses compact checkpoints and deltas in [Transcript debug logs](docs/transcript-logs.md), reducing duplicate data during bursts without changing live tool handling. An offline reader reconstructs the native updates.

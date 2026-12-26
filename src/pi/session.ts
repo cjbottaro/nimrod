@@ -218,10 +218,14 @@ export class PiSession {
     this.publish();
     try {
       const state = await this.rpc.request('get_state', {}, 20_000, response => this.applyState(record(response.data)));
+      const requested = this.ui.performance?.start?.();
       await this.rpc.request('get_messages', {}, 20_000, response => {
         const messages = record(response.data).messages;
         if (!Array.isArray(messages)) throw new Error('Pi returned invalid conversation history');
-        this.state = { ...this.state, messages: messagesToDisplay(messages.filter((m): m is AgentMessage => typeof m?.role === 'string')) };
+        requested?.('pi-history-request', messages.length, this.ui.active?.());
+        const display = this.measure('pi-history-convert', () =>
+          messagesToDisplay(messages.filter((m): m is AgentMessage => typeof m?.role === 'string')));
+        this.state = { ...this.state, messages: display };
       });
       await this.identify(record(state.data));
       if (this.disconnected) return;

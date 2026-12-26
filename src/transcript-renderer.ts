@@ -46,7 +46,8 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   const { Element, HTMLElement, HTMLDetailsElement } = window;
   let index: TranscriptIndex | undefined;
   let windowDirty = true;
-  const windowed = new TranscriptWindow(transcriptViewport, messages, signal, () => view.active, invalidateWindow);
+  let populated = false, resuming = false;
+  const windowed = new TranscriptWindow(transcriptViewport, messages, signal, () => view.active, invalidateWindow, host.performance);
   function invalidateWindow() { windowDirty = true; view.repaint(); }
   const media = createTranscriptMedia(host, view);
   const { renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction } = media;
@@ -529,69 +530,94 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   }
 
   function commit(plan: RenderPlan, following: boolean, structural: boolean, state?: State) {
-    if (state) view.commitSnapshot(state, structural);
-    for (const group of plan.summaries) groupView(group);
-    for (const row of plan.enter) applyRow(row, structural);
-    for (const row of plan.update) applyRow(row, structural);
-    for (const row of plan.progress) {
-      const card = toolFor(row);
-      let slot = code.get(card);
-      if (!slot) { slot = mountCodemode(card); code.set(card, slot); }
-      slot.update(row);
-    }
-    const positions = new Map<HTMLElement, number>();
-    const anchors = new Map<string, HTMLElement>();
-    function place(node: HTMLElement, parent: HTMLElement) {
-      const at = positions.get(parent) ?? 0;
-      positions.set(parent, at + 1);
-      const current = parent.children.item(at);
-      if (current === node) return;
-      const focused = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
-      const before = current || (parent === messages && queuedTurns.parentElement === messages ? queuedTurns : null);
-      const move = (parent as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void }).moveBefore;
-      if (move && node.isConnected && parent.isConnected) move.call(parent, node, before);
-      else parent.insertBefore(node, before);
-      if (focused?.isConnected && document.activeElement !== focused && view.active) focused.focus({ preventScroll: true });
-    }
-    for (const item of plan.place) {
-      const node = item.kind === 'activity' ? groups.get(item.key)!.details : rendered.get(item.key)!.node;
-      const parent = item.kind === 'activity' ? messages : destination(item);
-      if (parent === messages) {
-        if (!plan.layout) throw new Error('Local disclosure cannot place a root');
-        const turn = item.kind === 'activity' ? item.children[0].turn : item.turn;
-        if (turn && !anchors.has(turn.key)) {
-          const spacer = windowed.spacerBefore(turn.key);
-          if (spacer) place(spacer, messages);
-          anchors.set(turn.key, node);
-        }
+    if (state) measureWork(host.performance, 'transcript-commit', () => view.commitSnapshot(state, structural));
+    if (plan.summaries.size) measureWork(host.performance, 'transcript-summaries', () => {
+      for (const group of plan.summaries) groupView(group);
+    });
+    if (plan.enter.length || plan.update.size || plan.progress.size) measureWork(host.performance, 'transcript-build', () => {
+      for (const row of plan.enter) applyRow(row, structural);
+      for (const row of plan.update) applyRow(row, structural);
+      for (const row of plan.progress) {
+        const card = toolFor(row);
+        let slot = code.get(card);
+        if (!slot) { slot = mountCodemode(card); code.set(card, slot); }
+        slot.update(row);
       }
-      place(node, parent);
-    }
-    if (plan.layout) {
-      const trailing = windowed.spacerBefore();
-      if (trailing) place(trailing, messages);
-    }
+    });
+    const anchors = new Map<string, HTMLElement>();
+    if (plan.place.length || plan.layout) measureWork(host.performance, 'transcript-place', () => {
+      const positions = new Map<HTMLElement, number>();
+      function place(node: HTMLElement, parent: HTMLElement) {
+        const at = positions.get(parent) ?? 0;
+        positions.set(parent, at + 1);
+        const current = parent.children.item(at);
+        if (current === node) return;
+        const focused = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+        const before = current || (parent === messages && queuedTurns.parentElement === messages ? queuedTurns : null);
+        const move = (parent as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void }).moveBefore;
+        if (move && node.isConnected && parent.isConnected) move.call(parent, node, before);
+        else parent.insertBefore(node, before);
+        if (focused?.isConnected && document.activeElement !== focused && view.active) focused.focus({ preventScroll: true });
+      }
+      for (const item of plan.place) {
+        const node = item.kind === 'activity' ? groups.get(item.key)!.details : rendered.get(item.key)!.node;
+        const parent = item.kind === 'activity' ? messages : destination(item);
+        if (parent === messages) {
+          if (!plan.layout) throw new Error('Local disclosure cannot place a root');
+          const turn = item.kind === 'activity' ? item.children[0].turn : item.turn;
+          if (turn && !anchors.has(turn.key)) {
+            const spacer = windowed.spacerBefore(turn.key);
+            if (spacer) place(spacer, messages);
+            anchors.set(turn.key, node);
+          }
+        }
+        place(node, parent);
+      }
+      if (plan.layout) {
+        const trailing = windowed.spacerBefore();
+        if (trailing) place(trailing, messages);
+      }
+    });
     for (const item of plan.retire) {
       if (item.kind === 'row' && rendered.get(item.key)?.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
       measureWork(host.performance, 'transcript-evict', () => mounts.retire(item));
     }
     mounts.finish();
-    if (plan.layout) {
-      queuedTurns.hidden = queuedTurns.childElementCount === 0;
-      if (queuedTurns.hidden) queuedTurns.remove();
-      else if (messages.lastElementChild !== queuedTurns) messages.append(queuedTurns);
-      if (windowed.settle(anchors)) transcriptScroll.preserveAnchor();
-    }
-    transcriptScroll.request(following);
-    if (plan.layout && following && windowed.spacersChanged) transcriptScroll.flush();
+    measureWork(host.performance, 'transcript-settle', () => {
+      if (plan.layout) {
+        queuedTurns.hidden = queuedTurns.childElementCount === 0;
+        if (queuedTurns.hidden) queuedTurns.remove();
+        else if (messages.lastElementChild !== queuedTurns) messages.append(queuedTurns);
+        if (windowed.settle(anchors)) transcriptScroll.preserveAnchor();
+      }
+      transcriptScroll.request(following);
+      if (plan.layout && following && windowed.spacersChanged) transcriptScroll.flush();
+    });
   }
 
   function paint(state: State, delta?: readonly DisplayMessage[]) {
-    const following = transcriptScroll.capture();
-    const changed = delta && index?.patch(delta, !!state.busy);
+    const first = !populated;
+    const before = index?.rows.size ?? 0;
+    const interval = host.performance?.start?.();
+    if (first) host.performance?.flushWork?.();
+    measureWork(host.performance, 'transcript-paint', () => paintRows(state, delta), view.active);
+    if (!index || index.rows.size <= index.queue.length) return;
+    populated = true;
+    if (first || index.rows.size - before >= 32) {
+      // Keep the population's work separate from subsequent status/stream paints.
+      host.performance?.flushWork?.();
+      interval?.(first ? resuming ? 'history-reveal' : 'history-populate' : 'history-bulk', index.rows.size);
+    }
+  }
+
+  function paintRows(state: State, delta?: readonly DisplayMessage[]) {
+    const following = measureWork(host.performance, 'transcript-capture', () => transcriptScroll.capture());
+    const existing = index;
+    const changed = delta && existing && measureWork(host.performance, 'transcript-patch', () => existing.patch(delta, !!state.busy));
     if (!changed || !index) {
       const prior = index;
-      index = new TranscriptIndex(projectHistory(state), !!state.busy, host.cardSource, prior);
+      const history = measureWork(host.performance, 'history-project', () => projectHistory(state));
+      index = measureWork(host.performance, 'transcript-index', () => new TranscriptIndex(history, !!state.busy, host.cardSource, prior));
       // Prune only on authoritative removal, never on a window cut.
       if (prior) for (const key of prior.invocationKeys) if (!index.invocationKeys.has(key)) {
         expanded.delete(key); ports.records.delete(key);
@@ -604,10 +630,12 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     const limit = host.transcriptTurns?.() ?? 100;
     if (!changed || windowDirty || changed.window && limit > 0 && index.turns.length > limit) {
       windowDirty = false;
-      const selected = windowed.select(index.turns, limit, following, !!state.busy);
-      plan = materialization.project(index, selected);
+      const current = index;
+      const selected = measureWork(host.performance, 'transcript-window', () => windowed.select(current.turns, limit, following, !!state.busy));
+      plan = measureWork(host.performance, 'transcript-plan', () => materialization.project(current, selected));
     }
-    commit(changed ? materialization.patch(changed, plan) : plan!, following, !changed, state);
+    if (changed) plan = measureWork(host.performance, 'transcript-plan', () => materialization.patch(changed, plan));
+    commit(plan!, following, !changed, state);
   }
 
   /** Exactly one generation teardown for recovery, reset and permanent disposal. */
@@ -618,7 +646,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     mounts.clear(); ports.clear(reset); media.clear(); materialization.clear(); windowed.clear();
     queuedTurns.replaceChildren(); queuedTurns.hidden = true; messages.replaceChildren();
     windowDirty = true;
-    if (reset) { index = undefined; expanded.clear(); manualGroups.clear(); }
+    if (reset) { populated = false; index = undefined; expanded.clear(); manualGroups.clear(); }
   }
 
   function recover(state: State) {
@@ -645,11 +673,18 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       transcriptScroll.setActive(false); toolDisclosure.setActive(false);
     },
     resume(flush: () => void) {
-      transcriptScroll.prepareReveal(); ports.resume(); flush();
-      const deferred = [...parked]; parked.clear();
-      for (const [work, kind] of deferred) disclose(work, kind);
-      media.resume(); ports.settle();
-      transcriptScroll.setActive(true); toolDisclosure.setActive(true); reconsider();
+      const warm = populated ? host.performance?.start?.() : undefined;
+      resuming = true;
+      try {
+        transcriptScroll.prepareReveal(); ports.resume(); flush();
+        const deferred = [...parked]; parked.clear();
+        for (const [work, kind] of deferred) disclose(work, kind);
+        media.resume(); ports.settle();
+        transcriptScroll.setActive(true); toolDisclosure.setActive(true); reconsider();
+      } finally {
+        resuming = false;
+        warm?.('warm-reveal', index?.rows.size);
+      }
     },
   };
 }

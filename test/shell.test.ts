@@ -2877,7 +2877,7 @@ test('performance capture is opt-in, bindable, timing-only and preserves the mou
     }
     assert.equal(report.version, 2);
     assert.ok(report.environment.appearance);
-    for (const kind of ['pi-event', 'state-reduction', 'timeline-projection', 'snapshot-delivery', 'shell-session-update', 'sidebar-row-update', 'sidebar-reconcile', 'bookkeeping-prepare', 'sidebar-rows']) {
+    for (const kind of ['pi-event', 'state-reduction', 'timeline-projection', 'snapshot-delivery', 'snapshot-receive', 'transcript-paint', 'transcript-commit', 'shell-session-update', 'sidebar-row-update', 'sidebar-reconcile', 'bookkeeping-prepare', 'sidebar-rows']) {
       assert.ok(report.work.some(sample => sample.kind === kind), `${kind} reaches the shared work aggregate capture`);
     }
     const savedPath = '/fixture/.local/state/nimrod/performance-captures/2026-10-14_12-00-00.000Z.json';

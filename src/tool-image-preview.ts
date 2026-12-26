@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { documentProbe, measureWork, type FinishInterval } from './performance-diagnostics';
 import { writeImage } from '@tauri-apps/plugin-clipboard-manager';
 import { MAX_IMAGE_PIXELS } from './image-attachments';
 import type { CardPluginContext, CardPresentation } from './card-plugin-api';
@@ -97,9 +98,11 @@ export function createImagePreview(document: Document, name: string, load: () =>
   const { button: copy, status: copyStatus, feedback, reset } = createPreviewCopyControl(document, `Copy image: ${name}`);
   copy.hidden = true; copy.classList.add('image-thumbnail-copy');
   button.append(image); frame.append(button, copy, copyStatus); slot.append(status, frame);
+  let loaded: FinishInterval | undefined;
   let url: string | undefined, dismiss: (() => void) | undefined, disposed = false, started = false;
   const releaseUrl = () => { if (url) { URL.revokeObjectURL(url); url = undefined; } };
   const fail = () => {
+    loaded?.('image-load'); loaded = undefined;
     releaseUrl();
     if (disposed) return;
     mutate(slot, () => {
@@ -111,23 +114,27 @@ export function createImagePreview(document: Document, name: string, load: () =>
     if (started || disposed) return;
     started = true;
     try {
-      const blob = await load();
+      const read = documentProbe(document)?.start?.();
+      let blob: Blob;
+      try { blob = await load(); } finally { read?.('image-read'); }
       if (disposed) return;
       url = URL.createObjectURL(blob);
+      loaded = documentProbe(document)?.start?.();
       image.src = url;
     } catch { if (!disposed) fail(); }
   };
   image.addEventListener('error', fail, { once: true });
   image.addEventListener('load', () => {
+    loaded?.('image-load'); loaded = undefined;
     if (disposed || !url) return;
     const { naturalWidth, naturalHeight } = image;
     if (!naturalWidth || !naturalHeight) { fail(); return; }
     const scale = Math.min(1, bounds.width / naturalWidth, bounds.height / naturalHeight);
-    mutate(slot, () => {
+    measureWork(documentProbe(document), 'image-preview-layout', () => mutate(slot, () => {
       // Scale both axes together; CSS can shrink it further in narrow panes.
       button.style.width = `${naturalWidth * scale}px`;
       status.hidden = true; button.hidden = false; copy.hidden = false;
-    });
+    }));
   }, { once: true });
   const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
     if (!entries.some(entry => entry.isIntersecting)) return;

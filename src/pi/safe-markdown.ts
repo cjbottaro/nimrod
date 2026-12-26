@@ -1,4 +1,5 @@
 import createDOMPurify, { type WindowLike } from "dompurify";
+import { measureWork, type PerformanceProbe } from '../performance-diagnostics';
 import hljs from "highlight.js/lib/common";
 import elixir from "highlight.js/lib/languages/elixir";
 import erlang from "highlight.js/lib/languages/erlang";
@@ -39,13 +40,13 @@ const SANITIZE_OPTIONS = {
  * Render GitHub-flavoured Markdown without exposing a raw HTML or executable URL sink.
  * Highlight.js receives only textContent and its output is sanitized again before insertion.
  */
-export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer {
+export function createSafeMarkdownRenderer(window: Window, probe?: PerformanceProbe): SafeMarkdownRenderer {
   const purifier = createDOMPurify(window as unknown as WindowLike);
 
   const highlightCode = (code: Element, source: string, language?: string): void => {
     const normalized = language?.trim().toLowerCase();
     if (!normalized || !hljs.getLanguage(normalized)) return;
-    const result = hljs.highlight(source, { language: normalized, ignoreIllegals: true });
+    const result = measureWork(probe, 'markdown-highlight', () => hljs.highlight(source, { language: normalized, ignoreIllegals: true }));
     code.innerHTML = purifier.sanitize(result.value, SANITIZE_OPTIONS);
   };
 
@@ -75,53 +76,56 @@ export function createSafeMarkdownRenderer(window: Window): SafeMarkdownRenderer
       if (renderer && marker) renderer.code = function (token) {
         return marked.Renderer.prototype.code.call(this, closedMermaidFence(token) ? { ...token, lang: marker } : token);
       };
-      return renderHtml(marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }), options, marker, linkMarker);
+      const html = measureWork(probe, 'markdown-parse', () => marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }));
+      return renderHtml(html, options, marker, linkMarker);
     },
     renderTokens(tokens): string {
-      return renderHtml(marked.parser(tokens, MARKDOWN_OPTIONS));
+      return renderHtml(measureWork(probe, 'markdown-parse', () => marked.parser(tokens, MARKDOWN_OPTIONS)));
     },
   };
 
   function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string, linkMarker?: string): string {
     const root = window.document.createElement("div");
-    root.innerHTML = purifier.sanitize(html, SANITIZE_OPTIONS);
+    measureWork(probe, 'markdown-sanitize', () => { root.innerHTML = purifier.sanitize(html, SANITIZE_OPTIONS); });
 
-    for (const code of root.querySelectorAll("pre > code")) {
-      const source = code.textContent || "";
-      const language = languageFromClass(code.className);
-      const mermaid = mermaidMarker !== undefined && language === mermaidMarker;
-      const explicitLanguage = mermaid ? 'mermaid' : language;
-      if (mermaid) code.className = 'language-mermaid';
-      let label = explicitLanguage || "plain text";
-      if (explicitLanguage) {
-        // Any explicit label wins, including plain text and unsupported languages.
-        highlightCode(code, source, explicitLanguage);
-      } else if (options.detectUnlabeledCode) {
-        const result = hljs.highlightAuto(source);
-        const runnerUp = result.secondBest?.relevance ?? 0;
-        if (result.language && result.relevance >= AUTO_DETECT_MIN_RELEVANCE
-          && result.relevance - runnerUp >= AUTO_DETECT_MIN_LEAD
-          && result.relevance >= runnerUp * AUTO_DETECT_MIN_RATIO) {
-          code.innerHTML = purifier.sanitize(result.value, SANITIZE_OPTIONS);
-          label = `${result.language} (detected)`;
+    measureWork(probe, 'markdown-decorate', () => {
+      for (const code of root.querySelectorAll("pre > code")) {
+        const source = code.textContent || "";
+        const language = languageFromClass(code.className);
+        const mermaid = mermaidMarker !== undefined && language === mermaidMarker;
+        const explicitLanguage = mermaid ? 'mermaid' : language;
+        if (mermaid) code.className = 'language-mermaid';
+        let label = explicitLanguage || "plain text";
+        if (explicitLanguage) {
+          // Any explicit label wins, including plain text and unsupported languages.
+          highlightCode(code, source, explicitLanguage);
+        } else if (options.detectUnlabeledCode) {
+          const result = measureWork(probe, 'markdown-auto-highlight', () => hljs.highlightAuto(source));
+          const runnerUp = result.secondBest?.relevance ?? 0;
+          if (result.language && result.relevance >= AUTO_DETECT_MIN_RELEVANCE
+            && result.relevance - runnerUp >= AUTO_DETECT_MIN_LEAD
+            && result.relevance >= runnerUp * AUTO_DETECT_MIN_RATIO) {
+            code.innerHTML = purifier.sanitize(result.value, SANITIZE_OPTIONS);
+            label = `${result.language} (detected)`;
+          }
+        }
+        decorateCodeBlock(window.document, code, label);
+        if (mermaid) code.closest('.code-block')?.setAttribute('data-mermaid-fence', '');
+      }
+
+      for (const link of root.querySelectorAll("a")) {
+        const href = link.getAttribute("href") || "";
+        if (!isSafeLink(href)) link.removeAttribute("href");
+        else if (linkMarker && link.classList.contains(linkMarker)) {
+          link.classList.remove(linkMarker);
+          link.setAttribute('data-markdown-media-link', '');
         }
       }
-      decorateCodeBlock(window.document, code, label);
-      if (mermaid) code.closest('.code-block')?.setAttribute('data-mermaid-fence', '');
-    }
-
-    for (const link of root.querySelectorAll("a")) {
-      const href = link.getAttribute("href") || "";
-      if (!isSafeLink(href)) link.removeAttribute("href");
-      else if (linkMarker && link.classList.contains(linkMarker)) {
-        link.classList.remove(linkMarker);
-        link.setAttribute('data-markdown-media-link', '');
-      }
-    }
+    });
 
     // Everything derived from Markdown was sanitized before decoration. The header is
     // constructed with DOM APIs, so it cannot carry raw Markdown attributes or handlers.
-    return root.innerHTML;
+    return measureWork(probe, 'markdown-serialize', () => root.innerHTML);
   }
 }
 

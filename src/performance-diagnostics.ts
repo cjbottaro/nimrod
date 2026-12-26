@@ -3,11 +3,21 @@ export const HISTORY_MS = 60_000;
 export const AFTER_MS = 5_000;
 export const MAX_SAMPLES = 4096;
 export const MAX_WORK_SAMPLES = 2048;
-export type WorkKind = 'raw-disclosure' | 'output-disclosure' | 'nested-disclosure' | 'card-disclosure' | 'activity-disclosure' | 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
+export type WorkKind =
+  | 'transcript-capture' | 'transcript-scroll' | 'content-observer' | 'pi-history-convert'
+  | 'snapshot-receive' | 'history-read' | 'history-project' | 'transcript-paint'
+  | 'transcript-index' | 'transcript-patch' | 'transcript-window' | 'transcript-plan'
+  | 'transcript-commit' | 'transcript-summaries' | 'transcript-build' | 'transcript-place'
+  | 'transcript-settle' | 'transcript-follow' | 'transcript-resize' | 'viewport-observer'
+  | 'media-layout' | 'markdown-parse' | 'markdown-sanitize' | 'markdown-decorate'
+  | 'markdown-highlight' | 'markdown-auto-highlight' | 'markdown-serialize' | 'markdown-insert'
+  | 'mermaid-prepare' | 'image-preview-layout'
+  | 'raw-disclosure' | 'output-disclosure' | 'nested-disclosure' | 'card-disclosure' | 'activity-disclosure' | 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
   | 'shell-session-update' | 'sidebar-row-update' | 'sidebar-reconcile' | 'bookkeeping-prepare' | 'sidebar-rows';
 export interface WorkSample {
   atMs: number;
   startedAtMs: number;
+  peakStartedAtMs?: number;
   kind: WorkKind;
   parent?: WorkKind;
   active?: boolean;
@@ -17,7 +27,11 @@ export interface WorkSample {
   maxMs: number;
 }
 type ModalTiming = 'modal-open' | 'modal-close' | 'modal-show-native' | 'modal-close-native';
-export type PerformanceKind = ModalTiming | 'frame-summary' | 'frame-gap' | 'timer-delay' | 'input-delay' | 'input-handler'
+type IntervalKind =
+  | 'pi-history-request' | 'history-receipt' | 'render-wait' | 'history-populate' | 'history-reveal'
+  | 'history-bulk' | 'warm-reveal' | 'mermaid-wait' | 'mermaid-import'
+  | 'mermaid-render' | 'mermaid-decode' | 'image-read' | 'image-load';
+export type PerformanceKind = IntervalKind | 'history-next-frame' | ModalTiming | 'frame-summary' | 'frame-gap' | 'timer-delay' | 'input-delay' | 'input-handler'
   | 'input-next-frame' | 'key-delay' | 'wheel-delay' | 'scroll-delay' | 'composer-layout' | 'transcript-render' | 'snapshot'
   | 'enabled' | 'visible' | 'hidden' | 'focused' | 'blurred' | 'capture';
 export interface TimingSample {
@@ -51,9 +65,14 @@ export interface PerformanceReport {
   environmentAtStart: PerformanceEnvironment;
   dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number; turns?: import('./transcript-window').TranscriptStats; cards?: ReturnType<typeof import('./transcript-card-stats').cardSnapshot> }[] };
 }
+export type FinishInterval = (kind: IntervalKind, count?: number, active?: boolean) => void;
+
 export interface PerformanceProbe {
   measure<T>(kind: ModalTiming | 'input-handler' | 'composer-layout' | 'transcript-render', work: () => T, active?: boolean): T;
   record(kind: 'snapshot', active: boolean): void;
+  /** Wall time only. No open synchronous work scope spans a yield. */
+  start?(): FinishInterval | undefined;
+  flushWork?(): void;
   scope?<T>(kind: WorkKind, work: () => T, active?: boolean): T;
   count?(kind: 'sidebar-rows', amount: number): void;
 }
@@ -87,10 +106,11 @@ export class TimingBuffer<T extends { atMs: number } = TimingSample> {
   }
 }
 
-const modalProbes = new WeakMap<Document, PerformanceProbe>();
+const documentProbes = new WeakMap<Document, PerformanceProbe>();
+export function documentProbe(document: Document) { return documentProbes.get(document); }
 
 export function measureModal(document: Document, kind: ModalTiming, work: () => void): void {
-  const probe = modalProbes.get(document);
+  const probe = documentProbes.get(document);
   if (probe) probe.measure(kind, work);
   else work();
 }
@@ -103,6 +123,7 @@ export function installPerformanceDiagnostics(win: Window, environment: () => Pe
   const stack: { kind: WorkKind; active?: boolean; children: number; generation: number }[] = [];
   const buckets = new Map<string, Omit<WorkSample, 'atMs'>>();
   let frame: number | undefined, timer: number | undefined, inputFrame: number | undefined;
+  let historyFrame: number | undefined;
   let lastFrame: number | undefined, summaryStart = 0, frames = 0, total = 0, maximum = 0;
   let inputStart: number | undefined;
   let capture: { buffer: TimingBuffer; droppedBefore: number;
@@ -131,13 +152,18 @@ export function installPerformanceDiagnostics(win: Window, environment: () => Pe
     if (!bucket) { bucket = { kind, startedAtMs, count: 0, totalMs: 0, selfMs: 0, maxMs: 0,
       ...(active === undefined ? {} : { active }), ...(parent === undefined ? {} : { parent }) }; buckets.set(key, bucket); }
     bucket.startedAtMs = Math.min(bucket.startedAtMs, startedAtMs);
-    bucket.count += count; bucket.totalMs += duration; bucket.selfMs += self; bucket.maxMs = Math.max(bucket.maxMs, duration);
+    bucket.count += count; bucket.totalMs += duration; bucket.selfMs += self;
+    if (duration > bucket.maxMs) {
+      bucket.maxMs = duration;
+      bucket.peakStartedAtMs = startedAtMs;
+    }
   };
   const stopSampling = () => {
     if (frame !== undefined) win.cancelAnimationFrame(frame);
     if (timer !== undefined) win.clearTimeout(timer);
     if (inputFrame !== undefined) win.cancelAnimationFrame(inputFrame);
-    frame = timer = inputFrame = undefined;
+    if (historyFrame !== undefined) win.cancelAnimationFrame(historyFrame);
+    frame = timer = inputFrame = historyFrame = undefined;
     lastFrame = inputStart = undefined;
     frames = total = maximum = 0;
   };
@@ -225,11 +251,30 @@ export function installPerformanceDiagnostics(win: Window, environment: () => Pe
     capture = undefined;
   };
   const probe: PerformanceProbe = {
+    flushWork,
+    start() {
+      if (!enabled || disposed) return;
+      const epoch = generation, start = now();
+      return (kind, count, active) => {
+        if (!enabled || disposed || generation !== epoch) return;
+        const end = now();
+        add(kind, { durationMs: Math.max(0, end - start), ...(count === undefined ? {} : { count }),
+          ...(active === undefined ? {} : { active }) });
+        if ((kind === 'history-populate' || kind === 'history-reveal' || kind === 'history-bulk') && !win.document.hidden) {
+          if (historyFrame !== undefined) win.cancelAnimationFrame(historyFrame);
+          historyFrame = win.requestAnimationFrame(() => {
+            historyFrame = undefined;
+            if (enabled && !disposed && generation === epoch && !win.document.hidden)
+              add('history-next-frame', { durationMs: Math.max(0, now() - end) });
+          });
+        }
+      };
+    },
     measure(kind, work, active) {
       if (!enabled || disposed) return work();
-      const start = now();
+      const start = now(), epoch = generation;
       try { return work(); }
-      finally { add(kind, { durationMs: now() - start, ...(active === undefined ? {} : { active }) }); }
+      finally { if (enabled && epoch === generation) add(kind, { durationMs: now() - start, ...(active === undefined ? {} : { active }) }); }
     },
     record: (kind, active) => add(kind, { active }),
     scope(kind, work, active) {
@@ -260,8 +305,8 @@ export function installPerformanceDiagnostics(win: Window, environment: () => Pe
     setEnabled(value: boolean) {
       if (disposed || value === enabled) return;
       enabled = value; generation++;
-      if (value) modalProbes.set(win.document, probe);
-      else if (modalProbes.get(win.document) === probe) modalProbes.delete(win.document);
+      if (value) documentProbes.set(win.document, probe);
+      else if (documentProbes.get(win.document) === probe) documentProbes.delete(win.document);
       if (!value) {
         stopSampling(); cancelCapture(); history = new TimingBuffer();
         workHistory = new TimingBuffer<WorkSample>(MAX_WORK_SAMPLES); buckets.clear();

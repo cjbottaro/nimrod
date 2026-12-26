@@ -1,3 +1,4 @@
+import { measureWork, type PerformanceProbe } from './performance-diagnostics';
 import type { Turn } from './transcript-index';
 
 interface Gap { start: number; end: number; node: HTMLElement; height: number }
@@ -38,14 +39,14 @@ export class TranscriptWindow {
   private readonly repaint: () => void;
   private readonly active: () => boolean;
 
-  constructor(viewport: HTMLElement, messages: HTMLElement, signal: AbortSignal, active: () => boolean, repaint: () => void) {
+  constructor(viewport: HTMLElement, messages: HTMLElement, signal: AbortSignal, active: () => boolean, repaint: () => void, probe?: PerformanceProbe) {
     this.viewport = viewport; this.messages = messages; this.win = viewport.ownerDocument.defaultView!;
     this.active = active; this.repaint = repaint;
     viewport.addEventListener('scroll', this.check, { passive: true, signal });
     viewport.addEventListener('focusout', this.check, { signal });
     viewport.ownerDocument.addEventListener('selectionchange', this.check, { signal });
     if (this.win.ResizeObserver) {
-      const observer = new this.win.ResizeObserver(this.check);
+      const observer = new this.win.ResizeObserver(() => measureWork(probe, 'content-observer', this.check, active()));
       observer.observe(viewport); observer.observe(messages);
       signal.addEventListener('abort', () => observer.disconnect(), { once: true });
     }
