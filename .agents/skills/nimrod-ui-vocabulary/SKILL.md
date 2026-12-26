@@ -32,7 +32,10 @@ Resume and other saved-history actions live in the command palette, not a sideba
 
 | Term | Meaning |
 | --- | --- |
-| **Project** | A canonical directory associated with one window and its sessions' cwd. No repository/manifest requirement. “Workspace” remains an internal compatibility name. |
+| **Project** | A canonical directory that determines its sessions' cwd. No repository/manifest requirement. “Workspace” remains an internal compatibility name. |
+| **Working set** | Ordered open projects in the [multi-project design](../features/references/multi-project.md), distinct from recent projects. |
+| **Project sidebar** | Project navigation to the left of the Session sidebar; “rail” was the earlier design term. |
+| **Switch project** | Picker for open projects, distinct from Open project and Open recent project. |
 | **Open / closed session** | Membership in the Session sidebar, independent of connectivity or filters. |
 | **Connected / disconnected** | Live connection to a Nimrod-owned agent, not whether it is working. |
 | **Working / idle** | Agent activity, not sidebar membership. Do not label all open sessions “Live sessions.” |
