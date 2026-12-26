@@ -3,7 +3,7 @@ import test from "node:test";
 import { informationalExtensionStatuses, presentActivity, subagentCounts } from "../src/pi/activity-state";
 import { sanitizeExtensionUiText } from "../src/pi/reducer";
 
-test("settled main agent presents known active subagents in their own row without making generic statuses busy", () => {
+test("settled main agent presents known active subagents independently without making generic statuses busy", () => {
   const presentation = presentActivity(false, "Ready", {
     subagents: "1 running, 2 queued agents",
     indexer: "syncing",
@@ -17,6 +17,7 @@ test("settled main agent presents known active subagents in their own row withou
 });
 
 test("clearing the subagents status returns the presentation to idle", () => {
+  assert.equal(presentActivity(true, "Ready", {}).text, "Working…");
   assert.deepEqual(presentActivity(false, "Ready", {}), {
     busy: false,
     text: "Idle — ready for your message",

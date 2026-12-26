@@ -24,12 +24,12 @@ function fixture() {
 const modelControl = { id: 'model', label: 'Model A', title: 'Change model', disabled: false };
 const modeControl = { id: 'mode', label: 'Plan', title: 'Change mode', disabled: false };
 const status: StatusAreaSnapshot = {
-  capabilities: { metrics: { label: 'Usage' }, information: true, queue: true, subagents: true },
+  capabilities: { metrics: { label: 'Usage' }, information: true, queue: true, backgroundActivity: true },
   controlsLabel: 'Session choices',
   controls: [modeControl, modelControl],
   metrics: '0 / 100', metricParts: [{ text: '0 / ' }, { text: '100', actionId: 'limit' }],
   information: [{ label: 'Report', text: 'Available' }], quota: { text: 'Quota: 90%', title: 'Account quota' },
-  subagents: '1 running agent',
+  backgroundActivity: '1 running agent',
 };
 
 const recovery: ComposerState['recovered'] = [{ id: 'a', text: 'Draft', kind: 'steering' }];
@@ -142,15 +142,15 @@ test('equivalent publications do not touch Status-area DOM and retiring the owne
     f.recover(recovery);
     assert.equal(activity.hidden, false);
     assert.equal(main.hidden, false);
-    const spinner = main.firstElementChild;
+    const spinner = main.firstElementChild?.firstElementChild;
     const subagentSpinner = background.firstElementChild;
     observer.observe(activity, { attributes: true, childList: true, characterData: true, subtree: true });
     f.paint({ statusArea: structuredClone(status), queue: structuredClone(queue), busy: true, messages: [] });
     f.recover(structuredClone(recovery));
     assert.deepEqual(observer.takeRecords(), []);
 
-    f.paint({ statusArea: { ...status, subagents: '2 running agents' }, queue, busy: false });
-    assert.equal(main.firstElementChild, spinner);
+    f.paint({ statusArea: { ...status, backgroundActivity: '2 running agents' }, queue, busy: false });
+    assert.equal(main.firstElementChild?.firstElementChild, spinner);
     assert.equal((spinner as HTMLElement).hidden, true);
     assert.equal(main.querySelector('.main-activity-text')?.textContent, 'Idle');
     assert.equal(background.firstElementChild, subagentSpinner);

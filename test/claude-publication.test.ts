@@ -146,6 +146,35 @@ test('Claude refreshes usage without a command and ignores a snapshot taken befo
   assert.deepEqual(f.latest().update.rows, []);
 });
 
+test('Claude keeps background activity independent of foreground turn settlement', async t => {
+  const f = fixture();
+  t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  f.send(start('work'));
+  f.send({ kind: 'background', count: 1 });
+  const working = f.latest().state;
+  assert.equal(working.busy, true);
+  assert.equal(working.status, 'Working…');
+  assert.equal(working.statusArea?.backgroundActivity, '1 background task running');
+
+  f.send(result);
+  const idle = f.latest().state;
+  assert.equal(idle.busy, false);
+  assert.equal(idle.status, 'Idle — ready for your message');
+  assert.equal(idle.statusArea?.backgroundActivity, working.statusArea?.backgroundActivity);
+
+  await f.session.conversation.messageInput.submit({ id: 'next', text: 'next', mode: 'normal' });
+  assert.ok(f.publications.some(message => message.type === 'submissionReceipt' && message.id === 'next' && message.outcome === 'accepted'));
+  f.send({ ...result, ids: ['next'] });
+  f.send({ kind: 'followup', id: 'auto' });
+  assert.equal(f.latest().state.status, 'Working on a follow-up…');
+  assert.equal(f.latest().state.statusArea?.backgroundActivity, '1 background task running');
+  f.send({ ...result, followup: 'auto' });
+  f.send({ kind: 'background', count: 0 });
+  assert.equal(f.latest().state.statusArea?.backgroundActivity, undefined);
+  assert.equal(f.latest().state.status, 'Idle');
+});
+
 test('Claude ready controls, configuration operations, metadata-only publications and reconnect boundaries', async t => {
   const history = [saved('first')];
   const f = fixture(history, [start('early'), block(0, { type: 'text', text: 'new' }), delta('!')]);
@@ -176,7 +205,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.deepEqual(f.latest().update.rows, []);
   f.send({ kind: 'background', count: 2 });
   assert.doesNotMatch(f.latest().state.status!, /background/);
-  assert.equal(f.latest().state.statusArea!.subagents, '2 background tasks running');
+  assert.equal(f.latest().state.statusArea!.backgroundActivity, '2 background tasks running');
   assert.equal(f.latest().state.configurationOperations, queued);
   const old = f.clients[0];
   old.fail(new Error('connection lost'));
@@ -186,7 +215,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.equal(closed.state!.sessionUnavailable, true);
   assert.deepEqual(closed.state!.statusArea!.controls, []);
   assert.equal(closed.state!.statusArea!.quota, undefined);
-  assert.equal(closed.state!.statusArea!.subagents, undefined);
+  assert.equal(closed.state!.statusArea!.backgroundActivity, undefined);
   assert.equal(closed.state!.configurationOperations![0].phase, 'not-applied');
   assert.equal(closed.state!.messages!.at(-1)!.streaming, false);
   history[0] = saved('replacement');

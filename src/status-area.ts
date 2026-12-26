@@ -16,7 +16,7 @@ export interface StatusAreaCapabilities {
   /** Missing means unsupported; supported metrics may still have no reported value. */
   readonly metrics?: { readonly label: string };
   readonly information?: boolean;
-  readonly subagents?: boolean;
+  readonly backgroundActivity?: boolean;
   readonly queue?: boolean;
 }
 /**
@@ -29,7 +29,7 @@ export interface StatusAreaSnapshot {
   readonly capabilities: StatusAreaCapabilities;
   readonly controlsLabel: string;
   readonly controls: readonly StatusAreaControl[];
-  readonly subagents?: string;
+  readonly backgroundActivity?: string;
   readonly information?: readonly StatusAreaInformation[];
   readonly metrics?: string;
   /** Account quota, not session consumption. Omitted when unreported. */

@@ -75,7 +75,7 @@ export function createClaudeSession(
   let operations: readonly ConfigurationOperation[] = [];
   let statusArea: StatusAreaSnapshot | undefined;
   let previousModel: string | undefined, previousEffort: string | undefined, previousMode: string | undefined;
-  const capabilities = { subagents: true, metrics: { label: 'Claude Code context usage' } };
+  const capabilities = { backgroundActivity: true, metrics: { label: 'Claude Code context usage' } };
   function projectStatus(): StatusAreaSnapshot {
     const model = ready ? control?.modelLabel || 'Model' : undefined;
     const effort = ready && control?.hasEffort ? control.effort || 'Thinking level' : undefined;
@@ -98,10 +98,10 @@ export function createClaudeSession(
     const metricsTitle = [estimate && 'Claude Code session cost estimate, not a billing statement', context?.title]
       .filter(Boolean).join('\n');
     const count = ready ? taskCount() : 0;
-    const subagents = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : undefined;
-    if (!statusArea || statusArea.subagents !== subagents || statusArea.controls !== buttons || statusArea.quota !== quota ||
+    const backgroundActivity = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : undefined;
+    if (!statusArea || statusArea.backgroundActivity !== backgroundActivity || statusArea.controls !== buttons || statusArea.quota !== quota ||
         statusArea.metrics !== metrics || statusArea.metricsTitle !== metricsTitle) {
-      statusArea = { capabilities, subagents, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
+      statusArea = { capabilities, backgroundActivity, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
     }
     return statusArea;
   }

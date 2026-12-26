@@ -12,7 +12,7 @@ interface SubagentCounts {
 
 /**
  * @tintinweb/pi-subagents owns this status key. Only its documented count
- * format is allowed to create a subagent activity row; unrelated extension
+ * format is allowed to create an inline subagent indicator; unrelated extension
  * statuses remain informational rows.
  */
 export function subagentCounts(value: unknown): string | undefined {
@@ -24,7 +24,7 @@ export function presentActivity(mainBusy: boolean, mainStatus: string | undefine
   const subagentText = subagents && (subagents.running > 0 || subagents.queued > 0) ? subagents.text : undefined;
   return {
     busy: mainBusy,
-    text: mainStatus === "Ready" ? "Idle — ready for your message" : mainStatus || (mainBusy ? "Working…" : "Idle"),
+    text: mainStatus === "Ready" ? (mainBusy ? "Working…" : "Idle — ready for your message") : mainStatus || (mainBusy ? "Working…" : "Idle"),
     ...(subagentText ? { subagents: subagentText } : {}),
   };
 }

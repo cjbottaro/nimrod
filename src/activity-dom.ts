@@ -1,11 +1,9 @@
-import type { ActivityPresentation } from "./activity-state";
-
 export interface MainActivityDom {
   spinner: HTMLSpanElement;
   text: HTMLSpanElement;
 }
 
-export interface SubagentActivityDom {
+export interface BackgroundActivityDom {
   root: HTMLElement;
   spinner: HTMLSpanElement;
   text: HTMLSpanElement;
@@ -18,12 +16,15 @@ export function createMainActivityDom(root: HTMLElement): MainActivityDom {
   spinner.setAttribute("aria-hidden", "true");
   const text = root.ownerDocument.createElement("span");
   text.className = "main-activity-text";
-  root.prepend(spinner, text);
+  const foreground = root.ownerDocument.createElement("span");
+  foreground.className = "foreground-activity";
+  foreground.append(spinner, text);
+  root.prepend(foreground);
   return { spinner, text };
 }
 
-/** The recognized subagent count owns a separate, stable spinner beside its status text. */
-export function createSubagentActivityDom(root: HTMLElement): SubagentActivityDom {
+/** Background activity owns a separate, stable spinner beside its status text. */
+export function createBackgroundActivityDom(root: HTMLElement): BackgroundActivityDom {
   const spinner = root.ownerDocument.createElement("span");
   spinner.className = "activity-spinner";
   spinner.setAttribute("aria-hidden", "true");
@@ -33,14 +34,14 @@ export function createSubagentActivityDom(root: HTMLElement): SubagentActivityDo
   return { root, spinner, text };
 }
 
-export function renderMainActivity(dom: MainActivityDom, presentation: ActivityPresentation): void {
+export function renderMainActivity(dom: MainActivityDom, presentation: { busy: boolean; text: string }): void {
   if (dom.spinner.hidden === presentation.busy) dom.spinner.hidden = !presentation.busy;
   if (dom.text.textContent !== presentation.text) dom.text.textContent = presentation.text;
 }
 
-export function renderSubagentActivity(dom: SubagentActivityDom, subagents: string | undefined): void {
-  const hidden = !subagents;
-  const text = subagents || '';
+export function renderBackgroundActivity(dom: BackgroundActivityDom, backgroundActivity: string | undefined): void {
+  const hidden = !backgroundActivity;
+  const text = backgroundActivity || '';
   if (dom.root.hidden !== hidden) dom.root.hidden = hidden;
   if (dom.text.textContent !== text) dom.text.textContent = text;
 }
