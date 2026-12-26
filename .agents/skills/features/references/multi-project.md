@@ -2,7 +2,7 @@
 
 Design contract for replacing the [one-directory-per-window boundary](architecture.md#product-boundary) in ordinary Nimrod launches. The motivating workflow is four or five projects **all running agents concurrently**, opened primarily from terminals. Make it easy to see which projects need a response without losing the simple one-project experience.
 
-**Standalone mode is excluded.** Preserve its launch, ownership, UI, persistence and shutdown behavior. Standalone launches neither join nor modify the main window's working set. Do not route ordinary projects into standalone windows or include standalone agents in main-window counts or stop operations.
+**Standalone mode is excluded.** A Linux Wayland [desktop launcher](../../../../docs/projects.md#project-desktop-launchers-linux-wayland) using `nimrod --desktop-app-id ID DIRECTORY` gives one project a dedicated native window **and its own application identity in the desktop switcher (Alt+Tab) and dock**. A second window grouped under ordinary Nimrod is not equivalent. Preserve its launch, ownership, UI, persistence and shutdown behavior. Standalone launches neither join nor modify the main window's working set. Do not route ordinary projects into standalone windows or include standalone agents in main-window counts or stop operations.
 
 ## One window, one ordered working set
 
@@ -86,7 +86,7 @@ Project identity must survive selection changes across native ownership, async c
 
 Use the [implementation architecture](multi-project-architecture.md) for the ownership audit, runtime boundaries, proposed state keys, migration sequence and isolation gates. Its implementation proposals do not override the behavior above.
 
-1. Trace standalone dispatch first. Map [directory routing](single-instance.md), native ownership, window-scoped frontend state and [project persistence](projects-and-sessions.md). Resolve how Linux per-window desktop identity behaves for ordinary multi-project launches without changing standalone behavior.
+1. Trace standalone dispatch first. Map [directory routing](single-instance.md), native ownership, window-scoped frontend state and [project persistence](projects-and-sessions.md). Settle same-directory collisions between ordinary and standalone launches before changing routing.
 2. Define working-set storage, migration, missing-directory recovery, empty startup behavior and next selection after close. Consider lazy initialization of inactive restored projects so opening many directories does not eagerly load every extension and transcript. Never suspend live agents to achieve this.
 3. Separate project state from window presentation before wiring the sidebars and commands. Specify filtered drag/drop and bulk-close scope so hidden projects cannot be inadvertently stopped. Resolve shortcut conflicts and narrow-window behavior.
 4. Cover cold/warm CLI ordering and duplicate paths, standalone isolation, one→many→one transitions, persisted widths/order, concurrent background activity, retained navigation, late events after switching, cancellation and shutdown isolation. Verify restoration starts no agents. Distinguish fixture coverage from macOS/Linux native acceptance.

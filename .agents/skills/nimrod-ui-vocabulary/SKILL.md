@@ -33,6 +33,7 @@ Resume and other saved-history actions live in the command palette, not a sideba
 | Term | Meaning |
 | --- | --- |
 | **Project** | A canonical directory that determines its sessions' cwd. No repository/manifest requirement. “Workspace” remains an internal compatibility name. |
+| **Standalone app** | A [Linux Wayland desktop launcher](../../../docs/projects.md#project-desktop-launchers-linux-wayland) project with its own window and desktop app identity (`--desktop-app-id`), not a separate Nimrod process. |
 | **Working set** | Ordered open projects in the [multi-project design](../features/references/multi-project.md), distinct from recent projects. |
 | **Project sidebar** | Project navigation to the left of the Session sidebar; “rail” was the earlier design term. |
 | **Switch project** | Picker for open projects, distinct from Open project and Open recent project. |
