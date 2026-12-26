@@ -222,6 +222,10 @@ Each milestone uses its own `.worktrees/` branch, validates and merges before th
 | C. Capabilities and interactive proof — implemented | Presentation APIs for safe rendering, Copy, validated links/files and Pop out; explicit historical/read-only semantics and disposed/hidden/modal guards. Requested-edit Copy diff proves custom DOM/control/functionality with no privileged implementation path or prompt execution. |
 | D. Executable external packages — implemented | Versioned manifest + local self-contained ESM entry; explicit trust, bounded native reads, compatibility/matching/overrides, fixed mounted selection, stale-load ordering, missing/incompatible/failed historical fallback; exported TS API types and compilable example. Docs distinguish trust from isolation and report platform gaps. |
 
+## Disclosure lifetime
+
+`CardPlugin.lazyBody` is optional API v2 metadata passed through activation binding. Transcript-bound `DomCardController` supplies `state.summaryOnly` and republishes its immutable data on disclosure transitions, with the same support checks, fallback latch and disposal. Presentation adapters defer section/member DOM automatically. Opt-in Solid Body has its own cleanup owner; imperative plugins opting in must release body work themselves. Legacy imperative instances stay eager until their enclosing group or turn unmounts. Keep activation independent. See [authoring](../../../../docs/card-plugin-api.md#lazy-bodies), [group planning](transcript-cards.md#activity-cards).
+
 ## DOM contract (milestone B)
 
 - Standalone `src/card-plugin-api.ts` defines API v2 (internal `DomCardRenderer` alias): `mount(context)` returns `update(data, state)` / `dispose`. Context exposes the owner document, plugin-owned summary/body slots, abort signal, managed `on`, pre/post-change `mutate`, safe Markdown and explicit keyed output registration. This is trusted DOM access, not confinement.

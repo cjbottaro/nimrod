@@ -14,7 +14,7 @@ test('requested edit plugin copies through the host without sending a prompt, ch
     await expect(copy).toBeEnabled();
     await expect(card.locator('.edit-card-toolbar .tool-label')).toHaveText('+1 −1');
     await expect(card.locator('.tool-raw-output')).not.toHaveAttribute('open', '');
-    await expect(card.locator('.tool-raw-output .tool-output')).toBeHidden();
+    await expect(card.locator('.tool-raw-output .tool-output')).toHaveCount(0);
     await expect(card.locator('.tool-raw-inputs:not(.tool-raw-output)')).not.toHaveAttribute('open', '');
     const wrap = card.getByRole('button', { name: 'Wrap', exact: true });
     await wrap.click();
@@ -31,6 +31,16 @@ test('requested edit plugin copies through the host without sending a prompt, ch
     const writes = demo.calls.filter(call => call.command === 'plugin:clipboard-manager|write_text');
     expect(writes.at(-1)?.args.text).toBe('-const count = 1;\n+const count = 2;');
     expect(demo.calls.filter(call => call.command === 'write_pi' && (call.args.message as { type?: string })?.type === 'prompt')).toHaveLength(count);
+    await card.locator('.tool-raw-output > summary').click();
+    await expect(card.locator('.tool-raw-output .tool-output')).toHaveCount(0);
+    await card.locator(':scope > summary').click();
+    await expect(card.locator('.edit-card-toolbar')).toHaveCount(0);
+    await activity.locator(':scope > summary').click();
+    await expect(activity.locator('.tool-card')).toHaveCount(0);
+    await activity.locator(':scope > summary').click();
+    await expect(card.locator('.edit-card-toolbar')).toHaveCount(0);
+    await card.locator(':scope > summary').click();
+    await expect(copy).toBeEnabled();
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

@@ -21,6 +21,11 @@ test('empty and content-only paints avoid history and serialization, targeting j
   assert.equal(planTranscriptPaint(rendered, [tool], noHistory).updates.length, 0);
 });
 
+test('structural planning does not serialize raw card arguments', () => {
+  const card = { role: 'tool', key: 't', toolArguments: { toJSON: noHistory } };
+  assert.equal(planTranscriptPaint(new Map(), undefined, () => [card]).updates[0].message, card);
+});
+
 test('missing rows, grouping, placement and revision gaps fall back once, skipping equal history', () => {
   const rendered = new Map([['answer', { message: previous, signature: JSON.stringify(previous) }]]);
   for (const rows of [undefined, [{ key: 'new' }], [{ ...previous, role: 'user' }], [{ ...previous, sticky: true }],

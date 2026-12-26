@@ -58,6 +58,8 @@ struct Sample {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum WorkKind {
+    CardDisclosure,
+    ActivityDisclosure,
     TranscriptMount,
     TranscriptEvict,
     PiEvent,
@@ -135,7 +137,25 @@ struct TranscriptStats {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CardStats {
+    groups: u64,
+    collapsed_groups: u64,
+    deferred_rows: u64,
+    deferred_tools: u64,
+    mounted_bodies: u64,
+    deferred_bodies: u64,
+    summary_elements: u64,
+    body_elements: u64,
+    raw_elements: u64,
+    raw_disclosures: u64,
+    open_raw: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SessionDom {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cards: Option<CardStats>,
     #[serde(skip_serializing_if = "Option::is_none")]
     turns: Option<TranscriptStats>,
     attached_elements: u64,

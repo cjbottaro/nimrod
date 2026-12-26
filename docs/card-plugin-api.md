@@ -42,7 +42,7 @@ Use type-only imports for the type contract: they are erased before runtime reso
 
 - Optional `matches(data)` is mount-time applicability after metadata matching: false or a thrown exception skips to the next candidate. It receives an immutable snapshot and runs only while the plugin is currently enabled/trusted, even if a reload still retains the old catalog. It is not rerun on streaming updates; do not depend on incomplete arguments or later metadata to select a renderer.
 - `supports(data)` establishes compatibility, **not input completeness**. Returning false latches that mounted card to raw fallback. Handle partial streamed arguments in `update` instead.
-- `mount(context)` runs once per mounted card and returns `update(data, state)` / `dispose()`.
+- `mount(context)` runs once per mounted card and returns `update(data, state)` / `dispose()`. A closed Activity group has no mounted children. Reopening mounts fresh instances from the latest snapshot. Do not fetch data or trigger actions merely because a card mounts.
 - Presentation updates can be coalesced. Hidden sessions retain mounted instances and catch up with the latest data on reveal, without replaying intermediate updates. Removal cleanup waits for that catch-up; explicit session reset/view disposal still cleans up immediately. Plugin-owned timers/async work are not automatically suspended while hidden.
 - `matches`, `supports`, `mount`, `update`, `dispose` and `mutate` callbacks are synchronous. Managed event handlers may be async. Rejected async lifecycle promises are errors, not a delayed rendering mechanism.
 - Update existing nodes. Keep local fields, disclosure inside your body, focused controls and reading positions intact. Local state is not automatically persisted across reset/window restart.
@@ -50,6 +50,19 @@ Use type-only imports for the type contract: they are erased before runtime reso
 - Use `context.signal` and `dispose` for timers/requests/resources. Mount/update/managed-callback failures release owned resources and recover only that card. Unmanaged callbacks, module globals and infinite loops are outside this containment guarantee.
 
 Updates receive detached, deeply frozen data snapshots and frozen lifecycle state; retain your own mutable UI state rather than modifying these values. Unchanged immutable subtrees such as arguments may be shared across updates, so do not assume every nested object gets a new identity. `ToolCardData` supplies the existing tool presentation fields: `name`, `arguments`, `executionOutput`, `resultOutput`, `isError`, `toolStatus` and presentation `uiPhase`. Arguments can be partial JSON text or structured data; narrow their shape before use. `state.streaming` controls host-owned output caps and is not authority to infer agent activity or execution success. Pi's structured/non-text result metadata is not available yet. ACP cards additionally supply `source`, human-readable `title`, protocol `kind` and retained `native` metadata; they do not pretend to have Pi's native payload shape.
+
+## Lazy bodies
+
+A card may declare `lazyBody: true` without changing the manifest version. For a DOM renderer, check `state.summaryOnly` in every update. Keep the summary current, skip expensive work and release body-only nodes, subscriptions and output registrations while it is true. Opening or closing the disclosure can trigger an update with unchanged data. The host still owns the disclosure. Existing imperative plugins without this flag keep their normal update lifecycle while their card is mounted.
+
+For **Solid**, specify `lazyBody: true` with separate `Summary` and `Body` components. The host unmounts Body on collapse and recreates it on demand; use `onCleanup` inside Body. Keep long-lived state outside that component. For **presentation helpers**, the host defers sections and members automatically. `defineToolPlugin` and `definePresentationPlugin` callbacks can use the second argument to avoid constructing expensive sections:
+
+```ts
+const read = defineToolPlugin('example.read', ['read'], (data, state) => ({
+  title: 'Read',
+  sections: state.summaryOnly ? [] : rawToolPresentation(data).sections,
+}));
+```
 
 ## Context API
 

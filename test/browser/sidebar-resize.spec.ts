@@ -18,7 +18,7 @@ test('sidebar drag uses layout pixels at zoom, persists/restores app state and k
     await demo.turn(1);
     const panel = (await page.locator('.session-view').getAttribute('id'))!;
     const tool = page.locator(`#${panel} .tool-card`).first();
-    const activity = page.locator(`#${panel} .transcript-activity`).filter({ has: page.locator('.tool-card') }).first();
+    const activity = page.locator(`#${panel} .transcript-activity`).first();
     if (await activity.count() && await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
     if (await tool.getAttribute('open') === null) await tool.locator(':scope > summary').click();
     const prompt = page.locator(visible('prompt')); await prompt.fill('Preserved draft'); await prompt.focus();

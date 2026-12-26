@@ -1,5 +1,5 @@
 /** Runtime exports of @nimrod/cards. All components use the host's Solid client. */
-import { catchError, createComponent, createEffect, createRoot, createSignal, type Component } from 'solid-js';
+import { catchError, createComponent, createEffect, createMemo, createRenderEffect, createRoot, createSignal, on, onCleanup, type Component } from 'solid-js';
 import { insert } from 'solid-js/web';
 import type { CardPlugin, CardPluginContext, CardPluginInstance, CardUpdateState } from './card-plugin-api';
 import { normalizedToolName } from './card-plugin-ui';
@@ -86,7 +86,14 @@ function mountSolidCard<Data>(context: CardPluginContext,
           const props: SolidCardProps<Data> = Object.freeze({ get data() { return snapshot().data; },
             get state() { return snapshot().state; }, context });
           mountSlot(context.summary, Summary, props);
-          mountSlot(context.body, Body, props);
+          if (Body) {
+            const visible = createMemo(() => !snapshot().state.summaryOnly);
+            createRenderEffect(on(visible, open => {
+              if (!open) return;
+              onCleanup(() => context.body.replaceChildren());
+              mountSlot(context.body, Body, props);
+            }));
+          }
           if (!disposed) createEffect(() => { committed = snapshot(); });
         }, fail);
       }, null);

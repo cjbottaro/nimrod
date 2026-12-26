@@ -7,12 +7,10 @@ import { activity } from './transcript-activity-model';
 interface Row {
   key: string;
   message: RenderMessage;
-  node: HTMLElement;
   nested: boolean;
 }
 interface Member {
   activity: NonNullable<ReturnType<typeof activity>>;
-  node: HTMLElement;
 }
 export interface TranscriptActivityGroup {
   details: HTMLDetailsElement;
@@ -41,7 +39,7 @@ export class TranscriptActivity {
   private changed = new Set<MountedGroup>();
 
   constructor(private readonly viewport: HTMLElement, private readonly expanded: ReadonlyMap<string, boolean>,
-    private readonly onToggle: () => void) {}
+    private readonly onToggle: () => void, private readonly mounted: (key: string) => HTMLElement | undefined) {}
 
   plan(rows: readonly Row[]): Map<string, TranscriptActivityGroup> {
     const placements = new Map<string, TranscriptActivityGroup>();
@@ -74,7 +72,7 @@ export class TranscriptActivity {
         origin = rowOrigin;
         if (!previousMembers.has(row.key)) hasNewMembers = true;
         this.knownMembers.add(row.key);
-        members.set(row.key, { activity: value, node: row.node });
+        members.set(row.key, { activity: value });
         run.push(row);
       } else if (isEmptyAssistantMessage(row.message) || row.message.role === 'parallel') {
         if (members.size) run.push(row);
@@ -85,16 +83,17 @@ export class TranscriptActivity {
     return placements;
   }
 
-  patch(key: string, row: RenderMessage, node: HTMLElement): void {
+  patch(key: string, row: RenderMessage): void {
     const group = this.owners.get(key), value = activity(row);
     if (!group || !value) return;
     const previous = group.members.get(key)!;
-    if (previous.activity.name === value.name && previous.activity.status === value.status && previous.node === node) return;
-    group.members.set(key, { activity: value, node });
+    if (previous.activity.name === value.name && previous.activity.status === value.status) return;
+    group.members.set(key, { activity: value });
     this.changed.add(group);
   }
 
-  refresh(busy: boolean, busyChanged: boolean, following: boolean): void {
+  refresh(busy: boolean, busyChanged: boolean, following: boolean): boolean {
+    let disclosureChanged = false;
     if (busyChanged && this.tail) this.changed.add(this.tail);
     for (const group of this.changed) {
       const names = new Set<string>();
@@ -125,18 +124,21 @@ export class TranscriptActivity {
         if (!live && !group.keepOpen && (group.details.open || !group.details.isConnected)
           && this.inspecting(group, following)) group.keepOpen = true;
         const open = live || group.keepOpen === true;
-        if (group.details.open !== open) group.details.open = open;
+        if (group.details.open !== open) { group.details.open = open; disclosureChanged = true; }
       }
       group.live = live;
     }
     this.changed.clear(); this.freshTail = false;
+    return disclosureChanged;
   }
 
   private inspecting(group: TranscriptActivityGroup, following: boolean): boolean {
     const document = this.viewport.ownerDocument;
     if (group.summary.contains(document.activeElement)) return true;
     const selection = document.getSelection();
-    for (const { node } of group.members.values()) {
+    for (const member of group.members.keys()) {
+      const node = this.mounted(member);
+      if (!node) continue;
       if (node.contains(document.activeElement) || (selection && !selection.isCollapsed
         && (node.contains(selection.anchorNode) || node.contains(selection.focusNode)))) return true;
       const key = node.querySelector<HTMLDetailsElement>(':scope > .tool-card')?.dataset.detailKey;

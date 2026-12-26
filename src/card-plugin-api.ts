@@ -80,7 +80,11 @@ export interface CardPresentation {
   sections: readonly CardSection[];
   members?: readonly { key: string; title: string; preview?: string }[];
 }
-export interface CardUpdateState { streaming: boolean; }
+export interface CardUpdateState {
+  streaming: boolean;
+  /** Only for lazyBody renderers. Drop body resources and render the summary alone. */
+  summaryOnly?: boolean;
+}
 /** Supported API for explicitly trusted in-process code; not a sandbox or permission boundary. */
 export interface CardPluginContext {
   /** Owning project's canonical directory; display context only, not file-access authority. */
@@ -111,6 +115,8 @@ export interface CardPluginInstance<Data = ToolCardData> {
 }
 export interface CardPlugin<Data = ToolCardData> {
   readonly apiVersion: 2;
+  /** Opt into disclosure-driven updates. A closed Activity group can unmount the entire card regardless. */
+  readonly lazyBody?: true;
   readonly id: string;
   /** Normalized tool names, not ACP categories. Personal tool plugins need tools and/or kinds. */
   readonly tools?: readonly string[];

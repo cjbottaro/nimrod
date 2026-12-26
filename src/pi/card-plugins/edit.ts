@@ -39,12 +39,16 @@ export const editPreviewRenderer = {
 
 /** Custom interactive DOM using only the public plugin context. */
 export const editDomRenderer: CardPlugin = {
-  apiVersion: 2, id: 'nimrod.edit-preview', tools: ['edit'], supports: data => normalizedToolName(data.name) === 'edit',
+  apiVersion: 2, lazyBody: true, id: 'nimrod.edit-preview', tools: ['edit'], supports: data => normalizedToolName(data.name) === 'edit',
   mount(context) {
     const presentation = editPreviewRenderer.mount();
     const controls = new Map<string, { button: HTMLButtonElement; wrap: HTMLButtonElement; status: HTMLElement; text: string; remove: () => void }>();
-    return { update(data) {
-      const value = presentation.update(data); context.renderPresentation(value);
+    return { update(data, state) {
+      if (state.summaryOnly) presentation.dispose();
+      const value: CardPresentation = state.summaryOnly
+        ? { title: rawToolPresentation(data).title, preview: fileInputPreview(data.arguments, data.toolStatus !== undefined), sections: [] }
+        : presentation.update(data);
+      context.renderPresentation(value);
       context.body.classList.add('edit-card-body');
       const preview = context.summary.querySelector<HTMLElement>('.tool-card-preview');
       if (preview && value.preview) {

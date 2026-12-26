@@ -58,6 +58,20 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     const [inputField, setInputField] = createSignal<string>();
     const [inputLabel, setInputLabel] = createSignal<string>();
     const args = createMemo(() => block().arguments);
+    const [readInputs, setReadInputs] = createSignal(!host.lazy);
+    const memory = details.dataset.detailKey && host.inspection?.(details.dataset.detailKey);
+    const onInput = () => {
+      if (memory) memory.input = input?.open;
+      syncInput(); host.afterChange?.();
+    };
+    const onRecovery = () => {
+      if (memory) memory.recovery = recovery?.open;
+      syncRawRecovery(); host.afterChange?.();
+    };
+    onCleanup(() => {
+      input?.removeEventListener('toggle', onInput);
+      recovery?.removeEventListener('toggle', onRecovery);
+    });
     let input: HTMLDetailsElement | undefined;
     let inputSummary: HTMLElement | undefined;
     let inputOutput: HTMLElement | undefined;
@@ -68,21 +82,26 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
       const record = value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
       const source = field && record && Object.keys(record).length === 1 && Object.hasOwn(record, field) && typeof record[field] === 'string'
         ? record[field] as string : undefined;
-      return { label: source === undefined ? 'Raw inputs' : requestedLabel || 'Raw inputs', text: source ?? stringify(value) };
+      return { label: source === undefined ? 'Raw inputs' : requestedLabel || 'Raw inputs', text: readInputs() ? source ?? stringify(value) : undefined };
     });
     const showInput = bindCardValue(inputValue, value => {
-      if (!value) { input?.remove(); input = undefined; inputSummary = inputOutput = undefined; return; }
+      if (!value) { input?.removeEventListener('toggle', onInput); input?.remove(); input = undefined; inputSummary = inputOutput = undefined; return; }
       if (!input) {
         input = document.createElement('details'); input.className = 'tool-raw-inputs';
         inputSummary = createCardSummary(document);
-        inputOutput = document.createElement('pre'); input.append(inputSummary, inputOutput);
+        input.append(inputSummary);
+        if (memory && memory.input) input.open = true;
+        if (host.lazy) input.addEventListener('toggle', onInput);
         body.before(input);
       }
       setCardSummaryLabel(inputSummary!, value.label);
-      if (inputOutput!.textContent !== value.text) inputOutput!.textContent = value.text;
+      if (value.text === undefined) { inputOutput?.remove(); inputOutput = undefined; return; }
+      if (!inputOutput) { inputOutput = document.createElement('pre'); input.append(inputOutput); }
+      if (inputOutput.textContent !== value.text) inputOutput.textContent = value.text;
     });
     function syncInput() {
       batch(() => {
+        setReadInputs(!host.lazy || details.open && (input?.open ?? !!(memory && memory.input)));
         setInputField(body.dataset.inputField);
         setInputLabel(body.dataset.inputLabel);
         showInput();
@@ -95,7 +114,24 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     const controller = new DomCardController(plugin, content, body, rawToolPresentation, { ...host, toolImageSource: observedToolImage, afterUpdate: syncRawRecovery });
     onCleanup(() => { controller.dispose(); associateOutputViewport(details); });
 
+    function releaseRawOutput() {
+      for (const { section } of rawOutputs.values()) section.remove();
+      rawOutputs.clear();
+    }
     function syncRawRecovery() {
+      syncRecoveryNodes();
+      if (host.lazy && !details.open) { associateOutputViewport(details); return; }
+      const raw = [...Array.from(body.querySelectorAll<HTMLElement>('.tool-section')), ...Array.from(rawOutputs.values(), value => value.section)]
+        .filter(section => ['execution', 'result'].includes(section.dataset.outputKind || ''));
+      associateOutputViewport(details, raw.find(section => section.querySelector('.tool-output-streaming'))?.querySelector<HTMLElement>('.tool-output') || raw[0]?.querySelector<HTMLElement>('.tool-output') || body.querySelector<HTMLElement>('.tool-output') || undefined);
+    }
+    function syncRecoveryNodes() {
+      if (host.lazy && !details.open) {
+        if (input) { setReadInputs(false); showInput(); }
+        inputOutput?.remove(); inputOutput = undefined;
+        input?.remove(); recovery?.remove(); releaseRawOutput();
+        return;
+      }
       syncInput();
       if (input) {
         if (body.dataset.rawInputsPlacement === 'after') { if (body.nextElementSibling !== input) body.after(input); }
@@ -110,10 +146,14 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
           section.dataset.outputKind === part.key && section.querySelector('.tool-output')?.textContent === part.text));
         if (provided && body.dataset.rawOutputDisclosure !== 'true') return;
         recovery = document.createElement('details'); recovery.className = 'tool-raw-output tool-raw-inputs';
-        recovery.append(createCardSummary(document, 'Raw output')); details.append(recovery);
+        recovery.append(createCardSummary(document, 'Raw output'));
+        if (memory && memory.recovery) recovery.open = true;
+        if (host.lazy) recovery.addEventListener('toggle', onRecovery);
       }
       // Once needed, keep disclosure identity even when later snapshots are literal or empty.
+      if (recovery.parentElement !== details) details.append(recovery);
       recovery.hidden = false;
+      if (host.lazy && !recovery.open) { releaseRawOutput(); return; }
       const live = untrack(busy);
       const className = `tool-output ${live ? 'tool-output-streaming' : 'tool-output-final'}`;
       const active = new Set<string>();
@@ -136,13 +176,11 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     return { dispose, update: (next: ToolCardBlock) => untrack(() => {
       setBlock(next);
       const phaseLabel = status();
-      showIndicator(); showInterruption(); syncInput();
+      showIndicator(); showInterruption();
+      if (!host.lazy) syncInput();
       controller.update(next, { streaming: busy() });
       const label = `${content.getAttribute('aria-label') || name()} (${phaseLabel})`;
       if (summary.getAttribute('aria-label') !== label) summary.setAttribute('aria-label', label);
-      const raw = [...Array.from(body.querySelectorAll<HTMLElement>('.tool-section')), ...Array.from(rawOutputs.values(), value => value.section)]
-        .filter(section => ['execution', 'result'].includes(section.dataset.outputKind || ''));
-      associateOutputViewport(details, raw.find(section => section.querySelector('.tool-output-streaming'))?.querySelector<HTMLElement>('.tool-output') || raw[0]?.querySelector<HTMLElement>('.tool-output') || body.querySelector<HTMLElement>('.tool-output') || undefined);
     }) };
   }, null);
 }

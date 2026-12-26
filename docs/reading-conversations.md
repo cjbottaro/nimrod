@@ -32,6 +32,7 @@ The migration is source-implemented; regression tests and native visual acceptan
 Click a disclosure arrow or summary to expand a card.
 
 - An **Activity card** groups consecutive reasoning and/or tool cards in one disclosure. Expand it to see them in their original order. Response text and user turns stay outside the group. The live group opens while the agent works and normally collapses when the agent moves on to a response or finishes the turn. The summary starts directly with tool-call and reasoning-step counts as applicable, plus any failed or stopped calls. Tool-only groups also list the distinct tool names. Your disclosure choice wins, and the group stays open if you’re inspecting it. A single card has no extra disclosure.
+- A closed Activity card renders its summary, not the cards inside it. Opening it shows the latest results. Closing it releases its child views. Built-in cards also defer rich output until expanded, and **Raw inputs**, **Raw output**, **Script** and **Output** load independently. This works even when turn virtualization is disabled. Visible image thumbnails remain part of the summary.
 - **Tool cards** show one invocation with an input preview, raw inputs and output. Expand for full details; summaries don't use hover tooltips.
 - **Reasoning cards** show thinking text supplied by the harness.
 - A temporary **parallel-tools overview** summarizes overlapping executions without replacing individual cards.
@@ -140,7 +141,7 @@ Just ask for a diagram. Nimrod automatically tells the model about Mermaid in ne
 
 Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
 
-[Global Settings → Performance](settings.md#performance) sets a soft limit. Visible content, selections, focus and streaming work can keep extra turns mounted. Individual turns can still be large. Nimrod retains conversation data and remembers manual tool, reasoning and activity disclosures. Evicted custom cards are recreated, so their private UI state may reset. Only mounted text is available for browser selection, search and accessibility; use **0** to keep the full transcript rendered.
+[Global Settings → Performance](settings.md#performance) sets a soft limit. Visible content, selections, focus and streaming work can keep extra turns mounted. Individual turns can still be large. Nimrod retains conversation data and remembers manual tool, reasoning and activity disclosures. Custom cards are recreated after turn eviction or closing their enclosing Activity card. Their private controls may reset. Only mounted text is available for browser selection, search and accessibility; use **0** to keep the full transcript rendered.
 
 ## Auto-follow and reading older output
 

@@ -38,9 +38,19 @@ export class CodemodeGroups {
   private members = new Map<string, Map<string, ContentBlock>>();
   private groups = new Map<string, Group>();
 
-  constructor(private readonly renderRecorded: (block: ContentBlock) => HTMLDetailsElement) {}
+  constructor(private readonly renderRecorded: (block: ContentBlock) => HTMLDetailsElement, private readonly lazy = false) {}
 
-  update(block: ContentBlock, card: HTMLDetailsElement): void {
+  /** Hidden children contribute metadata to the parent, never argument parsing
+   * or renderer setup. Batch large history groups into one progress refresh. */
+  childStatus(row: DisplayMessage, refresh = true) {
+    const block = row.role === 'tool' ? { id: row.toolCallId, parentToolCallId: row.parentToolCallId,
+      source: row.toolSource, toolStatus: row.toolStatus, isError: row.isError, uiPhase: row.uiPhase } : rowTool(row);
+    if (!block?.parentToolCallId || !this.groups.has(block.parentToolCallId)) return;
+    this.update(block, undefined, refresh);
+    return block.id;
+  }
+
+  update(block: ContentBlock, card?: HTMLDetailsElement, refresh = true): void {
     if (typeof block.id !== 'string' || !block.id || block.source && block.source.backend !== 'pi') return;
     if (!block.parentToolCallId && !isPiCodemode(block) && !this.blocks.has(block.id)) return;
     const previous = this.blocks.get(block.id);
@@ -50,9 +60,9 @@ export class CodemodeGroups {
       let members = this.members.get(block.parentToolCallId);
       if (!members) this.members.set(block.parentToolCallId, members = new Map());
       members.set(block.id, block);
-      this.refresh(block.parentToolCallId);
+      if (refresh) this.refresh(block.parentToolCallId);
     }
-    if (!isPiCodemode(block) || block.parentToolCallId) return;
+    if (!card || !isPiCodemode(block) || block.parentToolCallId) return;
     let group = this.groups.get(block.id);
     if (!group || group.card !== card) {
       const doc = card.ownerDocument;
@@ -75,10 +85,15 @@ export class CodemodeGroups {
   }
 
   /** Called only for full/structural paints. Missing parents stay visible in normal flow. */
-  placements(rows: readonly DisplayMessage[], nodes: ReadonlyMap<string, { node: HTMLElement }>): Map<string, HTMLElement> {
+  placements(rows: readonly DisplayMessage[], nodes: ReadonlyMap<string, { node: HTMLElement }>,
+    deferred: readonly DisplayMessage[] = []): Map<string, HTMLElement> {
     const present = new Set<string>();
     const result = new Map<string, HTMLElement>();
     for (const row of rows) { const block = rowTool(row); if (typeof block?.id === 'string') present.add(block.id); }
+    for (const row of deferred) {
+      const id = this.childStatus(row, false);
+      if (typeof id === 'string') present.add(id);
+    }
     for (const [id, group] of this.groups) if (!present.has(id)) { group.children.replaceChildren(); this.groups.delete(id); this.members.delete(id); }
     for (const [id, block] of this.blocks) if (!present.has(id)) {
       if (block.parentToolCallId) this.members.get(block.parentToolCallId)?.delete(id);
@@ -91,6 +106,12 @@ export class CodemodeGroups {
       if (group && row.key && nodes.has(row.key)) result.set(row.key, group.children);
     }
     for (const [id, group] of this.groups) {
+      if (this.lazy && !group.card.open) {
+        for (const node of group.fallback.values()) if (node.parentElement === group.children) node.remove();
+        group.fallback.clear(); group.fallbackSources.clear();
+        this.refresh(id);
+        continue;
+      }
       // Persisted nestedCalls contains bounded inputs/status, not child output.
       // A real live child always wins; never fabricate output or parse truncated previews.
       for (const [callId, node] of group.fallback) if (!group.recorded.has(callId) || this.members.get(id)?.has(callId)) {

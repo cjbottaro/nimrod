@@ -55,6 +55,8 @@ test('global opt-in captures only the project and preserves reading, draft and d
     await expect.poll(() => fixture.calls.filter(c => c.command === 'write_performance_report').length, { timeout: 10_000 }).toBe(1);
     const report = fixture.calls.find(c => c.command === 'write_performance_report')!.args.report as unknown as PerformanceReport;
     expect(report.version).toBe(2);
+    expect(report.dom?.sessions.some(session => session.cards && session.cards.collapsedGroups > 0
+      && session.cards.deferredRows > 0 && session.cards.mountedBodies > 0)).toBe(true);
     expect(report.samples.length).toBeGreaterThan(0);
     expect(report.environment.appearance).toBeDefined();
     expect(report.work.length).toBeGreaterThan(0);

@@ -11,7 +11,7 @@ async function packages() {
 async function openDemoBash(page: Page, turn: number) {
   const selector = `details[data-detail-key="tool:demo-${turn}"]`;
   const messages = page.locator(visible('messages'));
-  const activity = messages.locator('details.transcript-activity').filter({ has: page.locator(selector) });
+  const activity = messages.locator('details.transcript-activity').nth(turn - 1);
   if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
   await expect(activity).toHaveAttribute('open', '');
   const card = activity.locator(selector);
@@ -31,6 +31,7 @@ test('trusted TypeScript example loads as real ESM under production-shaped CSP, 
     await expect(note).toHaveValue('keep my local state'); await expect(note).toHaveAttribute('data-fixture-node', 'retained'); await expect(note).toBeFocused();
     await expect(card.getByLabel('Command output')).toBeVisible();
     await expect(card.getByLabel('Command output')).toContainText('Fixture complete');
+    await card.locator('.tool-raw-output > summary').click();
     await expect(card.locator('.tool-raw-output')).toContainText('Fixture complete');
     const copy = card.getByRole('button', { name: 'Copy command' }); await copy.focus(); await copy.press('Enter');
     await expect(card.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible(); await expect(copy).toBeFocused();

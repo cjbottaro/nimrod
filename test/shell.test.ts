@@ -5247,7 +5247,9 @@ test('tool output chunks leave unchanged sidebar, status rows and bookkeeping al
     mutations += observer.takeRecords().length;
     assert.equal(mutations, 0, 'painting output does not rebuild status rows');
     assert.equal(f.calls.length, calls, 'no unrelated IPC or bookkeeping writes');
-    assert.match(f.win.document.querySelector('.tool-card')!.textContent!, /initial 49/);
+    const tool = f.win.document.querySelector<HTMLDetailsElement>('.tool-card')!;
+    tool.open = true; tool.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(tool.textContent!, /initial 49/);
     observer.disconnect(); f.disconnect();
   } finally { f.dom.window.close(); }
 });

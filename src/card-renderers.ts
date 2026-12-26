@@ -19,7 +19,7 @@ export const defaultCardRenderers: TranscriptCardRenderers = {
 
 /** Overrides can omit the original content. Keep a lazy, host-owned disclosure
  * outside both mounted slots and independent of renderer failure/retirement. */
-export function mountRawCardData(details: HTMLDetailsElement, label: string) {
+export function mountRawCardData(details: HTMLDetailsElement, label: string, lazy = false) {
   const doc = details.ownerDocument;
   const raw = doc.createElement('details');
   raw.className = 'tool-raw-inputs';
@@ -30,14 +30,15 @@ export function mountRawCardData(details: HTMLDetailsElement, label: string) {
   details.append(raw);
   let data: string | ParallelCardData | undefined;
   function refresh() {
-    if (!raw.open || data === undefined) return;
+    if (!raw.open || lazy && !details.open || data === undefined) { output.textContent = ''; return; }
     const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
     if (output.textContent !== text) output.textContent = text;
   }
   raw.addEventListener('toggle', refresh);
+  details.addEventListener('toggle', refresh);
   return {
     update(value: string | ParallelCardData) { data = value; refresh(); },
-    dispose() { raw.removeEventListener('toggle', refresh); },
+    dispose() { raw.removeEventListener('toggle', refresh); details.removeEventListener('toggle', refresh); },
   };
 }
 
@@ -48,7 +49,8 @@ const genericToolRenderer: CardRenderer<ToolCardData> = {
   mount() {
     const ordinary = defaultToolRenderer.mount();
     let native: unknown, nativeText = '';
-    return { update(data) {
+    return { update(data, state) {
+      if (state?.summaryOnly) { native = undefined; nativeText = ''; return ordinary.update(data); }
       // The normal DOM boundary already brands snapshots; untrusted mutable
       // callers are detached instead of being memoized by their own identity.
       const snapshot = immutableSnapshot(data.native);

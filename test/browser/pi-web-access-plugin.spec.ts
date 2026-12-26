@@ -44,6 +44,7 @@ test('pi-web-access personal plugin renders search sources and native presentati
     await expect.poll(() => demo.calls.filter(call => call.command === 'plugin:clipboard-manager|write_text').at(-1)?.args.text).toBe('search_fixture');
     await card.getByRole('button', { name: 'Pop out returned text' }).click();
     await expect.poll(() => demo.calls.filter(call => call.command === 'open_code_popout').length).toBe(1);
+    await card.locator('.tool-raw-output > summary').click();
     await expect(card.locator('.tool-raw-output')).toContainText('search_fixture');
     expect(demo.calls.some(call => call.command === 'write_pi' && (call.args.message as { type?: string })?.type === 'prompt')).toBe(false);
     expect(demo.errors).toEqual([]);
@@ -130,13 +131,13 @@ test('fetch/stored/source-check render through the same external source with saf
     await result(page, 'check-1', 'source_check', { claim: 'Example claim' }, checkText, 103);
     const messages = page.locator(visible('messages'));
     const webCards = page.locator('.tool-card').filter({ has: page.locator('.pi-web-access') });
-    await expect(messages.locator(webCards)).toHaveCount(3);
+    await expect(messages.locator(webCards)).toHaveCount(0);
     // Consecutive completed web tools share one Activity disclosure.
     const activity = messages.locator('.transcript-activity');
     const cards = activity.locator(webCards);
-    await expect(cards).toHaveCount(3);
     await expect(activity).not.toHaveAttribute('open', '');
     await activity.locator(':scope > summary').click();
+    await expect(cards).toHaveCount(3);
     const fetch = cards.nth(0); await fetch.locator(':scope > summary').click();
     await expect(fetch.locator('[aria-label="Web access returned content"] strong')).toContainText('readable');
     await expect(fetch.getByRole('link', { name: 'local guidance' })).toHaveAttribute('href', 'https://docs.example.test/guide/next');

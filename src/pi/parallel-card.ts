@@ -37,7 +37,7 @@ export function renderParallelToolCard(document: Document, cluster: ParallelTool
     row.prepend(indicator);
     const list = document.createElement('ul'); list.className = 'parallel-tool-list'; details.append(summary, list);
     const renderer = renderers.selectParallel(data, source);
-    const raw = renderer === defaultCardRenderers.selectParallel(data, source) ? undefined : mountRawCardData(details, 'Raw tool activity');
+    const raw = renderer === defaultCardRenderers.selectParallel(data, source) ? undefined : mountRawCardData(details, 'Raw tool activity', host.lazy);
     const controller = new DomCardController<ParallelCardData>(renderer, content, list,
       data => ({ title: 'Parallel tools', sections: [{ key: 'raw', label: 'Tool activity', text: JSON.stringify(data.tools, null, 2) }] }), host);
     const chrome = mountCardIndicator(summary, indicator, 'parallel-indicator',

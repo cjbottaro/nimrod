@@ -1,6 +1,6 @@
 import { argumentRecord, definePresentationPlugin, rawToolPresentation, shellPresentation, displayFilePath,
   type CardPlugin, type CardPresentation, type ToolCardData } from '@nimrod/cards';
-import { mountWebSearchCard } from './web-search-card';
+import { mountWebSearchCard, paintCollapsedSearch } from './web-search-card';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && argumentRecord(value) !== undefined;
 /** Native Codex tool records use the same public presentation components as plugins. */
@@ -13,21 +13,26 @@ export const codexToolPlugin: CardPlugin = Object.assign(definePresentationPlugi
 }), { allTools: true as const, targets: [{ backend: 'codex' }] });
 
 export const codexWebSearchPlugin: CardPlugin = {
-  apiVersion: 2, id: 'nimrod.codex.web-search', tools: ['websearch'], targets: [{ backend: 'codex' }], supports: data => data.source?.backend === 'codex',
+  apiVersion: 2, lazyBody: true, id: 'nimrod.codex.web-search', tools: ['websearch'], targets: [{ backend: 'codex' }], supports: data => data.source?.backend === 'codex',
   mount(context) {
     let search: ReturnType<typeof mountWebSearchCard> | undefined;
+    let clearHeader: (() => void) | undefined;
     return {
       update(data, state) {
+        clearHeader?.(); clearHeader = undefined;
         const native = data.native;
         if (isRecord(native) && native.type === 'webSearch'
           && (native.action == null || isRecord(native.action) && native.action.type === 'search')) {
-          (search ??= mountWebSearchCard(context)).update(data, state.streaming);
+          if (state.summaryOnly) {
+            search?.dispose(); search = undefined;
+            clearHeader = paintCollapsedSearch(context, native, !state.streaming && !data.isError && data.uiPhase !== 'stopped');
+          } else (search ??= mountWebSearchCard(context)).update(data, state.streaming);
         } else {
           search?.dispose(); search = undefined;
           context.renderPresentation(rawToolPresentation(data));
         }
       },
-      dispose() { search?.dispose(); },
+      dispose() { clearHeader?.(); search?.dispose(); },
     };
   },
 };

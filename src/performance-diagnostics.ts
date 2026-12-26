@@ -3,7 +3,7 @@ export const HISTORY_MS = 60_000;
 export const AFTER_MS = 5_000;
 export const MAX_SAMPLES = 4096;
 export const MAX_WORK_SAMPLES = 2048;
-export type WorkKind = 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
+export type WorkKind = 'card-disclosure' | 'activity-disclosure' | 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
   | 'shell-session-update' | 'sidebar-row-update' | 'sidebar-reconcile' | 'bookkeeping-prepare' | 'sidebar-rows';
 export interface WorkSample {
   atMs: number;
@@ -49,7 +49,7 @@ export interface PerformanceReport {
   work: WorkSample[];
   droppedWorkSamples: number;
   environmentAtStart: PerformanceEnvironment;
-  dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number; turns?: import('./transcript-window').TranscriptStats }[] };
+  dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number; turns?: import('./transcript-window').TranscriptStats; cards?: ReturnType<typeof import('./transcript-materialization').cardSnapshot> }[] };
 }
 export interface PerformanceProbe {
   measure<T>(kind: ModalTiming | 'input-handler' | 'composer-layout' | 'transcript-render', work: () => T, active?: boolean): T;

@@ -165,6 +165,53 @@ test('optional Pi notification cards match live and saved messages with one reta
   } finally { f.view.dispose(); f.dom.window.close(); catalog.dispose(); }
 });
 
+test('large collapsed Activity stays constant-size, releases plugins and reopens on the latest dirty data', () => {
+  let mounts = 0, disposed = 0, bodies = 0;
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.lazy', lazyBody: true, supports: () => true,
+    mount(context) {
+      mounts++;
+      return { update(data, state) {
+        if (!state.summaryOnly) bodies++;
+        context.renderPresentation({ title: 'Inspect', sections: [{ key: 'result', label: 'Result', text: data.resultOutput ?? '' }] });
+      }, dispose() { disposed++; } };
+    },
+  }) });
+  try {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      key: 'row-' + i, role: 'tool', toolCallId: 't-' + i, toolName: 'Read', toolStatus: 'result' as const, resultOutput: 'before',
+    }));
+    const doc = f.win.document;
+    f.snapshot({ messages: rows.slice(0, 2) });
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+    const count = group.querySelectorAll('*').length;
+    f.receive({ type: 'snapshot', state: { messages: rows }, transcript: { base: 0, revision: 1 } }); f.flush();
+    assert.equal(group.querySelectorAll('*').length, count);
+    assert.match(group.textContent!, /100 tool calls/);
+    assert.equal(mounts, 0);
+    f.receive({ type: 'snapshot', state: { get messages(): never { throw new Error('unexpected history read'); } },
+      transcript: { base: 1, revision: 2, rows: [{ ...rows[0], resultOutput: 'after', isError: true }] } });
+    f.flush();
+    assert.match(group.textContent!, /1 failed/);
+    const summary = group.querySelector('summary')!;
+    for (let i = 1; i <= 3; i++) {
+      summary.click();
+      assert.equal(mounts, i * rows.length);
+      assert.equal(bodies, i - 1);
+      const card = group.querySelector<HTMLDetailsElement>('.tool-card')!;
+      assert.equal(card.querySelector('.tool-output'), null);
+      card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+      assert.equal(card.querySelector('.tool-output')!.textContent, 'after');
+      card.open = false; card.dispatchEvent(new f.win.Event('toggle'));
+      assert.equal(card.querySelector('.tool-output'), null);
+      summary.click();
+      assert.equal(group.querySelectorAll('*').length, count);
+      assert.equal(disposed, mounts);
+    }
+    assert.equal(f.sent.some(message => message.type === 'renderError'), false);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('tool activity promotes a singleton in place and compacts around visible prose', () => {
   const f = fixture();
   try {
@@ -374,10 +421,13 @@ test('tool group adopts existing rows without replacing its disclosure or the ma
     f.snapshot({ messages: rows });
     const doc = f.win.document;
     const card = doc.querySelector<HTMLDetailsElement>('[data-key="parent"] > details')!;
+    assert.equal(card.querySelector('[data-key="report"]'), null);
+    assert.equal(card.querySelector('[data-key="child-tool"]'), null);
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
     const report = doc.querySelector('[data-key="report"]')!;
     const answer = doc.querySelector('[data-key="answer"]')!;
     const summary = card.querySelector<HTMLElement>('summary')!;
-    assert.equal(card.open, false);
+    assert.equal(card.open, true);
     assert.match(summary.textContent!, /Check standards.*Running/);
     assert.ok(card.contains(report));
     assert.ok(card.contains(doc.querySelector('[data-key="child-tool"]')));

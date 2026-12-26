@@ -32,6 +32,8 @@
 
 Optional session `turns` counts describe the last structural projection, including retained hidden views; measured/estimated indicate cache coverage, not height accuracy. `transcript-mount` aggregates message construction and `transcript-evict` aggregates row removal and tool disposal (including ordinary replacements/pruning). Neither measures browser paint.
 
+The optional per-session `cards` object is capture-only: logical counters come from the materialized window, DOM counts from its active or parked viewport. Deferred tool rows exclude recorded-only Codemode children. Summary, body and raw element counts describe the matching subtrees, not an exhaustive partition of the DOM. Rust strictly allowlists numeric fields. Work kinds `activity-disclosure` and `card-disclosure` time synchronous reconciliation and card toggle processing respectively.
+
 ## Storage and privacy
 
 Default: `~/.local/state/nimrod/performance-captures/YYYY-MM-DD_HH-MM-SS.mmmZ.json` (UTC timestamp only, no UUID), beneath the **existing resolved native state directory**, honoring absolute `XDG_STATE_HOME` and the established portable home fallback. Reports are separate from settings, bookkeeping, drafts and Pi files. Existing files in the old `performance/` directory are not moved, pruned or deleted by this change. Nothing is uploaded. Latest means the lexicographically greatest recognized timestamp filename in `performance-captures/`, not filesystem mtime.

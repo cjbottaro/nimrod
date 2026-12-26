@@ -20,11 +20,13 @@ export function createCustomMessageCard(document: Document, renderer: CustomMess
   let current: Readonly<CustomMessageCardData> | undefined;
   let rendered: Readonly<CustomMessageCardData> | undefined;
   function refreshRaw() {
-    if (!raw.open || rendered === current || !current) return;
+    if (!raw.open || host.lazy && !node.open) { rendered = undefined; output.textContent = ''; return; }
+    if (rendered === current || !current) return;
     rendered = current;
     output.textContent = JSON.stringify({ customType: current.customType, content: current.content, details: current.details }, null, 2);
   }
   raw.addEventListener('toggle', refreshRaw);
+  node.addEventListener('toggle', refreshRaw);
   const controller = new DomCardController(renderer, content, body, data => ({
     title: data.customType, sections: [],
   }), {
@@ -49,6 +51,7 @@ export function createCustomMessageCard(document: Document, renderer: CustomMess
     },
     dispose() {
       raw.removeEventListener('toggle', refreshRaw);
+      node.removeEventListener('toggle', refreshRaw);
       controller.dispose();
     },
   };

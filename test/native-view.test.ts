@@ -513,6 +513,9 @@ test('each tool output retains its own inspection position in a multi-tool turn'
     const tool = (id: string, text: string) => ({ type: 'toolCall', id, name: 'bash', arguments: { command: id }, toolStatus: 'running', executionOutput: text });
     const snapshot = (text: string) => f.snapshot({ messages: [{ key: 'multi', role: 'assistant', content: [tool('a', text), tool('b', text)] }] });
     snapshot('one');
+    for (const card of f.win.document.querySelectorAll<HTMLDetailsElement>('.tool-card')) {
+      card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+    }
     const outputs = Array.from(f.win.document.querySelectorAll<HTMLElement>('.card-plugin-body .tool-output'));
     assert.equal(outputs.length, 2);
     assert.equal(f.win.document.querySelectorAll('.tool-raw-output').length, 2);
@@ -1370,6 +1373,8 @@ test('saved codemode children use normal tool cards and silent missing data, the
   try {
     paint();
     const parent = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:saved-parent"]')!;
+    assert.equal(parent.querySelector('.codemode-recorded-call'), null);
+    parent.open = true; parent.dispatchEvent(new f.win.Event('toggle'));
     const child = parent.querySelector<HTMLDetailsElement>('[data-detail-key="tool:saved-read"]')!;
     const failed = parent.querySelector<HTMLDetailsElement>('[data-detail-key="tool:saved-failed"]')!;
     assert.equal(child.querySelector('.tool-card-preview')!.textContent, 'README.md · lines 2–4');
@@ -1379,7 +1384,7 @@ test('saved codemode children use normal tool cards and silent missing data, the
     assert.equal(child.querySelector('.tool-output'), null);
     assert.equal(failed.querySelector('.tool-output'), null);
     assert.doesNotMatch(parent.textContent!, /not retained|read · ok|read · error/);
-    parent.open = true; child.open = true;
+    child.open = true; child.dispatchEvent(new f.win.Event('toggle'));
     const input = child.querySelector<HTMLDetailsElement>('.tool-raw-inputs')!; input.open = true;
     paint();
     assert.equal(parent.querySelector('[data-detail-key="tool:saved-read"]'), child);
@@ -1410,6 +1415,9 @@ test('saved codemode children honor personal renderers and dispose through the n
   } }]);
   try {
     f.snapshot({ messages: projectToolTimeline(messages) });
+    const parent = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:p"]')!;
+    assert.equal(mounts, 0);
+    parent.open = true; parent.dispatchEvent(new f.win.Event('toggle'));
     const child = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:r"]')!;
     assert.equal(child.querySelector('.tool-card-title')!.textContent, 'Personal read');
     assert.equal(child.querySelector('.tool-card-preview')!.textContent, 'custom.txt');
@@ -1434,12 +1442,15 @@ for (const delivery of ['each', 'coalesced', 'hidden', 'gap'] as const) test(`co
     event({ type: 'tool_execution_start', toolCallId: 'parent', toolName: 'codemode', args: { code: 'await Promise.all([]);' } });
     start('one'); start('two'); f.flush();
     const card = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:parent"]')!;
+    assert.equal(card.querySelector('.codemode-children .tool-card'), null);
+    assert.equal(card.querySelector('.codemode-count')!.textContent, '0/2 calls');
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
     const child = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:one"]')!;
     assert.equal(child.closest('.codemode-children')?.parentElement, card);
     assert.equal(f.win.document.querySelectorAll('#messages > article').length, 1);
     assert.equal(f.win.document.querySelector('.parallel-tool-card'), null);
     assert.equal(card.querySelector('.codemode-count')!.textContent, '0/2 calls');
-    card.open = true; child.open = true; f.prompt.focus();
+    child.open = true; child.dispatchEvent(new f.win.Event('toggle')); f.prompt.focus();
     const spinner = child.querySelector('.tool-card-spinner');
     if (delivery === 'hidden') f.view.setActive(false);
     event({ type: 'tool_execution_update', toolCallId: 'one', parentToolCallId: 'parent', partialResult: { content: [{ type: 'text', text: 'one output' }] } }, delivery === 'gap');
@@ -1460,6 +1471,9 @@ for (const delivery of ['each', 'coalesced', 'hidden', 'gap'] as const) test(`co
     event({ type: 'agent_settled' }); f.flush();
     assert.equal(card.querySelector('.codemode-count')!.textContent, '2 calls · 1 failed');
     assert.equal(card.querySelector<HTMLProgressElement>('.codemode-progress')!.hidden, true);
+    const output = card.querySelector<HTMLDetailsElement>(':scope > .card-plugin-body .card-output-disclosure')!;
+    assert.equal(output.querySelector('.tool-output'), null);
+    output.open = true; output.dispatchEvent(new f.win.Event('toggle'));
     assert.equal(card.querySelector(':scope > .card-plugin-body .tool-output')!.textContent, 'printed summary');
     assert.equal(child.querySelector('.tool-output')!.textContent, 'child failure');
     assert.equal(f.sent.some(message => message.type === 'renderError'), false);
@@ -1499,6 +1513,10 @@ for (const placement of ['standalone', 'embedded'] as const) for (const delivery
       } });
       for (const id of ['a', 'b']) event({ type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command: id } });
       paint();
+      for (const view of [f, reference]) {
+        const tool = view.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:b"]')!;
+        tool.open = true; tool.dispatchEvent(new view.win.Event('toggle'));
+      }
       const card = f.win.document.querySelector<HTMLDetailsElement>('[data-detail-key="tool:b"]')!;
       const spinner = card.querySelector('.tool-card-spinner');
       f.prompt.focus();

@@ -38,6 +38,32 @@ function searchDetails(native: Record<string, unknown>) {
   return { queries, links, notes, empty: records?.length === 0, reported: !!records };
 }
 
+function summaryParts(details: ReturnType<typeof searchDetails>, phase: SearchPhase) {
+  const { queries, empty } = details;
+  const total = details.links.size;
+  const preview = queries[0] ? text(queries[0]) : undefined;
+  const meta = [queries.length > 1 ? `+${count(queries.length - 1, 'query', 'queries')}` : '',
+    total ? count(total, 'link') : phase === 'complete' && empty ? 'No results' : ''].filter(Boolean).join(' · ');
+  return [preview, meta] as const;
+}
+
+function paintHeader(context: CardPluginContext, badge: HTMLElement, [preview, meta]: ReturnType<typeof summaryParts>) {
+  const { summary } = context;
+  context.renderPresentation({ title: 'Web search', preview, sections: [], rawInputsPlacement: 'after', rawOutputDisclosure: true });
+  if (meta) {
+    setText(badge, meta);
+    if (summary.lastChild !== badge) summary.append(badge);
+  } else badge.remove();
+  summary.setAttribute('aria-label', ['Web search', meta, preview].filter(Boolean).join('. '));
+}
+
+export function paintCollapsedSearch(context: CardPluginContext, native: Record<string, unknown>, complete: boolean) {
+  const badge = context.document.createElement('span');
+  badge.className = 'codex-web-count'; badge.setAttribute('aria-hidden', 'true');
+  paintHeader(context, badge, summaryParts(searchDetails(native), complete ? 'complete' : 'streaming'));
+  return () => { badge.remove(); context.summary.removeAttribute('aria-label'); };
+}
+
 /** One retained results browser per native invocation; the core owns the outer disclosure and raw output. */
 export function mountWebSearchCard(context: CardPluginContext) {
   return createRoot(dispose => {
@@ -77,21 +103,8 @@ export function mountWebSearchCard(context: CardPluginContext) {
     const mounted = new Map<string, ReturnType<typeof resultRow>>();
     let disposed = false;
 
-    const paintSummary = bindCardValue(() => {
-      const { queries, empty } = details();
-      const total = links().size;
-      const preview = queries[0] ? text(queries[0]) : undefined;
-      const meta = [queries.length > 1 ? `+${count(queries.length - 1, 'query', 'queries')}` : '',
-        total ? count(total, 'link') : phase() === 'complete' && empty ? 'No results' : ''].filter(Boolean).join(' · ');
-      return [preview, meta] as const;
-    }, ([preview, meta]) => {
-      context.renderPresentation({ title: 'Web search', preview, sections: [], rawInputsPlacement: 'after', rawOutputDisclosure: true });
-      if (meta) {
-        setText(badge, meta);
-        if (summary.lastChild !== badge) summary.append(badge);
-      } else badge.remove();
-      summary.setAttribute('aria-label', ['Web search', meta, preview].filter(Boolean).join('. '));
-    }, sameValues);
+    const paintSummary = bindCardValue(() => summaryParts(details(), phase()),
+      parts => paintHeader(context, badge, parts), sameValues);
     const paintQueries = bindCardValue(() => details().queries, values => {
       queries.hidden = !values.length;
       setText(queryLabel, values.length === 1 ? 'Query' : 'Queries');
