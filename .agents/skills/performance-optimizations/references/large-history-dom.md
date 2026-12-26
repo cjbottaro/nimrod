@@ -1,45 +1,43 @@
-# Reduce large-history rendering and DOM cost
+# Large-history DOM and lazy cards
 
-**Status: transcript parking and turn windowing implemented; native effectiveness and interaction acceptance pending.**
+## Problem: a slow picker can be a Transcript problem
 
-## Why
+The Command palette and thinking/effort picker were slow to open **and** dismiss in a project with large sessions. Other windows were fast. The first timing capture showed long gaps between animation-frame callbacks, but no instrumented application work explained them. Later probes showed much of the synchronous dismissal time inside native `dialog.close()`, not in fetching effort choices.
 
-Unbounded session transcripts keep historical articles, Markdown/code and tool-card DOM mounted. Large histories can grow node count, memory, style/layout and paint cost even after per-update diffing is optimized. Keeping many session views mounted can multiply retained memory.
+The important distinction was **visible text versus attached elements**. Nimrod constructed tool and reasoning cards, their plugin bodies, formatted output and raw disclosures, then grouped them under closed Activity cards. Native `<details>` hid them visually but left the nodes in the document. A single complex turn could contain hundreds of rows. A limit on turns alone was therefore a poor bound on DOM cost.
 
-After parking inactive transcripts, a Linux capture showed 71,581 of 73,717 attached elements in one session and native close calls of 420–428 ms. This motivated turn windowing but does not establish causation or post-change gains.
+## What changed and why
 
-## Potential benefits
+1. **Park inactive Transcripts.** Suspending paint prevents repeated background rendering; detaching the viewport also removes old sessions' histories from the live document. The small session shell stays attached. Parking retains the view in memory and does not stop harnesses. In the affected window, the active session still accounted for nearly all attached elements. Parking alone was insufficient.
+2. **Window the active Transcript.** Mount turns around the reader with measured or estimated spacers. The default is 100 turns; 0 disables turn windowing, not lazy disclosure. A five-turn trial helped but still left a large DOM. The default could not evict anything in this particular conversation because it had fewer than 100 turns.
+3. **Decide what to render before constructing cards.** Derive Activity summaries and nested progress from logical rows. Closed groups never need child articles or plugin instances. An open group can show individual summaries without rendering their heavy bodies. Raw inputs, Script and output disclosures have their own boundaries. Reclaim work on collapse as well as deferring the first mount; otherwise a session grows more expensive with every group inspected.
+4. **Keep ownership independent of visibility.** `src/transcript-index.ts` resolves parentage before windowing. `src/transcript-materialization.ts` plans visible rows and changed branches. `src/transcript-mounts.ts` and `src/transcript-renderer.ts` reconcile and retire mounted resources. A late subagent report stays under its owner, and output-only deltas need not rebuild history or rescan every sibling. The harness still owns the complete conversation.
 
-- Lower offscreen layout/paint work with supported rendering containment.
-- Lower mounted-node and memory cost if selective materialization is justified.
-- Faster opening and navigation through very large histories.
-- Less accumulated rendering pressure in long-lived windows.
+Two smaller changes accompanied windowing: direct picker entry no longer builds and immediately discards the Commands page, and zero effective depth blur uses `backdrop-filter: none` rather than `blur(0px)`. Preserve native dialog semantics. The captures do not isolate the contribution of each change.
 
-CSS containment/content visibility can retain all DOM and may not reduce memory. Virtualization can reduce mounted nodes but has substantially more behavioral cost; these are different experiments, not interchangeable fixes.
+**Outcome:** The user reported a snappy window at the 100-turn default with every turn mounted. The [four Linux captures](../../features/references/verification.md#linux-large-history-modal-latency) show the largest reduction came between the two five-turn observations, and that the final build at 100 turns outperformed the earlier five-turn build. The practical lesson is to measure work **inside** turns before lowering the default or adding another virtualization layer.
 
-## Implementation
+## How to investigate a regression
 
-[Transcript interaction](../../features/references/transcript-interaction.md#transcript-windowing) owns the rendering contract. Compare the same session at limits 0, 100 and 25 using capture-time turn and element counts, mount/eviction costs and modal samples. No change to harness history loading. A single tool-heavy turn remains unbounded.
+- Use [Performance diagnostics](../../features/references/performance-diagnostics.md), not conversation payloads. Record the revision, platform/WebKit, zoom, pixel ratio, opacity, number of sessions, selected history and disclosure state. Match those conditions where possible. [Report lookup](local-performance-diagnostics.md#report-lookup-and-maintenance-guardrails) covers local files and retention.
+- Compare `dom.attachedElements` with each session's `attachedElements` and `parkedElements`. Parked nodes are not in the attached total. A large attached count outside the active session calls for a different investigation from one dominated by its Transcript.
+- Check `turns.total`, `mounted`, `virtualized` and `limit`, then `cards.collapsedGroups`, `deferredRows`, `deferredTools`, `mountedBodies`, `deferredBodies`, `summaryElements`, `bodyElements` and `rawElements`. Deferred rows have no shells and are not also deferred bodies. Missing counters in older reports do not mean zero. Counts describe the end of capture, not the exact moment of each modal action.
+- Repeat the same open/dismiss sequence after the Transcript settles. Use a capture shortcut if the extra palette interaction would confound attribution. Compare `modal-open` and `modal-close` with their nested native samples and the adjacent `frame-gap` timeline. Never add inclusive and nested durations. Separate initial loading, settled interaction and group expansion into distinct workloads.
+- To isolate costs on one build, vary **one** setting or disclosure at a time. Compare 100 versus 5 turns with groups closed, then expand one large group, one tool and one raw disclosure in sequence. Close them again. Compare element counts and disclosure work with the starting state; repeat cycles to detect accumulation. Returning to the original element count does not establish that heap or plugin resources were reclaimed.
 
-## Constraints and current contracts
+## Remaining performance opportunities
 
-Read [transcript interaction](../../features/references/transcript-interaction.md), [cards](../../features/references/transcript-cards.md), [card plugins](../../features/references/card-plugins.md), [pop-outs](../../features/references/pop-outs.md) and [syntax highlighting](../../features/references/syntax-highlighting.md).
+The [100-turn timeline](../../features/references/verification.md#linux-large-history-modal-latency) leaves two measured opportunities. Neither justifies a speculative rewrite. Keep the default unless a reproducible workload says otherwise.
 
-Preserve selection/copy across turns, accessible reading order, keyboard focus/navigation, disclosure state, code actions, independent tool inspection and sticky queued turns. Determine current find behavior before choosing a strategy; if content becomes absent from DOM, do not silently break text search or invent a new find feature as an incidental optimization.
+1. **Initial render and settling.** The longest synchronous Transcript render overlaps a large frame gap, followed by a burst of slow frames even after the measured render finishes. If loading still feels slow, separate history projection/indexing, plan construction, row creation, DOM placement and scroll settlement in one cold-open capture. Compare with switching back to an already mounted session. If named synchronous work is cheap during the remaining burst, use a native profile to distinguish WebKit style/layout/paint, GC, scheduling and compositing. Do not attribute the unexplained interval to any one of them from this report alone.
+2. **Dialog presentation after the synchronous calls.** The synchronous open/close target was met, but frame gaps still occur around transitions. If visible lag returns, compare the same interaction with animation enabled and disabled, keeping DOM size and appearance otherwise fixed. Measure input to the next pre-paint callback separately from the native call. A callback is not proof of screen presentation. Avoid trading immediate dismissal, keyboard focus or accessibility for a faster-looking number.
 
-Estimated heights can cause jumps with variable Markdown, images, code, disclosures and native zoom. Existing follow/reader anchoring remains authoritative. CSS/engine support and behavior must be assessed per platform: macOS is first, Linux next, Windows only a possible future target.
-
-Primary code anchors: `src/transcript-index.ts` (ownership) and `src/transcript-materialization.ts` (planning), `src/transcript-renderer.ts` (message registry and reconciliation), `src/transcript-media.ts` (rich output and deferred layout), `src/pi/transcript.css`, `src/pi/transcript-scroll.ts`, `src/pi/dom-card-renderer.ts` and session-view lifetime in `src/main.ts`.
+**Not yet measured:** very large *expanded* groups, repeated expansion/eviction heap behavior and sustained scrolling through variable-height turns. A closed group's DOM is constant in child count, not its logical storage or the cost of explicitly expanding it. Only consider finer-grained windowing inside a turn if the expanded workload demonstrates a problem. CSS containment alone would not remove nodes or release plugin resources.
 
 ## Regression risks and maintenance guardrails
 
-- **Likely erosion:** new images, variable-height blocks, disclosures or sticky elements invalidate height/anchor assumptions. Repeated materialization can recreate cards, lose selection/focus and leak plugin resources; CSS containment can introduce platform-specific clipping or geometry behavior.
-- **Reuse the boundary:** keep authoritative history separate from materialized DOM and use stable session/message/card identity plus the existing scroll owner. Define offscreen plugin/disclosure/inspection retention explicitly; do not equate DOM absence with semantic deletion.
-- **Correctness traps:** preserve multi-turn selection/copy, accessible reading order, supported find behavior, code actions and keyboard focus. Invalidate height estimates on content/layout/zoom changes; keep capability fallbacks and verify actual webview behavior rather than assuming browser-engine parity.
-- **Extend fixtures when changing:** block types, image loading, card lifecycle or transcript layout. Extend the long-history interactions below with representative content and repeated materialization/reset/disposal. Track mounted nodes, retained resources/memory and actual layout/paint savings; containment alone does not establish lower memory use. Native/platform acceptance remains separate.
-
-## Validation target
-
-Demonstrate a substantial layout/paint or memory reduction on a representative large-history fixture before accepting the added complexity. Compare equivalent visible content and interactions, not an empty transcript against a complete one.
-
-Require long-distance scrolling, resize/zoom, images, multi-turn selection/copy, keyboard/accessibility, relevant find behavior, tool/plugin lifecycle, sticky queues, reset/removal and hidden-session reveal regressions. When authorized, run the required offline WebKit tests, then obtain packaged native scrolling/memory evidence. Do not claim Linux or Windows parity from macOS/browser fixtures.
+- Keep [windowing and scroll intent](../../features/references/transcript-interaction.md#transcript-windowing), [Activity membership](../../features/references/transcript-cards.md#activity-cards) and [plugin lifetimes](../../features/references/card-plugins.md#disclosure-lifetime) in their canonical owners. Do not move parent discovery into DOM placement or call a body renderer just to obtain a summary. Summary-visible thumbnails are intentional; legacy imperative plugins need not opt into lazy bodies.
+- Preserve stable invocation identity across envelope adoption. Handle ordinary content deltas without sibling scans or serialized history. Structural changes, changed recorded-call snapshots and explicit branch expansion have different costs. Keep sticky operations independent of turn eviction.
+- Preserve focus, selection, manual choices, per-surface reading positions and automatic follow. Never reclaim actively inspected content automatically. Do not interpret a parked or evicted subtree as deleted. Browser find, accessibility and selection can only see mounted text; see [long conversations](../../../../docs/reading-conversations.md#long-conversations).
+- Extend `test/transcript-paint.test.ts`, `test/transcript-window.test.ts`, `test/codemode-groups.test.ts`, `test/conversation-view.test.ts` and `test/tool-disclosure.test.ts` when changing topology, card mounting, inspection or cleanup. Prefer assertions on avoided mounts, unchanged nodes, sibling reads and exact disposal over device-specific millisecond thresholds. Include dirty/full equivalence, late children, stale toggles and recovery after partial mount.
+- For authorized browser validation, cover `test/browser/workspace-tabs.spec.ts`, `hidden-session-painting.spec.ts`, `card-plugin-actions.spec.ts` and `performance-diagnostics.spec.ts`. Exercise resize/zoom, media, focus, selection, independent outputs, long jumps and the last-message boundary. Keep fixture coverage, executed checks and native platform observations distinct.

@@ -18,6 +18,10 @@ rotating segments before more logging prunes them. Prefer reporting aggregate
 counts and timing, not excerpts from private payloads. Use [verification](../features/references/verification.md)
 for executed checks and acceptance limits.
 
+## Slow pickers or a sluggish project window
+
+Use **Performance diagnostics**. Compare attached elements for the active session against the whole document, then check mounted/total turns and collapsed groups, deferred rows and mounted bodies. A low turn count can conceal thousands of tools. Compare synchronous modal samples with nearby frame gaps separately. See [large-history triage](../performance-optimizations/references/large-history-dom.md#how-to-investigate-a-regression) and the [Linux captures](../features/references/verification.md#linux-large-history-modal-latency).
+
 ## Case study: Pi/Codemode overflow, 2026-12-18
 
 The application notice strip showed 1,017 dropped transcript records while another
