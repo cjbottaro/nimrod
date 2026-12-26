@@ -24,7 +24,11 @@ impl WindowStates {
     /// Called from Tauri setup, on the UI thread, with GDK initialized.
     pub fn new() -> Self {
         #[cfg(target_os = "linux")]
-        let wayland = gtk::gdk::Display::default().is_some_and(|display| display.is_wayland());
+        let wayland = {
+            use gtk::glib::object::ObjectExt;
+            gtk::gdk::Display::default()
+                .is_some_and(|display| display.type_().name() == "GdkWaylandDisplay")
+        };
         #[cfg(not(target_os = "linux"))]
         let wayland = false;
         Self {
@@ -81,19 +85,16 @@ pub fn capture(window: &tauri::Window) {
         return;
     };
     let size = size.to_logical::<f64>(scale);
-    state.cache
-        .lock()
-        .unwrap()
-        .insert(
-            window.label().into(),
-            Geometry {
-                width: size.width,
-                height: size.height,
-                x,
-                y,
-                maximized: false,
-            },
-        );
+    state.cache.lock().unwrap().insert(
+        window.label().into(),
+        Geometry {
+            width: size.width,
+            height: size.height,
+            x,
+            y,
+            maximized: false,
+        },
+    );
 }
 
 pub fn save(window: &tauri::Window) {
