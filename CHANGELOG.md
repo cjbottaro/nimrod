@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- The Status area shows execution and permission modes separately where the harness reports them, including Copilot permissions and Codex collaboration modes and permission profiles. Claude Code keeps one combined permission mode.
+
 - Keep typing in the Composer after copying Transcript text or dismissing a picker, including Model and Thinking in the Status area.
 
 - [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.

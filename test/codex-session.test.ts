@@ -33,6 +33,7 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
         reply({}); break;
       case 'thread/turns/list': reply({ data: [], nextCursor: null }); break;
       case 'model/list': reply({ data: [model], nextCursor: null }); break;
+      case 'collaborationMode/list': case 'permissionProfile/list': reply({ data: [], nextCursor: null }); break;
       case 'account/rateLimits/read':
         assert.deepEqual(params, {});
         reply({ rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null });
@@ -568,6 +569,40 @@ test('Codex applies advertised persistent effort through native settings confirm
   assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'persistent' });
   assert.equal(f.sent.some(packet => ['thread/resume', 'turn/start'].includes(String(packet.method))), false);
   assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed'); f.session.disconnect('done');
+});
+
+test('Codex reconciles native mode and profile independently and submits only an allowed choice', async () => {
+  const f = fixture((packet, reply, session) => {
+    if (packet.method === 'collaborationMode/list') { reply({ data: [{ mode: 'plan', name: 'Plan' }] }); return true; }
+    if (packet.method === 'permissionProfile/list') {
+      assert.deepEqual(packet.params, { cwd, limit: 100 });
+      reply({ data: [{ id: ':workspace', allowed: true }, { id: 'managed-denied', allowed: false }], nextCursor: null }); return true;
+    }
+    if (packet.method === 'thread/settings/update') {
+      assert.deepEqual(packet.params, { threadId: 'thread', permissions: ':workspace' });
+      reply({});
+      session.receive({ method: 'thread/settings/updated', params: { threadId: 'thread', threadSettings: { cwd, model: model.model,
+        effort: 'low', collaborationMode: { mode: 'plan' }, activePermissionProfile: { id: ':workspace' } } } });
+      return true;
+    }
+    return false;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const labels = () => f.session.state.statusArea?.controls.map(control => control.label);
+    assert.deepEqual(labels(), [model.model, 'low']);
+    const threadSettings = { cwd, model: model.model, effort: 'low', collaborationMode: { mode: 'plan' }, activePermissionProfile: { id: ':read-only' } };
+    f.event('thread/settings/updated', { threadId: 'other', threadSettings });
+    assert.deepEqual(labels(), [model.model, 'low']);
+    f.event('thread/settings/updated', { threadSettings });
+    assert.deepEqual(labels(), [model.model, 'low', 'Plan', 'Read only']);
+    const choices = await f.session.configuration.choices('permissions');
+    assert.deepEqual(choices.map(choice => choice.value), [':workspace']);
+    f.session.configuration.set('permissions', choices[0]!); await flush();
+    assert.deepEqual(labels(), [model.model, 'low', 'Plan', 'Workspace']);
+    assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed');
+    assert.equal(f.sent.some(packet => packet.method === 'turn/start'), false);
+  } finally { f.session.disconnect('done'); }
 });
 
 test('Codex exposes text steering and cancellation, but never falls back to a follow-up prompt', async () => {

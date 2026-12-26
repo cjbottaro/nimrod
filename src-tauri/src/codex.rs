@@ -220,6 +220,8 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 | "turn/steer"
                 | "turn/interrupt"
                 | "model/list"
+                | "collaborationMode/list"
+                | "permissionProfile/list"
                 | "thread/delete"
                 | "thread/name/set"
                 | "thread/compact/start"
@@ -337,22 +339,44 @@ fn validate_message(value: &Value) -> Result<(), String> {
         {
             return Err("Codex display guidance requires an exact project config read".into());
         }
+        if method.as_str() == Some("collaborationMode/list")
+            && value["params"].as_object().is_none_or(|params| !params.is_empty())
+        {
+            return Err("Invalid Codex collaboration mode catalog parameters".into());
+        }
+        if method.as_str() == Some("permissionProfile/list") {
+            let params = value["params"].as_object().ok_or("Invalid Codex permission profile catalog")?;
+            if params.keys().any(|key| !matches!(key.as_str(), "cwd" | "limit" | "cursor"))
+                || value["params"]["cwd"].as_str().is_none_or(str::is_empty)
+                || value["params"]["limit"].as_u64() != Some(100)
+                || params.get("cursor").is_some_and(|cursor| cursor.as_str().is_none_or(|s| s.is_empty() || s.len() > 4096))
+            {
+                return Err("Invalid Codex permission profile catalog parameters".into());
+            }
+        }
         if method.as_str() == Some("thread/settings/update") {
             let params = value["params"]
                 .as_object()
                 .ok_or("Invalid Codex settings parameters")?;
-            // This boundary permits only one advertised model/effort change,
-            // never cwd, permissions, sandbox or other settings mutations.
+            // Allow only one advertised choice; raw sandbox and approval-policy
+            // overrides are not permission profile selections.
+            let nonempty = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+            let valid_mode = |mode: &Value| {
+                let settings = &mode["settings"];
+                mode.as_object().is_some_and(|value| value.len() == 2)
+                    && matches!(mode["mode"].as_str(), Some("default" | "plan"))
+                    && settings.as_object().is_some_and(|value| value.len() == 3 && value.contains_key("developer_instructions") && value.contains_key("reasoning_effort"))
+                    && nonempty(&settings["model"])
+                    && settings["developer_instructions"].is_null()
+                    && (settings["reasoning_effort"].is_null() || nonempty(&settings["reasoning_effort"]))
+            };
             if params.len() != 2
-                || params
-                    .keys()
-                    .any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
-                // Codex defines effort as an open string; the session adapter
-                // checks the active model's advertised catalog before dispatch.
-                || params
-                    .get("model")
-                    .or_else(|| params.get("effort"))
-                    .is_none_or(|value| value.as_str().is_none_or(|value| value.trim().is_empty()))
+                || !params.iter().any(|(key, value)| match key.as_str() {
+                    "model" | "effort" => nonempty(value),
+                    "permissions" => value.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)),
+                    "collaborationMode" => valid_mode(value),
+                    _ => false,
+                })
             {
                 return Err("Unsupported Codex settings update".into());
             }
@@ -609,6 +633,11 @@ pub async fn write_codex(
         .filter(|owner| owner.window == window.label())
         .cloned()
         .ok_or("Unknown Codex connection or wrong window")?;
+    if message["method"] == "thread/settings/update"
+        && owner.binding.lock().await.as_deref() != message["params"]["threadId"].as_str()
+    {
+        return Err("Codex settings update requires the connection's bound thread".into());
+    }
     if let Some(cwd) = message["params"].get("cwd") {
         if cwd.as_str() != owner.cwd.to_str() {
             return Err("Codex cwd must match its project".into());

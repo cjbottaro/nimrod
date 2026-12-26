@@ -33,6 +33,7 @@ interface CompactAttempt {
 }
 export class CodexCompactionUncertain extends Error {}
 interface StartingTurn { observedId?: string; completed?: boolean; }
+type CodexConfigurationField = 'model' | 'effort' | 'collaborationMode' | 'permissions';
 const MAX_EARLY_EVENTS = 128;
 const MAX_EARLY_BYTES = 1024 * 1024;
 
@@ -47,7 +48,7 @@ export class CodexClient {
   private currentTurn?: { id: string; completed: boolean };
   private startingTurn?: StartingTurn;
   private compactAttempt?: CompactAttempt;
-  private configurationAttempt?: { setting: 'model' | 'effort'; value: string; confirmed: boolean; finish(outcome: { settings?: RpcRecord; error?: Error }): void };
+  private configurationAttempt?: { setting: CodexConfigurationField; value: string; confirmed: boolean; finish(outcome: { settings?: RpcRecord; error?: Error }): void };
   private early: CodexEvent[] = [];
   private earlyBytes = 0;
   private earlyRequestCount = 0;
@@ -322,7 +323,7 @@ export class CodexClient {
    * acknowledgement alone is not effective-state evidence: await native settings
    * in either response/event order. Never resume, submit a turn or retry.
    */
-  async configure(cwd: string, setting: 'model' | 'effort', value: string): Promise<RpcRecord> {
+  async configure(cwd: string, setting: CodexConfigurationField, value: string, modeSettings?: RpcRecord): Promise<RpcRecord> {
     if (this.state !== 'idle' || this.configurationAttempt) throw new Error('Codex configuration requires idle');
     const threadId = this.requireBound(); nonempty(value, 'configuration value');
     if (cwd !== this.projectCwd) throw new Error('Codex configuration project does not match the bound thread');
@@ -333,7 +334,7 @@ export class CodexClient {
     const timer = setTimeout(() => this.disconnect('Codex settings confirmation timed out. Nothing was retried.'), this.timeoutMs);
     this.timers.add(timer);
     try {
-      await this.rpc('thread/settings/update', { threadId, [setting]: value }, data => {
+      await this.rpc('thread/settings/update', { threadId, [setting]: setting === 'collaborationMode' ? { mode: value, settings: modeSettings } : value }, data => {
         if (Object.keys(record(data, 'configuration acknowledgement')).length)
           throw new Error('Invalid Codex configuration acknowledgement');
       });
@@ -348,6 +349,16 @@ export class CodexClient {
       clearTimeout(timer); this.timers.delete(timer);
       if (this.configurationAttempt === attempt) this.configurationAttempt = undefined;
     }
+  }
+  async collaborationModes(): Promise<RpcRecord[]> {
+    this.requireBound();
+    const result = record(await this.connection.request('collaborationMode/list', {}), 'collaboration modes');
+    if (!Array.isArray(result.data)) throw new Error('Invalid Codex collaboration mode catalog');
+    return result.data.filter(isRecord);
+  }
+  async permissionProfiles(cursor?: string): Promise<CodexPage<RpcRecord>> {
+    this.requireBound();
+    return page(await this.connection.request('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), value => record(value, 'permission profile'));
   }
   async models(cursor?: string): Promise<CodexPage<RpcRecord>> {
     if (!['ready', 'idle', 'working'].includes(this.state)) throw new Error('Codex model catalog unavailable');
@@ -437,7 +448,10 @@ export class CodexClient {
     if (method === 'thread/settings/updated' && this.configurationAttempt && !this.configurationAttempt.confirmed) {
       const settings = record(params.threadSettings, 'thread settings');
       const attempt = this.configurationAttempt;
-      if (!this.runtimeCwdMatches(settings.cwd) || this.state !== 'idle' || settings[attempt.setting] !== attempt.value)
+      const nested = attempt.setting === 'collaborationMode' ? settings.collaborationMode : attempt.setting === 'permissions' ? settings.activePermissionProfile : undefined;
+      const actual = attempt.setting === 'collaborationMode' ? (isRecord(nested) ? nested.mode : undefined)
+        : attempt.setting === 'permissions' ? (isRecord(nested) ? nested.id : undefined) : settings[attempt.setting];
+      if (!this.runtimeCwdMatches(settings.cwd) || this.state !== 'idle' || actual !== attempt.value)
         throw new Error('Codex did not confirm the requested setting on this loaded thread');
       attempt.confirmed = true; attempt.finish({ settings });
     }

@@ -417,7 +417,7 @@ export class AcpSession {
       const option = this.controlOption(id);
       if (!option) return [];
       const label = option.options.find(value => value.value === option.current)?.name || option.current;
-      return [{ id, label, title: `Select ${option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended }];
+      return [{ id, label, title: `Select ${id === 'mode' ? 'execution mode' : option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended }];
     }) } };
   }
   /** Called before a new row or terminal snapshot, so both changes paint together. */

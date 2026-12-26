@@ -129,6 +129,6 @@ to render the card. Older records may contain a query but no result list.
 
 ## Current differences
 
-Codex app-server does not advertise the CLI's complete slash-command catalog. Plan/Autopilot controls, a context-tier picker and live permission-policy editing are not provided by this integration yet. The read-only MCP inspector is available from the session controls. Unknown native item types keep raw details; command output and file changes have dedicated shared-component presentations.
+Codex app-server does not advertise the CLI's complete slash-command catalog. On compatible app-servers, **Select execution mode…** offers the advertised collaboration modes (such as Default and Plan), and **Select permission profile…** offers profiles permitted by Codex. The Status area shows the reported active values when available. Profile selection does not edit the approval policy or reviewer. No Autopilot or context-tier picker is provided. The read-only MCP inspector is available from the session controls. Unknown native item types keep raw details; command output and file changes have dedicated shared-component presentations.
 
 See [Sessions](sessions.md), [Drafts](drafts.md), [Reading conversations](reading-conversations.md) and [Error messages](error-messages.md) for the shared workspace behavior.

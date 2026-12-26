@@ -96,7 +96,8 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
   const retained = mapArray(known, id => {
     const template = initial.get(id);
     const control = createMemo(() => descriptors().get(id));
-    const hidden = createMemo(() => !control());
+    const readOnly = createMemo(() => control()?.readOnly === true);
+    const hidden = createMemo(() => !control() || readOnly());
     const text = createMemo<string>(previous => control()?.label ?? previous, template?.textContent ?? '');
     const title = createMemo<string>(previous => control()?.title ?? previous, template?.title ?? '');
     const disabled = createMemo<boolean>(previous => {
@@ -122,7 +123,8 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
     }
     const separator = (id === 'thinking' && initialSeparator) ||
       <span class="status-separator" aria-hidden="true" hidden>•</span> as HTMLElement;
-    return [id, { button, separator }] as const;
+    const value = <span class="ghost-button" role="group" title={title()} aria-label={title()} hidden={!readOnly()}>{text()}</span>;
+    return [id, { button, value, readOnly, separator }] as const;
   });
   const byId = createMemo(() => new Map(retained()));
   createRenderEffect(() => { root.setAttribute('aria-label', label()); });
@@ -131,9 +133,9 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
     const entries = byId();
     const visible: Node[] = [];
     for (const [i, id] of present.entries()) {
-      const { button, separator } = entries.get(id)!;
+      const { button, value, readOnly, separator } = entries.get(id)!;
       if (i) visible.push(separator);
-      visible.push(button);
+      visible.push(readOnly() ? value : button);
     }
     const shown = new Set(visible);
     for (const { separator } of entries.values()) {

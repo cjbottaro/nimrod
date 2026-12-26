@@ -108,6 +108,7 @@ References own specifications, acceptance criteria, code maps, state/lifecycle, 
 | Explicit labels and user-code inference | [Syntax highlighting](references/syntax-highlighting.md) | [Syntax highlighting](../../../docs/syntax-highlighting.md) |
 | Snapshot storage, visibility and native reference focus | [Pop-outs](references/pop-outs.md) | [Pop-outs](../../../docs/pop-outs.md) |
 | Background alerts, previews and native click routing | [Notifications](references/notifications.md) | [Notifications](../../../docs/notifications.md) |
+| Execution and permission mode ordering, authority and harness inventory | [Session mode in the Status area](references/session-mode-status.md) | [Model/thinking](../../../docs/model-thinking.md) |
 | Capability-driven Status-area interface, Pi/SDK projections and keyed controls | [Status-area contract](references/harness-presentation.md#status-area-interface) | [Model/thinking](../../../docs/model-thinking.md) |
 | Harness-contributed Set permissions command shortcuts and Copilot mapping | [Permission command shortcut](references/live-permissions.md) | [Copilot permission changes](../../../docs/copilot.md#change-permissions-during-work) |
 | Session configuration interface, model/effort choices, deferred changes and local transcript progress | [Model/thinking](references/model-thinking.md) | [Model/thinking](../../../docs/model-thinking.md) |

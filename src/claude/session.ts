@@ -81,13 +81,13 @@ export function createClaudeSession(
   function projectStatus(): StatusAreaSnapshot {
     const model = ready ? control?.modelLabel || 'Model' : undefined;
     const effort = ready && control?.hasEffort ? control.effort || 'Thinking level' : undefined;
-    const mode = ready && control?.hasMode ? control.modeLabel || 'Permissions' : undefined;
+    const mode = ready ? control?.modeLabel : undefined;
     let buttons = statusArea?.controls;
     if (!buttons || previousModel !== model || previousEffort !== effort || previousMode !== mode) {
       const next: StatusAreaControl[] = [];
       if (model) next.push({ id: 'model', label: model, title: 'Select Claude Code model', disabled: false });
       if (effort) next.push({ id: 'thinking', label: effort, title: 'Select thinking level', disabled: false });
-      if (mode) next.push({ id: 'mode', label: mode, title: 'Select Claude Code permission mode', disabled: false });
+      if (mode) next.push({ id: 'permissions', label: mode, title: `Claude Code permission mode: ${mode}`, disabled: false, readOnly: !control?.hasMode });
       previousModel = model;
       previousEffort = effort;
       previousMode = mode;
@@ -648,9 +648,9 @@ export function createClaudeSession(
               ...(control?.hasMode
                 ? [
                     {
-                      id: 'mode' as const,
+                      id: 'permissions' as const,
                       label: 'Set Claude Code permission mode…',
-                      detail: 'Choose default, plan or accept edits',
+                      detail: 'Choose a Claude Code permission mode',
                       configurationSetting: 'mode',
                     },
                   ]

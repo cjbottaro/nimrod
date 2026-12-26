@@ -55,7 +55,9 @@ export function controls(
   let model: string | undefined, mode: string | undefined;
   let context: { text: string; title: string } | undefined;
   let disposed = false, reading: number | undefined, refreshAgain = false;
-  let startupMode: string | undefined;
+  let startupMode: string | undefined, modeRevision = 0;
+  const observedModes = new Set<string>();
+  const reportMode = (value: string) => { mode = value; observedModes.add(value); modeRevision++; };
   let quota: ReturnType<typeof formatQuota>;
   let reportedQuota: QuotaWindow[] = [], quotaRevision = 0;
   const liveQuota = new Map<string, { window: QuotaWindow; revision: number }>();
@@ -151,7 +153,7 @@ export function controls(
       choices: async (setting, desired) =>
         setting === 'mode'
           ? // A configured startup mode stays selectable; never offer a bypass the user did not configure.
-            [...new Set(['default', 'plan', 'acceptEdits', ...(startupMode ? [startupMode] : [])])].map((value) => ({
+            [...new Set(['default', 'plan', 'acceptEdits', 'dontAsk', ...(observedModes.has('auto') ? ['auto'] : []), ...(startupMode ? [startupMode] : [])])].map((value) => ({
               value,
               label: modeLabels[value] ?? value,
             }))
@@ -164,8 +166,11 @@ export function controls(
         dispatched();
         invalidate(true);
         try {
-          if (setting === 'mode') mode = (await c.request<string | undefined>('mode', { value })) || undefined;
-          else if (setting === 'model') {
+          if (setting === 'mode') {
+            const before = modeRevision;
+            const actual = await c.request<string | undefined>('mode', { value });
+            if (before === modeRevision) { if (actual) reportMode(actual); else mode = undefined; }
+          } else if (setting === 'model') {
             const actual = await c.request<{ model?: string; effort?: string | null }>('model', { value });
             model = actual.model ? reported(actual.model, value) : undefined;
             effort = actual.effort ?? undefined;
@@ -258,7 +263,8 @@ export function controls(
       modeControl = confirmed;
       model = startup.model ? reported(startup.model) : undefined;
       effort = startup.effort ?? undefined;
-      mode = startupMode = startup.permissionMode;
+      startupMode = startup.permissionMode;
+      if (startupMode) reportMode(startupMode);
     },
     get modelLabel() {
       const row = find(model);
@@ -298,12 +304,12 @@ export function controls(
     },
     refreshContext,
     setMode(value: string) {
-      mode = value;
+      reportMode(value);
     },
     setModel(v: string, m?: string, e?: string | null) {
       const previous = model;
       model = reported(v, previous);
-      mode = m ?? mode;
+      if (m) reportMode(m);
       // Subprocess init frames omit effort; absence says nothing about an unchanged model's level.
       if (e !== undefined || model !== previous) effort = e ?? undefined;
       if (model !== previous) {

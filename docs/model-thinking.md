@@ -2,10 +2,9 @@
 
 Click the model or thinking-level button in the **Status area**, or use **Select model…** / **Select thinking level…** in the command palette. Default shortcuts are **⌘/Ctrl Shift+M** for model and **⌘/Ctrl Shift+E** for thinking level (also searchable as “effort”). These choices never switch harnesses.
 
-Copilot also shows its confirmed mode after effort, producing
-`model · effort · mode`. Use that button or **Select mode…** to choose
-**Interactive**, **Plan** or **Autopilot**. Harnesses without a mode capability
-omit both the control and palette action.
+The **Status area** orders session values as `model · effort · execution mode · permission mode`. It omits unreported modes and shows the value without a prefix; hover for its meaning. Click a value to change it when the harness offers choices. The value updates when the harness confirms the change, including changes initiated outside the picker.
+
+Antigravity reports execution mode, not the CLI’s separate permission preset. Copilot reports both independently. Claude Code reports one combined permission mode. Codex exposes collaboration modes and permission profiles on compatible app-servers. Pi does not report either mode through its core RPC.
 
 Copilot’s reported context line keeps its compact usage form, for example
 `25.5% / 125k`. When the selected session supports changing its context window,

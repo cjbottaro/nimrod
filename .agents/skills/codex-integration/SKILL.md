@@ -32,9 +32,9 @@ The initial reviewed local protocol is **Codex CLI 0.162.0**, with the async-que
 | Delete | Shared reviewed spawned-thread tree deletion through a guarded catalog; see [Codex deletion](references/deletion.md). Cross-project, incomplete-lineage and ambiguous-fork trees fail explicitly. |
 | Composer skills | Exact-project `skills/list`, refreshed on `skills/changed`. Expose unambiguous enabled local skills; idle-only invocation uses Codex's native `turn/start` text mention and structured `UserInput::Skill {name,path}`. Nimrod never reads skill files. [Compatibility matrix](../slash-commands/references/codex.md); native acceptance pending. |
 | Structured questions / protocol opt-in | `experimentalApi: true` permits experimental protocol fields without enabling runtime feature flags. Reviewed non-secret RPC question batches use exact keyed replies. Async assistant questions use the same retained UI with optional Ignore and native-framed ordinary input; they survive completion until answered, ignored or superseded. Unsupported interactions are visible and logged. [Contract/capture guide](references/questions.md). |
-| Plan/Autopilot controls, MCP elicitation, permission amendments | Not implemented. Protocol opt-in does not select a mode or supply invented runtime semantics; unsupported requests return explicit errors, never grants. |
+| Collaboration mode and permission profile | [Status-area mode contract](../features/references/session-mode-status.md). Discover native presets and allowed project profiles; idle exact-thread settings writes and confirmed native notifications. CLI 0.180.0 schema reviewed; live native delivery pending. |
 | MCP inspector | [MCP servers…](../features/references/mcp-inspector.md) uses the native thread-scoped server-status API; no composer command or auth mutation. |
-| Context-tier changes, live permission policy | Not exposed. |
+| Autopilot, context-tier changes, raw approval policy/reviewer editing, MCP elicitation, permission amendments | Not exposed. Unsupported requests return explicit errors, never grants. |
 
 This is **nearer to shared core-workflow parity**, not a claim of native acceptance, complete protocol coverage, Pi extension parity or Copilot mode parity. Adding a control/interface alone does not prove substitutability.
 

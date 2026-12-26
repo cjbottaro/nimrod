@@ -4,6 +4,7 @@ export interface StatusAreaControl {
   readonly label: string;
   readonly title: string;
   readonly disabled: boolean;
+  readonly readOnly?: boolean;
 }
 export interface StatusAreaMetricPart {
   readonly text: string;

@@ -181,13 +181,14 @@ async function finishConnection({ defaults, permissionMode, resumed }) {
   const nameRead = resumed ? resumedSessionName() : undefined;
   const mode = await session.rpc.mode.get();
   const events = await session.getEvents();
+  const permissions = await session.rpc.permissions.getMode().catch(() => undefined);
   const model = await configuration.snapshot(session, defaults);
   const models = await client.listModels();
   const sessionName = await nameRead;
   if (closing) throw new Error('Copilot connection closed during setup.');
   observeDiagnostic('model.catalog', models.find(item => item.id === model.modelId));
   // Publish history first in this ordered channel; no work is sent during setup.
-  send({ kind: 'connected', sessionId: session.sessionId, sessionName, events, model, mode, models });
+  send({ kind: 'connected', sessionId: session.sessionId, sessionName, events, model, mode, models, permissionMode: permissions?.mode });
   const seen = new Set(events.map(item => item.id));
   for (const item of buffered) if (!seen.has(item.id)) eventAfterReplay(item);
   buffered = []; replaying = false; sessionReady = true;

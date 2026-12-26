@@ -63,6 +63,12 @@ test('Copilot status separates advertised selectors, transient availability and 
   assert.equal(project({ ...ready }), idle, 'retain the full status snapshot on content-only publications');
   assert.deepEqual(idle.controls.map(control => control.id), ['model', 'thinking', 'mode']);
   assert.equal(idle.controls[2].label, 'Plan');
+  const manual = project({ ...ready, permissionMode: 'manual' });
+  assert.deepEqual(manual.controls.map(control => control.label), ['small', 'high', 'Plan', 'Manual']);
+  assert.equal(manual.controls.at(-1)?.readOnly, true);
+  const allow = project({ ...ready, permissionMode: 'allow-all', canChangePermissions: true });
+  assert.equal(allow.controls.at(-1)?.label, 'Allow all');
+  assert.equal(allow.controls.at(-1)?.readOnly, false);
   const busy = project({ ...ready, available: false });
   assert.deepEqual(busy.controls.map(control => control.id), ['model', 'thinking', 'mode']);
   assert.ok(busy.controls.every(control => control.disabled));

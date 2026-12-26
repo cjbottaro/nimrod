@@ -88,6 +88,7 @@ export class CopilotSession {
   private model?: string;
   private effort?: string;
   private mode?: string;
+  private permissionMode?: string;
   private contextTier?: string;
   private contextLimits = new Map<string, number>();
   private configuring = false;
@@ -527,6 +528,7 @@ export class CopilotSession {
       if (typeof packet.sessionName === 'string' && packet.sessionName.trim())
         this.state = { ...this.state, sessionName: packet.sessionName };
       this.applyConfigurationSnapshot({ model: packet.model, mode: packet.mode });
+      this.permissionMode = typeof packet.permissionMode === 'string' ? packet.permissionMode : undefined;
       this.usage.seed(this.initialUsage);
       this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish();
       this.usage.refresh(); this.usage.refreshContext();
@@ -652,6 +654,7 @@ export class CopilotSession {
         ...(complete ? { isError: data.success === false, resultOutput: result ? copilotToolResult(result) : JSON.stringify(error ?? data, null, 2) } : {}),
       });
     } else if (type === 'session.permissions_changed' && !raw.agentId) {
+      this.permissionMode = string('mode') || undefined;
       this.publish([]);
     } else if (type === 'session.model_change' && !raw.agentId) {
       this.configurationVersion++;
@@ -776,7 +779,8 @@ export class CopilotSession {
       const signature = JSON.stringify(metadata);
       if (signature !== this.contextDiagnostic) { this.contextDiagnostic = signature; this.diagnostic('display.context', metadata); }
     } else this.contextDiagnostic = undefined;
-    const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, supportsModel: this.supports('model'),
+    const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, permissionMode: this.permissionMode,
+      canChangePermissions: this.commands.some(command => command.name === 'permissions' && command.kind === 'builtin'), supportsModel: this.supports('model'),
       supportsThinking: this.supports('thinking'), supportsMode: this.supports('mode'), supportsContext: this.supports('context'),
       available: !this.ended && !this.state.sessionUnavailable, usage: this.usage.snapshot, contextTier: this.contextTier,
       advertisedContextLimit: advertisedLimit, quota: this.ended || this.state.sessionUnavailable ? undefined : this.quota });

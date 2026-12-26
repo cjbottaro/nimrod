@@ -184,12 +184,14 @@ fn skill_input_allows_one_named_selector_only_on_turn_start() {
     assert!(validate_message(&packet).is_err());
 }
 #[test]
-fn live_settings_allow_only_one_model_or_effort_change() {
+fn live_settings_allow_only_one_supported_change() {
     for params in [
         serde_json::json!({"threadId":"thread","model":"gpt-fixture"}),
         serde_json::json!({"threadId":"thread","effort":"high"}),
         serde_json::json!({"threadId":"thread","effort":"persistent"}),
         serde_json::json!({"threadId":"thread","effort":"future-effort"}),
+        serde_json::json!({"threadId":"thread","permissions":":workspace"}),
+        serde_json::json!({"threadId":"thread","collaborationMode":{"mode":"plan","settings":{"model":"fixture","reasoning_effort":"high","developer_instructions":null}}}),
     ] {
         assert!(
             validate_message(
@@ -209,6 +211,8 @@ fn live_settings_allow_only_one_model_or_effort_change() {
         serde_json::json!({"threadId":"thread","effort":{"level":"high"}}),
         serde_json::json!({"threadId":"thread","model":"gpt-fixture","effort":"high"}),
         serde_json::json!({"threadId":"thread","approvalPolicy":"never"}),
+        serde_json::json!({"threadId":"thread","permissions":":workspace","approvalPolicy":"never"}),
+        serde_json::json!({"threadId":"thread","collaborationMode":{"mode":"plan","settings":{"model":"fixture","reasoning_effort":"high","developer_instructions":"override"}}}),
         serde_json::json!({"threadId":"thread","cwd":"/other"}),
         serde_json::json!({"threadId":"thread","model":"gpt-fixture","sandboxPolicy":{}}),
     ] {
