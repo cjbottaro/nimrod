@@ -44,7 +44,7 @@ A tool may keep its activity indicator after execution finishes while Pi process
 
 ### Built-in tool presentations
 
-Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-overrides). Read summaries include the requested path and line range when supplied. Write cards show the destination and literal **Requested content**, separately scrollable from Pi's output; this previews the input, not a successful write. Grep/find show the pattern and path, and ls shows the directory. Edit cards retain requested diffs with Wrap/Copy. Unknown tools use a generic card, and personal plugins can override built-in presentation.
+Each Pi built-in has a dedicated [card plugin](card-plugins.md#matching-and-overrides). Read summaries include the requested path and line range when supplied. Write cards show the destination and literal **Requested content**, separately scrollable from Pi's output; this previews the input, not a successful write. Grep/find show the pattern and path, and ls shows the directory. Edit cards retain requested diffs with Wrap/Copy. Closing and reopening an individual card preserves Pi Edit’s Wrap choice and Codex Web search’s filter and Show all choice. Closing its enclosing Activity group or evicting the turn can reset those controls. Unknown tools use a generic card, and personal plugins can override built-in presentation.
 
 ### Images viewed by Codex and Antigravity
 

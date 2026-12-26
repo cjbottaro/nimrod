@@ -8,7 +8,7 @@ Previously every transcript paint captured positions across the mounted tool reg
 
 Full hide captures all inspection positions while geometry is visible. Reveal restores the suspended positions, including untouched viewports, while catching up the latest snapshot. Reset/disposal still cancel frames and retire epochs. These deliberate lifecycle boundaries retain broad bookkeeping; they are not the streaming hot path.
 
-`DomCardController` remains the synchronous owner for all registered output viewports within an affected card, including multi-output custom plugins and completion caps. The outer renderer retains a deferred settled-layout pass for affected live cards and hide/reveal. Their scopes now agree on affected cards; synchronous registered-output restoration was not removed as supposedly redundant. Capture work precedes card mutations; deferred core restoration is batched rather than scheduled per registry entry.
+`DomCardController` remains the synchronous owner for all registered output viewports within an affected card, including multi-output custom plugins and completion caps. Initial alignment belongs to `src/pi/card-inspection.ts` for newly revealed primary and raw output (saved zero is intentional). The outer renderer retains a deferred settled-layout pass for affected retained live viewports and hide/reveal, bound to the exact original output element. Their scopes now agree on affected cards; synchronous registered-output restoration was not removed as supposedly redundant. Capture work precedes card mutations; deferred core restoration is batched rather than scheduled per registry entry.
 
 ## Benefits and remaining costs
 

@@ -53,7 +53,7 @@ Updates receive detached, deeply frozen data snapshots and frozen lifecycle stat
 
 ## Lazy bodies
 
-A card may declare `lazyBody: true` without changing the manifest version. For a DOM renderer, check `state.summaryOnly` in every update. Keep the summary current, skip expensive work and release body-only nodes, subscriptions and output registrations while it is true. Opening or closing the disclosure can trigger an update with unchanged data. The host still owns the disclosure. Existing imperative plugins without this flag keep their normal update lifecycle while their card is mounted.
+A card may declare `lazyBody: true` without changing the manifest version. For a DOM renderer, check `state.summaryOnly` in every update. Keep the summary current, skip expensive work and release body-only nodes, subscriptions and output registrations while it is true. Opening or closing the disclosure can trigger an update with unchanged data. Keep filter values, wrap preferences and similar lightweight controls on the card instance if they should survive body collapse. Avoid parsing or formatting output solely for sections you are not showing. The host still owns the disclosure. Existing imperative plugins without this flag keep their normal update lifecycle while their card is mounted.
 
 For **Solid**, specify `lazyBody: true` with separate `Summary` and `Body` components. The host unmounts Body on collapse and recreates it on demand; use `onCleanup` inside Body. Keep long-lived state outside that component. For **presentation helpers**, the host defers sections and members automatically. `defineToolPlugin` and `definePresentationPlugin` callbacks can use the second argument to avoid constructing expensive sections:
 

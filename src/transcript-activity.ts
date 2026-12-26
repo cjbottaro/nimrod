@@ -40,7 +40,7 @@ export class TranscriptActivity {
   private changed = new Set<MountedGroup>();
 
   constructor(private readonly viewport: HTMLElement, private readonly expanded: ReadonlyMap<string, boolean>,
-    private readonly onToggle: () => void, private readonly mounted: (key: string) => HTMLElement | undefined) {}
+    private readonly onToggle: (group: TranscriptActivityGroup) => void, private readonly mounted: (key: string) => HTMLElement | undefined) {}
 
   plan(rows: readonly Row[]): Map<string, TranscriptActivityGroup> {
     const placements = new Map<string, TranscriptActivityGroup>();
@@ -93,8 +93,8 @@ export class TranscriptActivity {
     this.changed.add(group);
   }
 
-  refresh(busy: boolean, busyChanged: boolean, following: boolean): boolean {
-    let disclosureChanged = false;
+  refresh(busy: boolean, busyChanged: boolean, following: boolean): TranscriptActivityGroup[] {
+    const disclosureChanged: TranscriptActivityGroup[] = [];
     if (busyChanged && this.tail) this.changed.add(this.tail);
     for (const group of this.changed) {
       const names = new Set<string>();
@@ -126,7 +126,7 @@ export class TranscriptActivity {
           && this.inspecting(group, following)) group.keepOpen = true;
         const open = live || group.keepOpen === true;
         group.requestedOpen = open;
-        if (group.details.open !== open) { group.details.open = open; disclosureChanged = true; }
+        if (group.details.open !== open) { group.details.open = open; disclosureChanged.push(group); }
       }
       group.live = live;
     }
@@ -184,7 +184,7 @@ export class TranscriptActivity {
         if (group.requestedOpen === details.open) return;
         group.requestedOpen = group.manual = details.open;
         this.manual.set(key, group.manual);
-        this.onToggle();
+        this.onToggle(group);
       };
       const toggle = (event: Event) => {
         event.preventDefault(); details.open = !details.open; applyDisclosure();

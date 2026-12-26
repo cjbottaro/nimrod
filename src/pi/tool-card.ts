@@ -1,6 +1,7 @@
 import { batch, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import { selectHarnessCard } from '../card-renderers';
 import { type CardRenderer } from './card-renderer';
+import { rememberPosition, revealOutput } from './card-inspection';
 import { observedToolImage } from '../tool-image-source';
 import { DomCardController, presentationPlugin, type DomCardRenderer, type CardDomHost } from './dom-card-renderer';
 import { associateOutputViewport, bindCardValue, createCardSummary, createCardSummaryRow, setCardSummaryLabel, updateCardIndicator } from './card-shell';
@@ -59,16 +60,22 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     const [inputLabel, setInputLabel] = createSignal<string>();
     const args = createMemo(() => block().arguments);
     const [readInputs, setReadInputs] = createSignal(!host.lazy);
-    const memory = details.dataset.detailKey && host.inspection?.(details.dataset.detailKey);
+    const memory = (create = false) => details.dataset.detailKey ? host.inspection?.(details.dataset.detailKey, create) : undefined;
+    let disposed = false;
+    const refreshInput = () => { if (!disposed && details.open) { syncInput(); host.afterChange?.(); } };
+    const refreshRecovery = () => { if (!disposed && details.open) { syncRawRecovery(); host.afterChange?.(); } };
     const onInput = () => {
-      if (memory) memory.input = input?.open;
-      syncInput(); host.afterChange?.();
+      const saved = memory(true);
+      if (saved) saved.input = input?.open;
+      if (host.disclose) host.disclose(refreshInput, 'raw-disclosure'); else refreshInput();
     };
     const onRecovery = () => {
-      if (memory) memory.recovery = recovery?.open;
-      syncRawRecovery(); host.afterChange?.();
+      const saved = memory(true);
+      if (saved) saved.recovery = recovery?.open;
+      if (host.disclose) host.disclose(refreshRecovery, 'raw-disclosure'); else refreshRecovery();
     };
     onCleanup(() => {
+      disposed = true;
       input?.removeEventListener('toggle', onInput);
       recovery?.removeEventListener('toggle', onRecovery);
     });
@@ -90,7 +97,7 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
         input = document.createElement('details'); input.className = 'tool-raw-inputs';
         inputSummary = createCardSummary(document);
         input.append(inputSummary);
-        if (memory && memory.input) input.open = true;
+        if (memory()?.input) input.open = true;
         if (host.lazy) input.addEventListener('toggle', onInput);
         body.before(input);
       }
@@ -101,7 +108,7 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
     });
     function syncInput() {
       batch(() => {
-        setReadInputs(!host.lazy || details.open && (input?.open ?? !!(memory && memory.input)));
+        setReadInputs(!host.lazy || details.open && (input?.open ?? !!memory()?.input));
         setInputField(body.dataset.inputField);
         setInputLabel(body.dataset.inputLabel);
         showInput();
@@ -147,7 +154,7 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
         if (provided && body.dataset.rawOutputDisclosure !== 'true') return;
         recovery = document.createElement('details'); recovery.className = 'tool-raw-output tool-raw-inputs';
         recovery.append(createCardSummary(document, 'Raw output'));
-        if (memory && memory.recovery) recovery.open = true;
+        if (memory()?.recovery) recovery.open = true;
         if (host.lazy) recovery.addEventListener('toggle', onRecovery);
       }
       // Once needed, keep disclosure identity even when later snapshots are literal or empty.
@@ -160,15 +167,23 @@ function mountToolCard(document: Document, details: HTMLDetailsElement, renderer
       for (const part of expected) {
         active.add(part.key);
         let entry = rawOutputs.get(part.key);
+        const entering = !entry;
         if (!entry) {
           const section = document.createElement('div'); section.className = 'tool-section'; section.dataset.outputKind = part.key;
           const output = document.createElement('pre'); output.tabIndex = 0;
+          const key = part.key;
+          if (host.inspection) output.addEventListener('scroll', () => {
+            if (details.open && recovery?.open && !disposed && output.isConnected)
+              rememberPosition(memory(true), key, output, untrack(busy), true);
+          });
           section.append(output); recovery.append(section); rawOutputs.set(part.key, entry = { section, output });
         }
         const { output } = entry;
         if (output.className !== className) output.className = className;
         if (output.getAttribute('aria-label') !== part.label) output.setAttribute('aria-label', part.label);
         renderLiteralOutput(output, part.text, sectionOutputSource(data, part.key, part.text));
+        if (entering && host.lazy) revealOutput(output, memory()?.rawPositions?.get(part.key), live,
+          () => !disposed && !!recovery?.open && details.open && rawOutputs.get(part.key)?.output === output);
       }
       for (const [key, { section }] of rawOutputs) if (!active.has(key)) { section.remove(); rawOutputs.delete(key); }
     }

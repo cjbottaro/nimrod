@@ -37,6 +37,30 @@ export class CodemodeGroups {
   private blocks = new Map<string, ContentBlock>();
   private members = new Map<string, Map<string, ContentBlock>>();
   private groups = new Map<string, Group>();
+  private pending?: Set<string>;
+
+  /** One progress reduction per affected parent per paint, not per child. */
+  batch<T>(work: () => T): T {
+    if (this.pending) return work();
+    const pending = this.pending = new Set<string>();
+    try { return work(); }
+    finally {
+      this.pending = undefined;
+      for (const id of pending) this.refresh(id);
+    }
+  }
+
+  private invalidate(id: string) {
+    if (this.pending) this.pending.add(id);
+    else this.refresh(id);
+  }
+
+  private retire(id: string) {
+    this.groups.delete(id);
+    for (const child of this.members.get(id)?.keys() ?? []) this.blocks.delete(child);
+    this.members.delete(id);
+    this.blocks.delete(id);
+  }
 
   constructor(private readonly renderRecorded: (block: ContentBlock) => HTMLDetailsElement, private readonly lazy = false) {}
 
@@ -60,7 +84,7 @@ export class CodemodeGroups {
       let members = this.members.get(block.parentToolCallId);
       if (!members) this.members.set(block.parentToolCallId, members = new Map());
       members.set(block.id, block);
-      if (refresh) this.refresh(block.parentToolCallId);
+      if (refresh) this.invalidate(block.parentToolCallId);
     }
     if (!card || !isPiCodemode(block) || block.parentToolCallId) return;
     let group = this.groups.get(block.id);
@@ -81,12 +105,13 @@ export class CodemodeGroups {
       const snapshot = recordedCalls(block.nestedCalls);
       group.records = block.nestedCalls; group.recorded = new Map(snapshot.calls.map(call => [call.id, call])); group.complete = snapshot.complete;
     }
-    this.refresh(block.id);
+    this.invalidate(block.id);
   }
 
-  /** Called only for full/structural paints. Missing parents stay visible in normal flow. */
+  /** A disclosure touches only its branch; only structural placement can
+   * prune missing parents globally. Orphans remain in normal flow. */
   placements(rows: readonly DisplayMessage[], nodes: ReadonlyMap<string, { node: HTMLElement }>,
-    deferred: readonly DisplayMessage[] = []): Map<string, HTMLElement> {
+    deferred: readonly DisplayMessage[] = [], scope?: { parents: Set<string>; retired: Set<string> }): Map<string, HTMLElement> {
     const present = new Set<string>();
     const result = new Map<string, HTMLElement>();
     for (const row of rows) { const block = rowTool(row); if (typeof block?.id === 'string') present.add(block.id); }
@@ -94,22 +119,28 @@ export class CodemodeGroups {
       const id = this.childStatus(row, false);
       if (typeof id === 'string') present.add(id);
     }
-    for (const [id, group] of this.groups) if (!present.has(id)) { group.children.replaceChildren(); this.groups.delete(id); this.members.delete(id); }
-    for (const [id, block] of this.blocks) if (!present.has(id)) {
-      if (block.parentToolCallId) this.members.get(block.parentToolCallId)?.delete(id);
-      this.blocks.delete(id);
+    if (scope) {
+      for (const id of scope.retired) this.retire(id);
+    } else {
+      for (const [id, group] of this.groups) if (!present.has(id)) { group.children.replaceChildren(); this.groups.delete(id); this.members.delete(id); }
+      for (const [id, block] of this.blocks) if (!present.has(id)) {
+        if (block.parentToolCallId) this.members.get(block.parentToolCallId)?.delete(id);
+        this.blocks.delete(id);
+      }
+      for (const [id, members] of this.members) if (!members.size && !this.groups.has(id)) this.members.delete(id);
     }
-    for (const [id, members] of this.members) if (!members.size && !this.groups.has(id)) this.members.delete(id);
     for (const row of rows) {
       const block = rowTool(row);
       const group = block?.parentToolCallId && this.groups.get(block.parentToolCallId);
       if (group && row.key && nodes.has(row.key)) result.set(row.key, group.children);
     }
-    for (const [id, group] of this.groups) {
+    for (const id of scope?.parents ?? this.groups.keys()) {
+      const group = this.groups.get(id);
+      if (!group) continue;
       if (this.lazy && !group.card.open) {
         for (const node of group.fallback.values()) if (node.parentElement === group.children) node.remove();
         group.fallback.clear(); group.fallbackSources.clear();
-        this.refresh(id);
+        this.invalidate(id);
         continue;
       }
       // Persisted nestedCalls contains bounded inputs/status, not child output.
@@ -134,7 +165,7 @@ export class CodemodeGroups {
         group.fallbackSources.set(call.id, call); group.fallback.set(call.id, node);
         if (node.parentElement !== group.children) group.children.append(node);
       }
-      this.refresh(id);
+      this.invalidate(id);
     }
     return result;
   }

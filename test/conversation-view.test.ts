@@ -16,6 +16,11 @@ import type { CommandInvocation } from '../src/session-commands';
 import { unsupportedCommands } from '../src/session-commands';
 import { genericInteraction } from '../src/harness-defaults';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
+import { bundledToolRenderer } from '../src/pi/card-plugins/registry';
+import { bundledCopilotPlugin } from '../src/copilot/card-plugins';
+import { codexCards } from '../src/codex/card-plugins';
+import { claudeCards } from '../src/claude/cards';
+import { antigravityToolPlugin } from '../src/antigravity/card-plugins';
 import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
 import { initialConversationState, messagesToDisplay, reduceRpcEvent } from '../src/pi/reducer';
 import subagentsCards from '../plugins/pi-subagents';
@@ -163,6 +168,145 @@ test('optional Pi notification cards match live and saved messages with one reta
     assert.equal(doc.querySelector('.custom-message-card'), null);
     assert.match(doc.querySelector('article.custom')?.textContent ?? '', /Available without a plugin/);
   } finally { f.view.dispose(); f.dom.window.close(); catalog.dispose(); }
+});
+
+for (const backend of ['pi', 'copilot-sdk', 'codex', 'claude-code', 'antigravity'] as const) {
+  test(`${backend} invocation summaries and results survive repeated Activity disclosure`, () => {
+    const f = fixture(undefined, { cardSource: { backend }, cardRenderer: data => {
+      switch (backend) {
+        case 'pi': return bundledToolRenderer(data);
+        case 'copilot-sdk': return bundledCopilotPlugin(data);
+        case 'codex': return codexCards(data);
+        case 'claude-code': return claudeCards(data);
+        case 'antigravity': return antigravityToolPlugin;
+      }
+    } });
+    try {
+      const rows = ['a', 'b'].map(key => {
+        const command = 'echo ' + key;
+        const resultOutput = 'result ' + key;
+        const toolStatus = 'result' as const;
+        if (backend === 'pi') return { key, role: 'assistant', content: [
+          { type: 'toolCall', name: 'bash', id: key, arguments: { command }, resultOutput, toolStatus },
+        ] };
+        return { key, role: 'tool', toolCallId: key, toolStatus, resultOutput,
+          toolName: backend === 'codex' ? 'commandExecution' : backend === 'claude-code' ? 'Bash' : 'bash',
+          toolKind: 'execute', toolArguments: { command }, toolSource: { backend,
+            agent: backend === 'copilot-sdk' ? 'copilot' : backend,
+            ...(backend === 'antigravity' ? { protocol: 'acp' as const } : {}) },
+          toolNative: backend === 'codex' ? { type: 'commandExecution', command } : undefined };
+      });
+      f.snapshot({ messages: rows });
+      const group = f.win.document.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+      const summary = group.querySelector('summary')!;
+      summary.click();
+      assert.equal(group.querySelector('.tool-output'), null);
+      const first = group.querySelector<HTMLDetailsElement>('.tool-card')!;
+      assert.match(first.querySelector('summary')!.textContent!, /echo a/);
+      first.open = true; first.dispatchEvent(new f.win.Event('toggle'));
+      assert.match(first.querySelector('.card-plugin-body')!.textContent!, /result a/);
+      summary.click();
+      assert.equal(group.querySelector('.tool-card'), null);
+      summary.click();
+      assert.match(group.querySelector('.card-plugin-body')!.textContent!, /result a/);
+      assert.equal(f.sent.some(item => item.type === 'renderError'), false);
+    } finally { f.view.dispose(); f.win.close(); }
+  });
+}
+
+test('local Activity disclosure does not replace unrelated equal-snapshot Markdown', () => {
+  const f = fixture();
+  try {
+    const publish = () => f.snapshot({ messages: [
+      { key: 'answer', role: 'assistant', content: 'Read **this** carefully.' },
+      ...['a', 'b'].map(key => ({ key, role: 'tool', toolName: 'read', toolCallId: key, toolStatus: 'result' as const })),
+    ] });
+    publish();
+    const doc = f.win.document, strong = doc.querySelector('[data-key=answer] strong')!;
+    assert.ok(strong);
+    const range = doc.createRange(); range.selectNodeContents(strong); doc.getSelection()!.addRange(range);
+    publish();
+    const summary = doc.querySelector<HTMLElement>('.transcript-activity > summary')!;
+    summary.click(); summary.click();
+    assert.equal(doc.querySelector('[data-key=answer] strong'), strong);
+    assert.equal(doc.getSelection()!.toString(), 'this');
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('group reveal preserves explicit streaming zero and independent raw scroll offsets', async () => {
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.offset', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data) { ctx.renderPresentation({ title: 'Read', rawOutputDisclosure: true,
+        sections: [{ key: 'result', label: 'Result', text: data.executionOutput! }] }); }, dispose() {} };
+    },
+  }) });
+  const doc = f.win.document;
+  const toggle = (node: HTMLDetailsElement) => { node.open = true; node.dispatchEvent(new f.win.Event('toggle')); };
+  const dimensions = (node: HTMLElement) => Object.defineProperties(node, { clientHeight: { value: 50 }, scrollHeight: { value: 500 } });
+  try {
+    f.snapshot({ busy: true, messages: ['a', 'b'].map(key => ({ key, role: 'tool', toolName: 'read', toolCallId: key,
+      toolStatus: 'running', output: 'long result' })) });
+    const summary = doc.querySelector<HTMLElement>('.transcript-activity > summary')!;
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    toggle(card);
+    toggle(card.querySelector<HTMLDetailsElement>('.tool-raw-output')!);
+    const primary = dimensions(card.querySelector<HTMLElement>('.card-plugin-body pre')!);
+    const raw = dimensions(card.querySelector<HTMLElement>('.tool-raw-output pre')!);
+    primary.scrollTop = 0; primary.dispatchEvent(new f.win.Event('scroll'));
+    raw.scrollTop = 45; raw.scrollLeft = 19; raw.dispatchEvent(new f.win.Event('scroll'));
+    summary.click(); assert.equal(card.isConnected, false);
+    summary.click();
+    const next = dimensions(doc.querySelector<HTMLElement>('.card-plugin-body pre')!);
+    const nextRaw = dimensions(doc.querySelector<HTMLElement>('.tool-raw-output pre')!);
+    await Promise.resolve(); f.flush();
+    assert.equal(next.scrollTop, 0);
+    assert.equal(nextRaw.scrollTop, 45);
+    assert.equal(nextRaw.scrollLeft, 19);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('deferred native toggles skip parked work with and without a pending snapshot', async () => {
+  const seen: string[] = [];
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.park', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data, state) {
+        if (!state.summaryOnly) seen.push(data.resultOutput!);
+        ctx.renderPresentation({ title: 'Read', sections: [], rawOutputDisclosure: true });
+      }, dispose() {} };
+    },
+  }) });
+  const publish = (value: string) => f.snapshot({ messages: [{ role: 'tool', key: 'r', toolCallId: 'r', toolName: 'read', resultOutput: value }] });
+  const tick = () => new Promise(resolve => f.win.setTimeout(resolve, 10));
+  try {
+    publish('old');
+    const card = f.win.document.querySelector<HTMLDetailsElement>('.tool-card')!;
+    card.open = true; f.view.setActive(false); publish('latest'); await tick();
+    assert.deepEqual(seen, []);
+    f.view.setActive(true); assert.deepEqual(seen, ['latest']);
+    const raw = card.querySelector<HTMLDetailsElement>('.tool-raw-output')!;
+    raw.open = true; f.view.setActive(false); await tick();
+    assert.equal(raw.querySelector('pre'), null);
+    f.view.setActive(true);
+    assert.equal(raw.querySelector('pre')?.textContent, 'latest');
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('selector failure during group expansion leaves siblings accessible', () => {
+  const f = fixture(undefined, { cardRenderer: data => {
+    if (data.name === 'bad') throw new Error('selector failure');
+    return { id: 'fixture.good', supports: () => true, mount: () => ({
+      update: () => ({ title: 'Good', sections: [] }), dispose() {},
+    }) };
+  } });
+  try {
+    f.snapshot({ messages: ['bad', 'good'].map(key => ({ key, role: 'tool', toolCallId: key, toolName: key, resultOutput: key })) });
+    const doc = f.win.document;
+    doc.querySelector<HTMLElement>('.transcript-activity > summary')!.click();
+    assert.equal(doc.querySelectorAll('.tool-card').length, 2);
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(card.querySelector('.card-plugin-body')!.textContent!, /bad/);
+  } finally { f.view.dispose(); f.win.close(); }
 });
 
 test('large collapsed Activity stays constant-size, releases plugins and reopens on the latest dirty data', () => {

@@ -3,7 +3,7 @@ import { argumentRecord, defineToolPlugin, firstString, rawToolPresentation, she
 export const bash = Object.assign(defineToolPlugin('claude.bash', ['bash'], (data, state) => {
   const raw = rawToolPresentation(data);
   const native = argumentRecord(data.native);
-  const presentation = shellPresentation({ ...raw, command: firstString(argumentRecord(data.arguments), ['command']) });
+  const presentation = shellPresentation({ ...raw, sections: state.summaryOnly ? [] : raw.sections, command: firstString(argumentRecord(data.arguments), ['command']) });
   // Keep the SDK's structured result inspectable without treating it as console output.
   return !state.summaryOnly && native && Object.hasOwn(native, 'result')
     ? { ...presentation, sections: [...presentation.sections, { key: 'native', label: 'Native details', text: JSON.stringify(native, null, 2) }] }

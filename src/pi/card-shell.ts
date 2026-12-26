@@ -129,10 +129,26 @@ export function setToolDetailsAutoOpen(node: HTMLDetailsElement, open: boolean):
   node.open = open;
 }
 
+/** Short-lived render pass only. Never apply the old alignment to a newly
+ * disclosed body, even if the invocation ID and outer shell are unchanged. */
+export function captureRetainedOutput(root: HTMLDetailsElement): (() => void) | undefined {
+  if (!root.open) return;
+  const output = liveViewport(root);
+  if (!output) return;
+  const previous = outputPosition(output);
+  return () => {
+    if (root.open && output.isConnected && liveViewport(root) === output)
+      restoreStreamingOutput(root, previous);
+  };
+}
+
 /** Captures only the live-output viewport, never the page transcript scroll position. */
 export function captureStreamingOutput(root: ParentNode): ToolOutputScrollState | undefined {
   const output = liveViewport(root);
-  if (!output) return undefined;
+  return output ? outputPosition(output) : undefined;
+}
+
+function outputPosition(output: HTMLElement): ToolOutputScrollState {
   return {
     top: output.scrollTop,
     atBottom: output.scrollTop + output.clientHeight >= output.scrollHeight - 2,

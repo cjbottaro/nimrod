@@ -38,6 +38,16 @@ test('global opt-in captures only the project and preserves reading, draft and d
     await page.bringToFront();
     await expect(prompt).toBeFocused();
     await expect(page.locator('#performance-mode')).toBeChecked();
+    // Exercise each disclosure probe after enabling sampling, leaving the
+    // original group and reading position unchanged for the capture.
+    const tool = activity.locator('[data-detail-key="tool:demo-1"]');
+    await tool.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    const raw = tool.locator(':scope > .tool-raw-inputs:not(.tool-raw-output)');
+    await raw.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    await expect(raw.locator('pre')).toBeAttached();
+    await tool.evaluate(node => { (node as HTMLDetailsElement).open = false; });
+    await expect(raw).toHaveCount(0);
+    await prompt.focus(); await viewport.evaluate(node => { node.scrollTop = 0; });
     // Local fixture packet exercises the ordered event-to-shell probes without a prompt.
     await page.evaluate(() => {
       const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
@@ -60,6 +70,8 @@ test('global opt-in captures only the project and preserves reading, draft and d
     expect(report.samples.length).toBeGreaterThan(0);
     expect(report.environment.appearance).toBeDefined();
     expect(report.work.length).toBeGreaterThan(0);
+    expect(report.work.some(sample => sample.kind === 'card-disclosure')).toBe(true);
+    expect(report.work.some(sample => sample.kind === 'raw-disclosure')).toBe(true);
     expect(report.work.every(sample => sample.selfMs <= sample.totalMs)).toBe(true);
     expect(report.endMs - report.markerMs).toBeGreaterThanOrEqual(4900);
     expect(JSON.stringify(report)).not.toMatch(/Private draft|never record this|\/sessions|fixture-only/);

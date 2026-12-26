@@ -125,6 +125,31 @@ test('Solid card revisions commit both retained slots before host raw recovery a
   } finally { dom.window.close(); }
 });
 
+for (const fault of ['snapshot', 'body', 'nested'] as const) test(`lazy ${fault} failure latches usable fallback on reveal`, () => {
+  const dom = new JSDOM('<body></body>'), doc = dom.window.document;
+  const errors: unknown[] = [];
+  const data = { ...live, native: fault === 'snapshot' ? { invalid: () => {} } : undefined };
+  const plugin = fault === 'nested'
+    ? cards.defineToolPlugin('fixture.output', ['bash'], () => ({ title: 'Nested', outputDisclosure: 'Output',
+        sections: [{ key: 'nested', text: 'text', label: 'Nested', format: 'markdown' }] }))
+    : defineSolidToolCard({ id: 'fixture.fails', tools: ['bash'], lazyBody: true, Body() { throw new Error('broken reveal'); } });
+  const card = renderToolCard(doc, data, doc.createElement('details'), plugin, error => errors.push(error), {
+    lazy: true, markdown() { throw new Error('broken nested output'); },
+  });
+  const open = (node: HTMLDetailsElement) => { node.open = true; node.dispatchEvent(new dom.window.Event('toggle')); };
+  try {
+    doc.body.append(card);
+    assert.equal(card.querySelector('.tool-output'), null);
+    open(card);
+    if (fault === 'nested') open(card.querySelector<HTMLDetailsElement>('.card-output-disclosure')!);
+    assert.equal(errors.length, 1);
+    assert.equal(card.querySelector('.card-plugin-body pre')?.textContent, live.executionOutput);
+    updateToolCard(doc, card, { ...data, resultOutput: 'recovered' });
+    assert.equal(card.querySelector('.card-plugin-body [data-output-kind=result] pre')?.textContent, 'recovered');
+    assert.equal(errors.length, 1);
+  } finally { disposeToolCard(card); dom.window.close(); }
+});
+
 test('failed first mount releases both partial slot owners and falls back to exact raw rendering', () => {
   const dom = new JSDOM('<body></body>'); const document = dom.window.document;
   try {

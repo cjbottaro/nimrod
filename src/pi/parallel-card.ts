@@ -29,8 +29,8 @@ export function renderParallelToolCard(document: Document, cluster: ParallelTool
   let instance = instances.get(details);
   if (!instance || instance.summary.parentNode !== details || instance.row.parentNode !== instance.summary
     || instance.content.parentNode !== instance.row || instance.list.parentNode !== details) {
-    const memory = host.inspection?.(`parallel:${cluster.id}`);
-    const open = instance ? details.open : memory?.parallelOpen ?? true;
+    const key = `parallel:${cluster.id}`;
+    const open = instance ? details.open : host.inspection?.(key)?.parallelOpen ?? true;
     disposeParallelCard(details);
     details.replaceChildren(); details.className = 'tool-card parallel-tool-card'; details.open = open;
     const { summary, row, content } = createCardSummaryRow(document);
@@ -38,10 +38,14 @@ export function renderParallelToolCard(document: Document, cluster: ParallelTool
     row.prepend(indicator);
     const list = document.createElement('ul'); list.className = 'parallel-tool-list'; details.append(summary, list);
     const renderer = renderers.selectParallel(data, source);
-    const raw = renderer === defaultCardRenderers.selectParallel(data, source) ? undefined : mountRawCardData(details, 'Raw tool activity', host.lazy);
+    const raw = renderer === defaultCardRenderers.selectParallel(data, source) ? undefined : mountRawCardData(details, 'Raw tool activity', host.lazy, host.disclose);
     const controller = new DomCardController<ParallelCardData>(renderer, content, list,
       data => ({ title: 'Parallel tools', sections: [{ key: 'raw', label: 'Tool activity', text: JSON.stringify(data.tools, null, 2) }] }), host);
-    const remember = () => { if (memory) memory.parallelOpen = details.open; };
+    const remember = () => {
+      if (details.open === open && !host.inspection?.(key)) return;
+      const memory = host.inspection?.(key, true);
+      if (memory) memory.parallelOpen = details.open;
+    };
     details.addEventListener('toggle', remember);
     const chrome = mountCardIndicator(summary, indicator, 'parallel-indicator',
       running => `Parallel tools — ${running} running`, () => { details.removeEventListener('toggle', remember); raw?.dispose(); controller.dispose(); });

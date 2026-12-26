@@ -19,7 +19,7 @@ export const defaultCardRenderers: TranscriptCardRenderers = {
 
 /** Overrides can omit the original content. Keep a lazy, host-owned disclosure
  * outside both mounted slots and independent of renderer failure/retirement. */
-export function mountRawCardData(details: HTMLDetailsElement, label: string, lazy = false) {
+export function mountRawCardData(details: HTMLDetailsElement, label: string, lazy = false, dispatch?: (work: () => void, kind: 'raw-disclosure') => void) {
   const doc = details.ownerDocument;
   const raw = doc.createElement('details');
   raw.className = 'tool-raw-inputs';
@@ -34,11 +34,12 @@ export function mountRawCardData(details: HTMLDetailsElement, label: string, laz
     const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
     if (output.textContent !== text) output.textContent = text;
   }
-  raw.addEventListener('toggle', refresh);
-  details.addEventListener('toggle', refresh);
+  const toggle = () => dispatch ? dispatch(refresh, 'raw-disclosure') : refresh();
+  raw.addEventListener('toggle', toggle);
+  details.addEventListener('toggle', toggle);
   return {
     update(value: string | ParallelCardData) { data = value; refresh(); },
-    dispose() { raw.removeEventListener('toggle', refresh); details.removeEventListener('toggle', refresh); },
+    dispose() { data = undefined; raw.removeEventListener('toggle', toggle); details.removeEventListener('toggle', toggle); },
   };
 }
 

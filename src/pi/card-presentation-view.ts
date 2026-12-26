@@ -5,7 +5,8 @@ import { bindCardValue, createCardSummary, setCardSummaryLabel } from './card-sh
 
 /** Retained host UI in the existing plugin slots, not a second plugin runtime. */
 export function mountCardPresentation(summary: HTMLElement, body: HTMLElement, shared: boolean,
-  paintOutput: (part: CardSection, output: HTMLElement) => void, removeOutput: (key: string) => void, disclosed?: (open: boolean) => void, initialOpen = false) {
+  paintOutput: (part: CardSection, output: HTMLElement) => void, removeOutput: (key: string) => void, disclosed?: (open: boolean, paint: () => void) => void,
+  initialOpen = false, dispatch?: (work: () => void, kind: 'output-disclosure') => void) {
   return createRoot(dispose => {
     const doc = body.ownerDocument;
     const [presentation, setPresentation] = createSignal<CardPresentation>({ title: '', sections: [] }, { equals: false });
@@ -63,12 +64,14 @@ export function mountCardPresentation(summary: HTMLElement, body: HTMLElement, s
     });
     let outputOpen = initialOpen;
     function toggleOutput() {
-      if (!disclosure || !disclosed) return;
-      outputOpen = disclosure.open;
-      updateSections(outputOpen ? untrack(presentation).sections : []);
-      disclosed(outputOpen);
+      if (dispatch) dispatch(applyOutput, 'output-disclosure'); else applyOutput();
     }
-    onCleanup(() => disclosure?.removeEventListener('toggle', toggleOutput));
+    function applyOutput() {
+      if (!disclosure || !disclosed || outputOpen === disclosure.open) return;
+      outputOpen = disclosure.open;
+      disclosed(outputOpen, () => updateSections(outputOpen ? untrack(presentation).sections : []));
+    }
+    onCleanup(() => { disclosure?.removeEventListener('toggle', toggleOutput); disclosure = undefined; });
     const showDisclosure = bindCardValue(() => presentation().outputDisclosure, value => {
       if (value !== undefined) {
         if (!disclosure) {

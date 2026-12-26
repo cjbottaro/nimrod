@@ -1,5 +1,6 @@
 import { toolImagePreview, type ToolImageSource } from '../tool-image-preview';
 import type { ToolCardData } from '../card-plugin-api';
+import { rememberPosition, revealOutput, type InspectionLookup } from './card-inspection';
 import { mountCardPresentation } from './card-presentation-view';
 import { definePresentationPlugin, isPresentationPlugin, constrainWebLinks } from '../card-plugin-ui';
 import { isSafeLink } from './safe-markdown';
@@ -11,19 +12,12 @@ import { validatePresentation, type CardPresentation, type CardRenderer, type Ca
 
 import type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
-/** View-local inspection memory. Never retain a node or a plugin instance. */
-export interface CardInspection {
-  parallelOpen?: boolean;
-  input?: boolean;
-  recovery?: boolean;
-  output?: boolean;
-  positions?: Map<string, { top: number; left: number; follow: boolean }>;
-}
 export interface CardDomHost {
-  inspection?: (key: string) => CardInspection;
+  inspection?: InspectionLookup;
+  /** Native toggles can arrive after parking; coalesce until the next reveal. */
+  disclose?: (work: () => void, kind?: 'raw-disclosure' | 'output-disclosure') => void;
   /** Transcript shells own disclosure; standalone presentation consumers can render eagerly. */
   lazy?: boolean;
-  measureDisclosure?: (work: () => void) => void;
   projectDirectory?: string;
   toolImageSource?: (data: Readonly<ToolCardData>) => ToolImageSource | undefined;
   markdown?: (source: string) => HTMLElement;
@@ -77,31 +71,26 @@ export class DomCardController<Data> {
   }
   readonly context: CardPluginContext;
   private readonly disclosure?: HTMLDetailsElement;
-  private readonly inspection?: CardInspection;
+  private inspection(create = false) {
+    const key = this.disclosure?.dataset.detailKey;
+    return key ? this.host.inspection?.(key, create) : undefined;
+  }
   private readonly rememberOutput = (event: Event) => {
-    if (!this.inspection || !this.disclosure?.open || !this.body.isConnected) return;
-    for (const [key, output] of this.outputs) {
-      if (output !== event.target || !output.clientHeight) continue;
-      (this.inspection.positions ??= new Map()).set(key, { top: output.scrollTop, left: output.scrollLeft,
-        follow: this.state.streaming && output.scrollTop + output.clientHeight >= output.scrollHeight - 2 });
+    if (!this.disclosure?.open || !this.body.isConnected) return;
+    for (const [key, output] of this.outputs) if (output === event.target) {
+      rememberPosition(this.inspection(true), key, output, this.state.streaming);
     }
   };
-  private restoreRevealed() {
+  private restoreRevealed(previous?: ReadonlyMap<string, unknown>) {
     if (!this.disclosure?.open) return;
     for (const [key, output] of this.outputs) {
-      const saved = this.inspection?.positions?.get(key);
-      if (!saved && !this.state.streaming) continue;
-      const restore = () => {
-        if (this.disposed || !output.isConnected || this.outputs.get(key) !== output || !this.disclosure?.open) return;
-        if (saved) output.scrollLeft = saved.left;
-        if (output.scrollTop === 0) output.scrollTop = !saved || saved.follow ? output.scrollHeight : saved.top;
-      };
-      if (output.isConnected) restore();
-      else queueMicrotask(restore);
+      if (previous?.has(key)) continue;
+      revealOutput(output, this.inspection()?.positions?.get(key), this.state.streaming,
+        () => !this.disposed && this.outputs.get(key) === output && !!this.disclosure?.open);
     }
   }
   private readonly toggle = () => {
-    if (this.host.measureDisclosure) this.host.measureDisclosure(this.refreshDisclosure);
+    if (this.host.disclose) this.host.disclose(this.refreshDisclosure);
     else this.refreshDisclosure();
   };
   private readonly refreshDisclosure = () => {
@@ -122,9 +111,7 @@ export class DomCardController<Data> {
     if (host.lazy && body.parentElement?.localName === 'details') {
       this.disclosure = body.parentElement as HTMLDetailsElement;
       this.disclosure.addEventListener('toggle', this.toggle);
-      const key = this.disclosure.dataset.detailKey;
-      if (key) this.inspection = host.inspection?.(key);
-      if (this.inspection) body.addEventListener('scroll', this.rememberOutput, true);
+      if (host.inspection) body.addEventListener('scroll', this.rememberOutput, true);
     }
     const owner = this;
     this.context = {
@@ -194,7 +181,11 @@ export class DomCardController<Data> {
     const summaryOnly = !!this.disclosure && !this.disclosure.open && !!(this.renderer.lazyBody || this.failed);
     this.body.toggleAttribute('data-deferred', summaryOnly);
     this.data = data; this.state = Object.freeze(summaryOnly ? { ...state, summaryOnly: true } : { ...state });
-    try { this.data = immutableSnapshot(data); } catch (error) { this.fail(error); return; }
+    // Once a renderer fails, recovery consumes the authoritative raw data
+    // directly. In particular, never retry a failed snapshot conversion.
+    if (!this.failed) {
+      try { this.data = immutableSnapshot(data); } catch (error) { this.fail(error); return; }
+    }
     const positions = this.captureOutputs();
     if (!this.failed) {
       try {
@@ -219,7 +210,7 @@ export class DomCardController<Data> {
     }
     this.pruneOutputObservers();
     this.restoreOutputs(positions);
-    if (reveal) this.restoreRevealed();
+    this.restoreRevealed(reveal ? undefined : positions);
     this.host.afterUpdate?.();
   }
 
@@ -304,10 +295,14 @@ export class DomCardController<Data> {
     const shared = !this.failed && !isPresentationPlugin(this.renderer);
     this.presentation ??= mountCardPresentation(this.summary, this.body, shared,
       (part, output) => this.renderOutput(part, output, shared), key => { this.outputs.delete(key); },
-      this.disclosure && this.renderer.lazyBody ? open => {
-        if (this.inspection) this.inspection.output = open;
-        this.pruneOutputObservers(); this.restoreRevealed(); this.host.afterUpdate?.(); this.host.afterChange?.();
-      } : undefined, this.inspection?.output);
+      this.disclosure && this.renderer.lazyBody ? (open, paint) => {
+        if (this.disposed || this.failed) return;
+        const memory = this.inspection(true);
+        if (memory) memory.output = open;
+        try {
+          paint(); this.pruneOutputObservers(); this.restoreRevealed(); this.host.afterUpdate?.(); this.host.afterChange?.();
+        } catch (error) { this.fail(error); }
+      } : undefined, this.inspection()?.output, this.host.disclose);
     this.disclosedSections = !this.state.summaryOnly && value.outputDisclosure !== undefined ? value.sections : undefined;
     this.presentation.update(this.state.summaryOnly
       ? { ...value, sections: [], members: undefined, outputDisclosure: undefined } : value);

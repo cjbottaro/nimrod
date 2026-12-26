@@ -13,6 +13,27 @@ function snapshot(results: readonly { url: string; title: string; snippet?: stri
 
 const result = (index: number) => ({ url: `https://links.test/${index}`, title: `Result ${index}`, snippet: `Snippet ${index}` });
 
+test('ordinary search collapse releases results but retains filter and Show all', () => {
+  const dom = new JSDOM('<body></body>');
+  const doc = dom.window.document, card = doc.createElement('details');
+  doc.body.append(card);
+  const toggle = (open: boolean) => { card.open = open; card.dispatchEvent(new dom.window.Event('toggle')); };
+  try {
+    renderToolCard(doc, snapshot(Array.from({ length: 9 }, (_, i) => result(i))), card, undefined, undefined, { lazy: true });
+    assert.equal(card.querySelector('.codex-web-results'), null);
+    toggle(true);
+    const filter = card.querySelector<HTMLInputElement>('input[type=search]')!;
+    filter.value = 'snippet'; filter.dispatchEvent(new dom.window.Event('input'));
+    card.querySelector<HTMLButtonElement>('.codex-web-more')!.click();
+    toggle(false);
+    assert.equal(card.querySelector('.codex-web-results'), null);
+    toggle(true);
+    assert.equal(card.querySelector<HTMLInputElement>('input[type=search]')!.value, 'snippet');
+    assert.equal(card.querySelector('.codex-web-more')?.getAttribute('aria-expanded'), 'true');
+    assert.equal(card.querySelectorAll('.codex-web-results a').length, 9);
+  } finally { disposeToolCard(card); dom.window.close(); }
+});
+
 test('Codex search patches fresh native snapshots without replacing surviving links or moving focus', () => {
   const dom = new JSDOM('<body></body>');
   const doc = dom.window.document;

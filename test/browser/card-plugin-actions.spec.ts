@@ -41,6 +41,11 @@ test('requested edit plugin copies through the host without sending a prompt, ch
     await expect(card.locator('.edit-card-toolbar')).toHaveCount(0);
     await card.locator(':scope > summary').click();
     await expect(copy).toBeEnabled();
+    await wrap.click();
+    await card.locator(':scope > summary').click();
+    await expect(wrap).toHaveCount(0);
+    await card.locator(':scope > summary').click();
+    await expect(wrap).toHaveAttribute('aria-pressed', 'true');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

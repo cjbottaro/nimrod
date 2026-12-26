@@ -3,7 +3,7 @@ export const HISTORY_MS = 60_000;
 export const AFTER_MS = 5_000;
 export const MAX_SAMPLES = 4096;
 export const MAX_WORK_SAMPLES = 2048;
-export type WorkKind = 'card-disclosure' | 'activity-disclosure' | 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
+export type WorkKind = 'raw-disclosure' | 'output-disclosure' | 'nested-disclosure' | 'card-disclosure' | 'activity-disclosure' | 'transcript-mount' | 'transcript-evict' | 'pi-event' | 'state-reduction' | 'timeline-projection' | 'snapshot-delivery'
   | 'shell-session-update' | 'sidebar-row-update' | 'sidebar-reconcile' | 'bookkeeping-prepare' | 'sidebar-rows';
 export interface WorkSample {
   atMs: number;

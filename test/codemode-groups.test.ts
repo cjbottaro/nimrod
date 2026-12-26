@@ -30,6 +30,29 @@ test('Pi relationships and saved nested calls survive result/adoption and increm
   assert.equal(rowTool(projectToolTimeline(state.messages).find(row => row.key === 'tool:p')!)!.toolStatus, 'result');
 });
 
+test('a large Codemode disclosure reduces child status once per batch', () => {
+  const dom = new JSDOM('<body></body>'), doc = dom.window.document;
+  const groups = new CodemodeGroups(() => assert.fail('no recorded calls'), true);
+  const parent: ContentBlock = { type: 'toolCall', id: 'p', name: 'codemode', toolStatus: 'running' };
+  const card = renderToolCard(doc, parent, doc.createElement('details'));
+  card.open = true;
+  let reads = 0;
+  const children = Array.from({ length: 400 }, (_, i): ContentBlock => ({
+    type: 'toolCall', id: 'c' + i, name: 'read', parentToolCallId: 'p',
+    get toolStatus() { reads++; return 'finished' as const; },
+  }));
+  try {
+    groups.update(parent, card);
+    groups.batch(() => {
+      for (const block of children) groups.update(block);
+      groups.placements(children.map(block => ({ key: block.id, role: 'assistant', content: [block] })),
+        new Map(), [], { parents: new Set(['p']), retired: new Set() });
+    });
+    assert.equal(card.querySelector('.codemode-count')?.textContent, '400/400 calls');
+    assert.ok(reads <= 2 * children.length, 'no per-child rescan of the parent');
+  } finally { groups.clear(); dom.window.close(); }
+});
+
 test('group composition retains shells and independent parent/child outputs; history is explicitly bounded', () => {
   const dom = new JSDOM('<body></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;

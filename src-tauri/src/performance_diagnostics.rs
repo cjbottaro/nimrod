@@ -58,6 +58,9 @@ struct Sample {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum WorkKind {
+    RawDisclosure,
+    OutputDisclosure,
+    NestedDisclosure,
     CardDisclosure,
     ActivityDisclosure,
     TranscriptMount,

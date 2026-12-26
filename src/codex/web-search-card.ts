@@ -17,11 +17,15 @@ const previewSize = 5;
 const text = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 const count = (n: number, noun: string, plural = `${noun}s`) => `${n} ${n === 1 ? noun : plural}`;
 
-function searchDetails(native: Record<string, unknown>) {
+function searchQueries(native: Record<string, unknown>) {
   const action = isRecord(native.action) && native.action.type === 'search' ? native.action : undefined;
   const exactQueries = Array.isArray(action?.queries) ? action.queries.filter((q): q is string => typeof q === 'string' && !!q.trim()) : [];
   const singleQuery = [action?.query, native.query].find((q): q is string => typeof q === 'string' && !!q.trim());
-  const queries = exactQueries.length ? exactQueries : singleQuery ? [singleQuery] : [];
+  return exactQueries.length ? exactQueries : singleQuery ? [singleQuery] : [];
+}
+
+function searchDetails(native: Record<string, unknown>) {
+  const queries = searchQueries(native);
   const records = Array.isArray(native.results) ? native.results : undefined;
   const links = new Map<string, Result>();
   const notes: string[] = [];
@@ -38,7 +42,7 @@ function searchDetails(native: Record<string, unknown>) {
   return { queries, links, notes, empty: records?.length === 0, reported: !!records };
 }
 
-function summaryParts(details: ReturnType<typeof searchDetails>, phase: SearchPhase) {
+function summaryParts(details: { queries: string[]; empty: boolean; links: { size: number } }, phase: SearchPhase) {
   const { queries, empty } = details;
   const total = details.links.size;
   const preview = queries[0] ? text(queries[0]) : undefined;
@@ -60,12 +64,20 @@ function paintHeader(context: CardPluginContext, badge: HTMLElement, [preview, m
 export function paintCollapsedSearch(context: CardPluginContext, native: Record<string, unknown>, complete: boolean) {
   const badge = context.document.createElement('span');
   badge.className = 'codex-web-count'; badge.setAttribute('aria-hidden', 'true');
-  paintHeader(context, badge, summaryParts(searchDetails(native), complete ? 'complete' : 'streaming'));
+  // The closed header needs the distinct URL count, not titles, snippets or a search index.
+  const records = Array.isArray(native.results) ? native.results : undefined;
+  const links = new Set<string>();
+  for (const record of records ?? []) {
+    const url = isRecord(record) ? webUrl(record.url) : undefined;
+    if (url) links.add(url);
+  }
+  paintHeader(context, badge, summaryParts({ queries: searchQueries(native), links, empty: records?.length === 0 },
+    complete ? 'complete' : 'streaming'));
   return () => { badge.remove(); context.summary.removeAttribute('aria-label'); };
 }
 
 /** One retained results browser per native invocation; the core owns the outer disclosure and raw output. */
-export function mountWebSearchCard(context: CardPluginContext) {
+export function mountWebSearchCard(context: CardPluginContext, memory = { needle: '', expanded: false }) {
   return createRoot(dispose => {
     const { document, summary, body } = context;
     const root = document.createElement('div'); root.className = 'codex-web-search';
@@ -91,8 +103,9 @@ export function mountWebSearchCard(context: CardPluginContext) {
 
     const [native, setNative] = createSignal<Record<string, unknown>>();
     const [phase, setPhase] = createSignal<SearchPhase>('complete');
-    const [needle, setNeedle] = createSignal('');
-    const [expanded, setExpanded] = createSignal(false);
+    filter.value = memory.needle;
+    const [needle, setNeedle] = createSignal(memory.needle);
+    const [expanded, setExpanded] = createSignal(memory.expanded);
     const details = createMemo(() => searchDetails(native() ?? {}));
     const links = createMemo(() => details().links);
     const words = createMemo(() => needle().trim().toLowerCase().split(/\s+/));
@@ -183,6 +196,7 @@ export function mountWebSearchCard(context: CardPluginContext) {
     }));
     onCleanup(() => {
       disposed = true;
+      memory.needle = untrack(needle); memory.expanded = untrack(expanded);
       unfilter(); untoggle(); unregister(); mounted.clear();
       root.remove(); badge.remove(); summary.removeAttribute('aria-label');
     });

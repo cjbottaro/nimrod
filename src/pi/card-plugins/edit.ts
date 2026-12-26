@@ -42,6 +42,7 @@ export const editDomRenderer: CardPlugin = {
   apiVersion: 2, lazyBody: true, id: 'nimrod.edit-preview', tools: ['edit'], supports: data => normalizedToolName(data.name) === 'edit',
   mount(context) {
     const presentation = editPreviewRenderer.mount();
+    const wrappedSections = new Set<string>();
     const controls = new Map<string, { button: HTMLButtonElement; wrap: HTMLButtonElement; status: HTMLElement; text: string; remove: () => void }>();
     return { update(data, state) {
       if (state.summaryOnly) presentation.dispose();
@@ -75,7 +76,8 @@ export const editDomRenderer: CardPlugin = {
           const toolbar = context.document.createElement('div'); toolbar.className = 'edit-card-toolbar';
           const button = context.document.createElement('button'); button.type = 'button'; button.className = 'card-plugin-copy utility-button';
           button.textContent = 'Copy'; button.setAttribute('aria-label', 'Copy diff'); button.disabled = !context.capabilities.copy;
-          const wrap = context.document.createElement('button'); wrap.type = 'button'; wrap.className = 'edit-card-wrap utility-button'; wrap.textContent = 'Wrap'; wrap.setAttribute('aria-pressed', 'false');
+          const wrap = context.document.createElement('button'); wrap.type = 'button'; wrap.className = 'edit-card-wrap utility-button'; wrap.textContent = 'Wrap'; wrap.setAttribute('aria-pressed', String(wrappedSections.has(part.key)));
+          output.classList.toggle('edit-diff-wrapped', wrappedSections.has(part.key));
           const status = context.document.createElement('span'); status.className = 'card-plugin-copy-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
           control = { button, wrap, status, text: part.text, remove: () => {} }; controls.set(part.key, control);
           const owned = control;
@@ -93,6 +95,7 @@ export const editDomRenderer: CardPlugin = {
           });
           const removeWrap = context.on(wrap, 'click', () => context.mutate(() => {
             const wrapped = output.classList.toggle('edit-diff-wrapped'); wrap.setAttribute('aria-pressed', String(wrapped));
+            if (wrapped) wrappedSections.add(part.key); else wrappedSections.delete(part.key);
           }));
           owned.remove = () => { removeCopy(); removeWrap(); };
           label.before(toolbar); toolbar.append(label, status, wrap, button);

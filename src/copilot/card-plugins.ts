@@ -155,9 +155,10 @@ function sqlResultText(text: string): string {
     match => `${match[1]}. ${match[2]} — ${match[3]} ${match[3] === '1' ? 'row' : 'rows'} ${match[4]}`).join('\n');
 }
 /** Native SQL presentation only: never parse queries or reconstruct task/database state. */
-function sqlPresentation(data: Readonly<ToolCardData>, input: Record<string, unknown> | undefined): CardPresentation | undefined {
+function sqlPresentation(data: Readonly<ToolCardData>, input: Record<string, unknown> | undefined, summaryOnly: boolean): CardPresentation | undefined {
   const start = object(object(data.native)?.['tool.execution_start']);
   if (data.name !== 'sql' || start?.mcpServerName !== undefined || start?.mcpToolName !== undefined || typeof input?.query !== 'string' || !input.query.trim()) return;
+  if (summaryOnly) return namedToolPresentation({ title: 'SQL', preview: firstString(input, ['description']), sections: [] });
   const complete = object(object(data.native)?.['tool.execution_complete']);
   const native = !data.isError && !data.uiPhase && ['finished', 'result'].includes(data.toolStatus || '') && complete?.success === true ? nativeResult(data) : undefined;
   const metrics = native?.text !== undefined ? object(object(complete?.toolTelemetry)?.metrics) : undefined;
@@ -183,7 +184,7 @@ function sqlPresentation(data: Readonly<ToolCardData>, input: Record<string, unk
   ] });
 }
 /** Completed questions are a read-only transcript exchange, never a second decision surface. */
-function questionPresentation(data: Readonly<ToolCardData>, input: Record<string, unknown> | undefined): CardPresentation | undefined {
+function questionPresentation(data: Readonly<ToolCardData>, input: Record<string, unknown> | undefined, summaryOnly: boolean): CardPresentation | undefined {
   if (data.name !== 'ask_user' || data.isError || data.uiPhase || !['finished', 'result'].includes(data.toolStatus || '')) return;
   const complete = object(object(data.native)?.['tool.execution_complete']);
   if (complete?.success !== true) return;
@@ -197,6 +198,7 @@ function questionPresentation(data: Readonly<ToolCardData>, input: Record<string
   if (!prefix) return; // Cancellation, unavailable input and unknown schemas stay literal.
   const answer = text.slice(prefix[0].length);
   if (!answer.trim()) return;
+  if (summaryOnly) return questionAnswerPresentation({ question, answer, sections: [] });
   const options: string[] = [];
   if (Array.isArray(input?.choices)) {
     for (const choice of input.choices) if (typeof choice === 'string') options.push(choice);
@@ -260,29 +262,29 @@ function shellCard(data: Readonly<ToolCardData>, command: string | undefined): C
 }
 
 /** Late names/categories/SDK metadata update content inside the same mounted adapter. */
-function copilotPresentation(data: Readonly<ToolCardData>, context: CardPluginContext, patch: ReturnType<typeof createPatchPresentation>): CardPresentation {
-  const raw = rawToolPresentation(data);
+function copilotPresentation(data: Readonly<ToolCardData>, context: CardPluginContext, patch: ReturnType<typeof createPatchPresentation>, summaryOnly: boolean): CardPresentation {
+  const raw = summaryOnly ? { title: data.title || String(data.name || 'tool'), sections: [] } : rawToolPresentation(data);
   if (!isCopilot(data)) return raw;
   const start = object(object(data.native)?.['tool.execution_start']);
   // Native apply_patch arguments are literal patch strings, not JSON records.
   const input = data.name === 'apply_patch' && start?.mcpServerName === undefined && start?.mcpToolName === undefined ? undefined : argumentRecord(data.arguments);
-  const sections = data.isError ? copilotSections(data) : raw.sections;
+  const sections = !summaryOnly && data.isError ? copilotSections(data) : raw.sections;
   // Native MCP operations with a coincidentally matching name are not built-in questions.
-  const decision = !start?.mcpServerName && !start?.mcpToolName ? questionPresentation(data, input) ?? planPresentation(data, input) : undefined;
+  const decision = !start?.mcpServerName && !start?.mcpToolName ? questionPresentation(data, input, summaryOnly) ?? planPresentation(data, input) : undefined;
   if (decision) return decision;
   if (typeof start?.mcpServerName === 'string' && typeof start.mcpToolName === 'string') {
     // The built-in web search is delivered through GitHub MCP, not only as a
     // bare search-category tool. Match its concrete identity before MCP fallback.
-    if (start.mcpServerName === 'github-mcp-server' && start.mcpToolName === 'web_search' && typeof input?.query === 'string') return webSearch(data, input.query);
+    if (start.mcpServerName === 'github-mcp-server' && start.mcpToolName === 'web_search' && typeof input?.query === 'string') return summaryOnly ? webSearchPresentation({ query: input.query, sections: [] }) : webSearch(data, input.query);
     if (start.mcpServerName === 'github-mcp-server' && start.mcpToolName === 'search_code' && typeof input?.query === 'string') {
-      const native = !data.isError ? nativeResult(data) : undefined;
+      const native = !summaryOnly && !data.isError ? nativeResult(data) : undefined;
       const text = native ? repositoryResult(native.output) : undefined;
       return namedToolPresentation({ title: 'GitHub code search', preview: input.query, sections: text !== undefined
         ? raw.sections.map(section => section.key === 'result' && section.text === native!.source ? { ...section, label: 'Results', text } : section) : sections });
     }
     if (start.mcpServerName === 'github-mcp-server' && start.mcpToolName === 'get_file_contents'
       && typeof input?.owner === 'string' && typeof input.repo === 'string' && typeof input.path === 'string') {
-      return namedToolPresentation({ title: 'GitHub contents', preview: `${input.owner}/${input.repo}/${input.path}`, sections: data.isError ? sections : copilotSections(data) });
+      return namedToolPresentation({ title: 'GitHub contents', preview: `${input.owner}/${input.repo}/${input.path}`, sections: summaryOnly || data.isError ? sections : copilotSections(data) });
     }
     return namedToolPresentation({ title: raw.title, preview: `${start.mcpServerName} · ${start.mcpToolName}`, sections });
   }
@@ -299,24 +301,24 @@ function copilotPresentation(data: Readonly<ToolCardData>, context: CardPluginCo
     }) : sections;
     return patch(data, context.projectDirectory, output, diff);
   }
-  const sql = sqlPresentation(data, input);
+  const sql = sqlPresentation(data, input, summaryOnly);
   if (sql) return sql;
   if (data.kind === 'execute') {
     const command = firstString(input, ['command', 'cmd']);
-    return shellCard(data, command);
+    return summaryOnly ? shellPresentation({ title: raw.title, command, sections: [] }) : shellCard(data, command);
   }
   if (data.kind === 'read') {
-    if (typeof input?.path === 'string' && input.path.trim()) return fileReadPresentation({ path: input.path, projectDirectory: context.projectDirectory, range: requestedRange(input.view_range), sections: copilotSections(data) });
-    if (typeof input?.pattern === 'string' && searchScope(input.paths)) return searchPresentation({ title: 'Find files', query: input.pattern, projectDirectory: context.projectDirectory, scope: searchScope(input.paths), sections: copilotSections(data) });
+    if (typeof input?.path === 'string' && input.path.trim()) return fileReadPresentation({ path: input.path, projectDirectory: context.projectDirectory, range: requestedRange(input.view_range), sections: summaryOnly ? [] : copilotSections(data) });
+    if (typeof input?.pattern === 'string' && searchScope(input.paths)) return searchPresentation({ title: 'Find files', query: input.pattern, projectDirectory: context.projectDirectory, scope: searchScope(input.paths), sections: summaryOnly ? [] : copilotSections(data) });
   }
-  if (data.kind === 'search' && typeof input?.query === 'string') return webSearch(data, input.query);
+  if (data.kind === 'search' && typeof input?.query === 'string') return summaryOnly ? webSearchPresentation({ query: input.query, sections: [] }) : webSearch(data, input.query);
   if (typeof input?.pattern === 'string' && typeof input.output_mode === 'string') return searchPresentation({ query: input.pattern, projectDirectory: context.projectDirectory,
-    scope: searchScope(input.paths), glob: typeof input.glob === 'string' ? input.glob : undefined, sections: copilotSections(data) });
+    scope: searchScope(input.paths), glob: typeof input.glob === 'string' ? input.glob : undefined, sections: summaryOnly ? [] : copilotSections(data) });
   if (data.kind === 'fetch') {
     const url = webUrl(input?.url);
-    if (url) return webFetchPresentation({ url, startIndex: typeof input?.start_index === 'number' ? input.start_index : undefined, sections: fetchSections(data, url) });
+    if (url) return webFetchPresentation({ url, startIndex: typeof input?.start_index === 'number' ? input.start_index : undefined, sections: summaryOnly ? [] : fetchSections(data, url) });
   }
-  if (data.name === 'skill' && typeof input?.skill === 'string') return namedToolPresentation({ title: 'Use skill', preview: input.skill, sections: copilotSections(data) });
+  if (data.name === 'skill' && typeof input?.skill === 'string') return namedToolPresentation({ title: 'Use skill', preview: input.skill, sections: summaryOnly ? [] : copilotSections(data) });
   return { ...raw, sections };
 }
 function adapter(id: string, kinds?: readonly string[]): CardPlugin {
@@ -324,8 +326,8 @@ function adapter(id: string, kinds?: readonly string[]): CardPlugin {
     matches: kinds ? isCopilot : undefined, supports: data => kinds ? isCopilot(data) : data.source?.backend === 'copilot-sdk',
     mount: context => {
       const patch = createPatchPresentation();
-      return { update(data) {
-        const presentation = copilotPresentation(data, context, patch);
+      return { update(data, state) {
+        const presentation = copilotPresentation(data, context, patch, !!state.summaryOnly);
         // Keep the retained Raw inputs node in one place through generation, execution and errors.
         return isCopilot(data) ? { ...presentation, rawInputsPlacement: 'after' as const } : presentation;
       }, dispose() {} };

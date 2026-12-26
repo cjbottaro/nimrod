@@ -40,6 +40,8 @@ for (const follow of [false, true]) test(`hidden streaming leaves transcript DOM
       });
       Object.assign(window, { hiddenRetained: retained });
     }, { panel, ids });
+    const messages = await page.locator(visible('messages')).elementHandle();
+    if (!messages) throw new Error('Missing transcript before parking');
     await page.locator(visible('prompt')).fill('First retained draft');
     await page.keyboard.press('Meta+Shift+P');
     await page.locator('#palette-input').fill('new temporary session');
@@ -49,8 +51,8 @@ for (const follow of [false, true]) test(`hidden streaming leaves transcript DOM
     await page.locator(visible('prompt')).fill('Second retained draft');
     const secondPrompt = page.locator(visible('prompt'));
     await secondPrompt.focus();
-    const mutations = await page.evaluate(async ({ panel, token, ids, output }) => {
-      const messages = document.getElementById(panel)!.querySelector('[data-pi-id="messages"]')!;
+    const mutations = await messages.evaluate(async (messages, { token, ids, output }) => {
+      if (messages.isConnected) throw new Error('Expected the previous transcript to be parked');
       let mutations = 0;
       const observer = new MutationObserver(records => { mutations += records.length; });
       observer.observe(messages, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -61,7 +63,7 @@ for (const follow of [false, true]) test(`hidden streaming leaves transcript DOM
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       observer.disconnect();
       return mutations;
-    }, { panel, token, ids, output });
+    }, { token, ids, output });
     expect(mutations).toBe(0);
     await expect(secondPrompt).toBeFocused();
     await expect(secondPrompt).toHaveValue('Second retained draft');

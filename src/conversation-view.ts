@@ -87,7 +87,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     get deletionLocked() { return deletionLocked; },
     get epoch() { return presentationEpoch; },
     focusComposer: () => prompt.focus({ preventScroll: true }),
-    reportRenderError, projectHistory, commitSnapshot,
+    reportRenderError, projectHistory, commitSnapshot, guardRender,
     repaint: () => queueRender(latestState()),
   });
   const updateMotion = () => messages.classList.toggle('transcript-motion-paused', !active || document.hidden);
@@ -361,12 +361,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     const snapshot = pendingState;
     const rows = pendingFull ? undefined : [...pendingRows.values()];
     pendingState = undefined; pendingRows.clear(); pendingFull = false;
-    try {
-      untrack(() => render(snapshot, rows));
-    } catch (error) {
+    guardRender(() => render(snapshot, rows), snapshot);
+  }
+
+  // Native disclosure callbacks run outside the scheduled paint. They must
+  // have the same containment and authoritative recovery as snapshot work.
+  function guardRender(work: () => void, snapshot = paintedState()): void {
+    if (!active || disposed) return;
+    try { untrack(work); }
+    catch (error) {
       reportRenderError(error);
       pendingFull = true;
-      transcript.recover(snapshot);
+      try { untrack(() => transcript.recover(snapshot)); }
+      catch (recoveryError) { reportRenderError(recoveryError); }
     }
   }
 

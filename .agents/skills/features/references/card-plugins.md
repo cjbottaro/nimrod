@@ -224,7 +224,7 @@ Each milestone uses its own `.worktrees/` branch, validates and merges before th
 
 ## Disclosure lifetime
 
-`CardPlugin.lazyBody` is optional API v2 metadata passed through activation binding. Transcript-bound `DomCardController` supplies `state.summaryOnly` and republishes its immutable data on disclosure transitions, with the same support checks, fallback latch and disposal. Presentation adapters defer section/member DOM automatically. Opt-in Solid Body has its own cleanup owner; imperative plugins opting in must release body work themselves. Legacy imperative instances stay eager until their enclosing group or turn unmounts. Keep activation independent. See [authoring](../../../../docs/card-plugin-api.md#lazy-bodies), [group planning](transcript-cards.md#activity-cards).
+`CardPlugin.lazyBody` is optional API v2 metadata passed through activation binding. Transcript-bound `DomCardController` supplies `state.summaryOnly` and republishes its immutable data on disclosure transitions, with the same support checks, fallback latch and disposal. Presentation adapters defer section/member DOM automatically. Summaries must avoid body-only computation: do not build citations, code matches, diffs, console text or result indexes just to discard their DOM. Preserve lightweight built-in controls (Pi Wrap, Codex filter and Show all) within an ordinary body collapse. Opt-in Solid Body has its own cleanup owner; imperative plugins opting in must release body work themselves. Legacy imperative instances stay eager until their enclosing group or turn unmounts. Keep activation independent. See [authoring](../../../../docs/card-plugin-api.md#lazy-bodies), [group planning](transcript-cards.md#activity-cards).
 
 ## DOM contract (milestone B)
 

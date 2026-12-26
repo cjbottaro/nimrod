@@ -35,7 +35,7 @@ For slow pickers, open and dismiss one several times before capturing. Reports i
 
 Session entries with rendered history include **turns**: configured limit, total, mounted, virtualized, and how many heights are measured versus estimated. Compare these with attached element counts. A small number of tool-heavy turns can still produce a large document. Work aggregates include message creation (`transcript-mount`) and row/card removal (`transcript-evict`); counts are operations, not turns.
 
-The optional **cards** snapshot counts Activity groups and collapsed groups, deferred message rows and tool rows, mounted and deferred bodies, and elements in summaries, bodies and raw disclosures. Deferred rows have no individual card DOM, so they do not also count as deferred bodies. These are per-windowed-session counts, not conversation history totals. `activity-disclosure` tracks group reconciliation and `card-disclosure` tracks outer card toggle work, not browser paint.
+The optional **cards** snapshot counts Activity groups and collapsed groups, deferred message rows and tool rows, mounted and deferred bodies, and elements in summaries, bodies and raw disclosures. Deferred rows have no individual card DOM, so they do not also count as deferred bodies. These are per-windowed-session counts, not conversation history totals. `activity-disclosure` measures Activity group reconciliation, `nested-disclosure` measures nested tool groups, `card-disclosure` measures outer card toggles, `raw-disclosure` measures raw field toggles and `output-disclosure` measures nested presentation output. They measure synchronous work, not browser paint.
 
 ### Reading work aggregates
 

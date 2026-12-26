@@ -32,7 +32,7 @@
 
 Optional session `turns` counts describe the last structural projection, including retained hidden views; measured/estimated indicate cache coverage, not height accuracy. `transcript-mount` aggregates message construction and `transcript-evict` aggregates row removal and tool disposal (including ordinary replacements/pruning). Neither measures browser paint.
 
-The optional per-session `cards` object is capture-only: logical counters come from the materialized window, DOM counts from its active or parked viewport. Deferred tool rows exclude recorded-only Codemode children. Summary, body and raw element counts describe the matching subtrees, not an exhaustive partition of the DOM. Rust strictly allowlists numeric fields. Work kinds `activity-disclosure` and `card-disclosure` time synchronous reconciliation and card toggle processing respectively.
+The optional per-session `cards` object is capture-only: logical counters come from the materialized window, DOM counts from its active or parked viewport. Deferred tool rows exclude recorded-only Codemode children. Summary, body and raw element counts describe the matching subtrees, not an exhaustive partition of the DOM. Rust strictly allowlists numeric fields. Disclosure work kinds separate Activity (`activity-disclosure`), nested tool parents (`nested-disclosure`), outer cards (`card-disclosure`), raw controls (`raw-disclosure`) and nested presentation outputs (`output-disclosure`). They time guarded synchronous processing on the active view only.
 
 ## Storage and privacy
 

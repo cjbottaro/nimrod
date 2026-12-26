@@ -38,7 +38,10 @@ export function planTranscriptPaint(
     const card = message.role === 'tool' || message.role === 'parallel' || message.customMessage ||
       Array.isArray(message.content) && message.content.some(block => block.type === 'toolCall' || block.type === 'thinking');
     const signature = full && compareSignatures && !card ? JSON.stringify(message) : undefined;
-    if (signature !== undefined && entry?.signature === signature) return;
+    if (signature !== undefined && entry?.signature === signature) {
+      entry.message = message; // Keep logical and mounted references coherent without a DOM patch.
+      return;
+    }
     updates.push({ key, message, signature });
     if (message.role === 'tool' && message.toolCallId) affectedTools.add(`tool:${message.toolCallId}`);
     if (Array.isArray(message.content)) message.content.forEach((block, i) => {
