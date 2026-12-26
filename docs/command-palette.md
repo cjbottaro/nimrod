@@ -8,7 +8,7 @@ Open with **⌘/Ctrl+Shift+P**, type an action or description, then press Enter 
 
 ## Linux application actions
 
-Linux uses the command palette instead of a File/Edit/Window/Help menu bar. **Open project…**, **Quit Nimrod**, **Minimize window**, **Maximize / Restore window**, **Close window** and **About Nimrod** are available here, including from the welcome window. Ctrl+O opens a project and Ctrl+Q quits; both can be rebound or unbound in [Keybindings](keybindings.md). Quit shuts down the whole app; Close window affects only that window. Native title-bar controls and session-row context menus remain. macOS keeps its normal native menu bar.
+Linux uses the command palette instead of a File/Edit/Window/Help menu bar. **Open project…**, **Quit Nimrod**, **Minimize window**, **Maximize / Restore window**, **Close window** and **About Nimrod** are available here, including from the welcome window. Ctrl+O opens a project and Ctrl+Q quits; both can be rebound or unbound in [Keybindings](keybindings.md). Quit shuts down the whole app unless invoked from a [separate project desktop app](projects.md#project-desktop-launchers-linux-wayland), where it closes only that project window. Close window always affects only that window. Native title-bar controls and session-row context menus remain. macOS keeps its normal native menu bar.
 
 ## Customizing Nimrod
 

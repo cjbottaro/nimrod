@@ -44,7 +44,9 @@
 
 Linux CLI launches can supply `--desktop-app-id ID` for one project window. The native workspace router applies it on new-window creation or before focusing an existing project; launches without the flag leave an existing identity alone. Identity lasts only for the window, with no persisted preference. `linux_project_identity.rs` checks the real GDK backend and sets the per-toplevel ID via GTK 3.24.22+ on GTK’s main thread, after GTK creates the Wayland role. It reapplies the latest ID on remap. GTK application identity, singleton routing, settings/pop-out identity, project ownership, activation tokens and harness paths are unchanged.
 
-Native acceptance remains pending: on GNOME Wayland, open an ordinary project and a configured project, verify distinct switcher/dock entries with a matching launcher, and repeat via warm CLI launch targeting an already-open project. Check that a plain focus launch preserves the ID and opening the project without the flag after closing resets it.
+The shared Linux Quit action reads the caller’s installed GTK identity on the main thread. An opted-in Wayland project takes the existing window-close path (draft flush and owned harness retirement); ordinary windows still request app-wide shutdown. No extra shortcut or frontend state is needed.
+
+Native acceptance remains pending: on GNOME Wayland, open an ordinary project and a configured project, verify distinct switcher/dock entries with a matching launcher, and repeat via warm CLI launch targeting an already-open project. Check that a plain focus launch preserves the ID and opening the project without the flag after closing resets it. Verify Ctrl+Q from the separate app leaves other projects running and Ctrl+Q from an ordinary window still quits Nimrod.
 
 ## Audit scope and verification
 
