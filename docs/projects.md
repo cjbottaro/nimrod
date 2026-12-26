@@ -57,7 +57,7 @@ Terminal=false
 StartupNotify=false
 ```
 
-Use a unique ID beginning with `nimrod-` and matching the launcher's filename without `.desktop`. Nimrod applies it to the project window, even if it is already open. The identity lasts for that window: ordinary opens don't change it, and opening a new window without the flag uses Nimrod's usual identity. The launcher provides the name and icon. This doesn't create another Nimrod process, alter session ownership, or change third-party launchers’ activation behavior. On X11, the option has no effect; on macOS, it is not supported. Other Wayland desktops may group windows differently.
+Use a unique ID beginning with `nimrod-` and matching the launcher's filename without `.desktop`. Nimrod applies it to the project window, even if it is already open. The identity lasts for that window: ordinary opens don't change it, and opening a new window without the flag uses Nimrod's usual identity. The launcher provides the name and icon. **Ctrl+Q** closes only that project window, leaving other Nimrod windows running. This doesn't create another Nimrod process, alter session ownership, or change third-party launchers’ activation behavior. On X11, the option has no effect; on macOS, it is not supported. Other Wayland desktops may group windows differently.
 
 Native macOS launch forwarding/window cycling and Linux launcher behavior still need platform acceptance.
 

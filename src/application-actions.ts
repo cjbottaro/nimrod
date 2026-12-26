@@ -17,7 +17,7 @@ export function runApplicationAction(id: ApplicationActionId): Promise<void> {
 export function applicationCommands(window: Window, run: (id: ApplicationActionId) => Promise<void> = runApplicationAction) {
   const details: Record<ApplicationActionId, string> = {
     'open-project': 'Choose a directory to open in its own project window',
-    quit: 'Quit all Nimrod windows after saving drafts and stopping owned agents',
+    quit: 'Quit Nimrod, or close only this project if it was launched as a separate desktop app',
     'minimize-window': 'Minimize this window',
     'toggle-maximize-window': 'Toggle this window between maximized and restored',
     'close-window': 'Close this window using its normal shutdown path',

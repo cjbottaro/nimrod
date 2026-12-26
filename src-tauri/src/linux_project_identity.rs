@@ -35,6 +35,12 @@ fn set_id(window: &gtk::ApplicationWindow, id: &CString) {
     }
 }
 
+/// Call on GTK's main thread. The marker exists only after a Wayland ID is installed.
+pub fn is_separate(window: &gtk::ApplicationWindow) -> bool {
+    // SAFETY: This module owns the key and uses this same type in `install`.
+    unsafe { window.data::<Rc<RefCell<CString>>>(WINDOW_ID) }.is_some()
+}
+
 pub fn install(window: &tauri::WebviewWindow, id: String) -> tauri::Result<()> {
     let target = window.clone();
     window.run_on_main_thread(move || {
