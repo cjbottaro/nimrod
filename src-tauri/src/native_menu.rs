@@ -183,7 +183,7 @@ fn pick_project(app: &tauri::AppHandle, parent: Option<&tauri::WebviewWindow>) {
         match path.into_path() {
             Ok(path) => app
                 .state::<crate::cli::CliRequests>()
-                .enqueue(&app, crate::cli::Request::Workspace(path)),
+                .enqueue(&app, crate::cli::Request::Workspace(path, None)),
             Err(error) => crate::cli::report(&app, error.to_string()),
         }
     });
