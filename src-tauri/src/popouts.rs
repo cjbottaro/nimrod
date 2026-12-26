@@ -1211,7 +1211,7 @@ pub async fn open_popout_link(
         .get(id)
         .map(|e| e.cwd.clone())
         .ok_or("This pop-out is no longer available")?;
-    crate::open_link_at(&href, &cwd).await
+    crate::open_link_at(&window, &href, &cwd).await
 }
 #[derive(Serialize)]
 pub struct PopoutViewSnapshot {

@@ -351,7 +351,7 @@ async fn open_link(
     href: String,
 ) -> Result<(), String> {
     let cwd = host.cwd(window.label(), &token).await?;
-    open_link_at(&href, &cwd).await
+    open_link_at(&window, &href, &cwd).await
 }
 
 #[tauri::command]
@@ -361,7 +361,7 @@ async fn open_card_link(
     href: String,
 ) -> Result<(), String> {
     let cwd = project_link_cwd(&window, &workspaces)?;
-    open_link_at(&href, &cwd).await
+    open_link_at(&window, &href, &cwd).await
 }
 
 #[tauri::command]
@@ -389,13 +389,9 @@ fn project_link_cwd(
         .ok_or_else(|| "Card links require an owned project window".into())
 }
 
-async fn open_link_at(href: &str, cwd: &Path) -> Result<(), String> {
+async fn open_link_at(window: &tauri::Window, href: &str, cwd: &Path) -> Result<(), String> {
     match links::parse_link(href, cwd)? {
-        links::Link::Web(url) => {
-            tauri::async_runtime::spawn_blocking(move || open::that(url).map_err(|e| e.to_string()))
-                .await
-                .map_err(|e| e.to_string())?
-        }
+        links::Link::Web(url) => webview_navigation::launch_browser(window, url).await,
         file => {
             let args = links::editor_args(file)?;
             let editor = find_program("code")
@@ -536,7 +532,6 @@ fn main() {
         .manage(image_drop::ImageDrops::default())
         .manage(project_preferences::ProjectPreferences::default())
         .manage(settings_window::SettingsWindow::default())
-        .manage(window_state::WindowStates::default())
         .manage(ExitState::default())
         .manage(popouts::Popouts::default())
         .manage(native_menu::ProjectPickerRequests::default())
@@ -560,6 +555,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(move |app| {
+            app.manage(window_state::WindowStates::new());
             #[cfg(target_os = "macos")]
             launch_listener.listen(app.handle())?;
             if let Err(error) = notifications::initialize(app.handle()) {

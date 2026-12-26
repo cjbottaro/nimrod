@@ -15,8 +15,24 @@ pub(crate) struct Geometry {
     y: i32,
     maximized: bool,
 }
-#[derive(Default)]
-pub struct WindowStates(Mutex<HashMap<String, Geometry>>);
+pub struct WindowStates {
+    cache: Mutex<HashMap<String, Geometry>>,
+    wayland: bool,
+}
+
+impl WindowStates {
+    /// Called from Tauri setup, on the UI thread, with GDK initialized.
+    pub fn new() -> Self {
+        #[cfg(target_os = "linux")]
+        let wayland = gtk::gdk::Display::default().is_some_and(|display| display.is_wayland());
+        #[cfg(not(target_os = "linux"))]
+        let wayland = false;
+        Self {
+            cache: Mutex::default(),
+            wayland,
+        }
+    }
+}
 
 fn key(cwd: Option<&Path>) -> String {
     format!(
@@ -36,7 +52,7 @@ pub fn capture(window: &tauri::Window) {
             if let Some(geometry) = window
                 .app_handle()
                 .state::<WindowStates>()
-                .0
+                .cache
                 .lock()
                 .unwrap()
                 .get_mut(window.label())
@@ -51,18 +67,21 @@ pub fn capture(window: &tauri::Window) {
             return;
         }
     }
-    let (Ok(size), Ok(position), Ok(scale)) = (
-        window.inner_size(),
-        window.outer_position(),
-        window.scale_factor(),
-    ) else {
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return;
+    };
+    let state = window.app_handle().state::<WindowStates>();
+    let (x, y) = if state.wayland {
+        // Keep the existing on-disk format, but never use these placeholders
+        // to infer a monitor or restore a position on Wayland.
+        (0, 0)
+    } else if let Ok(position) = window.outer_position() {
+        (position.x, position.y)
+    } else {
         return;
     };
     let size = size.to_logical::<f64>(scale);
-    window
-        .app_handle()
-        .state::<WindowStates>()
-        .0
+    state.cache
         .lock()
         .unwrap()
         .insert(
@@ -70,8 +89,8 @@ pub fn capture(window: &tauri::Window) {
             Geometry {
                 width: size.width,
                 height: size.height,
-                x: position.x,
-                y: position.y,
+                x,
+                y,
                 maximized: false,
             },
         );
@@ -82,7 +101,7 @@ pub fn save(window: &tauri::Window) {
     let app = window.app_handle();
     let Some(mut geometry) = app
         .state::<WindowStates>()
-        .0
+        .cache
         .lock()
         .unwrap()
         .get(window.label())
@@ -135,7 +154,7 @@ fn cached_entries(
 /// Flush the last event-captured geometry there without querying dying windows
 /// or relying on a cancellable exit request / an asynchronous task.
 pub fn save_cached(app: &tauri::AppHandle) {
-    let cache = app.state::<WindowStates>().0.lock().unwrap().clone();
+    let cache = app.state::<WindowStates>().cache.lock().unwrap().clone();
     let directories = app
         .state::<crate::WorkspaceWindows>()
         .directories
@@ -162,28 +181,58 @@ pub fn valid_for(geometry: &Geometry, minimum: (f64, f64)) -> bool {
 }
 
 fn valid(geometry: &Geometry) -> bool {
-    valid_for(geometry, (560.0, 420.0))
+    valid_for(geometry, PROJECT_MINIMUM)
 }
 
 pub fn cached(app: &tauri::AppHandle, label: &str) -> Option<Geometry> {
     app.state::<WindowStates>()
-        .0
+        .cache
         .lock()
         .unwrap()
         .get(label)
         .cloned()
 }
 
-pub fn restore(window: &tauri::WebviewWindow, cwd: Option<&Path>) {
-    let app = window.app_handle();
+const PROJECT_MINIMUM: (f64, f64) = (560.0, 420.0);
+
+fn load(app: &tauri::AppHandle, cwd: Option<&Path>) -> Option<Geometry> {
     let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
-    let Some(value) = snapshot.state.get(&key(cwd)) else {
-        return;
+    let value = snapshot.state.get(&key(cwd))?;
+    serde_json::from_value(value.clone()).ok()
+}
+
+pub fn restore(window: &tauri::WebviewWindow, cwd: Option<&Path>) {
+    if let Some(geometry) = load(window.app_handle(), cwd) {
+        restore_geometry(window, geometry, PROJECT_MINIMUM);
+    }
+}
+
+/// Give GTK the saved logical dimensions before mapping a new Wayland
+/// toplevel. An already-mounted welcome window still uses restore on rebind.
+pub fn prepare_project<'a>(
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    app: &tauri::AppHandle,
+    cwd: Option<&Path>,
+) -> (
+    tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    impl FnOnce(&tauri::WebviewWindow) + use<>,
+) {
+    let geometry = load(app, cwd).filter(valid);
+    let wayland = app.state::<WindowStates>().wayland;
+    let builder = match &geometry {
+        Some(size) if wayland => builder.inner_size(size.width, size.height),
+        _ => builder,
     };
-    let Ok(geometry) = serde_json::from_value::<Geometry>(value.clone()) else {
-        return;
-    };
-    restore_geometry(window, geometry, (560.0, 420.0));
+    (builder, move |window| {
+        if let Some(geometry) = geometry {
+            if wayland {
+                // Size was set in the builder. Seed normal bounds before maximizing.
+                remember_restored(window, geometry);
+            } else {
+                restore_geometry(window, geometry, PROJECT_MINIMUM);
+            }
+        }
+    })
 }
 
 pub fn restore_geometry(
@@ -193,6 +242,13 @@ pub fn restore_geometry(
 ) {
     let app = window.app_handle();
     if !valid_for(&geometry, minimum) {
+        return;
+    }
+    if app.state::<WindowStates>().wayland {
+        // The compositor chooses the monitor and position. Neither the saved
+        // coordinates nor the startup monitor can tell us where it will map.
+        let _ = window.set_size(tauri::LogicalSize::new(geometry.width, geometry.height));
+        remember_restored(window, geometry);
         return;
     }
     // Placement is physical; dimensions are logical so changing DPI doesn't shrink the UI.
@@ -232,12 +288,19 @@ pub fn restore_geometry(
     } else {
         let _ = window.center();
     }
-    app.state::<WindowStates>()
-        .0
+    remember_restored(window, geometry);
+}
+
+fn remember_restored(window: &tauri::WebviewWindow, geometry: Geometry) {
+    let maximized = geometry.maximized;
+    window
+        .app_handle()
+        .state::<WindowStates>()
+        .cache
         .lock()
         .unwrap()
-        .insert(window.label().into(), geometry.clone());
-    if geometry.maximized {
+        .insert(window.label().into(), geometry);
+    if maximized {
         let _ = window.maximize();
     }
 }
@@ -246,7 +309,7 @@ pub fn forget(window: &tauri::Window) {
     window
         .app_handle()
         .state::<WindowStates>()
-        .0
+        .cache
         .lock()
         .unwrap()
         .remove(window.label());

@@ -1,6 +1,6 @@
 //! Native backstop for links that bypass DOM click handlers (notably WebKit's
 //! context-menu Open Link action). External content never replaces Nimrod.
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use url::Url;
 
 #[derive(Clone)]
@@ -60,15 +60,60 @@ impl NavigationPolicy {
     }
 }
 
-fn open_browser(app: tauri::AppHandle, label: String, url: Url) {
-    // Never block the UI/navigation delegate, and cancel navigation regardless
-    // of whether the OS opener succeeds. No fallback to loading the webview.
-    tauri::async_runtime::spawn(async move {
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            open::that(url.as_str()).map_err(|error| error.to_string())
+#[cfg(target_os = "linux")]
+pub async fn launch_browser(window: &tauri::Window, url: String) -> Result<(), String> {
+    use gtk::{gio, prelude::WidgetExt};
+
+    let (done, result) = tokio::sync::oneshot::channel();
+    let source = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let context = source
+                .gtk_window()
+                .map_err(|error| error.to_string())
+                .and_then(|native| {
+                    native
+                        .display()
+                        .app_launch_context()
+                        .ok_or_else(|| "No desktop launch context".to_owned())
+                });
+            match context {
+                Ok(context) => {
+                    // GDK can attach startup notification / Wayland activation
+                    // to the default app launch using its display and input state.
+                    context.set_timestamp(gtk::current_event_time());
+                    gio::AppInfo::launch_default_for_uri_async(
+                        &url,
+                        Some(&context),
+                        gio::Cancellable::NONE,
+                        move |status| {
+                            let _ = done.send(status.map_err(|error| error.to_string()));
+                        },
+                    );
+                }
+                Err(error) => {
+                    let _ = done.send(Err(error));
+                }
+            }
         })
+        .map_err(|error| error.to_string())?;
+    result.await.map_err(|error| error.to_string())?
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn launch_browser(_window: &tauri::Window, url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open::that(url).map_err(|error| error.to_string()))
         .await
-        .unwrap_or_else(|error| Err(error.to_string()));
+        .map_err(|error| error.to_string())?
+}
+
+fn open_browser(app: tauri::AppHandle, label: String, url: Url) {
+    // Cancel navigation regardless of whether the OS opener succeeds.
+    tauri::async_runtime::spawn(async move {
+        let Some(source) = app.get_webview_window(&label) else {
+            return;
+        };
+        let result = launch_browser(&source.as_ref().window(), url.to_string()).await;
         if let Err(error) = result {
             let message = format!("Could not open link in your browser: {error}");
             if let Err(error) = app.emit_to(

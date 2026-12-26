@@ -118,10 +118,11 @@ pub fn open_initial_window(
             .ok_or("Missing welcome window configuration")?;
         let builder =
             tauri::WebviewWindowBuilder::from_config(app, config).map_err(|e| e.to_string())?;
+        let (builder, restore) = crate::window_state::prepare_project(builder, app, None);
         let window = crate::window_presentation::prepare(builder, app, "main")
             .build()
             .map_err(|e| e.to_string())?;
-        crate::window_state::restore(&window, None);
+        restore(&window);
     }
     Ok(())
 }
@@ -207,10 +208,10 @@ fn route(
     } else {
         builder
     };
+    let builder = builder.inner_size(1100.0, 800.0).min_inner_size(560.0, 420.0);
+    let (builder, restore) = crate::window_state::prepare_project(builder, app, Some(&cwd));
     let result = crate::window_presentation::prepare(builder, app, &label)
         .title(format!("Nimrod — {}", cwd.display()))
-        .inner_size(1100.0, 800.0)
-        .min_inner_size(560.0, 420.0)
         .build();
     let window = match result {
         Ok(window) => window,
@@ -223,7 +224,7 @@ fn route(
     if let Some(id) = desktop_app_id {
         crate::linux_project_identity::install(&window, id).map_err(|error| error.to_string())?;
     }
-    crate::window_state::restore(&window, Some(&cwd));
+    restore(&window);
     crate::window_presentation::focus(app, &window)?;
     Ok(WorkspaceOpened {
         cwd,
