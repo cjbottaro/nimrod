@@ -71,30 +71,68 @@ pub fn capture(window: &tauri::Window) {
             return;
         }
     }
-    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
-        return;
-    };
     let state = window.app_handle().state::<WindowStates>();
-    let (x, y) = if state.wayland {
-        // Keep the existing on-disk format, but never use these placeholders
-        // to infer a monitor or restore a position on Wayland.
-        (0, 0)
-    } else if let Ok(position) = window.outer_position() {
-        (position.x, position.y)
-    } else {
-        return;
-    };
-    let size = size.to_logical::<f64>(scale);
-    state.cache.lock().unwrap().insert(
-        window.label().into(),
-        Geometry {
-            width: size.width,
-            height: size.height,
-            x,
-            y,
+    if let Some(geometry) = normal_bounds(window, state.wayland) {
+        state
+            .cache
+            .lock()
+            .unwrap()
+            .insert(window.label().into(), geometry);
+    }
+}
+
+fn normal_bounds(window: &tauri::Window, wayland: bool) -> Option<Geometry> {
+    #[cfg(target_os = "linux")]
+    if wayland {
+        let (width, height) = wayland_content_size(window)?;
+        // Keep the existing on-disk format; these are not desktop coordinates.
+        return Some(Geometry {
+            width: f64::from(width),
+            height: f64::from(height),
+            x: 0,
+            y: 0,
             maximized: false,
-        },
-    );
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = wayland;
+    let size = window
+        .inner_size()
+        .ok()?
+        .to_logical::<f64>(window.scale_factor().ok()?);
+    let position = window.outer_position().ok()?;
+    Some(Geometry {
+        width: size.width,
+        height: size.height,
+        x: position.x,
+        y: position.y,
+        maximized: false,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_content_size(window: &tauri::Window) -> Option<(i32, i32)> {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+
+    // Tao's configure-event size can include CSD. GTK resize accepts a
+    // client size; read the matching logical size to avoid adding CSD again.
+    // Like Tauri's native window getters, dispatch inline on the UI thread
+    // or wait for its reply when capture was requested by a worker.
+    let (send, receive) = std::sync::mpsc::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let size = target.gtk_window().ok().and_then(|native| {
+                if !native.is_mapped() {
+                    return None;
+                }
+                let (width, height) = native.size();
+                (width > 0 && height > 0).then_some((width, height))
+            });
+            let _ = send.send(size);
+        })
+        .ok()?;
+    receive.recv().ok().flatten()
 }
 
 pub fn save(window: &tauri::Window) {
