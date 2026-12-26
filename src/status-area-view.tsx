@@ -123,7 +123,7 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
     }
     const separator = (id === 'thinking' && initialSeparator) ||
       <span class="status-separator" aria-hidden="true" hidden>•</span> as HTMLElement;
-    const value = <span class="ghost-button" role="group" title={title()} aria-label={title()} hidden={!readOnly()}>{text()}</span>;
+    const value = <span role="group" title={title()} aria-label={title()} hidden={!readOnly()}>{text()}</span> as HTMLElement;
     return [id, { button, value, readOnly, separator }] as const;
   });
   const byId = createMemo(() => new Map(retained()));

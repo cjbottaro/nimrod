@@ -358,7 +358,8 @@ export class CodexClient {
   }
   async permissionProfiles(cursor?: string): Promise<CodexPage<RpcRecord>> {
     this.requireBound();
-    return page(await this.connection.request('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), value => record(value, 'permission profile'));
+    const result = record(await this.connection.request('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), 'permission profiles');
+    return page({ ...result, nextCursor: result.nextCursor ?? null }, value => record(value, 'permission profile'));
   }
   async models(cursor?: string): Promise<CodexPage<RpcRecord>> {
     if (!['ready', 'idle', 'working'].includes(this.state)) throw new Error('Codex model catalog unavailable');
