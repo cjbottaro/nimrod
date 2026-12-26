@@ -148,18 +148,15 @@ test('Codex configures an unsaved live thread with settings confirmation in eith
   }
 });
 
-test('Codex configuration rejects mismatched confirmation, loss and unsupported methods without fallback', async () => {
-  for (const scenario of ['value', 'cwd', 'busy', 'disconnect', 'unsupported']) {
+test('Codex configuration rejects project mismatch, loss and unsupported methods without fallback', async () => {
+  for (const scenario of ['cwd', 'disconnect', 'unsupported']) {
     const f = fixture(); await f.ready();
     const checked = assert.rejects(f.client.configure(cwd, 'model', 'new-model'));
     if (scenario === 'unsupported') f.client.receive({ id: f.last('thread/settings/update').id, error: { code: -32601, message: 'Unsupported method' } });
     else {
       f.respond('thread/settings/update', {});
       if (scenario === 'disconnect') f.client.disconnect('Lost before settings confirmation');
-      else {
-        if (scenario === 'busy') f.event('turn/started', { turn: turn() });
-        f.event('thread/settings/updated', { threadSettings: { cwd: scenario === 'cwd' ? '/other' : cwd, model: scenario === 'value' ? 'different' : 'new-model' } });
-      }
+      else f.event('thread/settings/updated', { threadSettings: { cwd: '/other', model: 'new-model' } });
     }
     await checked;
     assert.equal(f.client.phase, scenario === 'unsupported' ? 'idle' : 'disconnected');
@@ -167,6 +164,30 @@ test('Codex configuration rejects mismatched confirmation, loss and unsupported 
     assert.equal(f.sent.some(packet => ['thread/resume', 'turn/start'].includes(String(packet.method))), false);
     f.client.disconnect();
   }
+});
+
+test('Codex reconciles unrelated native settings while waiting for confirmation', async () => {
+  const updates: unknown[] = [];
+  const f = fixture({ event: event => { if (event.method === 'thread/settings/updated') updates.push(event.params.threadSettings); } });
+  await f.ready();
+  const applying = f.client.configure(cwd, 'permissions', ':read-only');
+  f.respond('thread/settings/update', {});
+  const unrelated = { cwd, effort: 'high', activePermissionProfile: { id: ':workspace' } };
+  f.event('thread/settings/updated', { threadSettings: unrelated });
+  assert.equal(f.client.phase, 'idle');
+  const matching = { ...unrelated, activePermissionProfile: { id: ':read-only' } };
+  f.event('thread/settings/updated', { threadSettings: matching });
+  assert.deepEqual(await applying, matching);
+  assert.deepEqual(updates, [unrelated, matching]);
+  f.client.disconnect();
+});
+
+test('Codex mode catalog timeout does not disconnect and late replies are ignored', async () => {
+  const f = fixture({}, 10); await f.ready();
+  await assert.rejects(f.client.collaborationModes(), /timed out/);
+  f.respond('collaborationMode/list', { data: [{ mode: 'plan', name: 'Plan' }] });
+  assert.equal(f.client.phase, 'idle');
+  f.client.disconnect();
 });
 
 test('Codex settings confirmation is bounded after an empty acknowledgement', async () => {

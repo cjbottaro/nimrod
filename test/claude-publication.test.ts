@@ -36,11 +36,15 @@ function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: Clau
         if (method === 'open') {
           early.forEach(send);
           return { sessionId: 'saved', history, skills: [{ name: 'review', description: 'Review' }],
-            models: [{ value: 'm', label: 'Model M', levels: ['high'] }, { value: 'n', label: 'Model N' }],
+            models: [{ value: 'm', label: 'Model M', levels: ['high'], supportsAutoMode: true }, { value: 'n', label: 'Model N', supportsAutoMode: false }],
             model: 'm', effort: 'high', permissionMode: 'default', modesConfirmed: true, busyInput: true };
         }
         if (method === 'prompt' && params.text === 'reject') throw new ClaudeRequestRejected('not dispatched');
         if (method === 'context') return readContext();
+        if (method === 'mode') {
+          send({ kind: 'status', status: null, mode: 'default' });
+          return (params as { value?: string }).value;
+        }
         if (method === 'prompt' || method === 'skill') return;
         throw new Error('Unexpected request: ' + method);
       },
@@ -56,6 +60,21 @@ function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: Clau
     send(e: ClaudeEvent) { clients.at(-1)!.send(e); },
   };
 }
+
+test('Claude ignores duplicate mode reports during setter readback and retires Auto evidence on model change', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  const config = f.session.configuration.current()!;
+  const plan = (await config.choices('mode')).find(choice => choice.value === 'plan')!;
+  config.set('mode', plan);
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  assert.equal(config.get('mode'), 'plan');
+  assert.equal(config.operations.at(-1)?.phase, 'completed');
+  f.send({ kind: 'status', status: null, mode: 'auto' });
+  assert.ok((await config.choices('mode')).some(choice => choice.value === 'auto'));
+  f.send({ kind: 'model', model: 'n', mode: 'default' });
+  assert.equal((await config.choices('mode')).some(choice => choice.value === 'auto'), false);
+});
 
 test('Claude long histories: publication, state reads, command anchors and turn settlement never flatten history', async t => {
   const reads = t.mock.getter(ClaudeRows.prototype, 'messages');
@@ -141,7 +160,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.deepEqual(early.update.rows?.map(row => row.key), ['early']);
   const buttons = early.state.statusArea!.controls;
   assert.deepEqual(buttons.map(c => [c.id, c.label, c.disabled]),
-    [['model', 'Model M', false], ['thinking', 'high', false], ['mode', 'Default', false]]);
+    [['model', 'Model M', false], ['thinking', 'high', false], ['permissions', 'Default', false]]);
   const config = f.session.configuration.current()!;
   config.set('mode', (await config.choices('mode')).find(c => c.value === 'plan')!);
   const queued = f.latest().state.configurationOperations!;

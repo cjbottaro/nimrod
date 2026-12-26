@@ -56,8 +56,11 @@ export function controls(
   let context: { text: string; title: string } | undefined;
   let disposed = false, reading: number | undefined, refreshAgain = false;
   let startupMode: string | undefined, modeRevision = 0;
-  const observedModes = new Set<string>();
-  const reportMode = (value: string) => { mode = value; observedModes.add(value); modeRevision++; };
+  let autoModel: string | undefined;
+  const reportMode = (value: string) => {
+    if (value === 'auto') autoModel = model;
+    if (mode !== value) { mode = value; modeRevision++; }
+  };
   let quota: ReturnType<typeof formatQuota>;
   let reportedQuota: QuotaWindow[] = [], quotaRevision = 0;
   const liveQuota = new Map<string, { window: QuotaWindow; revision: number }>();
@@ -153,7 +156,7 @@ export function controls(
       choices: async (setting, desired) =>
         setting === 'mode'
           ? // A configured startup mode stays selectable; never offer a bypass the user did not configure.
-            [...new Set(['default', 'plan', 'acceptEdits', 'dontAsk', ...(observedModes.has('auto') ? ['auto'] : []), ...(startupMode ? [startupMode] : [])])].map((value) => ({
+            [...new Set(['default', 'plan', 'acceptEdits', 'dontAsk', ...(model && autoModel === model && find(model)?.supportsAutoMode !== false ? ['auto'] : []), ...(startupMode && startupMode !== 'auto' ? [startupMode] : [])])].map((value) => ({
               value,
               label: modeLabels[value] ?? value,
             }))
@@ -172,7 +175,9 @@ export function controls(
             if (before === modeRevision) { if (actual) reportMode(actual); else mode = undefined; }
           } else if (setting === 'model') {
             const actual = await c.request<{ model?: string; effort?: string | null }>('model', { value });
-            model = actual.model ? reported(actual.model, value) : undefined;
+            const next = actual.model ? reported(actual.model, value) : undefined;
+            if (next !== model) autoModel = undefined;
+            model = next;
             effort = actual.effort ?? undefined;
           } else {
             effort = undefined;
@@ -309,6 +314,7 @@ export function controls(
     setModel(v: string, m?: string, e?: string | null) {
       const previous = model;
       model = reported(v, previous);
+      if (model !== previous) autoModel = undefined;
       if (m) reportMode(m);
       // Subprocess init frames omit effort; absence says nothing about an unchanged model's level.
       if (e !== undefined || model !== previous) effort = e ?? undefined;

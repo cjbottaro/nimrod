@@ -46,6 +46,17 @@ function bridge(mode = 'interactive', receive?: (packet: Record<string, any>) =>
     },
   };
 }
+test('Copilot connection snapshots cannot overwrite a mode observed by history', { timeout: 5000 }, async () => {
+  const f = bridge('interactive', undefined, 'mode-during-history');
+  try {
+    await f.request('initialize'); await f.request('connect', { sessionId: 'fixture-sdk' });
+    const snapshot = await f.waitFor(packet => packet.kind === 'connected');
+    assert.equal(snapshot.mode, 'plan');
+    assert.equal(snapshot.events.some((event: { id: string }) => event.id === 'fixture-history-mode'), true);
+    assert.equal(f.packets.some(packet => packet.kind === 'event' && packet.event.id === 'fixture-history-mode'), false);
+  } finally { await f.close(); }
+});
+
 for (const resumed of [false, true]) for (const trust of [false, true])
   test(`Copilot folder trust gates ${resumed ? 'Resume' : 'creation'} readiness and reloads native plugins only on consent (${trust})`, { timeout: 5000 }, async () => {
     const f = bridge('interactive', undefined, 'resolved', undefined, 'complete', 'default', 'untrusted');

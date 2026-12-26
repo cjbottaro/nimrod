@@ -335,6 +335,8 @@ export class CodexSession {
   get idle(): boolean { return !this.ended && !this.hydrating && !this.submitting && !this.configuring && this.client.phase === 'idle'; }
   validatePrompt(text: string): string | undefined {
     if (this.ended || this.hydrating || this.configuring || this.state.sessionUnavailable) return 'Codex is not ready. Your draft was kept.';
+    if (!this.client.activeTurnId && (this.configuration.hasIntent('mode') || this.configuration.hasIntent('permissions')))
+      return 'A Codex mode or permission profile change is pending. Your draft was kept.';
     if (text.trimStart().startsWith('/')) return 'Use the Codex command interface for slash commands. Nothing was sent; your draft was kept.';
     if (this.commandQueue.occupied) return 'A Codex command is pending. Your draft was kept.';
     if (this.state.busy && !this.client.activeTurnId) return 'Codex has not identified the active turn yet. Your draft was kept.';

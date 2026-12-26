@@ -179,8 +179,8 @@ async function finishConnection({ defaults, permissionMode, resumed }) {
   if (closing) throw new Error('Copilot connection closed during setup.');
   if (defaults !== undefined) await configuration.initializePermissions(session, permissionMode);
   const nameRead = resumed ? resumedSessionName() : undefined;
-  const mode = await session.rpc.mode.get();
   const events = await session.getEvents();
+  const mode = await session.rpc.mode.get();
   const permissions = await session.rpc.permissions.getMode().catch(() => undefined);
   const model = await configuration.snapshot(session, defaults);
   const models = await client.listModels();

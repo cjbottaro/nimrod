@@ -358,8 +358,9 @@ fn validate_message(value: &Value) -> Result<(), String> {
             let params = value["params"]
                 .as_object()
                 .ok_or("Invalid Codex settings parameters")?;
-            // Allow only one advertised choice; raw sandbox and approval-policy
-            // overrides are not permission profile selections.
+            // Enforce the shape of one setting change. The adapter revalidates
+            // catalog membership and Codex enforces effective profile policy.
+            // Raw sandbox and approval-policy overrides are not profile choices.
             let nonempty = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
             let valid_mode = |mode: &Value| {
                 let settings = &mode["settings"];

@@ -356,6 +356,17 @@ test('consecutive rich content blocks survive JSON fallback, with or without a m
   assert.deepEqual(content.slice(2).map(b => b?.text), ['[Image unavailable]', '[Image unavailable]']);
 });
 
+test('ACP omits unknown modes and does not offer a read-only mode as a picker', async () => {
+  const f = await fixture();
+  const mode = { id: 'mode', name: 'Mode', type: 'select', category: 'mode', options: [] };
+  const report = (currentValue: string) => f.update({ sessionUpdate: 'config_option_update', configOptions: [...options('large'), { ...mode, currentValue }] });
+  report('');
+  assert.equal(f.session.state.statusArea.controls.some(control => control.id === 'mode'), false);
+  report('agent-defined');
+  assert.equal(f.session.state.statusArea.controls.find(control => control.id === 'mode')?.readOnly, true);
+  assert.equal(f.session.configuration.capabilities.some(setting => setting.id === 'mode'), false);
+});
+
 test('configuration updates while working do not latch controls disabled after completion', async () => {
   const f = await fixture();
   const turn = f.session.handle({ type: 'prompt', id: 'working', text: 'work' });

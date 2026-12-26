@@ -66,6 +66,29 @@ test('Status area retains template and keyed controls, including focus during re
   } finally { f.close(); }
 });
 
+test('Mode changes editability and presence without moving sibling focus', () => {
+  const f = fixture();
+  try {
+    const permission = { id: 'permissions', label: 'Manual', title: 'Permission mode: Manual', disabled: false };
+    const paint = (middle: typeof modeControl | undefined, readOnly = false) => f.paint({ statusArea: { ...status,
+      controls: [modelControl, ...(middle ? [{ ...middle, readOnly }] : []), permission] } });
+    paint(modeControl);
+    const root = f.controlsNode;
+    const mode = root.querySelector<HTMLButtonElement>('[data-control-id="mode"]')!;
+    const permissions = root.querySelector<HTMLButtonElement>('[data-control-id="permissions"]')!;
+    permissions.focus();
+    paint(modeControl, true);
+    assert.equal(mode.hidden, true);
+    assert.equal(root.querySelector('[role="group"]:not([hidden])')?.textContent, 'Plan');
+    assert.equal(f.document.activeElement, permissions);
+    paint(undefined);
+    assert.equal(root.querySelectorAll('.status-separator:not([hidden])').length, 1);
+    paint(modeControl);
+    assert.equal(root.querySelector('[data-control-id="mode"]:not([hidden])'), mode);
+    assert.equal(f.document.activeElement, permissions);
+  } finally { f.close(); }
+});
+
 test('usage, reported queue and local recovery stay independently reactive', () => {
   const f = fixture();
   try {

@@ -780,7 +780,7 @@ export class CopilotSession {
       if (signature !== this.contextDiagnostic) { this.contextDiagnostic = signature; this.diagnostic('display.context', metadata); }
     } else this.contextDiagnostic = undefined;
     const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, permissionMode: this.permissionMode,
-      canChangePermissions: this.commands.some(command => command.name === 'permissions' && command.kind === 'builtin'), supportsModel: this.supports('model'),
+      canChangePermissions: findCopilotCommand(this.commands, 'permissions')?.kind === 'builtin', supportsModel: this.supports('model'),
       supportsThinking: this.supports('thinking'), supportsMode: this.supports('mode'), supportsContext: this.supports('context'),
       available: !this.ended && !this.state.sessionUnavailable, usage: this.usage.snapshot, contextTier: this.contextTier,
       advertisedContextLimit: advertisedLimit, quota: this.ended || this.state.sessionUnavailable ? undefined : this.quota });

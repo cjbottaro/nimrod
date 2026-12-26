@@ -605,6 +605,40 @@ test('Codex reconciles native mode and profile independently and submits only an
   } finally { f.session.disconnect('done'); }
 });
 
+test('Codex blocks new turns during both mode catalog preflights and submits native Plan', async () => {
+  const catalogs: (() => void)[] = [];
+  let hold = false;
+  const settings = { model: model.model, reasoning_effort: 'low', developer_instructions: null };
+  const f = fixture((packet, reply, session) => {
+    if (packet.method === 'collaborationMode/list') {
+      const catalog = () => reply({ data: [{ mode: 'plan', name: 'Plan' }] });
+      if (hold) catalogs.push(catalog); else catalog();
+      return true;
+    }
+    if (packet.method !== 'thread/settings/update') return false;
+    assert.deepEqual(packet.params, { threadId: 'thread', collaborationMode: { mode: 'plan', settings } });
+    session.receive({ method: 'thread/settings/updated', params: { threadId: 'thread', threadSettings: { cwd,
+      model: model.model, effort: 'low', collaborationMode: { mode: 'plan', settings } } } });
+    reply({}); return true;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const choices = await f.session.configuration.choices('mode');
+    hold = true;
+    f.session.configuration.set('mode', choices[0]!);
+    for (const id of ['queued', 'applying']) {
+      assert.equal(catalogs.length, 1);
+      assert.match(f.session.validatePrompt('work')!, /mode or permission profile change is pending/);
+      await f.session.messageInput.submit({ id, text: 'work', mode: 'normal' });
+      assert.ok(f.publications.some(message => message.id === id && message.outcome === 'rejected'));
+      catalogs.shift()!(); await flush();
+    }
+    assert.equal(f.session.configuration.get('mode'), 'plan');
+    assert.equal(f.session.validatePrompt('work'), undefined);
+    assert.equal(f.sent.some(packet => packet.method === 'turn/start'), false);
+  } finally { f.session.disconnect('done'); }
+});
+
 test('Codex exposes text steering and cancellation, but never falls back to a follow-up prompt', async () => {
   const f = fixture(); await f.session.initialize(cwd);
   await f.session.messageInput.submit({ id: 'a', text: 'first', mode: 'normal' });

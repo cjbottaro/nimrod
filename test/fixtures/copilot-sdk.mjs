@@ -219,7 +219,14 @@ class Session {
   }
   on(listener) { this.listeners.push(listener); return () => { this.listeners = this.listeners.filter(item => item !== listener); }; }
   emit(type, data, metadata = {}) { const event = { id: `fixture-${this.sequence++}`, type, data, ...metadata }; this.listeners.forEach(listener => listener(event)); }
-  async getEvents() { return this.saved ? [
+  async getEvents() {
+    if (process.env.NIMROD_FIXTURE_COPILOT_MODEL_STATE === 'mode-during-history') {
+      this.mode = 'plan';
+      const event = { id: 'fixture-history-mode', type: 'session.mode_changed', data: { newMode: 'plan' } };
+      this.listeners.forEach(listener => listener(event));
+      return [event];
+    }
+    return this.saved ? [
     { id: 'saved-user', type: 'user.message', data: { content: 'Saved SDK question', ...(process.env.NIMROD_FIXTURE_COPILOT_MODEL_STATE === 'image-history' ? { attachments: [{ type: 'blob', mimeType: 'image/png', data: 'YWJj' }] } : {}) } },
     { id: 'saved-answer', type: 'assistant.message', data: { messageId: 'saved', content: 'Saved SDK answer' } },
   ] : []; }

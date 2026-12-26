@@ -352,13 +352,13 @@ export class CodexClient {
   }
   async collaborationModes(): Promise<RpcRecord[]> {
     this.requireBound();
-    const result = record(await this.connection.request('collaborationMode/list', {}), 'collaboration modes');
+    const result = record(await this.catalogRequest('collaborationMode/list', {}), 'collaboration modes');
     if (!Array.isArray(result.data)) throw new Error('Invalid Codex collaboration mode catalog');
     return result.data.filter(isRecord);
   }
   async permissionProfiles(cursor?: string): Promise<CodexPage<RpcRecord>> {
     this.requireBound();
-    const result = record(await this.connection.request('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), 'permission profiles');
+    const result = record(await this.catalogRequest('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), 'permission profiles');
     return page({ ...result, nextCursor: result.nextCursor ?? null }, value => record(value, 'permission profile'));
   }
   async models(cursor?: string): Promise<CodexPage<RpcRecord>> {
@@ -401,6 +401,12 @@ export class CodexClient {
       // On an older server or unavailable config, do not risk replacing existing instructions.
     }
     return combined;
+  }
+  private async catalogRequest(method: string, params: RpcRecord): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`Codex ${method} timed out. No setting was changed.`)), this.timeoutMs);
+    try { return await this.connection.request(method, params, undefined, controller.signal); }
+    finally { clearTimeout(timer); }
   }
   private rpc(method: string, params: RpcRecord, apply: (value: unknown) => void): Promise<unknown> {
     const timer = setTimeout(() => this.disconnect(`Codex ${method} timed out. Nothing was retried.`), this.timeoutMs);
@@ -446,15 +452,16 @@ export class CodexClient {
           ? new CodexCompactionUncertain('Codex completed a turn without confirming context compaction. Nothing was retried.') : undefined });
       }
     }
-    if (method === 'thread/settings/updated' && this.configurationAttempt && !this.configurationAttempt.confirmed) {
+    if (method === 'thread/settings/updated') {
       const settings = record(params.threadSettings, 'thread settings');
+      if (!this.runtimeCwdMatches(settings.cwd)) throw new Error('Codex reported settings for a conflicting project');
       const attempt = this.configurationAttempt;
-      const nested = attempt.setting === 'collaborationMode' ? settings.collaborationMode : attempt.setting === 'permissions' ? settings.activePermissionProfile : undefined;
-      const actual = attempt.setting === 'collaborationMode' ? (isRecord(nested) ? nested.mode : undefined)
-        : attempt.setting === 'permissions' ? (isRecord(nested) ? nested.id : undefined) : settings[attempt.setting];
-      if (!this.runtimeCwdMatches(settings.cwd) || this.state !== 'idle' || actual !== attempt.value)
-        throw new Error('Codex did not confirm the requested setting on this loaded thread');
-      attempt.confirmed = true; attempt.finish({ settings });
+      if (attempt && !attempt.confirmed) {
+        const nested = attempt.setting === 'collaborationMode' ? settings.collaborationMode : attempt.setting === 'permissions' ? settings.activePermissionProfile : undefined;
+        const actual = attempt.setting === 'collaborationMode' ? (isRecord(nested) ? nested.mode : undefined)
+          : attempt.setting === 'permissions' ? (isRecord(nested) ? nested.id : undefined) : settings[attempt.setting];
+        if (actual === attempt.value) { attempt.confirmed = true; attempt.finish({ settings }); }
+      }
     }
     if (method === 'serverRequest/resolved') {
       if (!isRpcId(params.requestId)) throw new Error('Invalid Codex resolved request ID');

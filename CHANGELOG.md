@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Codex keeps your draft if you send while an execution-mode or permission-profile change is pending, and no longer disconnects on unrelated settings updates during a change.
+
 - The Status area shows execution and permission modes separately where the harness reports them, including Copilot permissions and Codex collaboration modes and permission profiles. Claude Code keeps one combined permission mode.
 
 - Keep typing in the Composer after copying Transcript text or dismissing a picker, including Model and Thinking in the Status area.

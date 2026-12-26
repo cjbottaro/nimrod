@@ -100,7 +100,7 @@ export class AcpSession {
       },
     });
     this.configuration = new SessionConfigurationController({
-      capabilities: () => this.options.map(option => ({ id: this.configurationId(option), label: option.name,
+      capabilities: () => this.options.filter(option => option.options.length > 0).map(option => ({ id: this.configurationId(option), label: option.name,
         availability: this.ended || this.state.sessionUnavailable ? 'unavailable' as const : this.canSubmit ? 'ready' as const : 'deferred' as const,
         ...(option.category === 'thought_level' && this.controlOption('model') ? { dependsOn: ['model'] } : {}) })),
       get: id => this.options.find(option => this.configurationId(option) === id)?.current,
@@ -415,9 +415,9 @@ export class AcpSession {
     // values remain authoritative; progress belongs only to the transcript.
     this.state = { ...this.state, statusArea: { ...this.state.statusArea, controls: ['model', 'thinking', 'mode'].flatMap(id => {
       const option = this.controlOption(id);
-      if (!option) return [];
+      if (!option || !option.current.trim()) return [];
       const label = option.options.find(value => value.value === option.current)?.name || option.current;
-      return [{ id, label, title: `Select ${id === 'mode' ? 'execution mode' : option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended }];
+      return [{ id, label, title: `${option.options.length ? 'Select ' : ''}${option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended, ...(option.options.length ? {} : { readOnly: true }) }];
     }) } };
   }
   /** Called before a new row or terminal snapshot, so both changes paint together. */

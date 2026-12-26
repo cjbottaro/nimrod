@@ -37,7 +37,7 @@ export function createCopilotStatusArea(): (state: CopilotStatusAreaState) => St
         ...(state.supportsModel ? [{ id: 'model', label: state.model || 'default model', title: 'Select Copilot model', disabled }] : []),
         ...(state.supportsThinking || state.supportsModel && !state.model ? [{ id: 'thinking', label: state.effort || 'default effort',
           title: state.supportsThinking ? 'Select Copilot reasoning effort' : 'Select a model to choose Copilot reasoning effort', disabled }] : []),
-        ...(state.supportsMode && state.mode ? [{ id: 'mode', label: modeLabel(state.mode), title: 'Select Copilot execution mode', disabled }] : []),
+        ...(state.supportsMode && state.mode ? [{ id: 'mode', label: modeLabel(state.mode), title: `Copilot execution mode: ${modeLabel(state.mode)}`, disabled }] : []),
         ...(state.permissionMode && Object.hasOwn(permissionLabels, state.permissionMode) ? [{ id: 'permissions',
           label: permissionLabels[state.permissionMode]!, title: `Copilot permission mode: ${permissionLabels[state.permissionMode]}`, disabled, readOnly: !state.canChangePermissions }] : []),
       ];
