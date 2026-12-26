@@ -31,7 +31,7 @@ import type { InstalledFont } from './font-picker';
 export function installSettingsSurface(preferences: Awaited<ReturnType<typeof installPreferences>>, notices: ReturnType<typeof installApplicationNotices>, global = false, harnesses: readonly { id: string; label: string }[] = [], openButton?: HTMLButtonElement,
   domSnapshot?: () => NonNullable<PerformanceReport['dom']>) {
   return createRoot(dispose => {
-    try { return mountSettingsSurface(preferences, notices, global, harnesses, openButton, dispose); }
+    try { return mountSettingsSurface(preferences, notices, global, harnesses, openButton, dispose, domSnapshot); }
     catch (error) { dispose(); throw error; }
   });
 }
@@ -41,6 +41,7 @@ function mountSettingsSurface(
   notices: ReturnType<typeof installApplicationNotices>,
   global: boolean, harnesses: readonly { id: string; label: string }[],
   openButton: HTMLButtonElement | undefined, dispose: () => void,
+  domSnapshot?: () => NonNullable<PerformanceReport['dom']>,
 ) {
   const events = new document.defaultView!.AbortController();
   const { signal } = events;
