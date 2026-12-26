@@ -196,6 +196,32 @@ pub fn cached(app: &tauri::AppHandle, label: &str) -> Option<Geometry> {
 
 const PROJECT_MINIMUM: (f64, f64) = (560.0, 420.0);
 
+fn fit_wayland_height(height: f64, minimum: f64, work_heights: impl Iterator<Item = f64>) -> f64 {
+    const FRAME_ALLOWANCE: f64 = 80.0;
+    // Wayland chooses the starting output. Fit even the shortest candidate,
+    // and leave room for window chrome and panels GTK may not account for.
+    work_heights
+        .filter(|height| height.is_finite() && *height > 0.0)
+        .reduce(f64::min)
+        .map_or(height, |available| {
+            height.min((available - FRAME_ALLOWANCE).max(minimum))
+        })
+}
+
+fn fit_wayland_geometry(app: &tauri::AppHandle, geometry: &mut Geometry, minimum: f64) {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let heights = monitors.iter().map(|monitor| {
+        let physical = monitor.work_area().size.height;
+        let physical = if physical == 0 {
+            monitor.size().height
+        } else {
+            physical
+        };
+        f64::from(physical) / monitor.scale_factor()
+    });
+    geometry.height = fit_wayland_height(geometry.height, minimum, heights);
+}
+
 fn load(app: &tauri::AppHandle, cwd: Option<&Path>) -> Option<Geometry> {
     let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
     let value = snapshot.state.get(&key(cwd))?;
@@ -218,10 +244,13 @@ pub fn prepare_project<'a>(
     tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
     impl FnOnce(&tauri::WebviewWindow) + use<>,
 ) {
-    let geometry = load(app, cwd).filter(valid);
+    let mut geometry = load(app, cwd).filter(valid);
     let wayland = app.state::<WindowStates>().wayland;
-    let builder = match &geometry {
-        Some(size) if wayland => builder.inner_size(size.width, size.height),
+    let builder = match &mut geometry {
+        Some(size) if wayland => {
+            fit_wayland_geometry(app, size, PROJECT_MINIMUM.1);
+            builder.inner_size(size.width, size.height)
+        }
         _ => builder,
     };
     (builder, move |window| {
@@ -246,8 +275,8 @@ pub fn restore_geometry(
         return;
     }
     if app.state::<WindowStates>().wayland {
-        // The compositor chooses the monitor and position. Neither the saved
-        // coordinates nor the startup monitor can tell us where it will map.
+        // Fit the requested height without attempting placement.
+        fit_wayland_geometry(app, &mut geometry, minimum.1);
         let _ = window.set_size(tauri::LogicalSize::new(geometry.width, geometry.height));
         remember_restored(window, geometry);
         return;
@@ -364,6 +393,18 @@ mod tests {
         assert_eq!(entries["window:/project/b"]["maximized"], true);
         assert!(!entries.contains_key("window:welcome"));
     }
+    #[test]
+    fn wayland_restore_height_reserves_chrome_without_guessing_an_output() {
+        let fit = |height, heights: &[f64]| {
+            fit_wayland_height(height, PROJECT_MINIMUM.1, heights.iter().copied())
+        };
+        assert_eq!(fit(1080.0, &[1080.0]), 1000.0);
+        assert_eq!(fit(1440.0, &[1440.0, 900.0]), 820.0);
+        assert_eq!(fit(640.0, &[1440.0, 900.0]), 640.0);
+        assert_eq!(fit(640.0, &[460.0]), PROJECT_MINIMUM.1);
+        assert_eq!(fit(640.0, &[0.0, f64::NAN]), 640.0);
+    }
+
     #[test]
     fn geometry_is_project_scoped_and_bounded() {
         assert_ne!(key(Some(Path::new("/a"))), key(Some(Path::new("/b"))));

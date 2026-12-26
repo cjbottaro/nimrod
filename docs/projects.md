@@ -12,7 +12,7 @@ On the left of the **Project bar**, the **Project settings** gear follows the di
 
 Opening a project never starts Pi. Opening an already-open directory brings its window forward; another directory opens another window. Closing a project window stops only its owned agents, leaving other projects running.
 
-Nimrod remembers each project window's size and maximized state. On Wayland, the compositor chooses the window's position and monitor and may constrain the restored size.
+Nimrod remembers each project window's size and maximized state. On Wayland, the compositor chooses the window's position and monitor. To leave room for the frame and desktop panels, Nimrod caps restored window height to fit the shortest connected display's reported work area.
 
 ## Open a recent project
 
