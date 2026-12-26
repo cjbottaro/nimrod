@@ -2,15 +2,19 @@ import { TranscriptWindow } from './transcript-window';
 import { measureWork } from './performance-diagnostics';
 import { retiredCard } from './extension-card-registry';
 import { reconcileContentBlock } from "./pi/content-dom";
-import { createToolDetails, renderToolCard as renderToolCardDom, updateToolCard, toolCardIsBusy, disposeToolCard } from "./pi/tool-card";
+import { createToolDetails, renderToolCard as renderToolCardDom, updateToolCard, toolCardIsBusy } from "./pi/tool-card";
 import { defaultToolRenderer } from './pi/card-plugins/tool';
-import { captureRetainedOutput, createCardSummary } from './pi/card-shell';
+import { createCardSummary } from './pi/card-shell';
 import { ToolDisclosureController } from "./pi/tool-disclosure";
 import { toolMessageBlock } from "./pi/tool-call";
-import { TranscriptMaterialization, type DisclosureChange, type DisclosureTarget } from './transcript-materialization';
-import { CodemodeGroups } from "./pi/codemode-groups";
-import { TranscriptActivity } from './transcript-activity';
-import { messageKey, planTranscriptPaint } from './transcript-paint';
+import { TranscriptMaterialization, type RenderPlan } from './transcript-materialization';
+import { mountCodemode } from "./pi/codemode-groups";
+import { mountActivity } from './transcript-activity';
+import { contentSignature } from './transcript-paint';
+import { TranscriptIndex, type Activity, type Root, type Row } from './transcript-index';
+import { materializationStats } from './transcript-card-stats';
+import { TranscriptMounts } from './transcript-mounts';
+import { CardViewports, inspecting } from './pi/card-inspection';
 import { disposeParallelCard } from './pi/parallel-card';
 import { createCustomMessageCard } from './custom-message-card';
 import { renderReasoningCard, updateReasoningCard, disposeReasoningCard } from "./pi/reasoning-card";
@@ -40,13 +44,30 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   const document = messages.ownerDocument;
   const window = document.defaultView!;
   const { Element, HTMLElement, HTMLDetailsElement } = window;
-  const windowed = new TranscriptWindow(transcriptViewport, messages, signal, () => view.active, view.repaint);
-  const project = (state: State, following: boolean) =>
-    windowed.project(projectHistory(state), host.transcriptTurns?.() ?? 100, following, state.busy === true);
+  let index: TranscriptIndex | undefined;
+  let windowDirty = true;
+  const windowed = new TranscriptWindow(transcriptViewport, messages, signal, () => view.active, invalidateWindow);
+  function invalidateWindow() { windowDirty = true; view.repaint(); }
   const media = createTranscriptMedia(host, view);
   const { renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction } = media;
   function reportCardError(error: unknown) { if (error !== retiredCard) reportRenderError(error); }
-  const inspection = new Map<string, import('./pi/card-inspection').CardInspection>();
+  const ports = new CardViewports(window);
+  const expanded = new Map<string, boolean>();
+  const automatic = new Set<string>();
+  const manualGroups = new Map<string, boolean>();
+  const held = new Set<string>();
+  const mounts = new TranscriptMounts(disposeMessageCards, key => {
+    toolDisclosure.remove(key); automatic.delete(key);
+  });
+  const { rows: rendered, tools: toolCards, groups } = mounts;
+  const code = new WeakMap<HTMLDetailsElement, ReturnType<typeof mountCodemode>>();
+  const activityOpen = (group: Activity) => manualGroups.get(group.key) ?? (group.live || held.has(group.key));
+  const materialization = new TranscriptMaterialization({
+    activity: activityOpen,
+    tool: id => expanded.get('tool:' + id) ?? automatic.has('tool:' + id),
+  });
+  materializationStats.set(transcriptViewport, materialization);
+
   type DisclosureKind = 'activity-disclosure' | 'nested-disclosure' | 'card-disclosure' | 'raw-disclosure' | 'output-disclosure';
   const parked = new Map<() => void, DisclosureKind>();
   function disclose(work: () => void, kind: DisclosureKind = 'card-disclosure') {
@@ -55,34 +76,55 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     view.guardRender(() => measureWork(host.performance, kind, work, true));
   }
   function cardDomHost() {
-    return { ...media.cardDomHost(), lazy: true, report: reportCardError, disclose,
-      inspection(key: string, create = false) {
-        let memory = inspection.get(key);
-        if (!memory && create) inspection.set(key, memory = {});
-        return memory;
+    const generation = mounts.generation;
+    return { ...media.cardDomHost(), lazy: true, report: reportCardError, ports, inspection: ports.lookup,
+      disclose(work: () => void, kind?: DisclosureKind) {
+        if (mounts.generation === generation) disclose(work, kind);
       } };
   }
-  const outputFrames = new Set<number>();
-  type RestoreOutput = ReturnType<typeof captureRetainedOutput>;
-  const pendingOutputPositions = new Map<string, RestoreOutput>();
-  let suspendedOutputPositions: Map<string, RestoreOutput> | undefined;
-  const rendered = new Map<string, { node: HTMLElement; signature?: string; message?: DisplayMessage }>();
-  const expanded = new Map<string, boolean>();
-  const toolCards = new Map<string, HTMLDetailsElement>();
-  const codemodeGroups = new CodemodeGroups(block => renderToolCard(block, `tool:${safeText(block.id)}`, true), true);
-  const transcriptActivity = new TranscriptActivity(transcriptViewport, expanded, group => {
-    disclose(() => {
-      if (!group.details.isConnected) return;
-      transcriptScroll.cancel();
-      reconcileDisclosure(group);
-      transcriptScroll.resize();
-    }, 'activity-disclosure');
-  }, key => rendered.get(key)?.node);
-  const materialization = new TranscriptMaterialization(transcriptViewport, transcriptActivity,
-    id => toolCards.get(`tool:${id}`)?.open ?? expanded.get(`tool:${id}`) ?? false);
   const toolDisclosure = new ToolDisclosureController(expanded, undefined, () => {
     transcriptScroll.request(transcriptScroll.capture());
-  });
+  }, details => protectsReader(details));
+
+  function protectsReader(details: HTMLDetailsElement) {
+    if (inspecting(details, ports)) return true;
+    for (const child of details.querySelectorAll<HTMLDetailsElement>('details[open][data-detail-key]')) {
+      if (expanded.get(child.dataset.detailKey!) && !child.parentElement?.closest('details:not([open])')) return true;
+    }
+    if (!transcriptScroll.capture() && details.isConnected && details.open) {
+      const box = details.getBoundingClientRect();
+      if (box.height > 0 && box.top < transcriptViewport.getBoundingClientRect().bottom) return true;
+    }
+    return false;
+  }
+  function updateHold(group: Activity) {
+    const previous = groups.get(group.key)?.details;
+    if (group.live || manualGroups.has(group.key)) held.delete(group.key);
+    else if (previous?.open && protectsReader(previous)) held.add(group.key);
+    else if (!previous && group.children.some(row => {
+      const node = rendered.get(row.key)?.node;
+      return node && (inspecting(node, ports) || row.shape.id && expanded.get('tool:' + row.shape.id));
+    })) held.add(group.key);
+    else held.delete(group.key);
+  }
+  let reconsiderFrame: number | undefined;
+  function reconsider() {
+    if (!view.active || reconsiderFrame !== undefined || (!held.size && !toolDisclosure.hasHeld)) return;
+    reconsiderFrame = window.requestAnimationFrame(() => {
+      reconsiderFrame = undefined;
+      if (!view.active || signal.aborted) return;
+      toolDisclosure.reconsider();
+      for (const key of [...held]) {
+        const group = index?.groups.get(key);
+        if (!group || !groups.has(key)) { held.delete(key); continue; }
+        updateHold(group);
+        if (!held.has(key)) disclose(() => reconcileDisclosure(group), 'activity-disclosure');
+      }
+    });
+  }
+  for (const event of ['focusin', 'focusout', 'scroll', 'toggle']) transcriptViewport.addEventListener(event, reconsider, { capture: true, signal });
+  document.addEventListener('selectionchange', reconsider, { signal });
+
   function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -93,22 +135,21 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   function owningToolSource(block: ContentBlock): ContentBlock {
     return !block.source && host.cardSource ? { ...block, source: host.cardSource } : block;
   }
-  function renderToolCard(block: ContentBlock, detailKey: string, recorded = false): HTMLDetailsElement {
+  function renderToolCard(block: ContentBlock, detailKey: string): HTMLDetailsElement {
     block = owningToolSource(block);
     // Identity belongs to the invocation, not its current message/placement.
-    const key = safeText(block.id) ? `tool:${safeText(block.id)}` : detailKey;
+    const key = mounts.toolKey(safeText(block.id), detailKey);
     let details = toolCards.get(key);
     if (details) updateToolCard(document, details, block);
     else {
       let renderer;
       try { renderer = host.cardRenderer?.(block); }
       catch (error) { reportCardError(error); renderer = defaultToolRenderer; }
-      details = renderToolCardDom(document, block, toolDetail(key), renderer, reportCardError, cardDomHost());
+      details = toolDetail(key);
       toolCards.set(key, details);
+      renderToolCardDom(document, block, details, renderer, reportCardError, cardDomHost());
     }
-    details.classList.toggle('codemode-recorded-call', recorded);
     applyToolDetailsLifecycle(details, block);
-    if (!recorded) codemodeGroups.update(block, details);
     return details;
   }
 
@@ -219,6 +260,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   function renderMessageContent(message: DisplayMessage): HTMLElement {
     const role = safeText(message.role);
     const article = element("article", `message ${role}`);
+    mounts.provisional(article);
     article.hidden = isEmptyAssistantMessage(message);
     renderResponseAction(article, message);
     renderMessageOrigin(article, message);
@@ -229,7 +271,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       const data = message.customMessage;
       const renderer = host.customMessageRenderer?.(data);
       if (renderer) {
-        const card = createCustomMessageCard(document, renderer, cardDomHost());
+        const card = createCustomMessageCard(document, renderer, cardDomHost(), 'custom:' + message.key);
         customCards.set(article, { type: data.customType, card });
         article.append(card.node);
         card.update(data, message.streaming === true);
@@ -339,7 +381,6 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       updateToolCard(document, tool, block);
       tool.classList.remove('codemode-recorded-call');
       applyToolDetailsLifecycle(tool, block);
-      codemodeGroups.update(block, tool);
       updateToolGroup(tool, message);
       return true;
     }
@@ -362,7 +403,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       const key = contentBlockKey(block, index);
       const previous = existing.get(key);
       const blockNode = safeText(block.type) === "toolCall" && previous instanceof HTMLDetailsElement
-        ? (updateToolCard(document, previous, block), previous.classList.remove('codemode-recorded-call'), applyToolDetailsLifecycle(previous, block), codemodeGroups.update(block, previous), previous)
+        ? (updateToolCard(document, previous, block), previous.classList.remove('codemode-recorded-call'), applyToolDetailsLifecycle(previous, block), previous)
         : safeText(block.type) === "thinking" && previous instanceof HTMLDetailsElement && typeof block.thinking === "string" && block.thinking.trim()
           ? (updateReasoningCard(previous, block.thinking, renderMarkdown, block.thinkingComplete === false), previous)
           : renderBlock(block, safeText(message.key), index, safeText(message.role), previous, message.skillCommand, message.skillBodyPending);
@@ -384,6 +425,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
 
   /** Only a real execution-update stream—not a final result or model thinking—qualifies a card. */
   function applyToolDetailsLifecycle(details: HTMLDetailsElement, block: ContentBlock): void {
+    mounts.claim(details.dataset.detailKey!);
     toolDisclosure.update(details, toolCardIsBusy(block), block.toolStatus === "running", block.hasStreamingOutput === true);
   }
 
@@ -395,25 +437,27 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       if (!view.active) return;
       transcriptScroll.cancel();
       if (details.open) revealExpandedCard(details);
-    });
+    }, () => toolCards.get(key) === details);
     const refreshChildren = () => {
       const id = key.slice(5);
-      if (toolCards.get(key) !== details || !materialization.ownsTools(id)) return;
-      const message = materialization.ownerMessage(id);
-      if (message?.toolGroup) updateToolGroup(details, message);
-      reconcileDisclosure(id);
+      if (toolCards.get(key) !== details) return;
+      if (details.open) automatic.add(key); else automatic.delete(key);
+      const row = index?.owners.get(id);
+      if (!row) return;
+      if (row.message.toolGroup) updateToolGroup(details, row.message);
+      reconcileDisclosure(row);
     };
     details.addEventListener('toggle', () => {
-      if (materialization.ownsTools(key.slice(5))) disclose(refreshChildren, 'nested-disclosure');
+      if (index?.owners.has(key.slice(5))) disclose(refreshChildren, 'nested-disclosure');
     });
     return details;
   }
 
   /** Manual disclosure is a local reveal, never an automatic bottom-follow request. */
   function revealExpandedCard(details: HTMLDetailsElement): void {
-    const epoch = view.epoch;
+    const epoch = view.epoch, generation = mounts.generation;
     window.requestAnimationFrame(() => {
-      if (epoch !== view.epoch || !view.active || !details.isConnected || !details.open) return;
+      if (generation !== mounts.generation || epoch !== view.epoch || !view.active || !details.isConnected || !details.open) return;
       const viewport = transcriptViewport.getBoundingClientRect();
       const bounds = details.getBoundingClientRect();
       const margin = 12;
@@ -422,256 +466,185 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     });
   }
 
-  function recover(snapshot: State): void {
-    // Recover from a broken incremental patch using the authoritative snapshot.
-    for (const entry of rendered.values()) disposeMessageCards(entry.node);
-    rendered.clear(); materialization.clear(); windowed.clear();
-    queuedTurns.replaceChildren();
-    messages.replaceChildren(queuedTurns);
-    const follow = transcriptScroll.capture();
-    const display = materialization.project(project(snapshot, follow), !!snapshot.busy, follow);
-    for (const [index, message] of display.entries()) {
-      const key = messageKey(message, index);
-      try {
-        const node = renderMessage(message);
-        if (message.sticky) queuedTurns.append(node);
-        else messages.insertBefore(node, queuedTurns);
-        rendered.set(key, { node, message, signature: JSON.stringify(message) });
-      }
-      catch (messageError) {
-        reportRenderError(messageError);
-        const fallback = element("pre", "message error");
-        fallback.textContent = `Unable to render this message. Raw content:\n${JSON.stringify(message.content, null, 2)}`;
-        messages.insertBefore(fallback, queuedTurns);
-        rendered.set(key, { node: fallback, message, signature: JSON.stringify(message) });
-      }
+  function groupView(group: Activity) {
+    let mounted = groups.get(group.key);
+    if (!mounted) {
+      const created = mountActivity(document, open => {
+        if (groups.get(group.key) !== created) return;
+        manualGroups.set(group.key, open); held.delete(group.key);
+        disclose(() => {
+          const current = index?.groups.get(group.key);
+          if (!current || groups.get(group.key) !== created) return;
+          transcriptScroll.cancel(); reconcileDisclosure(current); transcriptScroll.resize();
+        }, 'activity-disclosure');
+      });
+      groups.set(group.key, created); mounted = created;
     }
-    placeTranscriptRows(display);
-    windowed.settle(rendered);
-    queuedTurns.hidden = queuedTurns.childElementCount === 0;
+    mounted.present(group, activityOpen(group));
   }
 
-  function placeTranscriptRows(display: readonly DisplayMessage[], change?: DisclosureChange): void {
-    const hiddenChildren = change?.hiddenChildren ?? materialization.nestedTools.filter(row => !materialization.visible(row.key!));
-    const placements = codemodeGroups.placements(display, rendered, hiddenChildren, change);
-    const retained = new Set<HTMLDetailsElement>();
+  function reconcileDisclosure(target: Root) {
+    if (!materialization.has(target)) return;
+    commit(materialization.disclose(target), transcriptScroll.capture(), false);
+  }
+
+  function toolFor(row: Row) {
+    const tool = toolCards.get('tool:' + row.shape.id);
+    if (!tool) throw new Error('Missing mounted invocation for transcript owner');
+    return tool;
+  }
+
+  function destination(row: Row): HTMLElement {
+    const dest = row.destination;
+    switch (dest.slot) {
+      case 'root': return messages;
+      case 'queue': return queuedTurns;
+      case 'activity': return groups.get(dest.owner.key)!.body;
+      case 'calls': return code.get(toolFor(dest.owner))!.children;
+      case 'reports': return toolGroups.get(toolFor(dest.owner))!.reports;
+      case 'work': return toolGroups.get(toolFor(dest.owner))!.activity;
+    }
+  }
+
+  function applyRow(row: Row, structural: boolean) {
+    const { key, message } = row;
+    const prior = rendered.get(key);
+    if (prior?.message === message && (!row.toolKey || prior.tools.has(row.toolKey))) return;
+    const signature = structural ? contentSignature(message) : undefined;
+    if (prior && signature !== undefined && prior.signature === signature) { prior.message = message; return; }
+    mounts.begin(row);
+    // Capability changes retire the obsolete composition, not the invocation's
+    // unrelated siblings. Reparent retained descendants during ordered placement.
+    const replace = prior && (prior.owner !== row.shape.owner || prior.message.toolCallId !== message.toolCallId
+      || row.toolKey && !prior.tools.has(row.toolKey));
+    if (replace) for (const tool of prior.tools) mounts.releaseTool(tool);
+    const node = prior && !replace && patchMessage(prior.node, message) ? prior.node
+      : measureWork(host.performance, 'transcript-mount', () => renderMessage(message));
+    mounts.publish(row, node, signature);
+    if (row.toolKey) toolCards.get(row.toolKey)?.classList.toggle('codemode-recorded-call', row.recorded);
+  }
+
+  function commit(plan: RenderPlan, following: boolean, structural: boolean, state?: State) {
+    if (state) view.commitSnapshot(state, structural);
+    for (const group of plan.summaries) groupView(group);
+    for (const row of plan.enter) applyRow(row, structural);
+    for (const row of plan.update) applyRow(row, structural);
+    for (const row of plan.progress) {
+      const card = toolFor(row);
+      let slot = code.get(card);
+      if (!slot) { slot = mountCodemode(card); code.set(card, slot); }
+      slot.update(row);
+    }
     const positions = new Map<HTMLElement, number>();
-    function place(node: HTMLElement, parent: HTMLElement): void {
-      const at = positions.get(parent) ?? 0; positions.set(parent, at + 1);
+    const anchors = new Map<string, HTMLElement>();
+    function place(node: HTMLElement, parent: HTMLElement) {
+      const at = positions.get(parent) ?? 0;
+      positions.set(parent, at + 1);
       const current = parent.children.item(at);
       if (current === node) return;
       const focused = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const before = current || (parent === messages && queuedTurns.parentElement === messages ? queuedTurns : null);
-      // Use a state-preserving move when the WebView supports it. The fallback
-      // retains the same node and restores any keyboard focus without scrolling.
       const move = (parent as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void }).moveBefore;
       if (move && node.isConnected && parent.isConnected) move.call(parent, node, before);
       else parent.insertBefore(node, before);
       if (focused?.isConnected && document.activeElement !== focused && view.active) focused.focus({ preventScroll: true });
     }
-    const order = change ? change.entering.map(message => message.key!) : materialization.order;
-    for (const item of order) {
-      if (typeof item !== 'string') {
-        retained.add(item.details); place(item.details, messages); continue;
-      }
-      const entry = rendered.get(item)!;
-      const { node, message } = entry;
-      const spacer = windowed.spacerBefore(item);
-      if (spacer) place(spacer, messages);
-      const parentId = message?.parentToolCallId;
-      const owner = parentId && materialization.ownsTools(parentId) && toolCards.get(`tool:${parentId}`);
-      const group = owner && toolGroups.get(owner);
-      const report = message?.role === 'assistant' && Array.isArray(message.content) && message.content.some(block => block.type === 'text');
-      const parent = group && (report ? group.reports : group.activity);
-      place(node, placements.get(item) ?? (parent && !node.contains(parent) ? parent : undefined)
-        ?? materialization.group(item)?.body ?? (message?.sticky ? queuedTurns : messages));
-    }
-    if (change) return;
-    const trailing = windowed.spacerBefore();
-    if (trailing) place(trailing, messages);
-    for (const node of messages.querySelectorAll<HTMLDetailsElement>(':scope > .transcript-activity')) {
-      if (!retained.has(node)) node.remove();
-    }
-  }
-
-  function paint(state: State, rows?: readonly DisplayMessage[]): void {
-    // Pull the plan synchronously, including during a batched shell activation.
-    // Capture geometry before any status, composer or imperative card writes.
-    const wasAtBottom = transcriptScroll.capture();
-    if (materialization.structural(rows)) {
-      const display = materialization.project(project(state, wasAtBottom), !!state.busy, wasAtBottom);
-      reconcile(planTranscriptPaint(rendered, undefined, () => display), wasAtBottom, true, state);
-      return;
-    }
-    const changes = materialization.patch(rows!, !!state.busy, wasAtBottom);
-    const change = changes.length ? materialization.disclose(changes) : undefined;
-    const dirty = rows!.filter(message => {
-      if (materialization.visible(message.key!)) return true;
-      codemodeGroups.childStatus(message);
-      return false;
-    });
-    if (change) reconcileChange(change, wasAtBottom, dirty, state);
-    else {
-      // If a mounted entry unexpectedly disappeared, only authoritative
-      // history can supply the replacement order. Never prune against a delta.
-      const plan = planTranscriptPaint(rendered, dirty,
-        () => materialization.project(project(state, wasAtBottom), !!state.busy, wasAtBottom));
-      reconcile(plan, wasAtBottom, plan.full, state);
-    }
-  }
-
-  function reconcileDisclosure(target: DisclosureTarget) {
-    codemodeGroups.batch(() => reconcileChange(materialization.disclose([target]), transcriptScroll.capture()));
-  }
-
-  function reconcileChange(change: DisclosureChange, following: boolean, dirty: readonly DisplayMessage[] = [], state?: State) {
-    const changed = new Map(change.entering.map(row => [row.key, row]));
-    for (const row of dirty) changed.set(row.key, row);
-    const plan = planTranscriptPaint(rendered, undefined, () => [...changed.values()], false);
-    reconcile(plan, following, false, state, change);
-  }
-
-  function reconcile(plan: ReturnType<typeof planTranscriptPaint>, wasAtBottom: boolean, structural: boolean, state?: State,
-    change?: DisclosureChange) {
-    const { full, display, updates, affectedTools } = plan;
-    const outputPositions = suspendedOutputPositions ?? new Map<string, RestoreOutput>();
-    for (const key of affectedTools) {
-      const card = toolCards.get(key);
-      if (card && !outputPositions.has(key)) outputPositions.set(key,
-        pendingOutputPositions.get(key) ?? captureRetainedOutput(card));
-    }
-    suspendedOutputPositions = undefined;
-    if (state) view.commitSnapshot(state, structural);
-
-    const removed = new Set<string>();
-    function collectTools(root?: HTMLElement) {
-      for (const card of root?.querySelectorAll<HTMLElement>('.tool-card[data-detail-key]') ?? []) {
-        const key = card.dataset.detailKey!;
-        if (toolCards.get(key) === card) removed.add(key);
-      }
-    }
-    if (change) {
-      for (const key of change.leaving) collectTools(rendered.get(key)?.node);
-      for (const id of change.parents) {
-        const parent = toolCards.get(`tool:${id}`);
-        if (parent && !parent.open) collectTools(parent);
-      }
-    }
-    for (const { key, message, signature } of updates) {
-      let entry = rendered.get(key);
-      if (entry && patchMessage(entry.node, message)) {
-        entry.signature = signature; entry.message = message;
-      } else {
-        const node = measureWork(host.performance, 'transcript-mount', () => renderMessage(message));
-        if (entry) { disposeMessageCards(entry.node); entry.node.replaceWith(node); }
-        entry = { node, signature, message }; rendered.set(key, entry);
-      }
-    }
-    if (full) {
-      placeTranscriptRows(change?.entering ?? display, change);
-      const nextKeys = change ? undefined : new Set(display.map(messageKey));
-      for (const key of change?.leaving ?? rendered.keys()) {
-        if (nextKeys?.has(key)) continue;
-        const entry = rendered.get(key);
-        if (!entry) continue;
-        if (entry.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
-        measureWork(host.performance, 'transcript-evict', () => {
-          disposeMessageCards(entry.node); entry.node.remove(); rendered.delete(key);
-        });
-      }
-      if (!change) {
-        queuedTurns.hidden = queuedTurns.childElementCount === 0;
-        if (queuedTurns.hidden) queuedTurns.remove();
-        else if (messages.lastElementChild !== queuedTurns) messages.append(queuedTurns);
-      }
-      for (const key of change ? removed : toolCards.keys()) {
-        const card = toolCards.get(key);
-        if (!card || card.isConnected) continue;
-        measureWork(host.performance, 'transcript-evict', () => {
-          disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
-          pendingOutputPositions.delete(key);
-        });
-      }
-      if (structural && windowed.settle(rendered)) transcriptScroll.preserveAnchor();
-    }
-    // One deferred batch for affected live outputs, not one callback per registry entry.
-    const restore = new Map<string, () => void>();
-    // New outputs are aligned once by revealOutput, including an explicitly
-    // remembered zero. Only carry existing viewports across a live patch.
-    for (const [key, position] of outputPositions) {
-      const card = toolCards.get(key);
-      if (!position || !card?.isConnected || !card.querySelector('.tool-output-streaming')) continue;
-      pendingOutputPositions.set(key, position); restore.set(key, position);
-    }
-    if (restore.size) {
-      const epoch = view.epoch;
-      const frame = window.requestAnimationFrame(() => {
-        outputFrames.delete(frame);
-        if (epoch !== view.epoch || !view.active) return;
-        for (const [key, position] of restore) {
-          if (pendingOutputPositions.get(key) !== position) continue;
-          position();
-          pendingOutputPositions.delete(key);
+    for (const item of plan.place) {
+      const node = item.kind === 'activity' ? groups.get(item.key)!.details : rendered.get(item.key)!.node;
+      const parent = item.kind === 'activity' ? messages : destination(item);
+      if (parent === messages) {
+        if (!plan.layout) throw new Error('Local disclosure cannot place a root');
+        const turn = item.kind === 'activity' ? item.children[0].turn : item.turn;
+        if (turn && !anchors.has(turn.key)) {
+          const spacer = windowed.spacerBefore(turn.key);
+          if (spacer) place(spacer, messages);
+          anchors.set(turn.key, node);
         }
-      });
-      outputFrames.add(frame);
+      }
+      place(node, parent);
     }
-    transcriptScroll.request(wasAtBottom);
-    // Settle a changed virtual extent before paint and before the next gap
-    // check. Ordinary streaming still coalesces through the deferred owner.
-    if (structural && wasAtBottom && windowed.spacersChanged) transcriptScroll.flush();
+    if (plan.layout) {
+      const trailing = windowed.spacerBefore();
+      if (trailing) place(trailing, messages);
+    }
+    for (const item of plan.retire) {
+      if (item.kind === 'row' && rendered.get(item.key)?.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
+      measureWork(host.performance, 'transcript-evict', () => mounts.retire(item));
+    }
+    mounts.finish();
+    if (plan.layout) {
+      queuedTurns.hidden = queuedTurns.childElementCount === 0;
+      if (queuedTurns.hidden) queuedTurns.remove();
+      else if (messages.lastElementChild !== queuedTurns) messages.append(queuedTurns);
+      if (windowed.settle(anchors)) transcriptScroll.preserveAnchor();
+    }
+    transcriptScroll.request(following);
+    if (plan.layout && following && windowed.spacersChanged) transcriptScroll.flush();
   }
 
-  function cancelFrames() {
-    for (const frame of outputFrames) window.cancelAnimationFrame(frame);
-    outputFrames.clear();
-    pendingOutputPositions.clear();
+  function paint(state: State, delta?: readonly DisplayMessage[]) {
+    const following = transcriptScroll.capture();
+    const changed = delta && index?.patch(delta, !!state.busy);
+    if (!changed || !index) {
+      const prior = index;
+      index = new TranscriptIndex(projectHistory(state), !!state.busy, host.cardSource, prior);
+      // Prune only on authoritative removal, never on a window cut.
+      if (prior) for (const key of prior.invocationKeys) if (!index.invocationKeys.has(key)) {
+        expanded.delete(key); ports.records.delete(key);
+      }
+      for (const key of manualGroups.keys()) if (!index.rows.has(key)) manualGroups.delete(key);
+      for (const key of held) if (!index.groups.has(key)) held.delete(key);
+      for (const group of index.groups.values()) updateHold(group);
+    } else for (const group of changed.summaries) updateHold(group);
+    let plan: RenderPlan | undefined;
+    if (!changed || changed.window || windowDirty) {
+      windowDirty = false;
+      const selected = windowed.select(index.turns, host.transcriptTurns?.() ?? 100, following, !!state.busy);
+      plan = materialization.project(index, selected);
+    }
+    commit(changed ? materialization.patch(changed, plan) : plan!, following, !changed, state);
   }
 
-  function clear() {
-    cancelFrames();
-    suspendedOutputPositions = undefined;
-    windowed.clear();
-    media.clear();
-    toolDisclosure.dispose();
-    for (const entry of rendered.values()) disposeMessageCards(entry.node);
-    rendered.clear();
-    for (const card of toolCards.values()) disposeToolCard(card);
-    toolCards.clear(); codemodeGroups.clear(); materialization.clear();
-    expanded.clear(); inspection.clear(); parked.clear();
+  /** Exactly one generation teardown for recovery, reset and permanent disposal. */
+  function retire(reset: boolean) {
+    if (reconsiderFrame !== undefined) window.cancelAnimationFrame(reconsiderFrame);
+    reconsiderFrame = undefined;
+    parked.clear(); toolDisclosure.dispose(); held.clear(); automatic.clear();
+    mounts.clear(); ports.clear(reset); media.clear(); materialization.clear(); windowed.clear();
+    queuedTurns.replaceChildren(); queuedTurns.hidden = true; messages.replaceChildren();
+    windowDirty = true;
+    if (reset) { index = undefined; expanded.clear(); manualGroups.clear(); }
+  }
+
+  function recover(state: State) {
+    const follow = transcriptScroll.capture(), top = transcriptViewport.scrollTop;
+    retire(false);
+    try {
+      paint(state);
+      if (follow) transcriptScroll.scrollToBottom();
+      else { transcriptScroll.cancel(); transcriptViewport.scrollTop = top; }
+    } catch (error) {
+      retire(false);
+      const fallback = element('pre', 'message error');
+      fallback.textContent = 'Transcript unavailable. Retry by reloading the session.';
+      messages.append(fallback); throw error;
+    }
   }
 
   return {
-    paint: (state: State, rows?: readonly DisplayMessage[]) => codemodeGroups.batch(() => paint(state, rows)),
-    recover: (state: State) => codemodeGroups.batch(() => recover(state)), receiveCopyResult: media.receiveCopyResult, dispose: clear,
-    reset() {
-      clear();
-      queuedTurns.replaceChildren();
-      queuedTurns.hidden = true;
-      messages.replaceChildren();
-    },
+    paint, recover, receiveCopyResult: media.receiveCopyResult, invalidateWindow,
+    reset() { retire(true); },
+    dispose() { retire(true); materializationStats.delete(transcriptViewport); },
     suspend() {
-      windowed.suspend();
-      media.suspend();
-      // Capture inspection with real geometry, before the shell hides the root.
-      suspendedOutputPositions = new Map(Array.from(toolCards, ([key, card]) => [key,
-        pendingOutputPositions.get(key) ?? captureRetainedOutput(card)]));
-      cancelFrames();
-      transcriptScroll.setActive(false);
-      toolDisclosure.setActive(false);
+      windowed.suspend(); media.suspend(); ports.suspend();
+      transcriptScroll.setActive(false); toolDisclosure.setActive(false);
     },
-    resume(hasPendingPaint: boolean, flush: () => void) {
-      // A hide can interrupt an output-follow frame even without a newer snapshot.
-      if (!hasPendingPaint && suspendedOutputPositions) for (const restore of suspendedOutputPositions.values()) restore?.();
-      transcriptScroll.prepareReveal();
-      flush();
-      // Replay only intent, after the latest snapshot has replaced stale data.
+    resume(flush: () => void) {
+      transcriptScroll.prepareReveal(); ports.resume(); flush();
       const deferred = [...parked]; parked.clear();
       for (const [work, kind] of deferred) disclose(work, kind);
-      media.resume();
-      suspendedOutputPositions = undefined;
-      transcriptScroll.setActive(true);
-      toolDisclosure.setActive(true);
+      media.resume(); ports.settle();
+      transcriptScroll.setActive(true); toolDisclosure.setActive(true); reconsider();
     },
   };
 }

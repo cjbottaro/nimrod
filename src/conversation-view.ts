@@ -71,7 +71,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   let editorRequest: string | undefined;
   let deletionLocked = false;
   let pendingState: State | undefined;
-  let receivedRevision: number | undefined;
+  let receivedRevision: number | undefined, committedRevision: number | undefined;
+  let pendingBase: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
   let lastCommands: unknown;
@@ -88,7 +89,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     get epoch() { return presentationEpoch; },
     focusComposer: () => prompt.focus({ preventScroll: true }),
     reportRenderError, projectHistory, commitSnapshot, guardRender,
-    repaint: () => queueRender(latestState()),
+    repaint: () => queueRender(latestState(), []),
   });
   const updateMotion = () => messages.classList.toggle('transcript-motion-paused', !active || document.hidden);
   document.addEventListener('visibilitychange', updateMotion, { signal: listeners.signal });
@@ -189,7 +190,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   const initial: State = {};
   const paintedState = () => untrack(snapshot) ?? initial;
   const latestState = () => pendingState ?? paintedState();
-  if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(() => queueRender(latestState())));
+  if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(transcript.invalidateWindow));
   const [recovered, setRecovered] = createSignal(composer.recovered);
   const [attachments, setAttachments] = createSignal(composer.attachments);
   const [lastError, setLastError] = createSignal(composer.lastError);
@@ -344,9 +345,13 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     const operations = configurationTranscript.sync(state.configurationOperations, () => steeringTranscript.project(state.messages || []));
     if (operations.structural) rows = undefined;
     else if (rows && operations.rows.length) rows = [...rows, ...operations.rows];
+    if (!pendingState) pendingBase = committedRevision;
     pendingState = state;
     if (!rows) { pendingFull = true; pendingRows.clear(); }
-    else if (!pendingFull) for (const row of rows) pendingRows.set(safeText(row.key), row);
+    else if (!pendingFull) for (const row of rows) {
+      const projected = steeringTranscript.projectRow(row);
+      pendingRows.set(safeText(projected.key), projected);
+    }
     // Session-owned notices remain live even when presentation is suspended.
     if (host.reportNotice && recoveryNoticeText !== state.recoveryNotice) {
       recoveryNoticeText = state.recoveryNotice;
@@ -359,20 +364,28 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   function flushRender(): void {
     if (!active || disposed || !pendingState) return;
     const snapshot = pendingState;
-    const rows = pendingFull ? undefined : [...pendingRows.values()];
+    const revision = receivedRevision;
+    const rows = pendingFull || pendingBase !== committedRevision ? undefined : [...pendingRows.values()];
     pendingState = undefined; pendingRows.clear(); pendingFull = false;
-    guardRender(() => render(snapshot, rows), snapshot);
+    guardRender(() => {
+      render(snapshot, rows);
+      committedRevision = revision;
+    }, snapshot);
   }
 
   // Native disclosure callbacks run outside the scheduled paint. They must
   // have the same containment and authoritative recovery as snapshot work.
-  function guardRender(work: () => void, snapshot = paintedState()): void {
+  function guardRender(work: () => void, snapshot?: State): void {
     if (!active || disposed) return;
     try { untrack(work); }
     catch (error) {
       reportRenderError(error);
       pendingFull = true;
-      try { untrack(() => transcript.recover(snapshot)); }
+      // Projection aliases and local operations may already belong to a newer
+      // publication. Never pair them with the preceding painted snapshot.
+      const authoritative = pendingState ?? snapshot ?? paintedState();
+      const revision = receivedRevision;
+      try { untrack(() => transcript.recover(authoritative)); committedRevision = revision; }
       catch (recoveryError) { reportRenderError(recoveryError); }
     }
   }
@@ -695,7 +708,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined;
+      pendingRows.clear(); pendingFull = true;
+      committedRevision = receivedRevision = pendingBase = undefined; lastCommands = undefined;
       composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       transcript.reset();
@@ -739,7 +753,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       const state = data.state || {};
       if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
       else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
-      const incremental = data.transcript?.rows !== undefined && data.transcript.base === receivedRevision;
+      const incremental = data.transcript?.rows !== undefined && data.transcript.base === (pendingState ? receivedRevision : committedRevision);
       receivedRevision = data.transcript?.revision;
       if (!incremental) steeringTranscript.snapshot(state.messages || [], state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);
       if (state.sessionUnavailable) steeringTranscript.disconnect();
@@ -826,7 +840,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (value) {
         // The shell has revealed the root. Reconcile once while scroll/disclosure
         // intent is still suspended, before restoring focus or accepting input.
-        transcript.resume(!!pendingState, flushRender);
+        transcript.resume(flushRender);
         resizePrompt();
       } else if (composerResizeFrame !== undefined) {
         window.cancelAnimationFrame(composerResizeFrame);

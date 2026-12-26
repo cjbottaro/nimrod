@@ -19,7 +19,8 @@ export const defaultCardRenderers: TranscriptCardRenderers = {
 
 /** Overrides can omit the original content. Keep a lazy, host-owned disclosure
  * outside both mounted slots and independent of renderer failure/retirement. */
-export function mountRawCardData(details: HTMLDetailsElement, label: string, lazy = false, dispatch?: (work: () => void, kind: 'raw-disclosure') => void) {
+export function mountRawCardData(details: HTMLDetailsElement, label: string, lazy = false, dispatch?: (work: () => void, kind: 'raw-disclosure') => void,
+  ports?: import('./pi/card-inspection').CardViewports, id = details.dataset.detailKey) {
   const doc = details.ownerDocument;
   const raw = doc.createElement('details');
   raw.className = 'tool-raw-inputs';
@@ -29,17 +30,21 @@ export function mountRawCardData(details: HTMLDetailsElement, label: string, laz
   raw.append(createCardSummary(doc, label), output);
   details.append(raw);
   let data: string | ParallelCardData | undefined;
+  let release: (() => void) | undefined;
   function refresh() {
-    if (!raw.open || lazy && !details.open || data === undefined) { output.textContent = ''; return; }
+    if (!raw.open || lazy && !details.open || data === undefined) {
+      release?.(); release = undefined; output.textContent = ''; return;
+    }
     const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
     if (output.textContent !== text) output.textContent = text;
+    release ??= ports?.bind(output, id, 'raw-data', () => false);
   }
   const toggle = () => dispatch ? dispatch(refresh, 'raw-disclosure') : refresh();
   raw.addEventListener('toggle', toggle);
   details.addEventListener('toggle', toggle);
   return {
     update(value: string | ParallelCardData) { data = value; refresh(); },
-    dispose() { data = undefined; raw.removeEventListener('toggle', toggle); details.removeEventListener('toggle', toggle); },
+    dispose() { release?.(); data = undefined; raw.removeEventListener('toggle', toggle); details.removeEventListener('toggle', toggle); },
   };
 }
 

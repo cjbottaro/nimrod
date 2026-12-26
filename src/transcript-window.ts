@@ -1,25 +1,9 @@
-import type { RenderMessage } from './conversation-view-host';
-import { messageKey } from './transcript-paint';
+import type { Turn } from './transcript-index';
 
-interface Turn { key: string; start: number; end: number; live: boolean }
 interface Gap { start: number; end: number; node: HTMLElement; height: number }
 interface Anchor { key: string; top: number }
 export interface TranscriptStats { total: number; mounted: number; virtualized: number; measured: number; estimated: number; limit: number }
 export const transcriptStats = new WeakMap<HTMLElement, TranscriptStats>();
-
-/** Leading system rows belong to the first turn. Nested users and sticky queue
- * previews must not split a parent tool from its output. */
-export function transcriptTurns(rows: readonly RenderMessage[]): Turn[] {
-  const turns: Turn[] = [];
-  for (const [index, row] of rows.entries()) {
-    if (row.role === 'user' && !row.parentToolCallId && !row.sticky && !row.queued) {
-      if (turns.length) turns[turns.length - 1].end = index;
-      turns.push({ key: messageKey(row, index), start: turns.length ? index : 0, end: rows.length, live: false });
-    }
-    if (turns.length && (row.streaming || row.toolStatus === 'running')) turns[turns.length - 1].live = true;
-  }
-  return turns;
-}
 
 export function turnRange(total: number, limit: number, first: number, last: number) {
   if (!limit || total <= limit) return { start: 0, end: total };
@@ -31,7 +15,7 @@ export function turnRange(total: number, limit: number, first: number, last: num
 /** Geometry belongs to the mounted view, never to harness history. Only
  * structural paints and window crossings inspect turn boundaries. */
 export class TranscriptWindow {
-  private turns: Turn[] = [];
+  private turns: readonly Turn[] = [];
   private heights = new Map<string, number>();
   private gaps: Gap[] = [];
   private nodes = new Map<number, HTMLElement>();
@@ -152,8 +136,7 @@ export class TranscriptWindow {
     return { first, last, anchor: visible ?? estimated, pinned, selecting };
   }
 
-  project(rows: readonly RenderMessage[], limit: number, following: boolean, busy: boolean): readonly RenderMessage[] {
-    const turns = transcriptTurns(rows);
+  select(turns: readonly Turn[], limit: number, following: boolean, busy: boolean): Turn[] {
     const count = turns.length;
     const virtual = limit > 0 && count > limit;
     const needsGeometry = virtual || this.gaps.length > 0;
@@ -182,11 +165,10 @@ export class TranscriptWindow {
       if (i !== undefined) { first = Math.min(first, i); last = Math.max(last, i); }
     }
     const range = turnRange(count, limit, first, last);
-    const display: RenderMessage[] = [];
-    let mounted = 0;
+    const selected: Turn[] = [];
     for (const [index, turn] of turns.entries()) {
       const keep = (index >= range.start && index < range.end) || turn.live || (busy && index === count - 1) || position?.pinned.has(turn.key);
-      if (keep) mounted++;
+      if (keep) selected.push(turn);
       else {
         let gap = this.gaps.at(-1);
         if (!gap || gap.end !== index) {
@@ -197,10 +179,6 @@ export class TranscriptWindow {
           this.gaps.push(gap = { start: index, end: index, node, height: 0 });
         }
         gap.end++; gap.height += this.height(index);
-      }
-      if (virtual) for (let j = turn.start; j < turn.end; j++) {
-        const row = rows[j];
-        if (keep || row.sticky) display.push(row.key ? row : { ...row, key: messageKey(row, j) });
       }
     }
     // Never collapse the scroll range between projection and reconciliation:
@@ -213,26 +191,26 @@ export class TranscriptWindow {
       if (old?.height !== gap.height || old.start !== gap.start || old.end !== gap.end) this.changed = true;
       this.spacers.set(turns[gap.end]?.key, gap.node);
     }
-    transcriptStats.set(this.viewport, { total: count, mounted, virtualized: count - mounted,
+    transcriptStats.set(this.viewport, { total: count, mounted: selected.length, virtualized: count - selected.length,
       measured: this.heights.size, estimated: count - this.heights.size, limit });
-    return virtual ? display : rows;
+    return selected;
   }
 
-  settle(rendered: ReadonlyMap<string, { node: HTMLElement }>) {
+  settle(rendered: ReadonlyMap<string, HTMLElement>) {
     const gaps = new Map(this.gaps.map(gap => [gap.start, gap]));
     for (let i = 0; i < this.turns.length;) {
       const gap = gaps.get(i);
       if (gap) {
         i = gap.end;
       } else {
-        const node = rendered.get(this.turns[i].key)?.node;
+        const node = rendered.get(this.turns[i].key);
         if (node) this.nodes.set(i, node);
         i++;
       }
     }
     const anchor = this.anchor;
     if (anchor) {
-      const node = rendered.get(anchor.key)?.node;
+      const node = rendered.get(anchor.key);
       if (node) {
         const pane = this.viewport.getBoundingClientRect();
         const scale = pane.height / this.viewport.clientHeight || 1;

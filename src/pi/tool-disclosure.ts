@@ -1,3 +1,4 @@
+import { inspecting } from './card-inspection';
 import { setToolDetailsAutoOpen, TOOL_AUTO_DISCLOSURE_MS } from "./card-shell";
 
 interface ToolDisclosureState {
@@ -20,6 +21,7 @@ interface ToolDisclosureState {
 export class ToolDisclosureController {
   private readonly states = new Map<string, ToolDisclosureState>();
   private suspendedAt: number | undefined;
+  private readonly held = new Set<string>();
 
   /** Hidden presentation must not toggle stale cards. Visible delay/dwell pauses;
    * the catch-up paint supplies latest lifecycle data before resuming timers. */
@@ -42,7 +44,19 @@ export class ToolDisclosureController {
     }
   }
 
-  constructor(private readonly expanded: Map<string, boolean>, private readonly delayMs = TOOL_AUTO_DISCLOSURE_MS, private readonly onAutoOpen?: (details: HTMLDetailsElement) => void) {}
+  constructor(private readonly expanded: Map<string, boolean>, private readonly delayMs = TOOL_AUTO_DISCLOSURE_MS, private readonly onAutoOpen?: (details: HTMLDetailsElement) => void,
+    private readonly inspected: (details: HTMLDetailsElement) => boolean = inspecting) {}
+
+  get hasHeld() { return this.held.size > 0; }
+
+  reconsider() {
+    if (this.suspendedAt !== undefined) return;
+    for (const key of [...this.held]) {
+      const state = this.states.get(key);
+      this.held.delete(key);
+      if (state && !state.busy && state.details.open) this.closeIfEligible(key, state);
+    }
+  }
 
   update(details: HTMLDetailsElement, busy: boolean, executing: boolean, hasStreamingOutput: boolean): void {
     const key = details.dataset.detailKey;
@@ -108,12 +122,14 @@ export class ToolDisclosureController {
   }
 
   manualToggle(key: string): void {
+    this.held.delete(key);
     const state = this.states.get(key);
     if (!state) return;
     this.clear(state);
   }
 
   remove(key: string): void {
+    this.held.delete(key);
     const state = this.states.get(key);
     if (state) this.clear(state);
     this.states.delete(key);
@@ -121,15 +137,18 @@ export class ToolDisclosureController {
 
   dispose(): void {
     for (const state of this.states.values()) this.clear(state);
-    this.states.clear();
+    this.states.clear(); this.held.clear();
   }
 
   private isEligible(key: string, state: ToolDisclosureState): boolean {
-    return this.suspendedAt === undefined && !this.expanded.has(key) && state.executing && state.hasStreamingOutput && state.details.isConnected;
+    return this.states.get(key) === state && this.suspendedAt === undefined && !this.expanded.has(key) && state.executing && state.hasStreamingOutput && state.details.isConnected;
   }
 
   private closeIfEligible(key: string, state: ToolDisclosureState): void {
     if (this.suspendedAt !== undefined || this.expanded.has(key) || state.busy || !state.details.isConnected) return;
+    if (this.states.get(key) !== state) return;
+    if (this.inspected(state.details)) { this.held.add(key); return; }
+    this.held.delete(key);
     setToolDetailsAutoOpen(state.details, false);
     state.autoOpenedAt = undefined;
   }

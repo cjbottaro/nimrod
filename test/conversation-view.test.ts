@@ -214,6 +214,100 @@ for (const backend of ['pi', 'copilot-sdk', 'codex', 'claude-code', 'antigravity
   });
 }
 
+test('nested Codemode calls never escape their explicit slot or reorder earlier prose', () => {
+  const f = fixture(piInteraction);
+  try {
+    const tool = (id: string, parent?: string, toolName = 'codemode') => ({ key: id, role: 'tool', toolName, toolCallId: id, parentToolCallId: parent });
+    f.snapshot({ messages: [{ key: 'before', role: 'assistant', content: 'Earlier answer' },
+      tool('root'), tool('child', 'root'), tool('leaf', 'child', 'read')] });
+    const doc = f.win.document;
+    const open = (id: string) => {
+      const card = doc.querySelector<HTMLDetailsElement>(`[data-detail-key="tool:${id}"]`)!;
+      card.open = true; card.dispatchEvent(new f.win.Event('toggle')); return card;
+    };
+    const first = doc.querySelector<HTMLElement>('#messages > article')!;
+    const parent = open('root'), nested = open('child');
+    assert.equal(nested.closest('.codemode-children')?.parentElement, parent);
+    const leaf = doc.querySelector('[data-detail-key="tool:leaf"]')!;
+    assert.equal(leaf.closest('.codemode-children')?.parentElement, nested);
+    assert.equal(doc.querySelector('#messages > article'), first);
+    assert.equal(first.dataset.key, 'before');
+    assert.equal(f.sent.some(item => item.type === 'renderError'), false);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('streaming primary, raw and input surfaces retain independent offsets, including zero', () => {
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.ports', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data) { ctx.renderPresentation({ title: 'Run', rawOutputDisclosure: true,
+        sections: [{ key: 'result', label: 'Result', text: data.executionOutput! }] }); }, dispose() {} };
+    },
+  }) });
+  const doc = f.win.document;
+  const toggle = (node: HTMLDetailsElement, open = true) => { node.open = open; node.dispatchEvent(new f.win.Event('toggle')); };
+  const publish = (output: string) => f.snapshot({ messages: [{ key: 'r', role: 'tool', toolCallId: 'r',
+    toolName: 'bash', toolArguments: { command: 'long input' }, toolStatus: 'running', output }] });
+  try {
+    publish('initial');
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!; toggle(card);
+    const input = card.querySelector<HTMLDetailsElement>('.tool-raw-inputs')!;
+    toggle(input); toggle(card.querySelector<HTMLDetailsElement>('.tool-raw-output')!);
+    const primary = card.querySelector<HTMLElement>('.card-plugin-body pre')!;
+    const raw = card.querySelector<HTMLElement>('.tool-raw-output pre')!;
+    const script = input.querySelector('pre')!;
+    for (const node of [primary, raw, script]) Object.defineProperties(node, {
+      clientHeight: { value: 50 }, scrollHeight: { get: () => node.textContent === 'initial' ? 500 : 700 },
+    });
+    script.scrollTop = 26; script.scrollLeft = 58; script.dispatchEvent(new f.win.Event('scroll'));
+    toggle(input, false); toggle(input);
+    assert.equal(input.querySelector('pre')!.scrollTop, 26);
+    assert.equal(input.querySelector('pre')!.scrollLeft, 58);
+    primary.scrollTop = raw.scrollTop = 450;
+    publish('next');
+    assert.equal(primary.scrollTop, 700); assert.equal(raw.scrollTop, 700);
+    primary.scrollTop = 0; raw.scrollTop = 31;
+    f.view.setActive(false); primary.scrollTop = raw.scrollTop = 0;
+    f.view.setActive(true); f.flush();
+    assert.equal(primary.scrollTop, 0); assert.equal(raw.scrollTop, 31);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('recovery retires provisional and nested mounts exactly once before rebuilding', () => {
+  let mounts = 0, releases = 0;
+  const f = fixture(undefined, { cardRenderer: () => ({ apiVersion: 2, id: 'fixture.recover',
+    supports: () => true, mount(context) {
+      mounts++;
+      return { update(data) { context.summary.textContent = String(data.name); }, dispose() { releases++; } };
+    },
+  }) });
+  try {
+    const doc = f.win.document;
+    const rows = [
+      { role: 'tool', key: 'p', toolName: 'Agent', toolCallId: 'p', toolGroup: {} },
+      { role: 'assistant', key: 'c', parentToolCallId: 'p', content: [{ type: 'text', text: 'report' }] },
+    ];
+    f.snapshot({ messages: rows });
+    const old = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    old.open = true; old.dispatchEvent(new f.win.Event('toggle'));
+    const root = doc.querySelector<HTMLElement>('#messages')!;
+    const insert = root.insertBefore.bind(root);
+    let injected = false;
+    root.insertBefore = <T extends Node>(node: T, before: Node | null) => {
+      if (!injected) { injected = true; throw new Error('injected placement failure'); }
+      return insert(node, before);
+    };
+    f.snapshot({ messages: [...rows, { role: 'assistant', key: 'after', content: 'after' }] });
+    assert.equal(injected, true);
+    assert.equal(old.isConnected, false);
+    assert.equal(mounts, 2); assert.equal(releases, 1);
+    assert.equal(doc.querySelectorAll('[data-key=c]').length, 1);
+    assert.equal(doc.querySelectorAll('[data-key=after]').length, 1);
+    old.open = false; old.dispatchEvent(new f.win.Event('toggle'));
+    assert.equal(doc.querySelector<HTMLDetailsElement>('.tool-card')!.open, true);
+    f.view.dispose(); assert.equal(releases, mounts);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('local Activity disclosure does not replace unrelated equal-snapshot Markdown', () => {
   const f = fixture();
   try {

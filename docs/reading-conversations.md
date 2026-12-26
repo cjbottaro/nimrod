@@ -139,7 +139,7 @@ Just ask for a diagram. Nimrod automatically tells the model about Mermaid in ne
 
 ## Long conversations
 
-Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
+Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. Nested work stays with its owning turn, including a background subagent report that arrives after later prompts. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
 
 [Global Settings → Performance](settings.md#performance) sets a soft limit. Visible content, selections, focus and streaming work can keep extra turns mounted. Individual turns can still be large. Nimrod retains conversation data and remembers manual tool, reasoning and activity disclosures. Custom cards are recreated after turn eviction or closing their enclosing Activity card. Their private controls may reset. Only mounted text is available for browser selection, search and accessibility; use **0** to keep the full transcript rendered.
 
@@ -149,7 +149,7 @@ When you're following live work near the bottom, incoming output keeps the trans
 
 Sending while idle jumps to the bottom and enables auto-follow by default. Steering and queued follow-ups preserve your reading position. Change **Settings → Appearance → Auto-follow after sending** to **Always**, **When idle** (default), or **Never**. Never preserves current scroll intent—it does not turn off already-active following. The jump happens when you submit, before Pi responds or image preparation finishes; scrolling upward afterward pauses following. Non-message commands such as `/name` and `/compact` do not jump.
 
-Streaming, card expansion, window resizing, zoom and ordinary session switching preserve reader intent rather than pulling you out of older history. Tool output has its own scrollable viewport; distinguish that from scrolling the transcript.
+Streaming, card expansion, window resizing, zoom and ordinary session switching preserve reader intent rather than pulling you out of older history. Primary output, Raw output and Script or Raw inputs have independent reading positions. Automatic collapse waits while you focus or select content inside a card. You can still collapse it explicitly.
 
 Each open session retains its draft, disclosures and reading position while hidden. Background agents keep working, but hidden transcripts wait to update until you switch back, then show the latest content. Automatic tool disclosure delay and minimum visible dwell pause while a session is hidden; a tool that finishes entirely in the background does not open just because you return. [Reload](sessions.md#reload-session) reloads history at an explicit resume boundary and resets disclosures. A [notification click](notifications.md#click-to-open-the-session) intentionally jumps its target to the bottom and re-enables auto-follow.
 

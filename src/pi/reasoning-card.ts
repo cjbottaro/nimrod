@@ -27,7 +27,7 @@ export function renderReasoningCard(document: Document, expanded: Map<string, bo
   const body = document.createElement('div'); body.className = 'reasoning-body';
   details.append(summary, body);
   const renderer = renderers.selectReasoning(thinking, source);
-  const raw = renderer === defaultCardRenderers.selectReasoning(thinking, source) ? undefined : mountRawCardData(details, 'Raw reasoning', host.lazy, host.disclose);
+  const raw = renderer === defaultCardRenderers.selectReasoning(thinking, source) ? undefined : mountRawCardData(details, 'Raw reasoning', host.lazy, host.disclose, host.ports);
   const controller = new DomCardController<string>(renderer, content, body,
     text => ({ title: 'Reasoning', sections: [{ key: 'reasoning', label: 'Reasoning', text }] }), { ...host, markdown: render });
   const chrome = mountCardIndicator(summary, indicator, 'reasoning-indicator',

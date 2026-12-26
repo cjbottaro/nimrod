@@ -141,6 +141,8 @@ struct TranscriptStats {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CardStats {
+    #[serde(default)]
+    invalid_edges: u64,
     groups: u64,
     collapsed_groups: u64,
     deferred_rows: u64,

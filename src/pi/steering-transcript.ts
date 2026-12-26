@@ -160,6 +160,11 @@ export class SteeringTranscript {
     }
   }
 
+  projectRow<T extends SteeringMessage>(message: T): T | SteeringMessage {
+    const alias = this.aliases.get(message.key || '');
+    return alias ? { ...message, ...alias } : message;
+  }
+
   project<T extends SteeringMessage>(messages: T[]): Array<T | SteeringMessage> {
     const keys = new Set(messages.map(message => message.key));
     const settled = new Map<string | undefined, SteeringMessage[]>(), pending: SteeringMessage[] = [];
@@ -179,8 +184,7 @@ export class SteeringTranscript {
     const result: Array<T | SteeringMessage> = [...(settled.get(undefined) || [])];
     settled.delete(undefined);
     for (const message of messages) {
-      const alias = this.aliases.get(message.key || '');
-      result.push(alias ? { ...message, ...alias } : message);
+      result.push(this.projectRow(message));
       if (settled.has(message.key)) { result.push(...settled.get(message.key)!); settled.delete(message.key); }
     }
     return [...result, ...pending];

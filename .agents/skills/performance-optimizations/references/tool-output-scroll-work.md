@@ -8,13 +8,13 @@ Previously every transcript paint captured positions across the mounted tool reg
 
 Full hide captures all inspection positions while geometry is visible. Reveal restores the suspended positions, including untouched viewports, while catching up the latest snapshot. Reset/disposal still cancel frames and retire epochs. These deliberate lifecycle boundaries retain broad bookkeeping; they are not the streaming hot path.
 
-`DomCardController` remains the synchronous owner for all registered output viewports within an affected card, including multi-output custom plugins and completion caps. Initial alignment belongs to `src/pi/card-inspection.ts` for newly revealed primary and raw output (saved zero is intentional). The outer renderer retains a deferred settled-layout pass for affected retained live viewports and hide/reveal, bound to the exact original output element. Their scopes now agree on affected cards; synchronous registered-output restoration was not removed as supposedly redundant. Capture work precedes card mutations; deferred core restoration is batched rather than scheduled per registry entry.
+`CardViewports` in `src/pi/card-inspection.ts` coordinates synchronous updates, initial alignment, per-output follow and one guarded frame. `DomCardController` supplies registered plugin outputs and the raw/input host supplies its own distinct surfaces. Parking samples all active surfaces before detachment; release unregisters each on reclamation. A saved zero and absent state have different meanings.
 
 ## Benefits and remaining costs
 
 Eliminates unrelated card/viewport work and callbacks, including completed-card no-op frames. This is confirmed avoided work, not a measured native layout/latency speedup. Affected cards can still perform both synchronous plugin-output and deferred core-output restoration. Browser geometry/layout reads and writes remain necessary; plugin-owned async mutations must use managed ownership. Layout changes from width/zoom/disclosure continue through existing owners.
 
-Canonical contracts: [interaction](../../features/references/transcript-interaction.md), [cards](../../features/references/transcript-cards.md), [plugins](../../features/references/card-plugins.md). `src/transcript-paint.ts` identifies affected tool keys; `src/transcript-renderer.ts` captures and restores their positions with `src/pi/card-shell.ts`. `src/pi/dom-card-renderer.ts` owns registered plugin viewports; `src/pi/transcript-scroll.ts` separately owns the Transcript viewport.
+Canonical contracts: [interaction](../../features/references/transcript-interaction.md), [cards](../../features/references/transcript-cards.md), [plugins](../../features/references/card-plugins.md). Transcript scrolling stays with `src/pi/transcript-scroll.ts`; the old standalone card-shell helpers are not the mounted transcript scroll authority.
 
 ## Regression risks and maintenance guardrails
 

@@ -29,7 +29,7 @@ Preserve selection/copy across turns, accessible reading order, keyboard focus/n
 
 Estimated heights can cause jumps with variable Markdown, images, code, disclosures and native zoom. Existing follow/reader anchoring remains authoritative. CSS/engine support and behavior must be assessed per platform: macOS is first, Linux next, Windows only a possible future target.
 
-Primary code anchors: `src/transcript-paint.ts` (planning), `src/transcript-renderer.ts` (message registry and reconciliation), `src/transcript-media.ts` (rich output and deferred layout), `src/pi/transcript.css`, `src/pi/transcript-scroll.ts`, `src/pi/dom-card-renderer.ts` and session-view lifetime in `src/main.ts`.
+Primary code anchors: `src/transcript-index.ts` (ownership) and `src/transcript-materialization.ts` (planning), `src/transcript-renderer.ts` (message registry and reconciliation), `src/transcript-media.ts` (rich output and deferred layout), `src/pi/transcript.css`, `src/pi/transcript-scroll.ts`, `src/pi/dom-card-renderer.ts` and session-view lifetime in `src/main.ts`.
 
 ## Regression risks and maintenance guardrails
 

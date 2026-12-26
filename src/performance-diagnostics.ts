@@ -49,7 +49,7 @@ export interface PerformanceReport {
   work: WorkSample[];
   droppedWorkSamples: number;
   environmentAtStart: PerformanceEnvironment;
-  dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number; turns?: import('./transcript-window').TranscriptStats; cards?: ReturnType<typeof import('./transcript-materialization').cardSnapshot> }[] };
+  dom?: { attachedElements: number; sessionCount: number; sessions: { attachedElements: number; parkedElements: number; turns?: import('./transcript-window').TranscriptStats; cards?: ReturnType<typeof import('./transcript-card-stats').cardSnapshot> }[] };
 }
 export interface PerformanceProbe {
   measure<T>(kind: ModalTiming | 'input-handler' | 'composer-layout' | 'transcript-render', work: () => T, active?: boolean): T;

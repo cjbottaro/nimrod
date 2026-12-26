@@ -1,4 +1,4 @@
-import { cardSnapshot } from './transcript-materialization';
+import { cardSnapshot } from './transcript-card-stats';
 import { transcriptStats } from './transcript-window';
 import type { HarnessSession, SessionPresentation } from './harness-contract';
 
