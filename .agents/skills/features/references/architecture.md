@@ -4,6 +4,8 @@
 
 ## Product boundary
 
+For the planned transition away from one directory per ordinary window, see the [multi-project contract](multi-project.md) and [implementation architecture](multi-project-architecture.md).
+
 Nimrod is a directory-backed agent workspace, not an IDE or generic chat frontend. One canonical directory belongs to each project window and is every session's exact cwd. Nested worktrees with other cwd values require separate windows. User terminology is Project/Project bar; existing workspace identifiers, IPC labels and storage keys remain compatibility details.
 
 Pi is primary. [Bundled registrations](../../../../src/bundled-harnesses.ts) compose Pi native RPC, the [Copilot SDK](copilot-sdk.md), [Codex app-server](../../codex-integration/SKILL.md), [Claude Code SDK](claude-sdk.md) and [Antigravity](antigravity.md). Antigravity uses the shared [ACP protocol and adapter infrastructure](acp-harnesses.md). The retired generic ACP profile factory and arbitrary launcher have been removed. Copilot-specific ACP persistence/history/deletion are removed; old stored drafts are not migrated or deleted. SDK packaging and native acceptance remain incomplete; [verification](verification.md#offline-test-gate) owns the latest automated results. Session backends are immutable: SDK events project directly to shared consumer presentation, never fabricated ACP/Pi events. Harnesses own conversation history, tools, models, configuration and semantic lifecycle; Nimrod owns presentation, local drafts, native windows, process ownership and explicit supported deletion.

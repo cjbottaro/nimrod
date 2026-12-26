@@ -84,6 +84,8 @@ Project identity must survive selection changes across native ownership, async c
 
 ## Implementation handoff
 
+Use the [implementation architecture](multi-project-architecture.md) for the ownership audit, runtime boundaries, proposed state keys, migration sequence and isolation gates. Its implementation proposals do not override the behavior above.
+
 1. Trace standalone dispatch first. Map [directory routing](single-instance.md), native ownership, window-scoped frontend state and [project persistence](projects-and-sessions.md). Resolve how Linux per-window desktop identity behaves for ordinary multi-project launches without changing standalone behavior.
 2. Define working-set storage, migration, missing-directory recovery, empty startup behavior and next selection after close. Consider lazy initialization of inactive restored projects so opening many directories does not eagerly load every extension and transcript. Never suspend live agents to achieve this.
 3. Separate project state from window presentation before wiring the sidebars and commands. Specify filtered drag/drop and bulk-close scope so hidden projects cannot be inadvertently stopped. Resolve shortcut conflicts and narrow-window behavior.
