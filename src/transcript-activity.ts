@@ -24,6 +24,7 @@ export interface TranscriptActivityGroup {
 }
 
 interface MountedGroup extends TranscriptActivityGroup {
+  requestedOpen: boolean;
   present(label: string, status: string, indicatorClass: string): void;
   dispose(): void;
 }
@@ -124,6 +125,7 @@ export class TranscriptActivity {
         if (!live && !group.keepOpen && (group.details.open || !group.details.isConnected)
           && this.inspecting(group, following)) group.keepOpen = true;
         const open = live || group.keepOpen === true;
+        group.requestedOpen = open;
         if (group.details.open !== open) { group.details.open = open; disclosureChanged = true; }
       }
       group.live = live;
@@ -172,20 +174,28 @@ export class TranscriptActivity {
       createRenderEffect(() => { summary.setAttribute('aria-label', accessibleLabel()); });
       createRenderEffect(() => { indicator.className = indicatorClass(); });
       const group: MountedGroup = {
-        details, summary, indicator, body, members: new Map(), live: false, dispose,
+        details, summary, indicator, body, members: new Map(), live: false, requestedOpen: false, dispose,
         present(nextLabel, nextStatus, nextClass) {
           batch(() => { setLabel(nextLabel); setStatus(nextStatus); setIndicatorClass(nextClass); });
         },
       };
-      if (this.manual.has(key)) group.manual = details.open = this.manual.get(key)!;
-      const toggle = (event: Event) => {
-        event.preventDefault();
-        group.manual = details.open = !details.open;
+      if (this.manual.has(key)) group.requestedOpen = group.manual = details.open = this.manual.get(key)!;
+      const applyDisclosure = () => {
+        if (group.requestedOpen === details.open) return;
+        group.requestedOpen = group.manual = details.open;
         this.manual.set(key, group.manual);
         this.onToggle();
       };
+      const toggle = (event: Event) => {
+        event.preventDefault(); details.open = !details.open; applyDisclosure();
+      };
       summary.addEventListener('click', toggle);
-      onCleanup(() => { summary.removeEventListener('click', toggle); group.members.clear(); });
+      details.addEventListener('toggle', applyDisclosure);
+      onCleanup(() => {
+        summary.removeEventListener('click', toggle);
+        details.removeEventListener('toggle', applyDisclosure);
+        group.members.clear();
+      });
       return group;
     }, null);
   }

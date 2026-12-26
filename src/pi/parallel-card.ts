@@ -29,7 +29,8 @@ export function renderParallelToolCard(document: Document, cluster: ParallelTool
   let instance = instances.get(details);
   if (!instance || instance.summary.parentNode !== details || instance.row.parentNode !== instance.summary
     || instance.content.parentNode !== instance.row || instance.list.parentNode !== details) {
-    const open = instance ? details.open : true;
+    const memory = host.inspection?.(`parallel:${cluster.id}`);
+    const open = instance ? details.open : memory?.parallelOpen ?? true;
     disposeParallelCard(details);
     details.replaceChildren(); details.className = 'tool-card parallel-tool-card'; details.open = open;
     const { summary, row, content } = createCardSummaryRow(document);
@@ -40,8 +41,10 @@ export function renderParallelToolCard(document: Document, cluster: ParallelTool
     const raw = renderer === defaultCardRenderers.selectParallel(data, source) ? undefined : mountRawCardData(details, 'Raw tool activity', host.lazy);
     const controller = new DomCardController<ParallelCardData>(renderer, content, list,
       data => ({ title: 'Parallel tools', sections: [{ key: 'raw', label: 'Tool activity', text: JSON.stringify(data.tools, null, 2) }] }), host);
+    const remember = () => { if (memory) memory.parallelOpen = details.open; };
+    details.addEventListener('toggle', remember);
     const chrome = mountCardIndicator(summary, indicator, 'parallel-indicator',
-      running => `Parallel tools — ${running} running`, () => { raw?.dispose(); controller.dispose(); });
+      running => `Parallel tools — ${running} running`, () => { details.removeEventListener('toggle', remember); raw?.dispose(); controller.dispose(); });
     instance = { chrome, controller, raw, summary, row, content, indicator, list };
     instances.set(details, instance);
   }

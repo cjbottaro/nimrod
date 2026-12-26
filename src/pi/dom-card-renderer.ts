@@ -13,6 +13,7 @@ import type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstan
 export type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 /** View-local inspection memory. Never retain a node or a plugin instance. */
 export interface CardInspection {
+  parallelOpen?: boolean;
   input?: boolean;
   recovery?: boolean;
   output?: boolean;
@@ -106,7 +107,10 @@ export class DomCardController<Data> {
   private readonly refreshDisclosure = () => {
     if (this.disposed || !this.disclosure || this.data === undefined) return;
     // No history projection, plugin re-selection or new invocation on reveal.
-    if ((this.renderer.lazyBody || this.failed) && !!this.state.summaryOnly === this.disclosure.open) {
+    if (this.renderer.lazyBody || this.failed) {
+      // Initial open attributes also dispatch a deferred event. If a newer
+      // snapshot already rendered that state, don't force another layout.
+      if (!!this.state.summaryOnly !== this.disclosure.open) return;
       this.update(this.data, { streaming: this.state.streaming });
     } else this.host.afterUpdate?.();
     this.host.afterChange?.();

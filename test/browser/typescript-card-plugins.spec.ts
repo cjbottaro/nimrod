@@ -104,7 +104,8 @@ test('trusted module initialization exception is reported without preventing ord
   const demo = await demoFixture(page, {}, [], undefined, { settings: '{"cards.plugins":["command-summary.json"],"cards.trustedPlugins":["command-summary.json"]}',
     packages: { 'command-summary.json': manifest, 'command-summary.js': 'throw new Error("Fixture module initialization failed"); export default {};' } }, { enforceCsp: true });
   try {
-    await demo.turn(1); await expect(page.locator(visible('messages'))).toContainText('Fixture complete');
+    await demo.turn(1);
+    await expect(await openDemoBash(page, 1)).toContainText('Fixture complete');
     await page.locator('#open-settings').click(); await expect(page.locator('#application-notices')).toContainText('Fixture module initialization failed');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
@@ -115,7 +116,7 @@ test('trusted incompatible module falls back to raw historical data without prev
     packages: { 'command-summary.json': manifest, 'command-summary.js': 'export default { apiVersion: 2, id: "example.wrong", supports() { return true; }, mount() {} };' } }, { enforceCsp: true });
   try {
     await demo.turn(1);
-    await expect(page.locator(visible('messages'))).toContainText('Fixture complete');
+    await expect(await openDemoBash(page, 1)).toContainText('Fixture complete');
     await page.locator('#open-settings').click(); await expect(page.locator('#application-notices')).toContainText('does not match manifest');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
