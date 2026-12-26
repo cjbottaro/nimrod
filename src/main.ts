@@ -547,6 +547,8 @@ async function enterWorkspace(path: string): Promise<void> {
   publishAllRows();
   void extensions.reviewAtStartup();
   controls(); syncPopouts();
+  // Apply after the restored rows and their ordinary scroll anchor have committed.
+  shell.scrollSidebar(panel => { panel.scrollTop = 0; });
   if (!unloading) await invoke('cli_action_window_ready').catch(error => notices.report({ id: 'cli-actions', operation: 'Enable CLI actions', message: String(error) }));
 }
 async function ensureWorkspace(): Promise<boolean> { return !!workspace || await openWorkspace(cwd.value.trim()); }

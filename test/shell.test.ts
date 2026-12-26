@@ -3350,7 +3350,7 @@ test('legacy unknown recency seeds before insertion from read-only metadata, not
   } finally { f.win.close(); }
 });
 
-test('cold open restores rows without changing sidebar view, focus, scroll or recency', async () => {
+test('cold open starts the Session sidebar at the top without changing view, focus or recency', async () => {
   for (const view of ['all', 'unread', 'working']) {
     let restore!: () => void;
     const windowWorkspaceGate = new Promise<void>(resolve => { restore = resolve; });
@@ -3367,7 +3367,7 @@ test('cold open restores rows without changing sidebar view, focus, scroll or re
       f.win.document.body.tabIndex = -1; f.win.document.body.focus();
       const focused = f.win.document.activeElement;
       restore(); await f.tick(); await f.tick();
-      assert.equal(panel.scrollTop, 80);
+      assert.equal(panel.scrollTop, 0);
       assert.equal(f.win.document.activeElement, focused);
       assert.equal(f.element(`sidebar-${view}`).getAttribute('aria-selected'), 'true');
       assert.equal(f.element('conversation').hidden, true);
