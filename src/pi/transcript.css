@@ -18,7 +18,7 @@
 :root { color:var(--vscode-foreground); background:var(--vscode-editor-background); font-family:var(--vscode-font-family); }
 html { height:100%; overflow:hidden; }
 body { margin:0; height:100vh; height:100dvh; overflow:hidden; display:grid; grid-template-rows:minmax(0, 1fr) auto; }
-:is(#transcript-viewport, [data-pi-id="transcript-viewport"]) { min-height:0; min-width:0; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; }
+:is(#transcript-viewport, [data-pi-id="transcript-viewport"]) { min-height:0; min-width:0; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; overscroll-behavior-y:none; }
 /* Tiny scroll-only overlay; no background strip or layout space. */
 body::before { content:""; position:fixed; inset:0 0 auto; height:5px; z-index:2; pointer-events:none; background:linear-gradient(to bottom, var(--vscode-editor-background), transparent); opacity:0; }
 body.transcript-scrolled::before { opacity:1; }

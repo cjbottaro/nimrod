@@ -18,8 +18,10 @@ export class TranscriptScroll {
     // Resizing can anchor/clamp the scroll offset before observer delivery.
     // Preserve the old geometry until resize() has recovered follow intent.
     if (this.viewport.clientHeight !== this.viewportHeight || this.viewport.clientWidth !== this.viewportWidth) return;
-    const y = this.viewport.scrollTop;
     const max = this.maxScroll();
+    // WebKit can report offsets outside the scroll range during elastic
+    // overscroll. Its return to the bottom isn't an upward reader gesture.
+    const y = Math.min(max, Math.max(0, this.viewport.scrollTop));
     // Completion collapse can clamp the viewport upward to a new document
     // bottom. That is layout, not a reader choosing to leave live-follow.
     const clampedToBottom = max < this.lastMaxScroll && y >= max - 1;

@@ -75,6 +75,19 @@ test("explicit bottom navigation handles hidden panes and responses smaller than
   f.dispose();
 });
 
+test("elastic overscroll returning to the last message does not cancel follow", () => {
+  const f = fixture();
+  try {
+    f.viewport.dispatchEvent(new f.win.WheelEvent('wheel', { deltaY: 160 }));
+    f.move(450); f.move(425); f.move(400);
+    assert.equal(f.scroll.capture(), true);
+    f.height(1300); f.scroll.resize();
+    assert.equal(f.viewport.scrollTop, 700);
+    f.move(670);
+    assert.equal(f.scroll.capture(), false, 'real upward movement still interrupts follow');
+  } finally { f.dispose(); }
+});
+
 test("follow intent survives layout growth and multiple requests coalesce", () => {
   const f = fixture();
   f.scroll.request(f.scroll.capture());

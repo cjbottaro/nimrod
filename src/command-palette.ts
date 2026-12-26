@@ -223,7 +223,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     input.focus();
   }
   function beginPage(kind: 'sessions' | 'projects' | 'selection' | 'inspection' | 'browse', heading: string, placeholder: string, onRetry?: () => void, keepQuery = false): number | undefined {
-    if (!dialog.open && !open()) return;
+    if (!dialog.open && !openShell()) return;
     historyRequest?.abort(); historyRequest = undefined;
     endRetained(); endPreview();
     deletionControls(false);
@@ -299,7 +299,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     };
   }
   function startSelection(heading: string, onRetry: () => void, onError?: (message: string) => void, standalone = false, parent?: HTMLDialogElement): SelectionRequest | undefined {
-    if (parent && (dialog.open || !parent.open || !open(parent))) return;
+    if (parent && (dialog.open || !parent.open || !openShell(parent))) return;
     const request = beginPage('selection', heading, 'Type to filter…', onRetry);
     if (request === undefined) return;
     if (standalone) { back.hidden = true; retry.hidden = true; }
@@ -368,7 +368,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     };
   }
   function startPreviewSelection(heading: string, onRetry: (() => void) | undefined, onPreview: (item?: PaletteItem) => void, onCancel: () => void, parent?: HTMLDialogElement): PreviewSelectionRequest | undefined {
-    if (!dialog.open && !open(parent?.open ? parent : undefined)) return;
+    if (!dialog.open && !openShell(parent?.open ? parent : undefined)) return;
     const request = beginPage('selection', heading, 'Type to filter themes…', onRetry || (() => {}));
     if (request === undefined) return;
     preview = onPreview; cancelPreview = onCancel;
@@ -387,7 +387,7 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
   }
   function namedSession(onCreate: (name: string, harness: string) => void | Promise<void>, choices: { harnesses: readonly { id: string; label: string }[]; current: string; notice?: string; title?: string; initialName?: string; unnamedHarnesses?: ReadonlySet<string> }): Promise<void> | undefined {
     if (anotherDialog()) return;
-    if (!dialog.open && !open()) return;
+    if (!dialog.open && !openShell()) return;
     historyRequest?.abort(); historyRequest = undefined;
     deletionControls(false);
     if (mode() === 'commands') commandQuery = input.value;
@@ -413,12 +413,18 @@ function createPalette(win: Window, dialog: HTMLDialogElement, options: PaletteO
     createNamed = undefined;
     closeInteraction(() => action.run(name, harness));
   }
-  function open(parent?: HTMLDialogElement): boolean {
+  function openShell(parent?: HTMLDialogElement): boolean {
     if (disposed || closing || !options.canOpen() || [...doc.querySelectorAll('dialog[open]')].some(node => node !== parent)) return false;
     parentDialog = parent;
     opener = doc.activeElement instanceof realm.HTMLElement ? doc.activeElement : undefined;
-    commandQuery = '';
-    showModal(dialog); interactionOpen = true; commands(); return true;
+    // Direct picker entry must not build, rank, lay out and immediately
+    // discard the Commands page. Back can materialize it on demand.
+    commandQuery = ''; input.value = '';
+    showModal(dialog); interactionOpen = true; return true;
+  }
+  function open(): boolean {
+    if (!openShell()) return false;
+    commands(); return true;
   }
   function choose(index = selected()): void {
     const item = matches()[index];

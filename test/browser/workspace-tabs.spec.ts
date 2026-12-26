@@ -50,6 +50,20 @@ test('virtual transcript remounts older turns on a scrollbar jump and restores t
     await expect(users.last()).not.toContainText('Offline fixture message 6');
     await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
     await expect(users.last()).toContainText('Offline fixture message 6');
+    await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);
+    await viewport.hover({ position: { x: 2, y: 10 } });
+    const tail = await users.last().elementHandle();
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 550);
+    const samples = await viewport.evaluate(async node => {
+      const gaps: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        gaps.push(Math.abs(node.scrollHeight - node.scrollTop - node.clientHeight));
+      }
+      return gaps;
+    });
+    expect(Math.max(...samples)).toBeLessThanOrEqual(2);
+    expect(await tail!.evaluate(node => node.isConnected)).toBe(true);
     await demo.editPreferences('{"performance.transcriptTurns":0}');
     await expect(users).toHaveCount(6);
     await expect(viewport.locator('.transcript-spacer')).toHaveCount(0);

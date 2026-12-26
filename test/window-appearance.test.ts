@@ -76,11 +76,13 @@ test('modal depth blur keeps an explicit one-to-one CSS mapping to effective nat
   const f = fixture(mac, { opacity: 65, blur: 20 });
   try {
     await f.controller.ready;
-    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-blur-radius'), '20px');
+    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-filter'), 'blur(20px)');
     f.external({ blur: 7 });
-    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-blur-radius'), '7px');
-    f.external({ opacity: 100 });
-    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-blur-radius'), '0px');
+    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-filter'), 'blur(7px)');
+    f.external({ blur: 0 });
+    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-filter'), 'none');
+    f.external({ opacity: 100, blur: 7 });
+    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-filter'), 'none');
   } finally { f.close(); }
 });
 
@@ -349,7 +351,7 @@ test('Linux exposes whole-window opacity without compositor effects; input previ
     assert.match(f.controls.hint.textContent!, /compositor/);
     f.controls.opacity.value = '65'; f.event(f.controls.opacity, 'input');
     assert.equal(f.root.dataset.translucency, 'window'); assert.equal(f.controls.value.value, '65%');
-    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-blur-radius'), '0px');
+    assert.equal(f.root.style.getPropertyValue('--nimrod-depth-filter'), 'none');
     assert.equal(f.saves.length, 0);
     f.event(f.controls.opacity, 'change'); await tick();
     assert.deepEqual(f.saves, [{ opacity: 65 }]);

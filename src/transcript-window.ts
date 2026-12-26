@@ -39,6 +39,15 @@ export class TranscriptWindow {
   private width = 0;
   private frame?: number;
   private shifting = false;
+  private lastRequest?: string;
+  private spacers = new Map<string | undefined, HTMLElement>();
+  private changed = false;
+
+  get spacersChanged() { return this.changed; }
+
+  /** Spacers participate in the same ordered placement as message rows.
+   * Undefined denotes a gap after the last mounted turn, before the queue. */
+  spacerBefore(key?: string) { return this.spacers.get(key); }
   private readonly win: Window & typeof globalThis;
   private readonly viewport: HTMLElement;
   private readonly messages: HTMLElement;
@@ -62,23 +71,35 @@ export class TranscriptWindow {
     if (!this.active() || !this.gaps.length || this.frame !== undefined) return;
     this.frame = this.win.requestAnimationFrame(() => {
       this.frame = undefined;
-      if (!this.active() || !this.viewport.clientHeight) return;
+      if (!this.active() || !this.gaps.length || !this.viewport.clientHeight) return;
       const pane = this.viewport.getBoundingClientRect();
       // Only a gap nearing the viewport warrants a new projection. Scrollbar
       // jumps can land directly inside a gap, not just at its leading edge.
-      if (this.gaps.some(({ node }) => {
+      const max = Math.max(0, this.viewport.scrollHeight - this.viewport.clientHeight);
+      const y = Math.min(max, Math.max(0, this.viewport.scrollTop));
+      const atEnd = max - y <= 1;
+      const gap = this.gaps.find(({ node, end }) => {
         const rect = node.getBoundingClientRect();
+        // At the real tail there is nothing newer to prefetch. Only expand
+        // older history if it actually leaves a hole in the visible pane.
+        if (atEnd && end < this.turns.length) return rect.bottom > pane.top + 1 && rect.top < pane.bottom - 1;
         return rect.bottom > pane.top - pane.height / 3 && rect.top < pane.bottom + pane.height / 3;
-      })) {
-        this.shifting = true;
-        this.repaint();
-      }
+      });
+      if (!gap) { this.lastRequest = undefined; return; }
+      // A placement, resize delivery or elastic scroll can report the same
+      // gap again. Do not feed unchanged geometry back into queueRender.
+      const request = [gap.start, gap.end, this.turns.length, Math.round(y), max,
+        this.viewport.clientHeight, this.viewport.clientWidth].join(':');
+      if (request === this.lastRequest) return;
+      this.lastRequest = request;
+      this.shifting = true;
+      this.repaint();
     });
   };
 
   private height(index: number) { return this.heights.get(this.turns[index].key) ?? 360; }
 
-  private readPosition() {
+  private readPosition(following: boolean) {
     const pane = this.viewport.getBoundingClientRect();
     const scale = (pane.height || this.viewport.clientHeight) / this.viewport.clientHeight;
     const top = (node: HTMLElement) => (node.getBoundingClientRect().top - pane.top) / scale;
@@ -92,7 +113,9 @@ export class TranscriptWindow {
     const pinned = new Set<string>();
     let first: Anchor | undefined, last: string | undefined, visible: Anchor | undefined, estimated: Anchor | undefined;
     const visit = (index: number, y: number, bottom: number) => {
-      if (bottom <= -height / 2 || y >= height * 1.5) return;
+      // Tail-follow expands only to fill the screen. Estimating an extra
+      // half screen here would undo the terminal gap check on every paint.
+      if (following ? bottom <= 0 || y >= height : bottom <= -height / 2 || y >= height * 1.5) return;
       const key = this.turns[index].key;
       first ??= { key, top: y }; last = key;
       if (bottom > 0 && y < height) {
@@ -137,7 +160,7 @@ export class TranscriptWindow {
     // Read existing spacers with the estimates they were created with, even
     // across width changes. Once invalidated, only new measurements survive.
     const width = needsGeometry ? this.viewport.clientWidth : 0;
-    const position = needsGeometry && this.nodes.size > 0 && this.viewport.clientHeight ? this.readPosition() : undefined;
+    const position = needsGeometry && this.nodes.size > 0 && this.viewport.clientHeight ? this.readPosition(following) : undefined;
     if (this.width !== width) { this.width = width; this.heights.clear(); }
     const indices = new Map(turns.map((turn, i) => [turn.key, i]));
     for (const key of this.heights.keys()) if (!indices.has(key)) this.heights.delete(key);
@@ -149,8 +172,9 @@ export class TranscriptWindow {
     this.shifting = false;
     this.turns = turns;
     this.nodes.clear();
-    for (const gap of this.gaps) gap.node.remove();
+    const previous = this.gaps;
     this.gaps = [];
+    this.spacers.clear();
     let first = aroundReader && position?.first ? indices.get(position.first.key) ?? count - 1 : count - 1;
     let last = following ? count - 1 : Math.max(first, position?.last ? indices.get(position.last) ?? first : first);
     if (position?.selecting) for (const key of position.pinned) {
@@ -166,8 +190,10 @@ export class TranscriptWindow {
       else {
         let gap = this.gaps.at(-1);
         if (!gap || gap.end !== index) {
-          const node = this.messages.ownerDocument.createElement('div');
-          node.setAttribute('aria-hidden', 'true'); node.className = 'transcript-spacer';
+          const node = previous[this.gaps.length]?.node ?? this.messages.ownerDocument.createElement('div');
+          if (!node.className) {
+            node.setAttribute('aria-hidden', 'true'); node.className = 'transcript-spacer';
+          }
           this.gaps.push(gap = { start: index, end: index, node, height: 0 });
         }
         gap.end++; gap.height += this.height(index);
@@ -177,20 +203,26 @@ export class TranscriptWindow {
         if (keep || row.sticky) display.push(row.key ? row : { ...row, key: messageKey(row, j) });
       }
     }
+    // Never collapse the scroll range between projection and reconciliation:
+    // even a single layout read in that interval can clamp a reader to the top.
+    this.changed = previous.length !== this.gaps.length;
+    for (let i = this.gaps.length; i < previous.length; i++) previous[i].node.remove();
+    for (const [i, gap] of this.gaps.entries()) {
+      const old = previous[i];
+      if (old?.height !== gap.height) gap.node.style.height = `${gap.height}px`;
+      if (old?.height !== gap.height || old.start !== gap.start || old.end !== gap.end) this.changed = true;
+      this.spacers.set(turns[gap.end]?.key, gap.node);
+    }
     transcriptStats.set(this.viewport, { total: count, mounted, virtualized: count - mounted,
       measured: this.heights.size, estimated: count - this.heights.size, limit });
     return virtual ? display : rows;
   }
 
-  place(rendered: ReadonlyMap<string, { node: HTMLElement }>, queued: HTMLElement) {
+  settle(rendered: ReadonlyMap<string, { node: HTMLElement }>) {
     const gaps = new Map(this.gaps.map(gap => [gap.start, gap]));
     for (let i = 0; i < this.turns.length;) {
       const gap = gaps.get(i);
       if (gap) {
-        gap.node.style.height = `${gap.height}px`;
-        const next = this.turns[gap.end];
-        const before = next && rendered.get(next.key)?.node;
-        this.messages.insertBefore(gap.node, before?.parentElement === this.messages ? before : queued.parentElement === this.messages ? queued : null);
         i = gap.end;
       } else {
         const node = rendered.get(this.turns[i].key)?.node;
@@ -215,10 +247,12 @@ export class TranscriptWindow {
   suspend() {
     if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
     this.frame = undefined;
+    this.lastRequest = undefined;
   }
   clear() {
     this.suspend(); this.shifting = false;
     for (const gap of this.gaps) gap.node.remove();
+    this.spacers.clear(); this.changed = false;
     this.gaps = []; this.turns = []; this.heights.clear(); this.nodes.clear(); this.anchor = undefined;
     transcriptStats.delete(this.viewport);
   }

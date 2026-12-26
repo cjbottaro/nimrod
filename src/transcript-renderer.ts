@@ -405,7 +405,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       }
     }
     placeTranscriptRows(display, snapshot.busy === true, transcriptScroll.capture());
-    windowed.place(rendered, queuedTurns);
+    windowed.settle(rendered);
     queuedTurns.hidden = queuedTurns.childElementCount === 0;
   }
 
@@ -443,10 +443,14 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       if (focused?.isConnected && document.activeElement !== focused && view.active) focused.focus({ preventScroll: true });
     }
     for (const { key, node, parent, message } of rows) {
+      const spacer = windowed.spacerBefore(key);
+      if (spacer) place(spacer, messages);
       const group = activity.get(key);
       if (group && !placed.has(group)) { placed.add(group); place(group.details, messages); }
       place(node, parent ?? group?.body ?? (message.sticky ? queuedTurns : messages));
     }
+    const trailing = windowed.spacerBefore();
+    if (trailing) place(trailing, messages);
     const retained = new Set([...placed].map(group => group.details));
     for (const node of messages.querySelectorAll<HTMLDetailsElement>(':scope > .transcript-activity')) {
       if (!retained.has(node)) node.remove();
@@ -495,7 +499,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
           disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
         });
       }
-      if (windowed.place(rendered, queuedTurns)) transcriptScroll.preserveAnchor();
+      if (windowed.settle(rendered)) transcriptScroll.preserveAnchor();
     }
     if (!full) transcriptActivity.refresh(state.busy === true, wasBusy !== (state.busy === true), wasAtBottom);
     // One deferred batch for affected live outputs, not one callback per registry entry.
@@ -520,6 +524,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       outputFrames.add(frame);
     }
     transcriptScroll.request(wasAtBottom);
+    // Settle a changed virtual extent before paint and before the next gap
+    // check. Ordinary streaming still coalesces through the deferred owner.
+    if (full && wasAtBottom && windowed.spacersChanged) transcriptScroll.flush();
   }
 
   function cancelFrames() {

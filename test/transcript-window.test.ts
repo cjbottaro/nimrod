@@ -18,6 +18,46 @@ test('turns retain preamble, nested users and tools; queued previews are not tur
   assert.deepEqual(turnRange(500, 0, 11, 18), { start: 0, end: 500 });
 });
 
+test('an older spacer just above the last screen does not feed repeated paints at the bottom', () => {
+  const dom = new JSDOM('<main><section></section></main>', { pretendToBeVisual: true });
+  const win = dom.window;
+  const viewport = win.document.querySelector('main')!, messages = win.document.querySelector('section')!;
+  const controller = new win.AbortController();
+  let frame: FrameRequestCallback | undefined, requests = 0;
+  win.requestAnimationFrame = callback => { frame = callback; return 1; };
+  function advance() { const callback = frame; frame = undefined; callback?.(0); }
+  const view = new TranscriptWindow(viewport, messages, controller.signal, () => true, () => { requests++; });
+  try {
+    Object.defineProperties(viewport, { clientHeight: { value: 600 }, scrollHeight: { value: 1000 } });
+    viewport.scrollTop = 400;
+    viewport.getBoundingClientRect = () => new win.DOMRect(0, 0, 800, 600);
+    const rows = ['old', 'new'].map(key => ({ role: 'user', key }));
+    view.project(rows, 1, true, false);
+    const gap = view.spacerBefore('new')!;
+    const article = win.document.createElement('article');
+    messages.append(gap, article);
+    gap.getBoundingClientRect = () => new win.DOMRect(0, -viewport.scrollTop, 800, 360);
+    article.getBoundingClientRect = () => new win.DOMRect(0, 360 - viewport.scrollTop, 800, 640);
+    messages.getBoundingClientRect = () => new win.DOMRect(0, -viewport.scrollTop, 800, 1000);
+    const nodes = new Map([['new', { node: article }]]);
+    view.settle(nodes); advance();
+    assert.equal(requests, 0);
+    view.project(rows, 1, true, false);
+    assert.equal(view.spacerBefore('new'), gap);
+    assert.equal(view.spacersChanged, false);
+    view.settle(nodes); advance();
+    for (const y of [440, 410, 400]) {
+      viewport.scrollTop = y; viewport.dispatchEvent(new win.Event('scroll')); advance();
+    }
+    assert.equal(requests, 0);
+    viewport.scrollTop = 320;
+    viewport.dispatchEvent(new win.Event('scroll')); advance();
+    assert.equal(requests, 1);
+    view.settle(nodes); advance();
+    assert.equal(requests, 1, 'same geometry cannot request another paint');
+  } finally { view.clear(); controller.abort(); win.close(); }
+});
+
 test('window slices before mounting, preserves live and sticky rows and resets anonymous counters', () => {
   const dom = new JSDOM('<main><section></section></main>', { pretendToBeVisual: true });
   const { document, AbortController } = dom.window;
@@ -30,8 +70,12 @@ test('window slices before mounting, preserves live and sticky rows and resets a
     const display = view.project(rows, 2, true, true);
     assert.deepEqual(display.map(row => row.key), ['u0', 'live', 'queue', 'u498', 'u499']);
     const rendered = new Map(display.map(row => [row.key!, { node: document.createElement('article') }]));
-    for (const { node } of rendered.values()) messages.append(node);
-    view.place(rendered, document.createElement('aside'));
+    for (const [key, { node }] of rendered) {
+      const gap = view.spacerBefore(key);
+      if (gap) messages.append(gap);
+      messages.append(node);
+    }
+    view.settle(rendered);
     assert.equal(messages.querySelectorAll('.transcript-spacer').length, 1);
     assert.equal(messages.querySelector('.transcript-spacer')?.nextElementSibling, rendered.get('u498')!.node);
     assert.deepEqual(transcriptStats.get(viewport), { total: 500, mounted: 3, virtualized: 497, measured: 0, estimated: 500, limit: 2 });
