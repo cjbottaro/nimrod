@@ -62,7 +62,7 @@ test('Pi view projection keeps lazy history and stable content-only UI dependenc
   assert.equal(first.statusArea?.controls, second.statusArea?.controls);
   assert.equal(first.statusArea?.information, second.statusArea?.information);
   assert.equal(first.queue, second.queue);
-  assert.equal(first.statusArea?.subagents, '2 running agents', 'preserve the Pi extension’s reported label');
+  assert.equal(first.statusArea?.subagents, '2 running subagents');
   assert.equal(first.status, 'Idle — ready for your message');
   const duringWork = project({ ...state, busy: true, compacting: true });
   assert.equal(duringWork.statusArea?.controls.find(control => control.id === 'model')?.disabled, false, 'Pi preferences remain available during work/compaction');

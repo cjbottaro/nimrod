@@ -19,7 +19,7 @@ test('Pi status capabilities retain native configuration, extensions and unknown
   const working = project({ ...state, busy: true });
   assert.equal(working, idle, 'main-agent work alone does not change status controls or extension rows');
   assert.ok(working.controls.every(control => !control.disabled));
-  assert.equal(working.subagents, '2 running agents');
+  assert.equal(working.subagents, '2 running subagents');
   assert.deepEqual(working.information, [{ label: 'note', text: 'Reported note' }, { label: 'widget', text: 'Reported widget' }]);
   const changing = project({ ...state, modelControls: { ...state.modelControls, changing: true } });
   assert.ok(changing.controls.every(control => !control.disabled), 'in-flight changes still accept replacement intent');

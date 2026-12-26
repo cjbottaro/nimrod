@@ -67,17 +67,15 @@ export function createClaudeSession(
   const busy = () => !!(activeSkill || followup) || streaming || compacting || pending().length > 0;
   const activity = () => {
     if (!ready) return 'Disconnected';
-    const turn = compacting ? 'Compacting…' : followup ? 'Working on a follow-up…' : busy() ? 'Working…' : '';
-    const count = taskCount();
-    const background = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : '';
-    return [turn, background].filter(Boolean).join(' · ') || 'Idle';
+    return compacting ? 'Compacting…' : followup ? 'Working on a follow-up…' : busy() ? 'Working…'
+      : taskCount() ? 'Idle — ready for your message' : 'Idle';
   };
   let configurationSource: readonly ConfigurationOperation[] | undefined;
   let commandSource: readonly ConfigurationOperation[] | undefined;
   let operations: readonly ConfigurationOperation[] = [];
   let statusArea: StatusAreaSnapshot | undefined;
   let previousModel: string | undefined, previousEffort: string | undefined, previousMode: string | undefined;
-  const capabilities = { metrics: { label: 'Claude Code context usage' } };
+  const capabilities = { subagents: true, metrics: { label: 'Claude Code context usage' } };
   function projectStatus(): StatusAreaSnapshot {
     const model = ready ? control?.modelLabel || 'Model' : undefined;
     const effort = ready && control?.hasEffort ? control.effort || 'Thinking level' : undefined;
@@ -99,9 +97,11 @@ export function createClaudeSession(
     const metrics = [estimate, context?.text].filter(Boolean).join(' · ');
     const metricsTitle = [estimate && 'Claude Code session cost estimate, not a billing statement', context?.title]
       .filter(Boolean).join('\n');
-    if (!statusArea || statusArea.controls !== buttons || statusArea.quota !== quota ||
+    const count = ready ? taskCount() : 0;
+    const subagents = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : undefined;
+    if (!statusArea || statusArea.subagents !== subagents || statusArea.controls !== buttons || statusArea.quota !== quota ||
         statusArea.metrics !== metrics || statusArea.metricsTitle !== metricsTitle) {
-      statusArea = { capabilities, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
+      statusArea = { capabilities, subagents, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
     }
     return statusArea;
   }

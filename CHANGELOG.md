@@ -132,6 +132,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Changed
 
+- The Status area shows Pi subagents and Claude Code background tasks beside the main agent’s activity, with a separate spinner so you can tell when the main agent is ready for a message.
+
 - Align session usage metrics across harnesses: show context as a percentage of the reported window, refresh Claude Code context automatically, and omit unreported cost and auto-compaction state.
 
 - Opening a project restores session rows, pins and drafts without selecting or connecting a conversation. Sidebar collections hide unrelated conversations, and Reload customizations keeps the selected collection when it remains available.

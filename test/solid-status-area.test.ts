@@ -9,9 +9,9 @@ import type { StatusAreaSnapshot } from '../src/status-area';
 
 function fixture() {
   const dom = new JSDOM(`<aside id="activity" hidden>
-    <div id="main-activity" hidden><button id="mcp">MCP</button>
+    <div id="main-activity" hidden><div id="subagent-activity" hidden></div><button id="mcp">MCP</button>
       <div id="status-controls"><button id="model"></button><span class="status-separator">•</span><button id="thinking"></button></div>
-    </div><div id="subagent-activity" hidden></div><div id="session-metrics" hidden></div>
+    </div><div id="session-metrics" hidden></div>
     <div id="extension-activity" hidden></div><div id="queue-activity" hidden></div></aside>`);
   const document = dom.window.document;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

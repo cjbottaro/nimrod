@@ -175,7 +175,8 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.deepEqual(f.latest().state.statusArea!.controls.map(c => c.label), ['Model N', 'Plan']);
   assert.deepEqual(f.latest().update.rows, []);
   f.send({ kind: 'background', count: 2 });
-  assert.match(f.latest().state.status!, /2 background tasks/);
+  assert.doesNotMatch(f.latest().state.status!, /background/);
+  assert.equal(f.latest().state.statusArea!.subagents, '2 background tasks running');
   assert.equal(f.latest().state.configurationOperations, queued);
   const old = f.clients[0];
   old.fail(new Error('connection lost'));
@@ -185,6 +186,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.equal(closed.state!.sessionUnavailable, true);
   assert.deepEqual(closed.state!.statusArea!.controls, []);
   assert.equal(closed.state!.statusArea!.quota, undefined);
+  assert.equal(closed.state!.statusArea!.subagents, undefined);
   assert.equal(closed.state!.configurationOperations![0].phase, 'not-applied');
   assert.equal(closed.state!.messages!.at(-1)!.streaming, false);
   history[0] = saved('replacement');

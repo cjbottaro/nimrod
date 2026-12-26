@@ -37,7 +37,7 @@ export function createPiStatusArea(): (state: PiStatusState) => StatusAreaSnapsh
       information = rows;
     }
     if (!previous || previous.busy !== state.busy || previous.status !== state.status || previous.extensionStatuses !== state.extensionStatuses)
-      subagents = presentActivity(!!state.busy, state.status, state.extensionStatuses).subagents;
+      subagents = presentActivity(!!state.busy, state.status, state.extensionStatuses).subagents?.replace(/\bagent(s?)$/, 'subagent$1');
     if (!previous || previous.sessionStats !== state.sessionStats) metrics = state.sessionStats ? formatNativeSessionStats(state.sessionStats) : undefined;
     if (!snapshot || snapshot.controls !== controls || snapshot.information !== information || snapshot.metrics !== metrics || snapshot.subagents !== subagents)
       snapshot = { capabilities, controlsLabel: 'Pi model settings', controls, information, metrics, subagents };
