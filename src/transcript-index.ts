@@ -44,8 +44,9 @@ function equivalent(a: Shape, b: Shape) {
 function contribution(m: Message) {
   const call = invocation(m);
   const done = call?.toolStatus === 'finished' || call?.toolStatus === 'result';
-  return { live: !!(m.streaming || call?.toolStatus === 'running'), status: activity(m)?.status,
-    done, failed: !!call?.isError, stopped: !done && call?.uiPhase === 'stopped' };
+  const interrupted = m.uiPhase === 'stopped' || call?.uiPhase === 'stopped';
+  return { live: !interrupted && !!(m.streaming || call?.toolStatus === 'running'), status: activity(m)?.status,
+    done, failed: !!call?.isError, stopped: !done && interrupted };
 }
 type Contribution = ReturnType<typeof contribution>;
 function adjustProgress(p: Progress, c: Contribution, sign: number) {

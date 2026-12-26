@@ -19,6 +19,22 @@ test('turns retain preamble, nested users and tools; queued previews are not tur
   assert.deepEqual(turnRange(500, 0, 11, 18), { start: 0, end: 500 });
 });
 
+test('settled Pi interruption clears stale envelope and embedded execution pins', () => {
+  const dom = new JSDOM('<main><section></section></main>', { pretendToBeVisual: true });
+  const win = dom.window;
+  const controller = new win.AbortController();
+  const view = new TranscriptWindow(win.document.querySelector('main')!, win.document.querySelector('section')!,
+    controller.signal, () => true, () => {});
+  try {
+    const block = { type: 'toolCall', name: 'bash', id: 'x', toolStatus: 'running' as const };
+    const row = { role: 'assistant', key: 'x', streaming: true, content: [block] };
+    const index = new TranscriptIndex([{ key: 'a', role: 'user' }, row, { key: 'b', role: 'user' }], true);
+    assert.equal(view.select(index.turns, 1, true, true).length, 2);
+    assert.ok(index.patch([{ ...row, content: [{ ...block, uiPhase: 'stopped' }] }], false)?.window);
+    assert.deepEqual(view.select(index.turns, 1, true, false).map(turn => turn.key), ['b']);
+  } finally { view.clear(); controller.abort(); win.close(); }
+});
+
 test('an older spacer just above the last screen does not feed repeated paints at the bottom', () => {
   const dom = new JSDOM('<main><section></section></main>', { pretendToBeVisual: true });
   const win = dom.window;

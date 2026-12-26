@@ -466,20 +466,23 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     });
   }
 
+  // Retained callbacks must not close over an old Activity and its turn graph.
+  function createActivity(key: string) {
+    const created = mountActivity(document, open => {
+      if (groups.get(key) !== created) return;
+      manualGroups.set(key, open); held.delete(key);
+      disclose(() => {
+        const current = index?.groups.get(key);
+        if (!current || groups.get(key) !== created) return;
+        transcriptScroll.cancel(); reconcileDisclosure(current); transcriptScroll.resize();
+      }, 'activity-disclosure');
+    });
+    groups.set(key, created);
+    return created;
+  }
+
   function groupView(group: Activity) {
-    let mounted = groups.get(group.key);
-    if (!mounted) {
-      const created = mountActivity(document, open => {
-        if (groups.get(group.key) !== created) return;
-        manualGroups.set(group.key, open); held.delete(group.key);
-        disclose(() => {
-          const current = index?.groups.get(group.key);
-          if (!current || groups.get(group.key) !== created) return;
-          transcriptScroll.cancel(); reconcileDisclosure(current); transcriptScroll.resize();
-        }, 'activity-disclosure');
-      });
-      groups.set(group.key, created); mounted = created;
-    }
+    const mounted = groups.get(group.key) ?? createActivity(group.key);
     mounted.present(group, activityOpen(group));
   }
 
@@ -515,8 +518,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     mounts.begin(row);
     // Capability changes retire the obsolete composition, not the invocation's
     // unrelated siblings. Reparent retained descendants during ordered placement.
-    const replace = prior && (prior.owner !== row.shape.owner || prior.message.toolCallId !== message.toolCallId
-      || row.toolKey && !prior.tools.has(row.toolKey));
+    // Standalone and embedded envelopes can represent the same invocation.
+    // An envelope swap replaces its article but adopts the existing shell.
+    const replace = prior && (prior.owner !== row.shape.owner || row.toolKey && !prior.tools.has(row.toolKey));
     if (replace) for (const tool of prior.tools) mounts.releaseTool(tool);
     const node = prior && !replace && patchMessage(prior.node, message) ? prior.node
       : measureWork(host.performance, 'transcript-mount', () => renderMessage(message));
@@ -597,9 +601,10 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       for (const group of index.groups.values()) updateHold(group);
     } else for (const group of changed.summaries) updateHold(group);
     let plan: RenderPlan | undefined;
-    if (!changed || changed.window || windowDirty) {
+    const limit = host.transcriptTurns?.() ?? 100;
+    if (!changed || windowDirty || changed.window && limit > 0 && index.turns.length > limit) {
       windowDirty = false;
-      const selected = windowed.select(index.turns, host.transcriptTurns?.() ?? 100, following, !!state.busy);
+      const selected = windowed.select(index.turns, limit, following, !!state.busy);
       plan = materialization.project(index, selected);
     }
     commit(changed ? materialization.patch(changed, plan) : plan!, following, !changed, state);

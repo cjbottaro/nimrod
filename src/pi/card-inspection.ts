@@ -1,5 +1,5 @@
 /** Only this lightweight state survives a remount. */
-export interface Offset { top: number; left: number; follow: boolean }
+export interface Offset { top: number; left: number; follow: boolean; reading?: boolean }
 export interface CardInspection {
   parallelOpen?: boolean;
   input?: boolean;
@@ -21,6 +21,7 @@ export function applyOffset(node: HTMLElement, saved: Offset, streaming: boolean
 interface Port {
   node: HTMLElement;
   revision: number;
+  applied?: { top: number; left: number };
   live(): boolean;
   release(): void;
 }
@@ -35,6 +36,7 @@ export class CardViewports {
     return record;
   };
   private ports = new Map<HTMLElement, Port>();
+  private readers = new Set<HTMLElement>();
   private parked = new Map<Port, Offset>();
   private pending = new Map<Port, () => void>();
   private frame?: number;
@@ -51,13 +53,19 @@ export class CardViewports {
     const scroll = () => {
       if (!this.active || !node.isConnected || !node.clientHeight) return;
       const value = captureOffset(node);
+      // Layout growth, particularly a short preview becoming a long final
+      // result, is not evidence that anyone scrolled away from the tail.
+      if (port.applied?.top === value.top && port.applied.left === value.left) return;
+      interrupt();
+      value.reading = !!value.left || !value.follow;
+      if (value.reading) this.readers.add(node); else this.readers.delete(node);
       if (!live()) value.follow = false;
       save(value);
     };
-    const interrupt = () => { port.revision++; this.pending.delete(port); };
+    const interrupt = () => { port.revision++; port.applied = undefined; this.pending.delete(port); };
     const events = ['wheel', 'pointerdown', 'touchmove', 'keydown'] as const;
     const port: Port = { node, revision: 0, live, release: () => {
-      interrupt(); this.parked.delete(port); this.ports.delete(node);
+      interrupt(); this.readers.delete(node); this.parked.delete(port); this.ports.delete(node);
       node.removeEventListener('scroll', scroll);
       for (const event of events) node.removeEventListener(event, interrupt);
     } };
@@ -65,6 +73,7 @@ export class CardViewports {
     node.addEventListener('scroll', scroll, { passive: true });
     for (const event of events) node.addEventListener(event, interrupt, { passive: true });
     const initial = read();
+    if (initial?.reading) this.readers.add(node);
     if (initial || live()) {
       const reveal = () => {
         if (!this.active || this.ports.get(node) !== port || !node.isConnected || port.revision || node.scrollTop || node.scrollLeft) return;
@@ -83,12 +92,18 @@ export class CardViewports {
   restore(node: HTMLElement, saved: Offset, streaming: boolean) {
     const port = this.ports.get(node);
     if (!this.active || !port) return;
+    const beforeTop = node.scrollTop, beforeLeft = node.scrollLeft;
     applyOffset(node, saved, streaming);
+    if (node.scrollTop !== beforeTop || node.scrollLeft !== beforeLeft)
+      port.applied = { top: node.scrollTop, left: node.scrollLeft };
     this.pending.delete(port);
     if (!streaming || !saved.follow) return;
     const revision = port.revision, y = node.scrollTop;
     this.pending.set(port, () => {
-      if (port.revision === revision && node.isConnected && port.live() && node.scrollTop === y) node.scrollTop = node.scrollHeight;
+      if (port.revision === revision && node.isConnected && port.live() && node.scrollTop === y) {
+        node.scrollTop = node.scrollHeight;
+        if (node.scrollTop !== y) port.applied = { top: node.scrollTop, left: node.scrollLeft };
+      }
     });
     if (this.frame !== undefined) return;
     const frame = this.frame = this.win.requestAnimationFrame(() => {
@@ -100,9 +115,7 @@ export class CardViewports {
   }
 
   inspecting(root: HTMLElement) {
-    for (const node of root.querySelectorAll<HTMLElement>('.tool-output, .tool-raw-inputs pre')) {
-      if (node.clientHeight && this.ports.has(node) && (node.scrollLeft || node.scrollHeight > node.clientHeight + 2 && !captureOffset(node).follow)) return true;
-    }
+    for (const node of this.readers) if (root.contains(node) && node.clientHeight) return true;
     return false;
   }
 

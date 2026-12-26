@@ -214,6 +214,28 @@ for (const backend of ['pi', 'copilot-sdk', 'codex', 'claude-code', 'antigravity
   });
 }
 
+test('Pi execution-first adoption keeps the invocation and plugin across an envelope change', () => {
+  let mounts = 0, releases = 0;
+  const f = fixture(piInteraction, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.adopt', supports: () => true, mount() {
+      mounts++; return { update() {}, dispose() { releases++; } };
+    },
+  }) });
+  try {
+    const doc = f.win.document;
+    f.snapshot({ messages: [{ key: 'tool:id', role: 'tool', toolCallId: 'id', toolName: 'read', toolStatus: 'running' }] });
+    const details = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    const spinner = details.querySelector('.tool-card-spinner');
+    details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
+    f.snapshot({ messages: [{ key: 'tool:id', role: 'assistant', content: [
+      { type: 'toolCall', id: 'id', name: 'read', toolStatus: 'running' },
+    ] }] });
+    assert.equal(doc.querySelector('.tool-card'), details);
+    assert.equal(details.querySelector('.tool-card-spinner'), spinner);
+    assert.equal(details.open, true); assert.equal(mounts, 1); assert.equal(releases, 0);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('nested Codemode calls never escape their explicit slot or reorder earlier prose', () => {
   const f = fixture(piInteraction);
   try {
