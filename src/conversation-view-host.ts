@@ -76,6 +76,8 @@ export interface ConversationViewHost {
   resolveNotice?(id: string): void;
   resolveNoticeCause?(cause: string): void;
   promptSubmitted?(): void;
+  transcriptTurns?(): number;
+  onTranscriptTurnsChanged?(refresh: () => void): () => void;
   sendAutoFollow?(): import('./pi/transcript-scroll').SendAutoFollow;
   autocompleteAccept?(): import('./autocomplete-settings').AutocompleteAccept;
   postMessage(message: Record<string, unknown>): void;

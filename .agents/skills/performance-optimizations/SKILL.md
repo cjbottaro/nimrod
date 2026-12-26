@@ -21,15 +21,15 @@ Read the [features skill](../features/SKILL.md), [architecture](../features/refe
 6. [Change-driven Session sidebar](references/change-driven-sidebar.md) — narrow open-row projections and equivalent collection refreshes.
 7. [Phase 5 hot paths](references/phase5.md) — Claude row deltas, revision-driven completion and native theme ID lookup.
 
+8. [Large-history DOM](references/large-history-dom.md) — park hidden viewports and window active turns; native benefit pending.
+
 ## Measurement work
 
 1. [Opt-in local performance diagnostics](references/local-performance-diagnostics.md) — implemented instrumentation, **not itself a responsiveness optimization**; version-2 event-to-UI aggregates, appearance/build context, and [latest-report lookup](references/local-performance-diagnostics.md#report-lookup-and-maintenance-guardrails).
 2. [Solid frontend comparison](references/solid-comparison.md) — identical offline WebKit workloads across checkouts, plus a retained-card Node heap fixture and regression guardrails.
 3. [Claude streaming and extension reload probes](references/phase5.md#offline-measurement) — isolated long-history replay and WebKit module retention.
 
-## Potential future optimizations
-
-1. [Reduce large-history rendering and DOM cost](references/large-history-dom.md) — deferred until measured behavior warrants additional complexity.
+## Maintenance
 
 Each optimization reference includes **Regression risks and maintenance guardrails**: likely ways to lose the benefit or break correctness, shared paths to reuse, and fixture-extension triggers. Deferred candidates describe proposed safeguards, not implemented protections. Each candidate also includes **why**, **potential benefits**, code anchors, an experiment outline, preservation constraints and validation targets. Existing observed improvement justified pausing additional work; a later mildly sluggish report suggests remaining scaling opportunities without invalidating the earlier result. [Native observations](../features/references/verification.md#performance-observation) owns the report comparisons and attribution limits.
 

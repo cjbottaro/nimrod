@@ -33,6 +33,8 @@ For slow pickers, open and dismiss one several times before capturing. Reports i
 
 **No prompt text, responses, key values, credentials, project names, session IDs or session paths are recorded.** Build metadata records no repository paths. Sampling adds work; packaged instrumentation overhead remains unverified.
 
+Session entries with rendered history include **turns**: configured limit, total, mounted, virtualized, and how many heights are measured versus estimated. Compare these with attached element counts. A small number of tool-heavy turns can still produce a large document. Work aggregates include message creation (`transcript-mount`) and row/card removal (`transcript-evict`); counts are operations, not turns.
+
 ### Reading work aggregates
 
 Version-2 reports add a bounded `work` array, grouped into roughly one-second buckets by metric, measured parent and selected/hidden context. `count` is calls (or logical rows for `sidebar-rows`); `totalMs` includes nested measured work; `selfMs` excludes directly nested work-probe durations; `maxMs` is the maximum single call. Do **not** add parent and child totals together. Raw input/render samples can also overlap these spans. Aggregates do not provide per-call percentiles or actual DOM-mutation/layout counts.

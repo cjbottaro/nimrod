@@ -192,6 +192,13 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
     {
         return Err("notifications.enabled must be a boolean".into());
     }
+    if object.get("performance.transcriptTurns").is_some_and(|v| {
+        !v.as_f64().is_some_and(|n| {
+            (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0
+        })
+    }) {
+        return Err("performance.transcriptTurns must be a non-negative integer".into());
+    }
     if object
         .get("diagnostics.performance")
         .is_some_and(|v| !v.is_boolean())
@@ -901,6 +908,10 @@ mod tests {
                 ))
                 .is_err()
             );
+        }
+        validate(r#"{"performance.transcriptTurns":0}"#).unwrap();
+        for value in ["-1", "1.5", "null", "true", "9007199254740992"] {
+            assert!(validate(&format!(r#"{{"performance.transcriptTurns":{value}}}"#)).is_err());
         }
         validate("{\"diagnostics.performance\":true}").unwrap();
         assert!(validate("{\"diagnostics.performance\":\"true\"}").is_err());

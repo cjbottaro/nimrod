@@ -24,6 +24,10 @@ Preserve live follow versus older-history reading through incremental updates, c
 - `src/main.ts`, `src/session-presenter.ts`, `src/app/session-notifications.ts`: activation, focus, visibility and notification navigation.
 - `src/pi/transcript.css`, `src/theme.css`, `src/workspace.css`: fluid surfaces, overflow and focus/layout styling.
 
+## Transcript windowing
+
+`src/transcript-window.ts` projects the shared Pi, Copilot, Codex, Claude and Antigravity top-level user rows into a soft turn window on structural paints. Sticky rows remain independent. Nested user rows do not split a tool. Keep the lazy dirty-row path: no window scan per token. Gaps use cached turn heights or estimates; scroll/resize near a gap requests a coalesced authoritative repaint. Preserve visible anchors and scroll intent separately. Reattach parked transcripts before measuring. Per-view reset clears heights, pins, disclosure choices and diagnostics. Eviction disposes cards; private plugin state and browser search outside mounted DOM are not retained. Global limit 0 opts out.
+
 ## Scroll invariants
 
 - Capture follow intent before mutation and request deferred follow through the same owner. Native/fixture layout growth is not user intent.

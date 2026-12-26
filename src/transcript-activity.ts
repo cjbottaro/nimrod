@@ -33,6 +33,7 @@ interface MountedGroup extends TranscriptActivityGroup {
 /** Session-local mounted presentation. The dirty path never reads transcript history. */
 export class TranscriptActivity {
   private groups = new Map<string, MountedGroup>();
+  private readonly manual = new Map<string, boolean>();
   private owners = new Map<string, MountedGroup>();
   private knownMembers = new Set<string>();
   private tail?: MountedGroup;
@@ -54,7 +55,7 @@ export class TranscriptActivity {
     const flush = (atTail: boolean) => {
       if (members.size > 1) {
         const key = members.keys().next().value!;
-        const group = previous.get(key) ?? this.createGroup();
+        const group = previous.get(key) ?? this.createGroup(key);
         group.members = members;
         this.groups.set(key, group);
         for (const key of members.keys()) this.owners.set(key, group);
@@ -150,7 +151,7 @@ export class TranscriptActivity {
     return false;
   }
 
-  private createGroup(): MountedGroup {
+  private createGroup(key: string): MountedGroup {
     const document = this.viewport.ownerDocument;
     const details = document.createElement('details'); details.className = 'message transcript-activity';
     const body = document.createElement('div'); body.className = 'transcript-activity-body';
@@ -174,9 +175,11 @@ export class TranscriptActivity {
           batch(() => { setLabel(nextLabel); setStatus(nextStatus); setIndicatorClass(nextClass); });
         },
       };
+      if (this.manual.has(key)) group.manual = details.open = this.manual.get(key)!;
       const toggle = (event: Event) => {
         event.preventDefault();
         group.manual = details.open = !details.open;
+        this.manual.set(key, group.manual);
         this.onToggle();
       };
       summary.addEventListener('click', toggle);
@@ -186,6 +189,7 @@ export class TranscriptActivity {
   }
 
   clear(): void {
+    this.manual.clear();
     for (const group of this.groups.values()) group.dispose();
     this.groups.clear(); this.owners.clear(); this.knownMembers.clear(); this.changed.clear(); this.tail = undefined; this.freshTail = false;
   }

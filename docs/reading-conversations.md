@@ -136,6 +136,12 @@ A complete fenced `mermaid` block in an assistant reply renders as a diagram in 
 
 Just ask for a diagram. Nimrod automatically tells the model about Mermaid in new Pi, Copilot, and Codex sessions, and when connecting to saved Pi or Copilot sessions. It doesn’t rewrite your messages. Nimrod doesn’t add guidance when attaching to an existing Codex thread, but you can still ask for a fenced `mermaid` block directly.
 
+## Long conversations
+
+Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
+
+[Global Settings → Performance](settings.md#performance) sets a soft limit. Visible content, selections, focus and streaming work can keep extra turns mounted. Individual turns can still be large. Nimrod retains conversation data and remembers manual tool, reasoning and activity disclosures. Evicted custom cards are recreated, so their private UI state may reset. Only mounted text is available for browser selection, search and accessibility; use **0** to keep the full transcript rendered.
+
 ## Auto-follow and reading older output
 
 When you're following live work near the bottom, incoming output keeps the transcript at the bottom. Scroll upward to pause and read older content; return near the bottom to follow again.

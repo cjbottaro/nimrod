@@ -70,6 +70,9 @@ export function parseSettings(text: string): Record<string, unknown> {
   readDefaultHarness(settings);
   readKeyOverrides(settings[KEYBINDINGS_SETTING]);
   readPluginSettings(settings);
+  const turnLimit = settings['performance.transcriptTurns'];
+  if (turnLimit !== undefined && (!Number.isSafeInteger(turnLimit) || Number(turnLimit) < 0))
+    throw new Error('performance.transcriptTurns must be a non-negative integer.');
   const sendAutoFollow = settings['appearance.autoFollowAfterSending'];
   if (sendAutoFollow !== undefined && !['always', 'whenIdle', 'never'].includes(sendAutoFollow as string)) throw new Error('appearance.autoFollowAfterSending must be always, whenIdle or never.');
   const zoom = settings['appearance.zoom'];
@@ -287,6 +290,8 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     saveTranscriptLog(enabled: boolean) { return patch({ [TRANSCRIPT_LOGS_SETTING]: enabled, [LEGACY_TRANSCRIPT_LOGS_SETTING]: undefined }, false); },
     diagnosticLogEnabled() { return globalSettings[DIAGNOSTIC_LOGS_SETTING] === true; },
     saveDiagnosticLog(enabled: boolean) { return patch({ [DIAGNOSTIC_LOGS_SETTING]: enabled }, false); },
+    transcriptTurns() { return Number(globalSettings['performance.transcriptTurns'] ?? 100); },
+    saveTranscriptTurns(value: number) { return patch({ 'performance.transcriptTurns': value }, false); },
     performanceEnabled() { return globalSettings['diagnostics.performance'] === true; },
     savePerformance(enabled: boolean) { return patch({ 'diagnostics.performance': enabled }, false); },
     notificationsEnabled() { return globalSettings['notifications.enabled'] !== false; },

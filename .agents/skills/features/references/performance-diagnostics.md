@@ -30,6 +30,8 @@
 - Environment: browser user agent, native CSS field-sizing support, configured zoom, device pixel ratio, reported logical hardware concurrency; Rust adds app version, native webview runtime version when available, OS, architecture, debug/release flag and save timestamp. No CPU utilization/process list is collected. Webview runtime versions/user agents alone are not a complete installed OS/WebKit build fingerprint.
 - UI gaps with low measured handler/render cost warrant native scheduling/paint profiling. A report cannot distinguish CPU starvation, GC, uninstrumented JS, engine layout/paint and OS compositing conclusively. This task does not claim a slowdown diagnosis or responsiveness fix.
 
+Optional session `turns` counts describe the last structural projection, including retained hidden views; measured/estimated indicate cache coverage, not height accuracy. `transcript-mount` aggregates message construction and `transcript-evict` aggregates row removal and tool disposal (including ordinary replacements/pruning). Neither measures browser paint.
+
 ## Storage and privacy
 
 Default: `~/.local/state/nimrod/performance-captures/YYYY-MM-DD_HH-MM-SS.mmmZ.json` (UTC timestamp only, no UUID), beneath the **existing resolved native state directory**, honoring absolute `XDG_STATE_HOME` and the established portable home fallback. Reports are separate from settings, bookkeeping, drafts and Pi files. Existing files in the old `performance/` directory are not moved, pruned or deleted by this change. Nothing is uploaded. Latest means the lexicographically greatest recognized timestamp filename in `performance-captures/`, not filesystem mtime.

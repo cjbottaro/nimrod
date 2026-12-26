@@ -28,6 +28,7 @@
           <button id="settings-category-appearance" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" data-category="appearance">Appearance</button>
           <button id="settings-category-interaction" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-interaction" data-category="interaction" tabindex="-1">Interaction</button>
           <button id="settings-category-notifications" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-notifications" data-category="notifications" tabindex="-1">Notifications</button>
+          <button id="settings-category-performance" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-performance" data-category="performance" tabindex="-1">Performance</button>
           <button id="settings-category-diagnostics" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-diagnostics" data-category="diagnostics" tabindex="-1">Diagnostics</button>
           <button id="settings-category-keybindings" type="button" role="tab" aria-selected="false" aria-controls="keybindings-section" data-category="keybindings" tabindex="-1">Keybindings</button>
           <button id="settings-category-extensions" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-extensions" data-category="extensions" tabindex="-1">Extensions</button>
@@ -140,6 +141,15 @@ console.log(greeting); // 0123456789</code></pre>
           <button id="notification-diagnostics" type="button" class="secondary utility-button">Refresh notification diagnostics</button>
         </div></div>
         <p id="notification-status" class="settings-hint" role="status">No notification attempt yet. System notification settings apply; click-to-session routing is not available yet.</p>
+      </section>
+      <section id="settings-panel-performance" class="settings-panel" data-category="performance" role="tabpanel" aria-labelledby="settings-category-performance" tabindex="0" hidden>
+        <h2>Performance</h2>
+        <div class="settings-group settings-inset">
+          <div class="settings-row"><label for="transcript-turn-limit">Turns kept in DOM</label>
+            <div class="settings-field"><input id="transcript-turn-limit" type="number" min="0" step="1" required aria-describedby="transcript-turn-hint"></div>
+          </div>
+          <p id="transcript-turn-hint" class="settings-hint">Keep a window of turns around your reading position. Visible and streaming turns can exceed this limit. Default: 100. Set to 0 to render the entire conversation.</p>
+        </div>
       </section>
       <section id="settings-panel-diagnostics" class="settings-panel" data-category="diagnostics" role="tabpanel" aria-labelledby="settings-category-diagnostics" tabindex="0" hidden>
         <h2>Diagnostics</h2><p class="settings-description">Local tools for understanding what happened.</p>

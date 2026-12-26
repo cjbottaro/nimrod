@@ -1,12 +1,12 @@
 # Reduce large-history rendering and DOM cost
 
-**Status: deferred candidate. Suggested priority: last/measurement-gated; high interaction and platform risk.**
+**Status: transcript parking and turn windowing implemented; native effectiveness and interaction acceptance pending.**
 
 ## Why
 
-Session transcripts keep historical articles, Markdown/code and tool-card DOM mounted. Large histories can grow node count, memory, style/layout and paint cost even after per-update diffing is optimized. Keeping many session views mounted can multiply retained memory.
+Unbounded session transcripts keep historical articles, Markdown/code and tool-card DOM mounted. Large histories can grow node count, memory, style/layout and paint cost even after per-update diffing is optimized. Keeping many session views mounted can multiply retained memory.
 
-The observed persistence-related improvement does not prove that large DOM is currently a bottleneck. Revisit this only with a representative large-history fixture or native evidence of engine/layout/memory pressure.
+After parking inactive transcripts, a Linux capture showed 71,581 of 73,717 attached elements in one session and native close calls of 420–428 ms. This motivated turn windowing but does not establish causation or post-change gains.
 
 ## Potential benefits
 
@@ -17,11 +17,9 @@ The observed persistence-related improvement does not prove that large DOM is cu
 
 CSS containment/content visibility can retain all DOM and may not reduce memory. Virtualization can reduce mounted nodes but has substantially more behavioral cost; these are different experiments, not interchangeable fixes.
 
-## Experiment outline
+## Implementation
 
-First profile node count, memory, engine layout/paint and scrolling across history sizes after simpler optimizations. Try narrowly scoped CSS containment/content visibility with capability fallback before introducing a virtualized transcript.
-
-If virtualization is necessary, design stable message keys, measured placeholder heights, anchor restoration, materialization rules and retained card/disclosure/inspection state. Treat offscreen DOM lifecycle and plugin lifecycle explicitly; repeated unmount/remount is not automatically compatible with the mounted-card API. Do not reuse one renderer across sessions or discard authoritative history.
+[Transcript interaction](../../features/references/transcript-interaction.md#transcript-windowing) owns the rendering contract. Compare the same session at limits 0, 100 and 25 using capture-time turn and element counts, mount/eviction costs and modal samples. No change to harness history loading. A single tool-heavy turn remains unbounded.
 
 ## Constraints and current contracts
 
@@ -35,10 +33,8 @@ Primary code anchors: `src/transcript-paint.ts` (planning), `src/transcript-rend
 
 ## Regression risks and maintenance guardrails
 
-This candidate is not implemented; containment and virtualization require distinct designs and acceptance evidence.
-
 - **Likely erosion:** new images, variable-height blocks, disclosures or sticky elements invalidate height/anchor assumptions. Repeated materialization can recreate cards, lose selection/focus and leak plugin resources; CSS containment can introduce platform-specific clipping or geometry behavior.
-- **Reuse the boundary if implemented:** keep authoritative history separate from materialized DOM and use stable session/message/card identity plus the existing scroll owner. Define offscreen plugin/disclosure/inspection retention explicitly; do not equate DOM absence with semantic deletion.
+- **Reuse the boundary:** keep authoritative history separate from materialized DOM and use stable session/message/card identity plus the existing scroll owner. Define offscreen plugin/disclosure/inspection retention explicitly; do not equate DOM absence with semantic deletion.
 - **Correctness traps:** preserve multi-turn selection/copy, accessible reading order, supported find behavior, code actions and keyboard focus. Invalidate height estimates on content/layout/zoom changes; keep capability fallbacks and verify actual webview behavior rather than assuming browser-engine parity.
 - **Extend fixtures when changing:** block types, image loading, card lifecycle or transcript layout. Extend the long-history interactions below with representative content and repeated materialization/reset/disposal. Track mounted nodes, retained resources/memory and actual layout/paint savings; containment alone does not establish lower memory use. Native/platform acceptance remains separate.
 

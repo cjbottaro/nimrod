@@ -1,3 +1,4 @@
+import { transcriptStats } from './transcript-window';
 import type { HarnessSession, SessionPresentation } from './harness-contract';
 
 /** Mounted presentation only: navigation selection and connection policy stay in the shell. */
@@ -52,7 +53,9 @@ export class SessionPresenter<T extends PresentedSession> {
       sessionCount: sessions.length,
       sessions: sessions.slice(0, 1024).map(session => {
         const parked = this.#parked.get(session);
-        return { attachedElements: 1 + session.root.getElementsByTagName('*').length,
+        const viewport = parked?.viewport ?? session.root.querySelector<HTMLElement>('[data-pi-id="transcript-viewport"]');
+        const turns = viewport && transcriptStats.get(viewport);
+        return { ...(turns ? { turns } : {}), attachedElements: 1 + session.root.getElementsByTagName('*').length,
           parkedElements: parked ? 1 + parked.viewport.getElementsByTagName('*').length : 0 };
       }),
     };

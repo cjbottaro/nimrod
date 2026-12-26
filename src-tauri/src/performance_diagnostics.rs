@@ -58,6 +58,8 @@ struct Sample {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum WorkKind {
+    TranscriptMount,
+    TranscriptEvict,
     PiEvent,
     StateReduction,
     TimelineProjection,
@@ -122,7 +124,20 @@ struct Environment {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TranscriptStats {
+    total: u64,
+    mounted: u64,
+    virtualized: u64,
+    measured: u64,
+    estimated: u64,
+    limit: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SessionDom {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turns: Option<TranscriptStats>,
     attached_elements: u64,
     parked_elements: u64,
 }

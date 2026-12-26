@@ -1,3 +1,5 @@
+import { TranscriptWindow } from './transcript-window';
+import { measureWork } from './performance-diagnostics';
 import { retiredCard } from './extension-card-registry';
 import { reconcileContentBlock } from "./pi/content-dom";
 import { captureStreamingOutput, createToolDetails, renderToolCard as renderToolCardDom, restoreStreamingOutput, updateToolCard, toolCardIsBusy, disposeToolCard } from "./pi/tool-card";
@@ -17,11 +19,12 @@ import { customizationUserText } from './customization-message';
 import { createTranscriptMedia, type MediaHost, type MediaSurface } from './transcript-media';
 import type { ConversationViewHost, ConversationViewState as State, RenderMessage as DisplayMessage, RenderBlock as ContentBlock } from './conversation-view-host';
 
-type RendererHost = MediaHost & Pick<ConversationViewHost, 'cardSource' | 'cardRenderers' | 'cardRenderer' | 'customMessageRenderer'>;
+type RendererHost = MediaHost & Pick<ConversationViewHost, 'performance' | 'transcriptTurns' | 'cardSource' | 'cardRenderers' | 'cardRenderer' | 'customMessageRenderer'>;
 interface TranscriptSurface extends MediaSurface {
   transcriptViewport: HTMLElement;
   queuedTurns: HTMLElement;
   readonly epoch: number;
+  repaint(): void;
   focusComposer(): void;
   projectHistory(state: State): DisplayMessage[];
   commitSnapshot(state: State, full: boolean): boolean;
@@ -34,6 +37,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   const document = messages.ownerDocument;
   const window = document.defaultView!;
   const { Element, HTMLElement, HTMLDetailsElement } = window;
+  const windowed = new TranscriptWindow(transcriptViewport, messages, signal, () => view.active, view.repaint);
+  const project = (state: State, following: boolean) =>
+    windowed.project(projectHistory(state), host.transcriptTurns?.() ?? 100, following, state.busy === true);
   const media = createTranscriptMedia(host, view);
   const { renderMarkdown, renderAssistantMarkdown, disposeAssistantPreviews, renderImage, renderResponseAction } = media;
   function reportCardError(error: unknown) { if (error !== retiredCard) reportRenderError(error); }
@@ -378,10 +384,10 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   function recover(snapshot: State): void {
     // Recover from a broken incremental patch using the authoritative snapshot.
     for (const entry of rendered.values()) disposeMessageCards(entry.node);
-    rendered.clear(); transcriptActivity.clear();
+    rendered.clear(); transcriptActivity.clear(); windowed.clear();
     queuedTurns.replaceChildren();
     messages.replaceChildren(queuedTurns);
-    const display = projectHistory(snapshot);
+    const display = project(snapshot, transcriptScroll.capture());
     for (const [index, message] of display.entries()) {
       const key = messageKey(message, index);
       try {
@@ -399,6 +405,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       }
     }
     placeTranscriptRows(display, snapshot.busy === true, transcriptScroll.capture());
+    windowed.place(rendered, queuedTurns);
     queuedTurns.hidden = queuedTurns.childElementCount === 0;
   }
 
@@ -450,7 +457,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     // Pull the plan synchronously, including during a batched shell activation.
     // Capture geometry before any status, composer or imperative card writes.
     const wasAtBottom = transcriptScroll.capture();
-    const { full, display, updates, affectedTools } = planTranscriptPaint(rendered, rows, () => projectHistory(state));
+    const { full, display, updates, affectedTools } = planTranscriptPaint(rendered, rows, () => project(state, wasAtBottom));
     const outputPositions = suspendedOutputPositions ?? new Map<string, ReturnType<typeof captureStreamingOutput>>();
     for (const key of affectedTools) {
       const card = toolCards.get(key);
@@ -465,7 +472,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       if (entry && patchMessage(entry.node, message)) {
         entry.signature = signature; entry.message = message;
       } else {
-        const node = renderMessage(message);
+        const node = measureWork(host.performance, 'transcript-mount', () => renderMessage(message));
         if (entry) { disposeMessageCards(entry.node); entry.node.replaceWith(node); }
         entry = { node, signature, message }; rendered.set(key, entry);
       }
@@ -476,14 +483,19 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       placeTranscriptRows(display, state.busy === true, wasAtBottom);
       for (const [key, entry] of rendered) if (!nextKeys.has(key)) {
         if (entry.node.querySelector('.operation-cancel') === document.activeElement) restoreOperationFocus();
-        disposeMessageCards(entry.node); entry.node.remove(); rendered.delete(key);
+        measureWork(host.performance, 'transcript-evict', () => {
+          disposeMessageCards(entry.node); entry.node.remove(); rendered.delete(key);
+        });
       }
       queuedTurns.hidden = queuedTurns.childElementCount === 0;
       if (queuedTurns.hidden) queuedTurns.remove();
       else if (messages.lastElementChild !== queuedTurns) messages.append(queuedTurns);
       for (const [key, card] of toolCards) if (!card.isConnected) {
-        disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
+        measureWork(host.performance, 'transcript-evict', () => {
+          disposeToolCard(card); toolDisclosure.remove(key); toolCards.delete(key);
+        });
       }
+      if (windowed.place(rendered, queuedTurns)) transcriptScroll.preserveAnchor();
     }
     if (!full) transcriptActivity.refresh(state.busy === true, wasBusy !== (state.busy === true), wasAtBottom);
     // One deferred batch for affected live outputs, not one callback per registry entry.
@@ -519,6 +531,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
   function clear() {
     cancelFrames();
     suspendedOutputPositions = undefined;
+    windowed.clear();
     media.clear();
     toolDisclosure.dispose();
     for (const entry of rendered.values()) disposeMessageCards(entry.node);
@@ -537,6 +550,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
       messages.replaceChildren();
     },
     suspend() {
+      windowed.suspend();
       media.suspend();
       // Capture inspection with real geometry, before the shell hides the root.
       suspendedOutputPositions = new Map(Array.from(toolCards, ([key, card]) => [key,
@@ -551,6 +565,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
         const card = toolCards.get(key);
         if (card?.isConnected) restoreStreamingOutput(card, position);
       }
+      transcriptScroll.prepareReveal();
       flush();
       media.resume();
       suspendedOutputPositions = undefined;

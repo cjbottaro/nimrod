@@ -731,6 +731,14 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
       if (workspace && (!context || context.project !== workspace || context.error)) loadExtensionContext(workspace);
       throw new Error(context?.error ?? 'Nimrod extension guidance is loading. Try Send again; your draft was kept.');
     },
+    transcriptTurns: () => preferences.transcriptTurns(),
+    onTranscriptTurnsChanged: refresh => {
+      let limit = preferences.transcriptTurns();
+      return preferences.subscribe(() => {
+        const next = preferences.transcriptTurns();
+        if (limit !== next) { limit = next; refresh(); }
+      });
+    },
     sendAutoFollow: () => preferences.sendAutoFollow(),
     autocompleteAccept: () => preferences.autocompleteAccept(),
     performance: settingsSurface.performanceProbe,

@@ -278,6 +278,25 @@ function mountSettingsSurface(
   }
   const transcriptLog = bindLog('transcript', () => preferences.transcriptLogEnabled(), value => preferences.saveTranscriptLog(value));
   const diagnosticLog = bindLog('diagnostic', () => preferences.diagnosticLogEnabled(), value => preferences.saveDiagnosticLog(value));
+  const turnLimit = required<HTMLInputElement>('transcript-turn-limit');
+  const turnError = feedback('transcript-turn-limit', 'Save transcript turn limit');
+  createRenderEffect(on(preference(() => preferences.transcriptTurns()), value => { turnLimit.value = String(value); }));
+  turnLimit.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); turnLimit.blur(); }
+  }, { signal });
+  turnLimit.addEventListener('change', async () => {
+    const value = turnLimit.valueAsNumber;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      turnLimit.value = String(preferences.transcriptTurns());
+      turnError('Enter a non-negative whole number.'); return;
+    }
+    turnError();
+    turnLimit.disabled = true;
+    try { await preferences.saveTranscriptTurns(value); }
+    catch (error) { turnLimit.value = String(preferences.transcriptTurns()); turnError(String(error)); }
+    finally { turnLimit.disabled = false; }
+  }, { signal });
+
   const performanceDiagnostics = installPerformanceDiagnostics(window, () => ({
     userAgent: navigator.userAgent.slice(0, 512), fieldSizing: window.CSS?.supports('field-sizing', 'content') ?? false,
     zoom: Number(preferences.zoom()), devicePixelRatio: window.devicePixelRatio, hardwareConcurrency: navigator.hardwareConcurrency || 0,

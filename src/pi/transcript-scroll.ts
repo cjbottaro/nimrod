@@ -149,6 +149,16 @@ export class TranscriptScroll {
     this.frame = undefined;
   }
 
+  /** Read the saved reader position before computing the virtual window during
+   * catch-up. Restore it again after paint only if no window anchor moved. */
+  prepareReveal(): void {
+    if (this.suspended && !this.suspendedFollow) this.viewport.scrollTop = this.suspendedY;
+  }
+
+  preserveAnchor(): void {
+    if (this.suspended && !this.suspendedFollow) this.suspendedY = this.viewport.scrollTop;
+  }
+
   /** Hide/show a mounted tab without interpreting zero geometry as reader intent. */
   setActive(active: boolean): void {
     if (active === !this.suspended) return;

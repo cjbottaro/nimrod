@@ -36,6 +36,27 @@ async function newOfflineDemo(page: Page): Promise<void> {
   await expect(page.locator(visible('send'))).toBeEnabled();
 }
 
+test('virtual transcript remounts older turns on a scrollbar jump and restores the full transcript at zero', async ({ page }) => {
+  const demo = await demoFixture(page);
+  try {
+    await demo.editPreferences('{"performance.transcriptTurns":2}');
+    for (let i = 1; i <= 6; i++) await demo.turn(i);
+    const viewport = page.locator(visible('transcript-viewport'));
+    const users = viewport.locator('article.message.user');
+    await expect(users.first()).not.toContainText('Offline fixture message 1');
+    await expect(users.last()).toContainText('Offline fixture message 6');
+    await viewport.evaluate(node => { node.scrollTop = 0; });
+    await expect(users.first()).toContainText('Offline fixture message 1');
+    await expect(users.last()).not.toContainText('Offline fixture message 6');
+    await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(users.last()).toContainText('Offline fixture message 6');
+    await demo.editPreferences('{"performance.transcriptTurns":0}');
+    await expect(users).toHaveCount(6);
+    await expect(viewport.locator('.transcript-spacer')).toHaveCount(0);
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
 test('sidebar sessions keep independent drafts and a background agent live without a tab strip', async ({ page }) => {
   const demo = await demoFixture(page);
   try {

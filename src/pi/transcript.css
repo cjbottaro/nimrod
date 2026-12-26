@@ -25,6 +25,7 @@ body.transcript-scrolled::before { opacity:1; }
 /* Clip stray horizontal overflow without creating another scroll container for sticky turns. */
 :is(#app, [data-pi-id="app"]) { max-width:960px; margin:0 auto; padding:18px 20px; overflow-x:clip; }
 :is(#messages, [data-pi-id="messages"], .queued-turns) > .message:first-child { margin-top:0; }
+.transcript-spacer { flex:none; overflow-anchor:none; pointer-events:none; }
 .tool-phase { margin:8px 0 4px 14px; color:var(--vscode-descriptionForeground); font-size:.85em; }
 .parallel-tool-list { max-height:12em; overflow:auto; padding-left:14px; list-style:none; } .parallel-tool-row { display:flex; align-items:center; gap:7px; min-width:0; padding:3px 0; } .parallel-tool-card { margin-top:6px; }
 button { color:var(--nimrod-button-foreground, var(--vscode-button-foreground)); background:var(--nimrod-button-background, var(--vscode-button-background)); border:1px solid transparent; border-radius:3px; padding:6px 10px; cursor:pointer; } button:hover { background:var(--nimrod-button-hover-background, var(--vscode-button-hoverBackground)); } button:disabled { opacity:.55; cursor:default; } button:focus-visible, textarea:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:1px; }

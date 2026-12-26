@@ -88,6 +88,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     get epoch() { return presentationEpoch; },
     focusComposer: () => prompt.focus({ preventScroll: true }),
     reportRenderError, projectHistory, commitSnapshot,
+    repaint: () => queueRender(latestState()),
   });
   const updateMotion = () => messages.classList.toggle('transcript-motion-paused', !active || document.hidden);
   document.addEventListener('visibilitychange', updateMotion, { signal: listeners.signal });
@@ -188,6 +189,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   const initial: State = {};
   const paintedState = () => untrack(snapshot) ?? initial;
   const latestState = () => pendingState ?? paintedState();
+  if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(() => queueRender(latestState())));
   const [recovered, setRecovered] = createSignal(composer.recovered);
   const [attachments, setAttachments] = createSignal(composer.attachments);
   const [lastError, setLastError] = createSignal(composer.lastError);
