@@ -59,7 +59,7 @@ Derive two independent booleans from **all** open sessions in each project using
 | Animated working spinner | At least one session is working | Working |
 | Solid attention dot | At least one session is Unread: unread response, pending input/permission/review or failure per session rules | Unread |
 
-Use existing session colors and motion. Reserve a fixed leading indicator column aligned with Session sidebar rows. When both apply, show both diagonally offset, dot upper-right of spinner. No numeric row badges. Neither predicate means no badge. All includes every open project. Tab counts count **projects**, not sessions. A project may count in both filtered views.
+Use existing session colors and motion. Reserve a fixed leading column for both indicators, vertically centered on the name and path together. When both apply, show the spinner to the left of the attention dot without overlap. No numeric row badges. Neither predicate means no badge. All includes every open project. Tab counts count **projects**, not sessions. A project may count in both filtered views.
 
 Keep a selected row visible when its last matching session settles until selection changes, excluding it from the count. Activity must not steal selection or scroll position. Selecting a project does not mark its sessions read en masse, answer pending requests or clear failures.
 

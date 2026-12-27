@@ -16,12 +16,11 @@ body.with-projects #workspace-layout { margin-inline-start:var(--project-width,2
 #open-projects { flex:1; overflow:auto; overflow-anchor:none; }
 #open-projects [data-drop=before] { box-shadow:0 -2px var(--vscode-focusBorder); }
 #open-projects [data-drop=after] { box-shadow:0 2px var(--vscode-focusBorder); }
-.project-badges { display:flex; align-items:center; }
-/* Keep names aligned with session rows even with zero or both badges. */
-#open-projects .project-badges { flex:none; width:14px; justify-content:center; }
+.project-badges { display:flex; align-items:center; gap:2px; }
+/* Reserve both 14px indicators so activity never shifts the name or path. */
+#open-projects .project-badges { flex:none; width:30px; justify-content:center; }
 /* Ellipsize the start of long paths; the nested bdi keeps the path itself LTR. */
 #open-projects .session-row-text small { direction:rtl; text-align:left; }
-.project-badges:has(:first-child:not([hidden])) :last-child:not([hidden]) { margin:-10px 0 0 -3px; font-size:11px; }
 #project-menu { position:fixed; z-index:50; margin:0; padding:4px; border:1px solid var(--vscode-panel-border); border-radius:6px; background:var(--vscode-editorWidget-background); }
 #project-menu button { display:block; width:100%; text-align:left; background:transparent; color:var(--vscode-foreground); }
 #project-menu button:hover { background:var(--vscode-toolbar-hoverBackground); }

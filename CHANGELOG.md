@@ -4,7 +4,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
-- Project sidebar rows now match the Session sidebar, with activity indicators on the left and the project path beneath the name.
+- Project sidebar rows now match the Session sidebar, with the spinner and unread dot side by side on the left, centered beside the name and project path.
 
 - Reload Codex MCP configuration from the [MCP inspector](docs/mcp.md) without restarting the daemon or replacing the thread. Inspector actions and their feedback stay above the scrollable server details.
 
