@@ -53,16 +53,16 @@ pub async fn list_projects(app: tauri::AppHandle) -> Vec<ProjectEntry> {
         .values()
         .cloned()
         .collect();
-    open.extend(
-        app.state::<WorkspaceWindows>()
-            .working
-            .lock()
-            .unwrap()
-            .entries
-            .iter()
-            .filter(|e| !e.suppressed)
-            .map(|e| e.cwd.clone()),
-    );
+    let registry = app.state::<WorkspaceWindows>();
+    let set = registry.working.lock().unwrap();
+    if !set.parked {
+        open.extend(
+            set.entries
+                .iter()
+                .filter(|e| !e.suppressed)
+                .map(|e| e.cwd.clone()),
+        );
+    }
     project_entries(snapshot.state.get("nimrod.workspaces.v1"), &open)
 }
 
@@ -145,6 +145,9 @@ fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<()
         set.restore(&snapshot, &standalone);
         if let Some(path) = cwd {
             set.open(path)?;
+            if let Some(welcome) = set.welcome.take() {
+                crate::working_set::retire_welcome(app, welcome);
+            }
         }
         set.changed();
     }

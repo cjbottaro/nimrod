@@ -630,6 +630,27 @@ async fn drain_document(app: &tauri::AppHandle) {
     }
 }
 
+// A forwarded open replaces an unbound welcome document rather than
+// adopting its form intent. Reclaim its startup generation as well.
+pub fn retire_welcome(app: &tauri::AppHandle, id: String) {
+    if app
+        .state::<WorkspaceWindows>()
+        .admissions
+        .retire(&id)
+        .is_none()
+    {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let registry = app.state::<WorkspaceWindows>();
+        let _lock = registry.lifecycle.lock().await;
+        if let Err(error) = stop(&app, &id).await {
+            eprintln!("Welcome teardown: {error}");
+        }
+    });
+}
+
 pub fn destroyed(app: &tauri::AppHandle) {
     let registry = app.state::<WorkspaceWindows>();
     registry.close.reset();
@@ -796,6 +817,51 @@ mod tests {
         assert!(set.entries[0].suppressed);
         assert_eq!(set.saved().directories, ["/a", "/b"].map(PathBuf::from));
     }
+    #[test]
+    fn disk_restore_obeys_cold_setting_and_never_overwrites_unreadable_startup_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let preferences = Preferences::isolated(dir.path());
+        let mut set = WorkingSet::default();
+        set.open(Path::new("/one")).unwrap();
+        set.open(Path::new("/two")).unwrap();
+        set.open(Path::new("/one")).unwrap();
+        let record = serde_json::json!(set.saved());
+        let snapshot = preferences
+            .update_state([(KEY.into(), record.clone())].into_iter().collect())
+            .unwrap();
+        let mut restored = WorkingSet::default();
+        restored.restore(
+            &Preferences::isolated(dir.path()).snapshot(),
+            &HashSet::new(),
+        );
+        assert_eq!(serde_json::json!(restored.saved()), record);
+        assert_ne!(restored.selected, set.selected);
+        std::fs::create_dir_all(snapshot.settings_path.parent().unwrap()).unwrap();
+        std::fs::write(&snapshot.settings_path, r#"{"projects.startup":"fresh"}"#).unwrap();
+        let mut fresh = WorkingSet::default();
+        fresh.restore(&preferences.snapshot(), &HashSet::new());
+        assert!(fresh.entries.is_empty());
+        fresh.open(Path::new("/explicit")).unwrap();
+        assert_eq!(fresh.saved().directories, [PathBuf::from("/explicit")]);
+        std::fs::write(&snapshot.state_path, "{").unwrap();
+        let mut damaged = WorkingSet::default();
+        damaged.restore(
+            &Preferences::isolated(dir.path()).snapshot(),
+            &HashSet::new(),
+        );
+        assert!(damaged.invalid_record);
+        std::fs::write(
+            &snapshot.state_path,
+            serde_json::to_string(&snapshot.state).unwrap(),
+        )
+        .unwrap();
+        damaged.restore(&preferences.snapshot(), &HashSet::new());
+        assert!(
+            damaged.invalid_record,
+            "repair requires a fresh read, not an implicit overwrite"
+        );
+    }
+
     #[test]
     fn stale_documents_cannot_refresh_or_mount_again() {
         let mut set = WorkingSet::default();
