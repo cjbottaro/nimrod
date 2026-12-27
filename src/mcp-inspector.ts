@@ -119,7 +119,7 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
             label: action.label, disabledReason: action.disabledReason, run: () => {
               if (action.disabledReason || !rows().includes(row)) return;
               const [, setMessage] = rowFeedback(row.id);
-              execute(action, setMessage, row.id, async () => {
+              execute(session, action, setMessage, row.id, async () => {
                 const replacement = await action.execute(current);
                 if (current() && replacement?.id === row.id) setRows(items => items.map(item => item === row ? replacement : item));
                 return replacement?.id !== row.id || replacement.badge === 'Unknown'
@@ -143,7 +143,7 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
             feedback: active && active.row === undefined ? active.text : pageFeedback(),
             actions: [{ label: reload.label, busy: busy(), run: () => {
               if (report().reload !== reload) return;
-              execute(reload, setPageFeedback, undefined, async () => {
+              execute(session, reload, setPageFeedback, undefined, async () => {
                 await reload.execute();
                 if (!current()) return;
                 try {
@@ -165,7 +165,7 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
         });
         createRenderEffect(on(presentation, value => { if (current()) page.show(value); }));
 
-        function execute(action: { label: string; pending: string }, setMessage: (message: string | undefined) => void,
+        function execute(session: Session, action: { label: string; pending: string }, setMessage: (message: string | undefined) => void,
           row: string | undefined, run: () => Promise<string | undefined>): void {
           if (!current() || pending()) return;
           if (activeActions.has(session)) { setMessage('An MCP operation is still in progress.'); return; }
