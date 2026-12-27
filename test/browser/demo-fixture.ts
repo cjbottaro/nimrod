@@ -16,6 +16,7 @@ type TestWindow = Window & {
   __fixtureHost(command: string, args: JsonRecord): Promise<unknown>;
   __fixtureChannels: Record<string, { onmessage(packet: Packet): void }>;
   __fixtureSettled: number;
+  __fixtureProjects?: (payload: unknown) => void;
   __fixtureOpacityReceive?: (snapshot: { revision: number; opacity: number | null; blur: number | null }) => void;
   __fixturePreferenceReceive?: (snapshot: PreferencesSnapshot) => void;
   __fixtureDeletionReceive?: (event: DeletionEvent) => void;
@@ -279,6 +280,9 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       metadata: { currentWindow: { label: global ? 'settings' : 'main' }, currentWebview: { label: global ? 'settings' : 'main' } },
       transformCallback: (callback: (event: unknown) => void) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, unregisterCallback: () => {},
       invoke: async (command: string, args: JsonRecord = {}) => {
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-working-set') {
+          state.__fixtureProjects = payload => callbacks.get(Number(args.handler))?.({ event: args.event, payload });
+        }
         if (command === 'plugin:event|listen' && args.event === 'nimrod-preferences') {
           preferenceCallbacks.add(Number(args.handler));
           state.__fixturePreferenceReceive = payload => { for (const handler of preferenceCallbacks) callbacks.get(handler)?.({ payload }); };
@@ -371,6 +375,13 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   return {
     errors, metrics, calls, children, nativeDrafts,
     settingsWindow: openSettingsWindow,
+    async launchProject(cwd: string) {
+      if (!projects) throw new Error('Not a multi-project fixture');
+      const existing = projects.find(entry => entry.cwd === cwd);
+      selected = existing?.id ?? 'project-' + (revision + projects.length);
+      if (!existing) projects.push({ id: selected, cwd });
+      await page.evaluate(value => (window as unknown as TestWindow).__fixtureProjects!(value), { entries: projects, selected, revision: ++revision });
+    },
     async notificationClick(target: { session: string; token: string }) { await page.evaluate(payload => (window as unknown as TestWindow).__fixtureNotificationClick?.(payload), target); },
     state: () => structuredClone(preferences.value.state),
     settingsText: () => preferences.value.text,

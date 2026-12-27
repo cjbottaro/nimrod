@@ -1,6 +1,26 @@
 import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
+test('forwarded launches add or select a project without starting sessions or moving rows', async ({ page }) => {
+  const demo = await demoFixture(page, { 'nimrod.project-sidebar.v1': { width: 249 } }, [], undefined, undefined, { projects: ['/one/app'] });
+  try {
+    const active = page.frameLocator('iframe.project-frame:not([hidden])');
+    await expect(active.locator('#workspace-bar')).toContainText('app');
+    await expect(active.locator('#project-sidebar')).toBeHidden();
+    await demo.launchProject('/two/app');
+    const rows = active.locator('#open-projects .session-row');
+    await expect(rows).toHaveCount(2);
+    await expect(active.locator('#project-resizer')).toHaveAttribute('aria-valuenow', '249');
+    await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+    await demo.launchProject('/one/app');
+    await expect(rows.first()).toHaveAttribute('aria-current', 'true');
+    await expect(rows.first()).toHaveAttribute('title', '/one/app');
+    await expect(page.locator('iframe.project-frame')).toHaveCount(2);
+    expect(demo.calls.filter(c => c.command === 'start_pi')).toHaveLength(0);
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
 test('shared shell hydrates on demand and parks independent live project views', async ({ page }) => {
   const demo = await demoFixture(page, {}, [], undefined, undefined, { projects: [process.cwd(), '/fixture/beta', '/fixture/gamma'], enforceCsp: true });
   try {
