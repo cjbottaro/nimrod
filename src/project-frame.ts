@@ -2,7 +2,7 @@
  * isolate component roots and styles, not trusted extension code. All IPC and
  * ordered Channel callbacks run through the top-level Tauri webview. */
 export interface ProjectEntry { id: string; cwd: string; closing: boolean; unavailable: boolean }
-export interface WorkingSet { entries: ProjectEntry[]; selected: string | null; revision: number; error?: string }
+export interface WorkingSet { entries: ProjectEntry[]; selected: string | null; revision: number; welcome?: string | null; error?: string }
 export type ProjectFilter = 'all' | 'unread' | 'working';
 export interface SidebarState { width: number; collapsed: boolean; filter: ProjectFilter }
 export interface Activity { working: number; unread: number }
@@ -19,6 +19,7 @@ export interface Runtime {
 export interface ProjectPort {
   id: string;
   active(): boolean;
+  navigation(): () => boolean;
   attach(runtime: Runtime): void;
   activity(value: Activity): void;
   select(id: string, settings?: boolean): void;

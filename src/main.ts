@@ -259,7 +259,8 @@ const { pickWorkspace, openWorkspace } = projects;
 let navigationRevision = 0;
 function beginNavigation(): () => boolean {
   const revision = ++navigationRevision;
-  return () => revision === navigationRevision;
+  const inWindow = projectPort?.navigation();
+  return () => revision === navigationRevision && (!inWindow || inWindow());
 }
 let sidebarView: SessionView = 'all';
 const presentation = new SessionPresenter<Tab>({
@@ -356,7 +357,7 @@ preferences.subscribe(() => {
   if (creationDefaultId !== preferences.defaultHarness()) { creationDefaultId = preferences.defaultHarness(); controls(); }
 });
 const unlistenDraftErrors = await listen<string>('nimrod-draft-error', event => draftPersistenceError(event.payload));
-const unlistenDraftClose = await getCurrentWindow().onCloseRequested(() => {
+const unlistenDraftClose = projectPort ? () => {} : await getCurrentWindow().onCloseRequested(() => {
   // Rust owns child shutdown/window destruction and flushes staged drafts.
   void nativeDrafts?.flush().catch(draftPersistenceError);
 });
@@ -865,6 +866,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   // Selection policy belongs to the application, not individual harnesses.
   // Only a new selection, not project restoration, releases deletion teardown's guard.
   tab.awaitingSelection = false;
+  if (foreground) projectPort?.navigation();
   navigationRevision++;
   const inCollection = extensions.presentInCollection(tab);
   if (extensionSidebar.active && !inCollection) extensionSidebar.leave();
@@ -1314,7 +1316,7 @@ void boot().finally(() => projectPort?.attach({
   confirm: (title, message, action) => dialogs.confirm(title, message, undefined, action),
   flush: async () => {
     if (deletions.pending) throw new Error('Finish session deletion before closing this project.');
-    await nativeDrafts?.flush();
+    await Promise.all([nativeDrafts?.flush(), preferences.flush()]);
   },
   present(visible) {
     if (foreground === visible) return;

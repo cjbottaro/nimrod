@@ -19,6 +19,7 @@ export interface PaletteItem {
   label: string;
   detail?: string;
   badge?: string;
+  projectActivity?: { working: number; unread: number };
   marker?: PaletteItemMarker;
   /** Adjacent visible groups get spacing, not an extra focusable/listbox entry. */
   group?: string;

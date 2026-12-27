@@ -54,18 +54,30 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
   const observer = new ResizeObserver(geometry); observer.observe(group);
   const rows = new Map<string, HTMLDivElement>();
   let drag: string | undefined;
-  const menu = document.createElement('div'); menu.id = 'project-menu'; menu.popover = 'auto'; document.body.append(menu);
+  const menu = document.createElement('div'); menu.id = 'project-menu'; menu.hidden = true; document.body.append(menu);
+  const events = new AbortController();
+  const dismiss = () => { menu.hidden = true; };
+  document.addEventListener('pointerdown', event => { if (!menu.contains(event.target as Node)) dismiss(); }, { capture: true, signal: events.signal });
+  window.addEventListener('blur', dismiss, { signal: events.signal });
+  menu.addEventListener('focusout', event => {
+    if (!(event.relatedTarget instanceof Node && menu.contains(event.relatedTarget))) dismiss();
+  }, { signal: events.signal });
   function context(id: string, x: number, y: number) {
     menu.replaceChildren();
+    menu.onkeydown = event => {
+      if (event.key === 'Escape') {
+        event.preventDefault(); dismiss(); rows.get(id)?.querySelector('button')?.focus();
+      }
+    };
     function item(label: string, run: () => void) {
       const button = document.createElement('button'); button.textContent = label;
-      button.onclick = () => { menu.hidePopover(); run(); }; menu.append(button);
+      button.onclick = () => { dismiss(); run(); }; menu.append(button);
     }
     item('Open project…', open); item('Project settings…', () => port.select(id, true));
     for (const action of projectActions.filter(a => a.startsWith('close-'))) {
       if (targets(port.view(), action, id).length) item(actionDefinition(action).label, () => port.close(targets(port.view(), action, id)));
     }
-    menu.showPopover(); menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth)}px`;
+    menu.hidden = false; menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth)}px`;
     menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight)}px`; menu.querySelector('button')?.focus();
   }
   function createRow(id: string) {
@@ -149,7 +161,7 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
       const ids = [...new Set([...view.mru, ...view.entries.map(e => e.id)])];
       const items = ids.map(id => {
         const entry = view.entries.find(e => e.id === id)!, a = view.activity.get(id);
-        return { id, label: name(entry.cwd), detail: entry.cwd, keywords: entry.cwd, badge: [a?.working && 'Working', a?.unread && 'Unread'].filter(Boolean).join(' · ') };
+        return { id, label: name(entry.cwd), detail: entry.cwd, keywords: entry.cwd, projectActivity: a };
       });
       const chosen = await picker.chooseItems(items, ids[1], undefined, 'selection');
       if (chosen) port.select(chosen);
@@ -158,5 +170,5 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
     else { const next = cycleProject(view,id === 'next-project' ? 1 : -1); if (next) port.select(next); }
   }
   return { render, enabled, run, commands: () => projectActions.filter(enabled).map(id => ({ id, label: actionDefinition(id).label, detail: 'Open projects', next: id === 'switch-project', run: () => run(id) })),
-    dispose() { observer.disconnect(); resize.dispose(); menu.remove(); sidebar.remove(); handle.remove(); } };
+    dispose() { events.abort(); observer.disconnect(); resize.dispose(); menu.remove(); sidebar.remove(); handle.remove(); } };
 }

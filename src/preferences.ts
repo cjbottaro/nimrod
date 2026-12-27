@@ -223,6 +223,7 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
   });
   return {
     refresh: async () => { receive(await host.snapshot()); },
+    flush: () => work,
     get projectPath() { return snapshot?.projectPath ?? undefined; },
     isOverridden(key: ProjectSettingKey) { return Object.hasOwn(projectSettings, key); },
     useGlobal(key: ProjectSettingKey) { return patch({ [key]: undefined }, true); },

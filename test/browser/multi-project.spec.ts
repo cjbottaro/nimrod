@@ -7,10 +7,11 @@ test('shared shell hydrates on demand and parks independent live project views',
     const active = page.frameLocator('iframe.project-frame:not([hidden])');
     const rows = active.locator('#open-projects .session-row');
     await expect(rows).toHaveCount(3);
+    await expect(page.locator('#project-problem')).toBeHidden();
     expect(demo.errors).toEqual([]);
     await expect(page.locator('iframe')).toHaveCount(1);
     expect(demo.calls.filter(c => c.command === 'start_pi')).toHaveLength(0);
-    await rows.first().focus(); await page.keyboard.press('Control+Shift+n');
+    await rows.first().focus(); await page.keyboard.press('ControlOrMeta+Shift+n');
     const prompt = active.locator(visible('prompt'));
     await expect(prompt).toBeEnabled();
     await prompt.fill('keep my draft');
@@ -19,16 +20,86 @@ test('shared shell hydrates on demand and parks independent live project views',
     await expect(page.locator('iframe')).toHaveCount(2);
     expect(demo.calls.filter(c => c.command === 'start_pi')).toHaveLength(1);
     expect(demo.calls.filter(c => c.command === 'stop_pi').map(c => c.args.projectOwner)).toEqual(['project-0', 'project-1']);
-    await rows.nth(1).focus(); await page.keyboard.press('Control+Shift+t');
+    await rows.nth(1).focus(); await page.keyboard.press('ControlOrMeta+Shift+t');
     await expect(active.locator('#command-palette')).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(prompt).toHaveValue('keep my draft');
-    await page.keyboard.press('Control+Alt+]');
+    await page.keyboard.press('ControlOrMeta+Alt+]');
     await expect(active.locator('#open-projects [aria-current=true]')).toHaveText(/beta/);
-    await rows.nth(1).focus(); await page.keyboard.press('Control+Shift+w');
+    await rows.nth(1).focus(); await page.keyboard.press('ControlOrMeta+Shift+w');
     await expect(rows).toHaveCount(2);
     await rows.first().click();
     await expect(prompt).toHaveValue('keep my draft');
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
+test('project ordering, sidebar resize, independent collapse and return to a single project', async ({ page }) => {
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { projects: ['/a/alpha', '/b/beta', '/c/gamma'] });
+  try {
+    const active = page.frameLocator('iframe.project-frame:not([hidden])');
+    const rows = active.locator('#open-projects .session-row');
+    const sidebar = active.locator('#project-sidebar');
+    const handle = active.locator('#project-resizer');
+    await expect(rows).toHaveCount(3);
+    await handle.press('ArrowRight');
+    await expect(handle).toHaveAttribute('aria-valuenow', '230');
+    await rows.nth(2).dragTo(rows.nth(0), { targetPosition: { x: 12, y: 3 } });
+    await expect(rows.first()).toHaveText(/gamma/);
+    await rows.first().click();
+    await expect(active.locator('#open-projects [aria-current=true]')).toHaveText(/gamma/);
+    await expect(handle).toHaveAttribute('aria-valuenow', '230');
+    await handle.press('ControlOrMeta+Shift+b');
+    await expect(sidebar).toBeHidden();
+    await expect(active.locator('#session-sidebar')).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Shift+b');
+    await expect(sidebar).toBeVisible();
+    await rows.nth(1).click({ button: 'right' });
+    await active.locator('#project-menu').getByText('Close project', { exact: true }).click();
+    await expect(rows).toHaveCount(2);
+    await rows.first().press('ControlOrMeta+Shift+w');
+    await expect(sidebar).toBeHidden();
+    await expect(active.locator('#workspace-bar')).toContainText('beta');
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
+test('five project runtimes stream independently; project filters do not change session filters', async ({ page }) => {
+  const projects = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'].map(name => '/fixture/' + name);
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { projects, enforceCsp: true });
+  try {
+    const active = page.frameLocator('iframe.project-frame:not([hidden])');
+    const rows = active.locator('#open-projects .session-row');
+    const prompt = active.locator(visible('prompt'));
+    for (const [index, cwd] of projects.entries()) {
+      if (index) await rows.nth(index).click();
+      await expect(active.locator('#open-projects [aria-current=true]')).toHaveAttribute('title', cwd);
+      await rows.nth(index).focus();
+      await page.keyboard.press('ControlOrMeta+Shift+n');
+      await expect(prompt).toBeEnabled();
+    }
+    expect(demo.children.size).toBe(5);
+    for (const [i, cwd] of projects.entries()) {
+      await rows.nth(i).click();
+      await expect(active.locator('#open-projects [aria-current=true]')).toHaveAttribute('title', cwd);
+      await prompt.fill('offline ' + cwd);
+      await prompt.press('Enter');
+      await expect(rows.nth(i).locator('[data-state=working]')).toBeVisible();
+    }
+    await expect(active.locator('#project-working')).toContainText('5');
+    await rows.first().click({ button: 'right' });
+    await active.locator('#project-menu').getByText('Close other projects', { exact: true }).click();
+    await expect(active.locator('#host-dialog')).toContainText('4 working sessions across 4 projects');
+    await active.locator('#host-dialog [value=cancel]').click();
+    await expect(rows).toHaveCount(5);
+    await expect(active.locator('#project-unread')).toContainText('4', { timeout: 12000 });
+    await active.locator('#project-unread').click();
+    await expect(active.locator('#open-projects .session-row:visible')).toHaveCount(4);
+    await rows.first().click();
+    await expect(active.locator('#sidebar-all')).toHaveAttribute('aria-selected', 'true');
+    await expect(active.locator(visible('transcript-viewport'))).toContainText('offline /fixture/alpha');
+    await expect(active.locator('#project-unread')).toContainText('3');
+    expect(demo.calls.filter(c => c.command === 'start_pi')).toHaveLength(5);
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });

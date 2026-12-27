@@ -18,10 +18,13 @@ export async function mountProjectShell() {
   problem.onclick = () => { problem.hidden = true; };
   document.body.replaceChildren(feedback, problem);
   function report(error: unknown) { problem.textContent = String(error) + ' · Dismiss'; problem.hidden = false; }
-  const preferences = await installNativePreferences(report);
+  const preferences = await installNativePreferences(error => { if (error) report(error); });
   const frames = new Map<string, ProjectFrame>(), runtimes = new Map<string, Runtime>();
   const activity = new Map<string, Activity>();
   let state: WorkingSet = { entries: [], selected: null, revision: -1 };
+  let navigationRevision = 0;
+  let selectionWork = Promise.resolve();
+  let pendingSelection: string | undefined;
   let selected: string | undefined, pendingSettings: string | undefined, closing = false;
   let sidebar = sidebarState(preferences.readState(sidebarKey)), mru: string[] = [];
   const view = (): ProjectView => ({ ...state, selected: selected || null, activity, mru, sidebar });
@@ -45,7 +48,7 @@ export async function mountProjectShell() {
     if (frames.get(id) !== frame) return;
     runtimes.set(id, runtime);
     const active = selected === id;
-    if (active) runtime.render(view());
+    if (active) { frame.contentWindow?.focus(); runtime.render(view()); }
     runtime.present(active);
     if (active && pendingSettings === id) { pendingSettings = undefined; runtime.settings(); }
     updateFeedback();
@@ -56,17 +59,33 @@ export async function mountProjectShell() {
     frames.set(id, frame);
     frame.projectPort = {
       id, active: () => selected === id, view, select, sidebar: updateSidebar,
+      navigation() {
+        const revision = ++navigationRevision;
+        return () => navigationRevision === revision;
+      },
       attach: runtime => attach(id, frame, runtime),
       activity(value) {
         if (frames.get(id) !== frame) return;
         const old = activity.get(id); activity.set(id, value);
         if (!!old?.working !== !!value.working || !!old?.unread !== !!value.unread) render();
       },
-      move: (from, before) => { void request('move', { id: from, before }).then(accept, report); },
+      move(from, before) {
+        if (from === before) return;
+        const previous = state.entries;
+        const item = previous.find(entry => entry.id === from);
+        if (!item) return;
+        const next = previous.filter(entry => entry !== item);
+        next.splice(before ? next.findIndex(entry => entry.id === before) : next.length, 0, item);
+        state = { ...state, entries: next }; render();
+        void request('move', { id: from, before }).then(accept, error => {
+          if (state.entries === next) { state = { ...state, entries: previous }; render(); }
+          report(error);
+        });
+      },
       close: ids => { void close(ids); },
     };
     try {
-      if (id) await request('mount', { id });
+      if (id && id !== state.welcome) await request('mount', { id });
       if (frames.get(id) !== frame) return;
       frame.src = new URL('index.html?project-frame', location.href).href;
       frame.hidden = selected !== id;
@@ -75,12 +94,13 @@ export async function mountProjectShell() {
   }
   function present(id: string) {
     if (selected !== id) {
+      navigationRevision++;
       if (selected !== undefined) {
         runtimes.get(selected)?.present(false);
         const old = frames.get(selected); if (old) old.hidden = true;
       }
       selected = id;
-      if (id) mru = [id, ...mru.filter(other => other !== id)];
+      if (id && id !== state.welcome) mru = [id, ...mru.filter(other => other !== id)];
       const frame = frames.get(id);
       if (frame) {
         frame.hidden = false; render(); frame.contentWindow?.focus(); runtimes.get(id)?.present(true);
@@ -94,8 +114,10 @@ export async function mountProjectShell() {
     state = next;
     if (next.error) report(next.error);
     if (first && selected !== undefined) sidebar = { ...sidebar, collapsed: false };
-    present(next.selected ?? '');
-    for (const id of frames.keys()) if (id ? !state.entries.some(e => e.id === id) : state.selected) remove(id);
+    const optimistic = next.entries.find(entry => entry.id === pendingSelection && !entry.closing);
+    present(optimistic?.id ?? next.selected ?? next.welcome ?? '');
+    if (next.selected && !mru.includes(next.selected)) mru.unshift(next.selected);
+    for (const id of frames.keys()) if (id !== next.welcome && !state.entries.some(e => e.id === id)) remove(id);
   }
   function select(id: string, settings = false) {
     const entry = state.entries.find(e => e.id === id);
@@ -105,8 +127,21 @@ export async function mountProjectShell() {
     }
     pendingSettings = settings && !runtimes.has(id) ? id : undefined;
     if (id !== selected) {
+      pendingSelection = id;
       present(id);
-      void request('select', { id }).then(accept, error => { report(error); if (selected === id) present(state.selected ?? ''); });
+      // Native commands are asynchronous. Coalesce superseded local switches
+      // and never let an earlier reply bring back the previous document.
+      selectionWork = selectionWork.then(async () => {
+        if (pendingSelection !== id) return;
+        try { accept(await request('select', { id })); }
+        catch (error) { report(error); }
+        finally {
+          if (pendingSelection === id) {
+            pendingSelection = undefined;
+            present(state.selected ?? state.welcome ?? '');
+          }
+        }
+      });
     }
     if (settings) runtimes.get(id)?.settings();
   }
@@ -114,7 +149,8 @@ export async function mountProjectShell() {
     if (closing) return;
     closing = true;
     const targets = new Set(ids), initial = state.revision;
-    const busy = ids.filter(id => activity.get(id)?.working);
+    const working = ids.map(id => activity.get(id)?.working ?? 0);
+    const busy = ids.filter((_, i) => working[i]);
     const count = busy.reduce((n, id) => n + (activity.get(id)?.working ?? 0), 0);
     try {
       if (count || ids.length > 1 && windowQuit === undefined) {
@@ -122,11 +158,12 @@ export async function mountProjectShell() {
         const message = count ? `${count} working session${count === 1 ? '' : 's'} across ${busy.length} project${busy.length === 1 ? '' : 's'}. Closing disconnects these sessions.` : 'Saved history and drafts will be kept.';
         if (!await runtimes.get(selected ?? '')?.confirm(title, message, windowQuit ? 'Quit' : 'Close')) return;
       }
-      if (initial !== state.revision || ids.some(id => !busy.includes(id) && activity.get(id)?.working)) throw new Error('Projects changed. Please try closing again.');
+      if (initial !== state.revision || ids.some((id,i) => (activity.get(id)?.working ?? 0) > working[i])) throw new Error('Projects changed. Please try closing again.');
       updateFeedback();
+      await selectionWork;
       const affected = [...frames].filter(([id]) => targets.has(id));
       for (const [, frame] of affected) frame.inert = true;
-      await Promise.all(affected.map(([id]) => runtimes.get(id)?.flush()));
+      await Promise.all([preferences.flush(), ...affected.map(([id]) => runtimes.get(id)?.flush())]);
       if (windowQuit === undefined) {
         for (const id of ids) accept(await request('close', { id }));
         if (state.entries.length) return;
