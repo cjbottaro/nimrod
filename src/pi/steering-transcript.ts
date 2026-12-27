@@ -5,6 +5,7 @@ import type { QueueDequeue } from './queued-image-delivery';
 
 export type SteeringStatus = 'sending' | 'pending' | 'unknown' | 'interrupted' | 'rejected' | 'cancelled';
 export interface SteeringMessage {
+  fromHistory?: boolean;
   operation?: OperationCard;
   key?: string;
   role?: string;
@@ -134,7 +135,7 @@ export class SteeringTranscript {
     for (const message of messages) {
       if (!message.key || this.seen.has(message.key)) continue;
       this.seen.add(message.key);
-      if (message.role !== 'user') continue;
+      if (message.fromHistory || message.role !== 'user') continue;
       const text = userText(message.content);
       const images = Array.isArray(message.content) ? message.content.filter(block => block?.type === 'image').map(block => ({ type: 'image', mimeType: block.mimeType, data: block.data })) : [];
       const candidates = this.pending.filter(item => !item.skill && eligible(item) && sameText(item.text, text) && JSON.stringify(item.images ?? []) === JSON.stringify(images));

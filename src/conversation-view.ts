@@ -426,8 +426,13 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   }
 
   function render(state: State, rows?: readonly DisplayMessage[]): void {
+    const prepended = state.historyPrepend !== undefined && state.historyPrepend !== paintedState().historyPrepend;
     if (host.performance) host.performance.measure('transcript-render', () => transcript.paint(state, rows), active);
     else transcript.paint(state, rows);
+    if (prepended && active && document.activeElement === earlierHistory) {
+      const button = earlierHistory.getBoundingClientRect(), pane = transcriptViewport.getBoundingClientRect();
+      if (button.bottom <= pane.top || button.top >= pane.bottom) transcriptViewport.focus({ preventScroll: true });
+    }
   }
 
   // Publish only after capturing pre-paint geometry, before updating any rows.

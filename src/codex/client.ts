@@ -319,21 +319,29 @@ export class CodexClient {
   /** Separate pages are deliberate: a resume response is not a complete transcript. */
   async listTurns(cursor?: string, limit = 100, sortDirection: 'asc' | 'desc' = 'asc'): Promise<CodexPage<CodexTurn>> {
     const threadId = this.requireBound(); if (cursor !== undefined) nonempty(cursor, 'turn cursor');
-    let result!: CodexPage<CodexTurn>;
-    await this.catalogRequest('thread/turns/list', { threadId, sortDirection, itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
-    return result;
+    const result = await this.catalogRequest('thread/turns/list', { threadId, sortDirection, itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) });
+    return page(result, turn);
   }
   async listItems(turnId: string, cursor?: string, limit = 8, sortDirection: 'asc' | 'desc' = 'asc', seed?: (items: CodexItem[]) => void): Promise<CodexPage<CodexItemEntry>> {
     const threadId = this.requireBound(); nonempty(turnId, 'history turn ID'); if (cursor !== undefined) nonempty(cursor, 'item cursor');
-    let result!: CodexPage<CodexItemEntry>;
-    await this.catalogRequest('thread/items/list', { threadId, turnId, sortDirection, limit, ...(cursor === undefined ? {} : { cursor }) }, value => {
-      result = page(value, entry => {
-        const decoded = record(entry, 'item entry');
-        if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');
-        item(decoded.item); return decoded as CodexItemEntry;
-      });
-      if (seed) seed(result.data.map(entry => entry.item));
+    const decode = (value: unknown) => page(value, entry => {
+      const decoded = record(entry, 'item entry');
+      if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');
+      item(decoded.item); return decoded as CodexItemEntry;
     });
+    const params = { threadId, turnId, sortDirection, limit, ...(cursor === undefined ? {} : { cursor }) };
+    if (!seed) return decode(await this.catalogRequest('thread/items/list', params));
+    // Active Resume alone seeds native bases at the ordered response boundary.
+    // Page validation failures are local to the read, not RPC framing failures.
+    let result!: CodexPage<CodexItemEntry>, failure: unknown;
+    await this.catalogRequest('thread/items/list', params, value => {
+      try {
+        result = decode(value);
+        if (result.data.length > limit) throw new Error('Codex history exceeded its item page limit');
+        seed(result.data.map(entry => entry.item));
+      } catch (error) { failure = error; }
+    });
+    if (failure !== undefined) throw failure;
     return result;
   }
   /** Update the live thread, including before its first saved rollout. The empty

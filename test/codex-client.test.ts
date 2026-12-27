@@ -307,7 +307,7 @@ test('Codex history exposes turn and item pages instead of assuming resume retur
   assert.deepEqual(await items, { data: [native], nextCursor: null });
   const invalid = assert.rejects(f.client.listItems('turn-a'), /another turn/);
   f.respond('thread/items/list', { data: [{ ...native, turnId: 'other' }], nextCursor: null });
-  await invalid; assert.equal(f.client.phase, 'disconnected');
+  await invalid; assert.equal(f.client.phase, 'idle');
 });
 
 test('Codex approvals retain native scope, remain pending and retire on server resolution without answering', async () => {

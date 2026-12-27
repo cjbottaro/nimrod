@@ -60,6 +60,7 @@ export class CodexSession {
   private cwd = '';
   private ended = false;
   private hydrating = true;
+  private attachingSavedHistory = false;
   private savedHistory?: CodexTranscriptHistory;
   private loadingOlder = false;
   private savedHistoryConfirmed = false;
@@ -84,7 +85,6 @@ export class CodexSession {
   private settingsRevision = 0;
   private positions = new Map<string, number>();
   private native = new Map<string, CodexItem>();
-  private live = new Set<string>();
   private aliases = new Map<string, string>();
   private quotaRevision = 0;
   private readonly connectionId = crypto.randomUUID();
@@ -411,6 +411,7 @@ export class CodexSession {
     this.cwd = cwd;
     const timing = savedId === undefined ? undefined : this.ui.performance;
     const binding = timing?.start?.();
+    this.attachingSavedHistory = savedId !== undefined;
     await this.client.initialize(); await this.client.open(cwd, savedId, displayInstructions);
     binding?.('codex-resume-bind');
     if (savedId !== undefined) this.markHistoryConfirmed();
@@ -423,11 +424,16 @@ export class CodexSession {
         firstPage = undefined;
         return page;
       }, (id, cursor, limit, seed) => this.client.listItems(id, cursor, limit, 'desc', seed));
+      const wasWorking = this.client.phase === 'working';
+      let foundActive = false;
       const batch = await this.savedHistory.load({
         active: turn => {
           this.client.recoverActiveTurn(turn);
-          return turn.status === 'inProgress' && this.client.activeTurnId === turn.id;
+          const active = turn.status === 'inProgress' && this.client.activeTurnId === turn.id;
+          foundActive ||= active;
+          return active;
         },
+        needsActiveTurn: () => wasWorking && this.client.phase === 'working' && !foundActive,
         seed: (turn, items) => {
           if (this.client.activeTurnId !== turn.id) return;
           for (const item of items) {
@@ -439,6 +445,7 @@ export class CodexSession {
       walk?.('codex-history-walk', batch.itemPages);
       if (!this.ended) this.prependHistory(batch.rows, true);
     }
+    this.attachingSavedHistory = false;
     if (this.ended) throw new Error('Codex connection ended while loading history');
     this.state = { ...this.state, busy: this.client.phase === 'working', sessionUnavailable: false, status: this.client.phase === 'working' ? 'Working…' : 'Idle' };
     // A stale page can still contain in-progress items after a terminal event
@@ -485,13 +492,39 @@ export class CodexSession {
   }
   private prependHistory(rows: SavedItem[], initial: boolean): boolean {
     if (!rows.length) return false;
-    const merged = new Map<string, DisplayMessage>();
+    const current = this.state.messages;
+    const before = new Map<number, DisplayMessage[]>();
+    let pending: DisplayMessage[] = [], last = -1, inserted = 0;
+    const seen = new Set<string>();
+    const flush = (at: number) => {
+      if (!pending.length) return;
+      const prior = before.get(at);
+      if (prior) prior.push(...pending); else before.set(at, pending);
+      pending = [];
+    };
     for (const { turn, item } of rows) {
-      const row = this.project(item, turn.id, !initial || turn.status !== 'inProgress', initial ? 'initial' : 'older');
-      merged.set(row.key, row);
+      const key = this.itemKey(item, turn.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const index = this.positions.get(key);
+      if (index !== undefined) {
+        // Existing live and previously loaded rows keep their observed order.
+        // Use the saved overlap as an insertion anchor, never as a move.
+        flush(Math.max(last + 1, index));
+        last = Math.max(last, index);
+      } else {
+        pending.push({ ...this.project(item, turn.id, !initial || turn.status !== 'inProgress', initial ? 'initial' : 'older'), fromHistory: true });
+        inserted++;
+      }
     }
-    for (const row of this.state.messages) if (!merged.has(row.key)) merged.set(row.key, row);
-    this.state = { ...this.state, messages: [...merged.values()],
+    if (!inserted) return false;
+    flush(last + 1);
+    const messages: DisplayMessage[] = [];
+    for (let index = 0; index <= current.length; index++) {
+      for (const row of before.get(index) ?? []) messages.push(row);
+      if (index < current.length) messages.push(current[index]);
+    }
+    this.state = { ...this.state, messages,
       ...(initial ? {} : { historyPrepend: (this.state.historyPrepend ?? 0) + 1 }) };
     this.reindex();
     return true;
@@ -612,7 +645,14 @@ export class CodexSession {
     if (method.startsWith('item/') && typeof params.delta === 'string' && typeof params.itemId === 'string') {
       const key = `codex:${nonempty(params.turnId, 'delta turn ID')}:${params.itemId}`;
       const previous = this.native.get(key);
-      if (!previous) throw new Error('Codex delta arrived before its item');
+      if (!previous) {
+        // Attach can deliver deltas for work already in progress before the
+        // corresponding saved item. Without a common offset, replaying those
+        // against the later snapshot can duplicate bytes. Start from the first
+        // authoritative item snapshot and apply subsequent ordered deltas.
+        if (this.attachingSavedHistory && this.client.phase === 'working' && (!this.client.activeTurnId || this.client.activeTurnId === params.turnId)) return;
+        throw new Error('Codex delta arrived before its item');
+      }
       const native = { ...previous };
       if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') native.text = string(native.text) + params.delta;
       else if (method === 'item/commandExecution/outputDelta') native.aggregatedOutput = string(native.aggregatedOutput) + params.delta;
@@ -667,11 +707,14 @@ export class CodexSession {
     if (this.hydrating) this.deferredAsyncItems.set(native.id, native);
     else this.asyncQuestions.offer(native);
   }
+  private itemKey(value: CodexItem, turnId: string): string {
+    const identity = `codex:${turnId}:${value.id}`;
+    return value.type === 'userMessage' && typeof value.clientId === 'string' ? this.aliases.get(value.clientId) || identity : identity;
+  }
   private project(value: CodexItem, turnId: string, completed: boolean, history?: 'initial' | 'older'): DisplayMessage {
     const identity = `codex:${turnId}:${value.id}`;
-    const key = value.type === 'userMessage' && typeof value.clientId === 'string' ? this.aliases.get(value.clientId) || identity : identity;
+    const key = this.itemKey(value, turnId);
     const position = this.positions.get(key), previousRow = position === undefined ? undefined : this.state.messages[position];
-    if (history && this.live.has(key) && previousRow) return previousRow;
     const previous = this.native.get(identity);
     this.native.set(identity, value);
     const base = { key, streaming: !completed };
@@ -714,7 +757,7 @@ export class CodexSession {
       output, hasStreamingOutput: !terminal && !!output, ...(terminal ? { resultOutput: output, toolStatus: 'result' as const } : { toolStatus: 'running' as const }), isError: status === 'failed' || status === 'declined' || typeof value.exitCode === 'number' && value.exitCode !== 0 || !!value.error || imageGeneration && !!value.failure || value.success === false };
   }
   private replace(row: DisplayMessage): void {
-    this.live.add(row.key); const index = this.positions.get(row.key); const messages = this.state.messages.slice();
+    const index = this.positions.get(row.key); const messages = this.state.messages.slice();
     if (index === undefined) { this.positions.set(row.key, messages.length); messages.push(row); } else messages[index] = row;
     this.state = { ...this.state, messages }; this.publish(index === undefined ? undefined : [row]);
   }

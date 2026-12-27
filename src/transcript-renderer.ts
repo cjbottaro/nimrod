@@ -482,8 +482,10 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     return created;
   }
 
+  const activityAnchors = new WeakMap<HTMLElement, string>();
   function groupView(group: Activity) {
     const mounted = groups.get(group.key) ?? createActivity(group.key);
+    if (group.children[0]) activityAnchors.set(mounted.details, group.children[0].key);
     mounted.present(group, activityOpen(group));
   }
 
@@ -617,12 +619,13 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     // A partial oldest turn can gain its user row and change turn identity.
     // Keep a retained visible root as a fallback to the normal turn anchor.
     const pane = prepended && !following ? transcriptViewport.getBoundingClientRect() : undefined;
-    const anchor = pane && Array.from(messages.children).find((child): child is HTMLElement => {
-      if (!(child instanceof window.HTMLElement) || child === queuedTurns || child.classList.contains('transcript-spacer')) return false;
+    const savedAnchors: { node: HTMLElement; top: number }[] = [];
+    if (pane) for (const child of messages.children) {
+      if (!(child instanceof HTMLElement) || child === queuedTurns || child.classList.contains('transcript-spacer')) continue;
       const bounds = child.getBoundingClientRect();
-      return bounds.bottom > pane.top && bounds.top < pane.bottom;
-    });
-    const anchorTop = anchor ? anchor.getBoundingClientRect().top : undefined;
+      if (bounds.bottom > pane.top && bounds.top < pane.bottom && bounds.height) savedAnchors.push({ node: child, top: bounds.top });
+      if (bounds.top >= pane.bottom && savedAnchors.length) break;
+    }
     const existing = index;
     const changed = delta && existing && measureWork(host.performance, 'transcript-patch', () => existing.patch(delta, !!state.busy));
     if (!changed || !index) {
@@ -647,10 +650,25 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     }
     if (changed) plan = measureWork(host.performance, 'transcript-plan', () => materialization.patch(changed, plan));
     commit(plan!, following, !changed, state);
-    if (pane && anchor && anchorTop !== undefined && messages.contains(anchor) && transcriptViewport.clientHeight) {
-      const scale = pane.height / transcriptViewport.clientHeight || 1;
-      transcriptViewport.scrollTop += (anchor.getBoundingClientRect().top - anchorTop) / scale;
-      transcriptScroll.preserveAnchor();
+    if (pane && transcriptViewport.clientHeight) {
+      const settle = (node: HTMLElement | undefined, top: number) => {
+        if (!node || !messages.contains(node)) return false;
+        const after = node.getBoundingClientRect();
+        if (!after.height) return false;
+        const scale = pane.height / transcriptViewport.clientHeight || 1;
+        transcriptViewport.scrollTop += (after.top - top) / scale;
+        transcriptScroll.preserveAnchor();
+        return true;
+      };
+      // Prefer an unchanged visible node. If the entire visible region was a
+      // regrouped Activity card, fall back to its surviving logical member.
+      if (!savedAnchors.some(({ node, top }) => settle(node, top))) {
+        for (const { node, top } of savedAnchors) {
+          const member = activityAnchors.get(node);
+          const destination = member ? index.rows.get(member)?.destination : undefined;
+          if (destination?.slot === 'activity' && settle(groups.get(destination.owner.key)?.details, top)) break;
+        }
+      }
     }
     historyPrepend = state.historyPrepend;
   }

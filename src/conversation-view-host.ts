@@ -141,6 +141,8 @@ export interface RenderBlock extends ToolCardData {
 }
 
 export interface RenderMessage {
+  /** A saved-history row cannot acknowledge an optimistic live submission. */
+  fromHistory?: boolean;
   operation?: import('./operation-card').OperationCard;
   configurationOperation?: import('./session-configuration').ConfigurationOperation;
   steeringStatus?: SteeringStatus;

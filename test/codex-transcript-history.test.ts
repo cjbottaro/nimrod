@@ -43,6 +43,21 @@ test('an older-page failure leaves the previous cursor available for explicit re
   assert.equal(history.hasOlder, false);
 });
 
+test('Resume follows empty metadata continuations and stops draining an active turn after terminal delivery', async () => {
+  let active = true, itemPages = 0;
+  const history = new CodexTranscriptHistory(async cursor => cursor
+    ? { data: [{ ...turn('active'), status: 'inProgress' }], nextCursor: null }
+    : { data: [], nextCursor: 'nonempty' }, async (turnId, _cursor, limit) => {
+    itemPages++;
+    if (itemPages === 2) active = false;
+    return { data: Array.from({ length: limit }, (_, i) => ({ turnId, item: item(1000 - itemPages * 8 - i) })), nextCursor: String(itemPages) };
+  });
+  const initial = await history.load({ active: () => active, needsActiveTurn: () => false, seed() {} });
+  assert.equal(initial.itemPages, 4);
+  assert.equal(initial.rows.length, 32);
+  assert.equal(history.hasOlder, true);
+});
+
 test('a repeating item cursor aborts the batch', async () => {
   const history = new CodexTranscriptHistory(async () => ({ data: [turn('new')], nextCursor: null }), async () => ({ data: [], nextCursor: 'same' }));
   await assert.rejects(history.load(), /repeated a cursor/);

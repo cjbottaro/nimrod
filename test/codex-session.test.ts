@@ -537,6 +537,71 @@ test('Codex history hydration does not overwrite live rows or the native delta b
   ]); f.session.disconnect('done');
 });
 
+test('active Resume starts at the first authoritative item baseline, without replaying earlier deltas', async () => {
+  const f = fixture((packet, reply, session) => {
+    const delta = (text: string) => session.receive({ method: 'item/agentMessage/delta', params: {
+      threadId: 'thread', turnId: 'turn', itemId: 'assistant', delta: text,
+    } });
+    if (packet.method === 'thread/resume') {
+      delta('early');
+      reply({ cwd, thread: { ...thread(), status: { type: 'active', activeFlags: [] } }, model: 'fixture-model', reasoningEffort: 'low' });
+      return true;
+    }
+    if (packet.method === 'thread/turns/list') {
+      delta(' earlier');
+      reply({ data: [{ ...turn(), itemsView: 'notLoaded' }], nextCursor: null });
+      return true;
+    }
+    if (packet.method === 'thread/items/list') {
+      reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'early earlier' } }], nextCursor: null });
+      delta(' later');
+      return true;
+    }
+    return false;
+  });
+  await f.session.initialize(cwd, 'thread');
+  assert.equal(f.session.client.phase, 'working');
+  assert.deepEqual(f.session.state.messages.at(-1)?.content, [{ type: 'text', text: 'early earlier later' }]);
+  f.session.disconnect('done');
+});
+
+test('a terminal event during Resume keeps observed order ahead of a partial saved suffix', async () => {
+  const items = Array.from({ length: 40 }, (_, i) => ({ id: String(i), type: 'agentMessage', text: String(i) }));
+  const f = fixture((packet, reply, session) => {
+    if (packet.method !== 'thread/turns/list') return false;
+    session.receive({ method: 'turn/completed', params: { threadId: 'thread', turn: { ...turn('completed'), items } } });
+    reply({ data: [{ ...turn('completed'), items }], nextCursor: null });
+    return true;
+  });
+  await f.session.initialize(cwd, 'thread');
+  await f.session.loadOlderHistory();
+  assert.deepEqual(f.session.state.messages.map(row => row.key), items.map(item => `codex:turn:${item.id}`));
+  f.session.disconnect('done');
+});
+
+test('a malformed older page leaves the connection live and the same continuation retryable', async () => {
+  let fail = true;
+  const f = fixture((packet, reply) => {
+    if (packet.method === 'thread/turns/list') {
+      const params = packet.params as Record<string, unknown>;
+      if (!params.cursor) reply({ data: [{ ...turn('completed'), items: [{ id: 'new', type: 'agentMessage', text: 'new' }] }], nextCursor: 'older' });
+      else if (fail) reply({ data: [{ id: 'malformed' }], nextCursor: null });
+      else reply({ data: [{ ...turn('completed'), id: 'old', items: [{ id: 'old', type: 'agentMessage', text: 'old' }] }], nextCursor: null });
+      return true;
+    }
+    return false;
+  });
+  await f.session.initialize(cwd, 'thread');
+  await assert.rejects(f.session.loadOlderHistory(), /invalid codex turn/i);
+  assert.equal(f.session.client.phase, 'idle');
+  assert.equal(f.session.state.olderHistory, 'available');
+  fail = false;
+  await f.session.loadOlderHistory();
+  assert.deepEqual(f.session.state.messages.map(row => row.key), ['codex:old:old', 'codex:turn:new']);
+  assert.equal(f.session.state.olderHistory, undefined);
+  f.session.disconnect('done');
+});
+
 test('oversized Codex messages report the receive limit rather than a generic startup failure', () => {
   const failure = codexConnectionFailure("Codex daemon message exceeds Nimrod's receive limit: 33554433 bytes > 33554432 bytes", true);
   assert.match(failure.message, /too large.*draft is kept/);
