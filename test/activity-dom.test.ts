@@ -37,7 +37,7 @@ test("recognized subagent snapshots retain the spinner beside the count row", ()
   assert.equal(activity.spinner, spinner);
 });
 
-test("actual stylesheet hides the idle main spinner while background activity remains visible", () => {
+test("actual stylesheet aligns the main spinner and hides it when only background activity remains", () => {
   const dom = new JSDOM(webviewHtml("nonce", "script", "vscode-webview://test", {}), { pretendToBeVisual: true });
   const document = dom.window.document;
   document.getElementById("activity")!.hidden = false;
@@ -45,7 +45,13 @@ test("actual stylesheet hides the idle main spinner while background activity re
   mainRoot.hidden = false;
   const main = createMainActivityDom(mainRoot);
   const background = createBackgroundActivityDom(document.getElementById("subagent-activity")!);
-  assert.equal(main.text.parentElement?.nextElementSibling, background.root);
+  const foreground = main.text.parentElement!;
+  assert.equal(main.spinner.parentElement, foreground);
+  assert.equal(foreground.nextElementSibling, background.root);
+  const foregroundStyle = dom.window.getComputedStyle(foreground);
+  assert.equal(foregroundStyle.display, "flex");
+  assert.equal(foregroundStyle.alignItems, "center");
+  assert.equal(foregroundStyle.gap, "8px");
   assert.equal(background.root.parentElement, mainRoot);
   assert.equal(background.root.nextElementSibling, null);
   const spinner = main.spinner;
