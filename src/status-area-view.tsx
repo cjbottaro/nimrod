@@ -153,7 +153,8 @@ function mountQuota(controls: HTMLElement, area: Accessor<StatusAreaSnapshot | u
   const quotaText = createMemo(() => area()?.quota?.text ?? '');
   const quotaTitle = createMemo(() => area()?.quota?.title ?? '');
   const hasQuota = createMemo(() => !!area()?.quota);
-  controls.after(<div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div>);
+  const quota = <div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div> as HTMLDivElement;
+  controls.after(quota);
 }
 
 function mountMetrics(metrics: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
