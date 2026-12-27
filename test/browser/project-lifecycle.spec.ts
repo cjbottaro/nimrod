@@ -31,6 +31,7 @@ test('cold switches keep the sidebar fixed and show only a delayed spinner until
     const sidebar = page.locator('#project-sidebar');
     const before = (await sidebar.boundingBox())!;
     const pending = await project(page,1).evaluate(button => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a project button');
       button.click();
       return {
         selected: button.getAttribute('aria-current'),
