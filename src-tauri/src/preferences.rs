@@ -806,6 +806,39 @@ mod tests {
             assert!(validate(text).is_err(), "{text}");
         }
     }
+    #[test]
+    fn startup_recents_merge_with_legacy_and_malformed_settings_do_not_block_state_writes() {
+        let (_root, preferences) = fixture();
+        preferences.remember_project(Path::new("/new")).unwrap();
+        preferences
+            .migrate(
+                "{}".into(),
+                [(
+                    "nimrod.workspaces.v1".into(),
+                    serde_json::json!(["/old", "/new"]),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
+        let snapshot = preferences.snapshot();
+        assert_eq!(
+            snapshot.state["nimrod.workspaces.v1"],
+            serde_json::json!(["/new", "/old"])
+        );
+        std::fs::write(&snapshot.settings_path, "{").unwrap();
+        assert!(preferences.snapshot().error.is_some());
+        preferences.remember_project(Path::new("/other")).unwrap();
+        assert_eq!(
+            preferences.snapshot().state["nimrod.workspaces.v1"][0],
+            "/other"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&snapshot.settings_path).unwrap(),
+            "{"
+        );
+    }
+
     fn fixture() -> (tempfile::TempDir, Preferences) {
         let dir = tempfile::tempdir().unwrap();
         let preferences = Preferences {

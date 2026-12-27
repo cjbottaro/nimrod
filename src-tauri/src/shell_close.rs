@@ -88,6 +88,11 @@ pub fn request(app: &tauri::AppHandle, quit: bool) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(6)).await;
             let registry = app.state::<WorkspaceWindows>();
+            // Once native retirement is committed the renderer is expected
+            // to stop acknowledging. Do not open a second confirmation.
+            if registry.working.lock().unwrap().shutting_down {
+                continue;
+            }
             let mut pending = registry.close.0.lock().unwrap();
             if pending.intent.as_ref().is_none_or(|i| i.id != id) {
                 return;

@@ -59,6 +59,7 @@ struct ReviewRound {
 pub struct SessionDeletion {
     running: AtomicBool,
     transition: Mutex<()>,
+    completed: tokio::sync::Notify,
     closing: AtomicBool,
     cancelled: AtomicBool,
     owner: Mutex<String>,
@@ -105,6 +106,9 @@ impl SessionDeletion {
     }
     fn begin(&self) -> Result<(), String> {
         let _transition = self.transition.lock().unwrap();
+        if self.closing.load(Ordering::SeqCst) {
+            return Err("Nimrod is shutting down".into());
+        }
         if self.running.swap(true, Ordering::SeqCst) {
             Err("Another deletion is pending".into())
         } else {
@@ -115,6 +119,7 @@ impl SessionDeletion {
         let _transition = self.transition.lock().unwrap();
         self.running.store(false, Ordering::SeqCst);
         publish();
+        self.completed.notify_waiters();
     }
     pub fn blocked(&self, file: &Path) -> bool {
         self.state_invalid.load(Ordering::SeqCst) || self.quarantine.lock().unwrap().contains(file)
@@ -150,8 +155,20 @@ impl SessionDeletion {
         Ok(())
     }
     pub async fn shutdown(&self) {
-        self.closing.store(true, Ordering::SeqCst);
+        // Cancellation stops a review, not an irreversible file removal.
+        // Keep the app alive through draft/reference/bookkeeping reconciliation.
+        let wait = self.completed.notified();
+        tokio::pin!(wait);
+        wait.as_mut().enable();
+        {
+            let _transition = self.transition.lock().unwrap();
+            self.closing.store(true, Ordering::SeqCst);
+            if !self.running.load(Ordering::SeqCst) || self.state_invalid.load(Ordering::SeqCst) {
+                return;
+            }
+        }
         self.notified.notify_one();
+        wait.await;
     }
     pub fn cancel_owner(&self, window: &str) {
         if *self.owner.lock().unwrap() == window {
@@ -422,7 +439,7 @@ pub async fn delete_session_tree(
     }
     let host = app.state::<WorkspaceHost>();
     if let Err(error) = host.begin_deletion().await {
-        state.running.store(false, Ordering::SeqCst);
+        state.publish_completion(|| {});
         return Err(error);
     }
 
@@ -781,6 +798,24 @@ fn deleted_state_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn application_exit_waits_for_irreversible_cleanup_but_not_invalid_state() {
+        let state = SessionDeletion::default();
+        state.begin().unwrap();
+        let exit = state.shutdown();
+        tokio::pin!(exit);
+        tokio::select! {biased; _=&mut exit=>panic!("cleanup not finished"), _=tokio::task::yield_now()=>{} }
+        state.publish_completion(|| {});
+        exit.await;
+        assert!(state.begin().is_err());
+        let damaged = SessionDeletion::default();
+        damaged.state_invalid.store(true, Ordering::SeqCst);
+        damaged.running.store(true, Ordering::SeqCst);
+        assert!(!damaged.snapshot().pending);
+        assert!(damaged.blocked(Path::new("/a")));
+        damaged.shutdown().await;
+    }
+
     #[test]
     fn completion_publication_is_serialized_with_next_transaction_start() {
         let state = SessionDeletion::default();

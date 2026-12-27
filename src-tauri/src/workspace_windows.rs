@@ -60,6 +60,7 @@ pub async fn list_projects(app: tauri::AppHandle) -> Vec<ProjectEntry> {
             .unwrap()
             .entries
             .iter()
+            .filter(|e| !e.suppressed)
             .map(|e| e.cwd.clone()),
     );
     project_entries(snapshot.state.get("nimrod.workspaces.v1"), &open)
@@ -175,8 +176,21 @@ fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<()
         .clone();
     config.url = tauri::WebviewUrl::App("index.html?projects".into());
     config.title = registry.working.lock().unwrap().title();
-    let builder =
-        tauri::WebviewWindowBuilder::from_config(app, &config).map_err(|e| e.to_string())?;
+    registry.working.lock().unwrap().issue();
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)
+        .map_err(|e| e.to_string())?
+        .on_page_load(|window, event| {
+            if matches!(event.event(), tauri::webview::PageLoadEvent::Started)
+                && event.url().query() == Some("projects")
+            {
+                window
+                    .state::<WorkspaceWindows>()
+                    .working
+                    .lock()
+                    .unwrap()
+                    .issue();
+            }
+        });
     let (builder, restore) = crate::window_state::prepare_project(builder, app, None);
     let window = crate::window_presentation::prepare(builder, app, "main")
         .build()
@@ -257,13 +271,7 @@ fn route(
             current: source == Some(label.as_str()),
         });
     }
-    let shared = workspaces
-        .working
-        .lock()
-        .unwrap()
-        .entries
-        .iter()
-        .any(|e| e.cwd == cwd);
+    let shared = workspaces.working.lock().unwrap().owns(&cwd);
     if shared
         || desktop_app_id.is_none()
         || !app.state::<crate::window_state::WindowStates>().wayland
@@ -273,20 +281,12 @@ fn route(
         if let Some(owner) = source {
             let mut set = workspaces.working.lock().unwrap();
             if set.welcome.as_deref() == Some(owner) && !set.shutting_down && !shared {
-                set.entries.push(crate::working_set::Entry {
-                    id: owner.into(),
-                    cwd: cwd.clone(),
-                    closing: false,
-                    failed: false,
-                    unavailable: false,
-                });
-                set.selected = Some(owner.into());
+                set.adopt(&cwd, owner)?;
                 workspaces
                     .directories
                     .lock()
                     .unwrap()
                     .insert(owner.into(), cwd.clone());
-                set.launch += 1;
                 set.changed();
                 drop(set);
                 crate::working_set::publish(app);

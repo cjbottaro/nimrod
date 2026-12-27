@@ -15,19 +15,22 @@ pub struct Entry {
     pub unavailable: bool,
     pub closing: bool,
     pub failed: bool,
+    #[serde(skip)]
+    pub suppressed: bool,
 }
 #[derive(Default, Clone, Serialize)]
 pub struct WorkingSet {
+    #[serde(serialize_with = "visible_entries")]
     pub entries: Vec<Entry>,
     pub selected: Option<String>,
     pub revision: u64,
     pub launch: u64,
     #[serde(skip)]
     pub epoch: Option<String>,
-    // Standalone-first suppresses membership in this window, never deletes
-    // the corresponding bookmark. Restore the original slot on serialization.
     #[serde(skip)]
-    suppressed: Vec<(usize, PathBuf)>,
+    pub issued: Option<String>,
+    #[serde(skip)]
+    pub parked: bool,
     // A welcome form may explicitly create a session while opening its cwd.
     // Its initial harness barriers must belong to that same incarnation.
     pub welcome: Option<String>,
@@ -45,7 +48,50 @@ struct Saved {
     selected: Option<PathBuf>,
 }
 
+fn visible_entries<S: serde::Serializer>(
+    entries: &[Entry],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(entries.iter().filter(|e| !e.suppressed))
+}
+
 impl WorkingSet {
+    pub fn owns(&self, path: &Path) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.cwd == path && (e.closing || e.failed || !self.parked && !e.suppressed))
+    }
+    pub fn issue(&mut self) {
+        self.issued = Some(uuid::Uuid::new_v4().to_string());
+    }
+    fn resume_window(&mut self, standalone: &HashSet<PathBuf>) {
+        if !self.parked {
+            return;
+        }
+        self.parked = false;
+        for entry in &mut self.entries {
+            entry.suppressed = standalone.contains(&entry.cwd);
+        }
+        if !self
+            .entries
+            .iter()
+            .any(|e| !e.suppressed && Some(&e.id) == self.selected.as_ref())
+        {
+            self.selected = self
+                .entries
+                .iter()
+                .find(|e| !e.suppressed)
+                .map(|e| e.id.clone());
+        }
+    }
+    pub fn adopt(&mut self, path: &Path, owner: &str) -> Result<(), String> {
+        self.open(path)?;
+        let entry = self.entries.iter_mut().find(|e| e.cwd == path).unwrap();
+        entry.id = owner.into();
+        self.selected = Some(owner.into());
+        Ok(())
+    }
+
     pub fn title(&self) -> String {
         self.entries
             .iter()
@@ -54,12 +100,8 @@ impl WorkingSet {
             .unwrap_or_else(|| "Nimrod".into())
     }
     fn saved(&self) -> Saved {
-        let mut directories: Vec<_> = self.entries.iter().map(|e| e.cwd.clone()).collect();
-        for (position, path) in &self.suppressed {
-            directories.insert((*position).min(directories.len()), path.clone());
-        }
         Saved {
-            directories,
+            directories: self.entries.iter().map(|e| e.cwd.clone()).collect(),
             selected: self
                 .entries
                 .iter()
@@ -70,6 +112,7 @@ impl WorkingSet {
     fn insert(&mut self, cwd: PathBuf, unavailable: bool) -> String {
         if let Some(entry) = self.entries.iter_mut().find(|e| e.cwd == cwd) {
             entry.unavailable &= unavailable;
+            entry.suppressed = false;
             return entry.id.clone();
         }
         let id = format!("project-{}", uuid::Uuid::new_v4());
@@ -79,6 +122,7 @@ impl WorkingSet {
             unavailable,
             closing: false,
             failed: false,
+            suppressed: false,
         });
         id
     }
@@ -88,7 +132,16 @@ impl WorkingSet {
         standalone: &HashSet<PathBuf>,
     ) {
         if self.initialized {
+            self.resume_window(standalone);
             return;
+        }
+        if snapshot
+            .error
+            .as_ref()
+            .is_some_and(|e| e.starts_with(&format!("{}:", snapshot.state_path.display())))
+        {
+            self.invalid_record = true;
+            self.error=Some("Project storage is unreadable. Repair state.json and restart Nimrod before saving the working set.".into());
         }
         if crate::preferences::jsonc(&snapshot.text)
             .ok()
@@ -109,14 +162,14 @@ impl WorkingSet {
         // These paths were canonical when saved. Do not touch every old mount
         // synchronously on startup. Revalidate before issuing a live owner.
         let mut seen = HashSet::new();
-        for (index, path) in saved
+        for path in saved
             .directories
             .into_iter()
             .filter(|p| p.is_absolute() && seen.insert(p.clone()))
-            .enumerate()
         {
             if standalone.contains(&path) {
-                self.suppressed.push((index, path));
+                self.insert(path, false);
+                self.entries.last_mut().unwrap().suppressed = true;
                 continue;
             }
             let preferred = saved.selected.as_ref() == Some(&path);
@@ -135,16 +188,7 @@ impl WorkingSet {
         {
             return Err("Project is retiring. Finish closing it before reopening.".into());
         }
-        let previous = self
-            .suppressed
-            .iter()
-            .position(|(_, p)| p == path)
-            .map(|i| self.suppressed.remove(i).0);
         self.selected = Some(self.insert(path.into(), false));
-        if let Some(slot) = previous {
-            let entry = self.entries.pop().unwrap();
-            self.entries.insert(slot.min(self.entries.len()), entry);
-        }
         self.launch += 1;
         Ok(())
     }
@@ -157,7 +201,7 @@ impl WorkingSet {
                     .iter()
                     .skip(i)
                     .chain(self.entries[..i].iter().rev())
-                    .find(|e| !e.closing && !e.unavailable)
+                    .find(|e| !e.suppressed && !e.closing && !e.unavailable)
                     .map(|e| e.id.clone());
             }
         }
@@ -240,6 +284,7 @@ pub fn focused(app: &tauri::AppHandle, label: &str) -> String {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Change {
+    Attach,
     Snapshot,
     Ack {
         id: String,
@@ -272,7 +317,10 @@ pub enum Change {
 }
 
 fn check_epoch(set: &WorkingSet, epoch: &str) -> Result<(), String> {
-    if set.epoch.as_deref() != Some(epoch) || set.shutting_down {
+    if set.issued.as_deref() != Some(epoch)
+        || set.epoch.as_deref() != Some(epoch)
+        || set.shutting_down
+    {
         Err("Window was replaced or is closing".into())
     } else {
         Ok(())
@@ -289,7 +337,7 @@ async fn mount(app: &tauri::AppHandle, id: &str, epoch: &str) -> Result<WorkingS
         }
         set.entries
             .iter()
-            .find(|e| e.id == id && !e.failed && !e.closing)
+            .find(|e| e.id == id && !e.suppressed && !e.failed && !e.closing)
             .ok_or("Project is unavailable")?
             .cwd
             .clone()
@@ -326,6 +374,21 @@ async fn mount(app: &tauri::AppHandle, id: &str, epoch: &str) -> Result<WorkingS
 }
 
 #[tauri::command]
+pub fn project_document(window: tauri::Window) -> Result<String, String> {
+    if window.label() != "main" {
+        return Err("Not the main window".into());
+    }
+    window
+        .state::<WorkspaceWindows>()
+        .working
+        .lock()
+        .unwrap()
+        .issued
+        .clone()
+        .ok_or("No active shell document".into())
+}
+
+#[tauri::command]
 pub async fn working_set(
     app: tauri::AppHandle,
     window: tauri::Window,
@@ -349,8 +412,16 @@ pub async fn working_set(
     }
     let _operation = registry.lifecycle.lock().await;
     if matches!(change, Change::Snapshot) {
+        let set = registry.working.lock().unwrap();
+        check_epoch(&set, &epoch)?;
+        return Ok(set.clone());
+    }
+    if matches!(change, Change::Attach) {
         let replace = {
             let mut set = registry.working.lock().unwrap();
+            if set.issued.as_deref() != Some(&epoch) {
+                return Err("Superseded shell generation".into());
+            }
             if set.shutting_down {
                 return Err("Window is closing".into());
             }
@@ -366,6 +437,9 @@ pub async fn working_set(
         }
         let snapshot = {
             let mut set = registry.working.lock().unwrap();
+            if set.issued.as_deref() != Some(&epoch) {
+                return Err("Superseded shell generation".into());
+            }
             set.epoch = Some(epoch);
             set.changed();
             set.clone()
@@ -380,12 +454,18 @@ pub async fn working_set(
         let mut set = registry.working.lock().unwrap();
         check_epoch(&set, &epoch)?;
         match change {
-            Change::Snapshot | Change::Ack { .. } | Change::Mount { .. } => unreachable!(),
+            Change::Attach | Change::Snapshot | Change::Ack { .. } | Change::Mount { .. } => {
+                unreachable!()
+            }
             Change::Select { id, launch } => {
                 if launch != set.launch {
                     return Ok(set.clone());
                 }
-                if !set.entries.iter().any(|e| e.id == id && !e.closing) {
+                if !set
+                    .entries
+                    .iter()
+                    .any(|e| e.id == id && !e.suppressed && !e.closing)
+                {
                     return Err("Project closed".into());
                 }
                 set.selected = Some(id);
@@ -416,10 +496,11 @@ pub async fn working_set(
                 let entry = set
                     .entries
                     .iter_mut()
-                    .find(|e| e.id == id && !e.closing)
+                    .find(|e| e.id == id && !e.suppressed && !e.closing)
                     .ok_or("Project closed")?;
                 entry.closing = true;
                 entry.unavailable = false;
+                set.selected = Some(id.clone());
                 ids.push(id);
             }
             Change::Close {
@@ -461,6 +542,13 @@ pub async fn working_set(
                 set.shutting_down = true;
                 ids = registry.admissions.owners();
                 finish = Some((quit, discard));
+            }
+        }
+        // Seal project admission in the same critical section as the
+        // closing flags. Finish still has a reversible persistence preflight.
+        if finish.is_none() {
+            for id in &ids {
+                registry.admissions.retire(id);
             }
         }
         set.changed();
@@ -548,6 +636,8 @@ pub fn destroyed(app: &tauri::AppHandle) {
     {
         let mut set = registry.working.lock().unwrap();
         set.epoch = None;
+        set.issued = None;
+        set.parked = true;
         set.shutting_down = false;
         // Preserve warm membership and reserve cwd even on unexpected loss.
         for id in registry.admissions.owners() {
@@ -584,19 +674,22 @@ async fn stop(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
         .forget(id);
     app.state::<Popouts>().retire(id);
     crate::project_extensions::forget_owner(app, id);
-    gate.drain().await?;
     let pi = app.state::<crate::WorkspaceHost>();
     let acp = app.state::<crate::acp::AcpHost>();
     let copilot = app.state::<crate::copilot::CopilotHost>();
     let claude = app.state::<crate::claude::ClaudeHost>();
     let codex = app.state::<crate::codex::CodexHost>();
-    let (a, b, c, d, e) = tokio::join!(
+    // Stopping the transport must be allowed to unblock admitted writes.
+    // Keep all host tombstones until both the leases and child stops settle.
+    let (drain, a, b, c, d, e) = tokio::join!(
+        gate.drain(),
         pi.close_window(id),
         acp.stop_window(id, None, true),
         copilot.stop_window(id, None, true),
         claude.0.stop_window(id, None, true),
         codex.stop_window(id, None, true)
     );
+    drain?;
     a?;
     b?;
     c?;
@@ -664,9 +757,57 @@ mod tests {
         );
         assert_eq!(set.saved().directories, vec![missing, other, dir.clone()]);
         assert_eq!(set.saved().selected, Some(dir));
-        assert_eq!(set.entries.len(), 2);
+        assert_eq!(
+            serde_json::to_value(&set).unwrap()["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
+    #[test]
+    fn multiple_suppressed_slots_survive_adoption_then_close_exactly_once() {
+        let mut set = WorkingSet::default();
+        let dirs = ["/a", "/b", "/c", "/d"].map(PathBuf::from);
+        set.restore_entries(
+            Saved {
+                directories: dirs.to_vec(),
+                selected: None,
+            },
+            &HashSet::from([dirs[0].clone(), dirs[2].clone()]),
+        );
+        set.open(&dirs[2]).unwrap();
+        assert_eq!(set.saved().directories, dirs);
+        set.adopt(&dirs[0], "project-welcome").unwrap();
+        set.remove("project-welcome");
+        assert_eq!(set.saved().directories, dirs[1..]);
+    }
+    #[test]
+    fn warm_close_preserves_order_but_standalone_can_claim_a_dormant_path() {
+        let mut set = WorkingSet::default();
+        set.open(Path::new("/a")).unwrap();
+        set.open(Path::new("/b")).unwrap();
+        set.parked = true;
+        assert!(!set.owns(Path::new("/a")));
+        set.entries[1].closing = true;
+        assert!(set.owns(Path::new("/b")));
+        set.resume_window(&HashSet::from([PathBuf::from("/a")]));
+        assert!(set.entries[0].suppressed);
+        assert_eq!(set.saved().directories, ["/a", "/b"].map(PathBuf::from));
+    }
+    #[test]
+    fn stale_documents_cannot_refresh_or_mount_again() {
+        let mut set = WorkingSet::default();
+        set.issue();
+        set.epoch = set.issued.clone();
+        let first = set.epoch.clone().unwrap();
+        assert!(check_epoch(&set, &first).is_ok());
+        set.issue();
+        assert!(check_epoch(&set, &first).is_err());
+        set.epoch = set.issued.clone();
+        assert!(check_epoch(&set, &first).is_err());
+    }
     #[test]
     fn failed_retirement_reserves_cwd_until_success() {
         let mut set = WorkingSet::default();

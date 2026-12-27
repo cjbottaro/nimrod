@@ -687,6 +687,7 @@ fn main() {
             project_extensions::start_extension_processes,
             project_extensions::stop_extension_processes,
             project_extensions::project_extension_exec,
+            working_set::project_document,
             working_set::working_set,
             window_workspace,
             list_workspace_sessions,
