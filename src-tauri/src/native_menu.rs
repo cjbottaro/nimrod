@@ -156,7 +156,8 @@ pub fn open_project_settings(app: &tauri::AppHandle) {
         .unwrap()
         .clone();
     if let Some(window) = app.webview_windows().values().find(|window| {
-        directories.contains_key(window.label()) && window.is_focused().unwrap_or(false)
+        (directories.contains_key(window.label()) || window.label() == "main")
+            && window.is_focused().unwrap_or(false)
     }) {
         let _ = crate::settings_window::open_project(app, window.label());
     }
@@ -201,7 +202,7 @@ fn request_project_picker(app: &tauri::AppHandle) -> Result<(), String> {
     let owner = app.state::<crate::popouts::Popouts>().focused_owner();
     let window = owner
         .as_ref()
-        .and_then(|label| windows.get(label))
+        .and_then(|label| windows.get(crate::project_owner::physical(label)))
         .or_else(|| {
             windows.values().find(|w| {
                 !w.label().starts_with("popout-")

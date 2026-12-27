@@ -39,7 +39,10 @@ pub fn on_drag(window: &tauri::Window, event: &DragDropEvent) {
         .directories
         .lock()
         .unwrap()
-        .contains_key(window.label())
+        .contains_key(&crate::working_set::focused(
+            window.app_handle(),
+            window.label(),
+        ))
     {
         return;
     }

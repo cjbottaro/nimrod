@@ -11,7 +11,9 @@ use tauri::Manager;
 
 #[derive(Default)]
 pub struct WorkspaceWindows {
+    pub working: Mutex<crate::working_set::WorkingSet>,
     pub directories: Mutex<HashMap<String, PathBuf>>,
+    routing: Mutex<()>,
     next: AtomicUsize,
 }
 
@@ -39,7 +41,7 @@ pub async fn window_workspace(
 #[tauri::command]
 pub async fn list_projects(app: tauri::AppHandle) -> Vec<ProjectEntry> {
     let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
-    let open: Vec<_> = app
+    let mut open: Vec<_> = app
         .state::<WorkspaceWindows>()
         .directories
         .lock()
@@ -47,6 +49,15 @@ pub async fn list_projects(app: tauri::AppHandle) -> Vec<ProjectEntry> {
         .values()
         .cloned()
         .collect();
+    open.extend(
+        app.state::<WorkspaceWindows>()
+            .working
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.cwd.clone()),
+    );
     project_entries(snapshot.state.get("nimrod.workspaces.v1"), &open)
 }
 
@@ -86,7 +97,6 @@ pub async fn open_project_directory(
     app: tauri::AppHandle,
     cwd: PathBuf,
 ) -> Result<WorkspaceOpened, String> {
-    // App navigation never rebinds a welcome window, unlike its launch form.
     route_workspace(&app, None, cwd)
 }
 
@@ -109,21 +119,49 @@ pub fn open_initial_window(
     if let Some((cwd, id)) = launch {
         route_launch(app, cwd, id)?;
     } else {
-        let config = app
-            .config()
-            .app
-            .windows
-            .iter()
-            .find(|window| window.label == "main")
-            .ok_or("Missing welcome window configuration")?;
-        let builder =
-            tauri::WebviewWindowBuilder::from_config(app, config).map_err(|e| e.to_string())?;
-        let (builder, restore) = crate::window_state::prepare_project(builder, app, None);
-        let window = crate::window_presentation::prepare(builder, app, "main")
-            .build()
-            .map_err(|e| e.to_string())?;
-        restore(&window);
+        open_main(app, None)?;
     }
+    Ok(())
+}
+
+fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<(), String> {
+    let registry = app.state::<WorkspaceWindows>();
+    {
+        let mut set = registry.working.lock().unwrap();
+        let standalone = registry
+            .directories
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(label, _)| label.starts_with("workspace-"))
+            .map(|(_, path)| path.clone())
+            .collect();
+        set.restore(app, &standalone)?;
+        if let Some(path) = cwd {
+            set.open(path)?;
+        }
+        set.publish(app);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        return crate::window_presentation::focus(app, &window);
+    }
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .ok_or("Missing main window")?
+        .clone();
+    config.url = tauri::WebviewUrl::App("index.html?projects".into());
+    config.title = registry.working.lock().unwrap().title();
+    let builder =
+        tauri::WebviewWindowBuilder::from_config(app, &config).map_err(|e| e.to_string())?;
+    let (builder, restore) = crate::window_state::prepare_project(builder, app, None);
+    let window = crate::window_presentation::prepare(builder, app, "main")
+        .build()
+        .map_err(|e| e.to_string())?;
+    restore(&window);
     Ok(())
 }
 
@@ -143,8 +181,7 @@ pub fn route_launch(
     route(app, None, cwd, desktop_app_id)
 }
 
-/// A CLI launch never rebinds a live welcome page. An explicit desktop ID
-/// updates only the requested window, while ordinary focus leaves it alone.
+/// Serialize canonical-path ownership for forwarded and in-app opens.
 fn route(
     app: &tauri::AppHandle,
     source: Option<&str>,
@@ -170,36 +207,54 @@ fn route(
     {
         return Err("Nimrod is shutting down".into());
     }
-    let mut directories = workspaces.directories.lock().unwrap();
-    if let Some((label, _)) = directories.iter().find(|(_, directory)| **directory == cwd) {
-        if let Some(existing) = app.get_webview_window(label) {
-            #[cfg(target_os = "linux")]
-            if let Some(id) = desktop_app_id {
-                crate::linux_project_identity::install(&existing, id)
-                    .map_err(|error| error.to_string())?;
-            }
-            crate::window_presentation::focus(app, &existing)?;
-            return Ok(WorkspaceOpened {
-                cwd,
-                current: Some(label.as_str()) == source,
-            });
-        }
-        return Err("Project window is closing; try again once it has closed".into());
-    }
-    if let Some(source) = source.filter(|label| !directories.contains_key(*label)) {
+    let _route = workspaces.routing.lock().unwrap();
+    let existing = workspaces
+        .directories
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(owner, path)| owner.starts_with("workspace-") && **path == cwd)
+        .map(|(label, _)| label.clone());
+    if let Some(label) = existing {
         let window = app
-            .get_webview_window(source)
-            .ok_or("Project window is no longer available")?;
-        directories.insert(source.into(), cwd.clone());
-        let _ = window.set_title(&format!("Nimrod — {}", cwd.display()));
-        crate::window_state::restore(&window, Some(&cwd));
-        return Ok(WorkspaceOpened { cwd, current: true });
+            .get_webview_window(&label)
+            .ok_or("Standalone project is closing")?;
+        #[cfg(target_os = "linux")]
+        if let Some(id) = desktop_app_id {
+            crate::linux_project_identity::install(&window, id).map_err(|e| e.to_string())?;
+        }
+        crate::window_presentation::focus(app, &window)?;
+        return Ok(WorkspaceOpened {
+            cwd,
+            current: source == Some(label.as_str()),
+        });
+    }
+    let shared = workspaces
+        .working
+        .lock()
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.cwd == cwd);
+    if shared
+        || desktop_app_id.is_none()
+        || !app.state::<crate::window_state::WindowStates>().wayland
+    {
+        open_main(app, Some(&cwd))?;
+        return Ok(WorkspaceOpened {
+            cwd,
+            current: false,
+        });
     }
     let label = format!(
         "workspace-{}",
         workspaces.next.fetch_add(1, Ordering::SeqCst)
     );
-    directories.insert(label.clone(), cwd.clone());
+    workspaces
+        .directories
+        .lock()
+        .unwrap()
+        .insert(label.clone(), cwd.clone());
     let builder =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()));
     #[cfg(target_os = "linux")]
@@ -218,7 +273,7 @@ fn route(
     let window = match result {
         Ok(window) => window,
         Err(e) => {
-            directories.remove(&label);
+            workspaces.directories.lock().unwrap().remove(&label);
             return Err(e.to_string());
         }
     };

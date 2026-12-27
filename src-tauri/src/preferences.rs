@@ -335,6 +335,11 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
             return Err("interaction.autocompleteAccept must be tab or tabOrEnter".into());
         }
     }
+    if let Some(value) = object.get("projects.startup")
+        && !matches!(value.as_str(), Some("restore" | "fresh"))
+    {
+        return Err("projects.startup must be restore or fresh".into());
+    }
     if let Some(mode) = object.get("appearance.autoFollowAfterSending") {
         if !matches!(mode.as_str(), Some("always" | "whenIdle" | "never")) {
             return Err(

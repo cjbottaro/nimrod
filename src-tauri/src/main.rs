@@ -53,6 +53,7 @@ mod webview_navigation;
 mod window_appearance;
 mod window_presentation;
 mod window_state;
+mod working_set;
 mod workspace_windows;
 mod workspaces;
 use workspace_windows::{
@@ -428,6 +429,22 @@ struct ExitState {
 }
 
 fn request_exit(app: &tauri::AppHandle) {
+    if app.get_webview_window("main").is_some()
+        && !app
+            .state::<WorkspaceWindows>()
+            .working
+            .lock()
+            .unwrap()
+            .shutting_down
+    {
+        use tauri::Emitter;
+        let _ = app.emit_to(
+            tauri::EventTarget::webview_window("main"),
+            "nimrod-close-projects",
+            true,
+        );
+        return;
+    }
     let exit = app.state::<ExitState>();
     if exit.closing.swap(true, Ordering::SeqCst) {
         return;
@@ -677,6 +694,7 @@ fn main() {
             project_extensions::start_extension_processes,
             project_extensions::stop_extension_processes,
             project_extensions::project_extension_exec,
+            working_set::working_set,
             window_workspace,
             list_workspace_sessions,
             inspect_workspace_session,
@@ -747,6 +765,10 @@ fn main() {
                 image_drop::on_drag(window, event);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                if window.label()=="main" {
+                    *window.state::<WorkspaceWindows>().working.lock().unwrap()=Default::default();
+                    window_state::forget(window);
+                }
                 window.state::<image_drop::ImageDrops>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
@@ -765,7 +787,7 @@ fn main() {
                 let app = window.app_handle();
                 if app
                     .state::<popouts::Popouts>()
-                    .on_focus(window.label(), *focused)
+                    .on_focus(&working_set::focused(app,window.label()), *focused)
                 {
                     if let Err(error) = popouts::hide_inactive(app) {
                         popouts::notify_error(app, error);
@@ -809,6 +831,11 @@ fn main() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if window.label()=="main" {
+                    use tauri::Emitter;
+                    let _=window.emit_to(tauri::EventTarget::webview_window("main"),"nimrod-close-projects",false);
+                    return;
+                }
                 window.app_handle().state::<antigravity::deletion::AntigravityDeletion>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 window
