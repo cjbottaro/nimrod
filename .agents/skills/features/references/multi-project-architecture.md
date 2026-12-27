@@ -2,6 +2,15 @@
 
 The [product contract](multi-project.md) owns behavior. This page maps the implementation and isolation boundaries; [verification](verification.md) owns executed evidence. Paths below are relative to the repository or to `src/` and `src-tauri/src/` respectively.
 
+## Second-pass remediation gates
+
+The five reviews of `b3e697d9` identified lifecycle failures, not a reason to discard retained project documents. Keep the desktop and harness contracts. Require these gates before merge:
+
+1. Native admission: retire every hydrated owner on document replacement or loss; reject late commands and activation registration, cancel pending deletion admission, drain operations, retain uncertain cwd reservations. Never present a failed retirement as usable.
+2. Parent shell: keep navigation, filter retention, list anchor, close review and mount failure recovery available independently of any frame. Scope notification navigation to the exact session and preserve non-conversation focus. Avoid per-document global invalidation storms.
+3. Shutdown and persistence: latch Close/Quit until acknowledged, provide native recovery, serialize review and commit. Respect per-session close policies, freeze new input, drain JS and native writes, then revalidate. Preserve standalone-suppressed bookmarks and warm state, serialize reorder and external selection, and make unavailable projects recoverable.
+4. Evidence: exercise delayed and rejected operations, stale owners, restart and first-opener ordering, retained UI and mixed concurrency. Compare resource use across one and five projects. Repeat independent review; fixtures do not establish native acceptance.
+
 ## Runtime boundary
 
 One physical main window, one webview, one shell, and a retained same-origin project document per **initialized** ordinary project. Switching changes presentation, never transport ownership. Dormant restored directories have no project document, harness registry, extension activation or history connection yet.
