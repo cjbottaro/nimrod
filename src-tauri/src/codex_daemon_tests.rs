@@ -169,15 +169,26 @@ async fn replies_require_a_pending_request_on_the_exact_client_connection() {
     let mut server = server.unwrap();
     let owner = owner(false);
     let reply = serde_json::json!({"id":7,"result":{"decision":"accept"}});
-    assert!(write(&mut client, &owner, &reply).await.unwrap().is_some());
+    assert!(
+        write(&mut client, &owner, &reply, None)
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert!(accepts(&owner, &serde_json::json!({"id":7,"method":"item/commandExecution/requestApproval","params":{"threadId":"thread"}})).await.unwrap());
-    assert_eq!(write(&mut client, &owner, &reply).await.unwrap(), None);
+    assert_eq!(
+        write(&mut client, &owner, &reply, None).await.unwrap(),
+        None
+    );
     assert!(matches!(
         server.next().await.unwrap().unwrap(),
         Message::Text(_)
     ));
     assert!(
-        write(&mut client, &owner, &reply).await.unwrap().is_some(),
+        write(&mut client, &owner, &reply, None)
+            .await
+            .unwrap()
+            .is_some(),
         "replies are single-use"
     );
 }
@@ -195,14 +206,17 @@ async fn resume_cannot_cross_the_socket_before_exact_project_metadata() {
     let owner = owner(false);
     let resume = serde_json::json!({"id":2,"method":"thread/resume","params":{"threadId":"thread","cwd":"/fixture"}});
     assert!(
-        write(&mut client, &owner, &resume)
+        write(&mut client, &owner, &resume, None)
             .await
             .unwrap()
             .unwrap()
             .contains("metadata read first")
     );
     observe_record(&owner, &serde_json::json!({"id":1,"result":{"thread":{"id":"thread","cwd":"/fixture","ephemeral":false}}})).await.unwrap();
-    assert_eq!(write(&mut client, &owner, &resume).await.unwrap(), None);
+    assert_eq!(
+        write(&mut client, &owner, &resume, None).await.unwrap(),
+        None
+    );
     let Message::Text(text) = server.next().await.unwrap().unwrap() else {
         panic!("expected Resume")
     };

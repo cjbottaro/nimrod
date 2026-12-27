@@ -19,7 +19,8 @@ fn absolute_native_cli_reads_its_packaged_skill_without_a_project_or_runtime() {
     fs::hard_link(built, &binary)
         .or_else(|_| fs::copy(built, &binary).map(|_| ()))
         .unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.agents/skills/project-extensions/authoring");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../.agents/skills/project-extensions/authoring");
     let skill = resources.join("resources/customization/extension-skill");
     fs::create_dir_all(skill.join("references")).unwrap();
     let run = |args: &[&str]| {
@@ -73,7 +74,11 @@ fn absolute_native_cli_reads_its_packaged_skill_without_a_project_or_runtime() {
     let raw = "---\r\nname: fixture\r\n---\r\n# Unicode: ü\nNo trailing newline".as_bytes();
     fs::write(skill.join("SKILL.md"), raw).unwrap();
     assert_bytes(&[], raw);
-    fs::write(skill.join("references/unknown.md"), "not an allowed reference").unwrap();
+    fs::write(
+        skill.join("references/unknown.md"),
+        "not an allowed reference",
+    )
+    .unwrap();
     for args in [
         &["unknown"][..],
         &["../SKILL"],
