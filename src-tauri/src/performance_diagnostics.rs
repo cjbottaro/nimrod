@@ -656,8 +656,8 @@ mod tests {
             "content-observer",
             "pi-history-convert",
         ] {
-            raw["work"] = json!([{ "kind": kind, "count": 2, "startedAtMs": 59000,
-                "peakStartedAtMs": 59125, "atMs": 60000, "totalMs": 10, "selfMs": 5, "maxMs": 7 }]);
+            raw["work"] = json!([{ "kind": kind, "count": 2, "startedAtMs": 59000.0,
+                "peakStartedAtMs": 59125.0, "atMs": 60000.0, "totalMs": 10.0, "selfMs": 5.0, "maxMs": 7.0 }]);
             let report: Report = serde_json::from_value(raw.clone()).unwrap();
             validate(&report).unwrap();
             assert_eq!(serde_json::to_value(&report).unwrap()["work"], raw["work"]);
