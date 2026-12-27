@@ -846,7 +846,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     },
     scrollToBottom: () => { if (!disposed) transcriptScroll.scrollToBottom(); },
     hasConnectionOutcome: () => steeringTranscript.hasConnectionOutcome || configurationTranscript.hasConnectionOutcome,
-    receiveImageDrop,
+    receiveImageDrop, preparingImages,
     setActive(value) {
       if (!value) clearImageDrop();
       if (disposed || active === value) return;

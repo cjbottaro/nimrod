@@ -16,14 +16,14 @@ function fixture(choose?: ChooseSetting) {
   const palette = installCommandPalette(dom.window as unknown as Window, dialog, {
     canOpen: () => true, commands: () => [], sessions: async () => ({ items: [] }), openSessions: () => ({ items: [] }), shortcuts: false,
   });
-  for (const [id, value] of [['default-harness', 'pi'], ['zoom-level', '125'], ['modal-animation-style', 'subtle'], ['send-auto-follow', 'whenIdle'], ['autocomplete-accept', 'tab']]) {
+  for (const [id, value] of [['project-startup', 'restore'], ['default-harness', 'pi'], ['zoom-level', '125'], ['modal-animation-style', 'subtle'], ['send-auto-follow', 'whenIdle'], ['autocomplete-accept', 'tab']]) {
     const button = get<HTMLButtonElement>(id); button.value = value; button.disabled = false;
   }
   const writes: string[] = [], errors: unknown[] = [];
   const controls = installSettingsChoiceControls(doc, {
     choose: choose ?? settingsChoicePage(palette, parent),
     harnesses: [{ id: 'pi', label: 'Pi' }, { id: 'codex', label: 'Codex' }],
-    apply: { 'default-harness': value => writes.push(value), 'zoom-level': value => writes.push(value), 'modal-animation-style': value => writes.push(value),
+    apply: { 'project-startup': value => writes.push(value), 'default-harness': value => writes.push(value), 'zoom-level': value => writes.push(value), 'modal-animation-style': value => writes.push(value),
       'send-auto-follow': value => writes.push(value), 'autocomplete-accept': value => writes.push(value) },
     error: (_id, error) => errors.push(error),
   });

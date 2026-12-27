@@ -1,3 +1,6 @@
+import { projectPort, restoreAppearance } from './project-frame';
+import { projectActions as projectCommands, isProjectAction } from './project-sidebar';
+import './project-sidebar.css';
 import { customizationBrief, type CustomizationAuthoringContext } from './customization-brief';
 import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable } from './nimrod-extension-skill';
 import type { CustomizationReloadResult, CliCustomizationRequest } from './customization-reload';
@@ -220,6 +223,15 @@ let extensionContext: { project: string; value?: CustomizationAuthoringContext; 
 let homeDirectory: string | undefined;
 let sidebarVisible = stored('nimrod.sidebar.visible') !== false;
 let active: Tab | undefined;
+let parked: Tab | undefined;
+let foreground = projectPort?.active() ?? true;
+const activity = { working: 0, unread: 0 };
+function projectActivity(previous?: Tab['membership'], next?: Tab['membership']) {
+  if (!projectPort) return;
+  activity.working += Number(!!next?.working) - Number(!!previous?.working);
+  activity.unread += Number(!!next?.unread) - Number(!!previous?.unread);
+  projectPort.activity({ ...activity });
+}
 // Navigation selection remains independent from the conversation shown by the filter.
 const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isConnected });
 const sessionContextMenu = installSessionContextMenu();
@@ -246,7 +258,8 @@ const { pickWorkspace, openWorkspace } = projects;
 let navigationRevision = 0;
 function beginNavigation(): () => boolean {
   const revision = ++navigationRevision;
-  return () => revision === navigationRevision;
+  const inWindow = projectPort?.navigation();
+  return () => revision === navigationRevision && (!inWindow || inWindow());
 }
 let sidebarView: SessionView = 'all';
 const presentation = new SessionPresenter<Tab>({
@@ -298,6 +311,7 @@ const notifications = projectNotifications(scope, {
   updateTab, beginNavigation,
   show: tab => {
     // Dismiss shell navigation, never resolve/cancel pending harness input.
+    if (projectPort && !projectPort.revealNotification()) return;
     palette.close(); settings.close();
     activate(tab, 'notification');
   },
@@ -342,7 +356,7 @@ preferences.subscribe(() => {
   if (creationDefaultId !== preferences.defaultHarness()) { creationDefaultId = preferences.defaultHarness(); controls(); }
 });
 const unlistenDraftErrors = await listen<string>('nimrod-draft-error', event => draftPersistenceError(event.payload));
-const unlistenDraftClose = await getCurrentWindow().onCloseRequested(() => {
+const unlistenDraftClose = projectPort ? () => {} : await getCurrentWindow().onCloseRequested(() => {
   // Rust owns child shutdown/window destruction and flushes staged drafts.
   void nativeDrafts?.flush().catch(draftPersistenceError);
 });
@@ -351,7 +365,8 @@ const disposeTimeRefresh = installSessionTimeRefresh(window, () => {
   for (const tab of tabs) refreshTime(tab);
   extensionSidebar.refreshTimes();
 });
-window.addEventListener('unload', () => {
+function disposeProject() {
+  if (unloading) return;
   unloading = true;
   harnesses.dispose();
   notices.dispose();
@@ -364,7 +379,8 @@ window.addEventListener('unload', () => {
   shell.dispose();
   keybindingDispatch.dispose(); unlistenProjectSettings(); unlistenImageDrop();
   unlistenProjectPicker(); unlistenCliAction(); palette.dispose();
-}, { once: true });
+}
+window.addEventListener('unload', disposeProject, { once: true });
 
 function recoverableDrafts(): { key: string; label: string }[] {
   return drafts.recoverable().filter(o => !tabs.some(t => o.key === t.lifecycle.draftScope || o.key === `unassigned:${t.id}` || o.key === `temporary:${workspace}:${t.id}`));
@@ -388,7 +404,7 @@ function controls(): void {
   sidebarResize.refresh();
   renderSidebar(); reloadControl();
 }
-function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snapshot(sidebarView, presentation.current, active); }
+function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snapshot(sidebarView, foreground ? presentation.current : parked, active); }
 function sidebarTabs(): readonly Tab[] { return navigationSnapshot().visible; }
 function touchTab(tab: Tab): void {
   tab.lastUsed = navigation.nextRecency();
@@ -464,6 +480,7 @@ function collectionPresentationChanged(intent: 'navigation' | 'inventory'): void
   const target = extensionSidebar.active
     ? active && extensions.presentInCollection(active) ? active : undefined
     : navigation.presented(navigationSnapshot());
+  if (!foreground) { parked = target; return; }
   const changed = target !== presentation.current;
   if (changed) {
     presentation.show(target);
@@ -583,6 +600,10 @@ const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(
     const active = presentation.current;
     return [
     ...applicationCommands(window, runApplication),
+    ...(projectPort ? projectCommands.filter(id => projectPort?.enabled(id)).map(id => ({
+      id, label: actionDefinition(id).label, detail: 'Open projects', next: id === 'switch-project',
+      run: () => { palette.close(); return projectPort?.run(id); },
+    })) : []),
     { id: 'open-recent-project', label: 'Open recent project…', detail: 'Open or focus a previously opened project', next: true, run: () => palette.projects() },
     { id: 'capture-performance', label: 'Capture performance report', detail: settingsSurface.performancePath ? `Last report: ${settingsSurface.performancePath}` : 'Save recent timing data and copy its path; enable in global Settings → Diagnostics first.', run: () => capturePerformance(true) },
     { id: 'reload-customizations', label: 'Reload customizations', detail: 'Reload layout, Project bar, card plugins and project extensions without restarting agents', keywords: actionDefinition('reload-customizations').keywords, run: async () => { await reloadCustomizations(); } },
@@ -713,7 +734,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     lastUsed: lastUsed(used), root, notice, notices: sessionNotices, sidebar, row, rowNode, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
-    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, setActive() {}, scrollToBottom() {}, dispose() {} } };
+    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, preparingImages: () => false, setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
   catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
   tab.failed = blocked(tab);
@@ -847,6 +868,7 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
   // Selection policy belongs to the application, not individual harnesses.
   // Only a new selection, not project restoration, releases deletion teardown's guard.
   tab.awaitingSelection = false;
+  if (foreground) projectPort?.navigation();
   navigationRevision++;
   const inCollection = extensions.presentInCollection(tab);
   if (extensionSidebar.active && !inCollection) extensionSidebar.leave();
@@ -855,7 +877,8 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
     if (workspace) save(`nimrod.sidebar.view:${workspace}`, sidebarView);
   }
   active = plan.target;
-  presentation.show(inCollection ? tab : navigation.presented(navigationSnapshot()), plan.focus);
+  const target = inCollection ? tab : navigation.presented(navigationSnapshot());
+  if (foreground) presentation.show(target, plan.focus); else parked = target;
   if (presentation.current === tab) tab.unread = false;
   // Effects live at this one boundary; the model never touches Pi or drafts.
   publishAllRows();
@@ -878,6 +901,7 @@ function updateTab(tab: Tab, reconcile = true): void {
     const unread = needsAttention(tab);
     if (previous && previous.unread === unread && previous.working === working && previous.pinned === tab.pinned) return;
     tab.membership = { unread, working, pinned: tab.pinned };
+    projectActivity(previous, tab.membership);
     if (reconcile) renderSidebar();
   }, presentation.current === tab);
 }
@@ -1022,6 +1046,9 @@ function selectCleanupReplacement(before: NavigationSnapshot<Tab>): void {
 // Deletion removes membership before teardown for the entire batch. Ordinary
 // close keeps it through the close hook and remembers the saved association.
 function deactivateTab(tab: Tab): void {
+  if (parked === tab) parked = undefined;
+  projectActivity(tab.membership);
+  tab.membership = undefined;
   // Deactivate while its interaction/notices/view ports are still alive.
   presentation.remove(tab);
   tab.integration.interactions.dispose();
@@ -1188,7 +1215,8 @@ const unlistenProjectSettings = await listen('nimrod-project-settings', () => { 
 const keybindingDispatch = installKeybindingDispatch(window, {
   read: () => preferences.keybindings(),
   enabled: id => {
-    if (unloading) return false;
+    if (unloading || !foreground) return false;
+    if (isProjectAction(id)) return ready && !!projectPort?.enabled(id);
     const contributed = new Set<string>(projectExtensions.actions(presentation.current?.id).filter(action => action.enabled).map(action => action.id));
     if (presentation.current) {
       for (const action of sessionActions(presentation.current)) contributed.add(action.id);
@@ -1222,6 +1250,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     return true;
   },
   run: (id: ActionId) => {
+    if (isProjectAction(id)) return projectPort?.run(id);
     if (isApplicationAction(window, id)) return runApplication(id);
     const creation = creationActions.find(action => action.id === id);
     if (creation) return requestCreation(creation.kind, creation.picker);
@@ -1281,9 +1310,65 @@ async function boot(): Promise<void> {
     controls();
     await takeProjectSettingsRequest();
     await projects.takeProjectPickerRequest();
-  } catch (e) { error.textContent = `Could not initialize the native host: ${e}`; }
+  } catch (e) {
+    if (projectPort) throw e;
+    error.textContent = `Could not initialize the native host: ${e}`;
+  }
 }
-void boot();
+// Register close/drain before boot enables any editing, including while
+// cli_action_window_ready is still in flight.
+let returnFocus: HTMLElement | undefined;
+projectPort?.attach({
+  settings: () => settings.open(),
+  dispose: disposeProject,
+  shortcut: event => {
+    const key = new KeyboardEvent('keydown', { key: event.key, code: event.code, altKey: event.altKey,
+      ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey, cancelable: true });
+    if (!window.dispatchEvent(key)) event.preventDefault();
+  },
+  risks() {
+    return tabs.flatMap(tab => {
+      const state = tab.integration.presentation.snapshot();
+      const running = !!tab.integration.conversation.state && !tab.ended;
+      return tab.integration.close.alwaysConfirm || tab.starting || tab.reloading || tab.inputCount ||
+        (running && (state.busy || state.pending || state.working || state.queuePending))
+        ? [JSON.stringify([tab.id,tab.token,tab.inputCount,tab.starting,tab.reloading,state.pending,state.queuePending])] : [];
+    });
+  },
+  closeBarrier: () => deletions.pending ? 'Finish the pending session deletion before closing.'
+    : tabs.some(tab => tab.view.preparingImages()) ? 'An image is still being prepared. Try closing after it finishes.' : undefined,
+  flush: async () => {
+    await Promise.all([nativeDrafts?.flush(), preferences.flush()]);
+  },
+  present(visible, targeted) {
+    if (foreground === visible) return;
+    foreground = visible;
+    ++navigationRevision;
+    if (!visible) {
+      parked = presentation.current;
+      const focus = document.activeElement;
+      returnFocus = focus instanceof HTMLElement && focus !== document.body && !parked?.root.contains(focus) ? focus : undefined;
+      presentation.show(undefined);
+      selectedConnection.request();
+    } else {
+      restoreAppearance?.();
+      sidebarResize.refresh();
+      const target = parked && tabs.includes(parked) ? parked : undefined;
+      parked = undefined;
+      if (targeted) return; // The validated notification target is activated next.
+      const focus = returnFocus?.isConnected && !returnFocus.closest('[hidden],[inert],:disabled') ? returnFocus : undefined;
+      presentation.show(target, !focus);
+      if (!settings.isOpen && !document.querySelector('dialog[open]')) {
+        focus?.focus({ preventScroll: true });
+        if (target) { target.unread = false; updateTab(target); }
+      }
+      controls();
+      void takeProjectSettingsRequest().catch(persistenceError);
+      void projects.takeProjectPickerRequest().catch(persistenceError);
+    }
+  },
+});
+void boot().then(() => projectPort?.ready(), failure => projectPort?.fail(failure));
 }
 if (new URLSearchParams(location.search).has('popout')) {
   document.body.replaceChildren();
@@ -1292,6 +1377,7 @@ if (new URLSearchParams(location.search).has('popout')) {
   void import('./global-settings').then(module => module.mountGlobalSettings());
 } else {
   void main().catch(e => {
+    projectPort?.fail(e);
     applicationNotices?.report({ id: 'startup', operation: 'Start Nimrod', message: `Could not initialize preferences: ${e}` });
     required('welcome').hidden = false;
   });

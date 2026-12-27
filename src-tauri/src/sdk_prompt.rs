@@ -53,7 +53,9 @@ fn validate_envelope(value: &Value, skill: bool) -> Result<(), String> {
             }
         }
     }
-    if text.trim().is_empty() && count == 0 || !skill && count > 0 && text.trim_start().starts_with('/') {
+    if text.trim().is_empty() && count == 0
+        || !skill && count > 0 && text.trim_start().starts_with('/')
+    {
         return Err("Images require a message, not a slash command".into());
     }
     Ok(())

@@ -45,6 +45,7 @@ export interface NativeImageDrop {
   truncated: boolean;
 }
 export interface ConversationView {
+  preparingImages(): boolean;
   receiveImageDrop(target: Element | null, drop?: NativeImageDrop): void;
   setActive(active: boolean): void; scrollToBottom(): void; dispose(): void;
   /** Originating Composer/session lifetime for staged picker results. */

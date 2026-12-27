@@ -260,7 +260,10 @@ fn finite(value: f64) -> bool {
 
 fn validate(report: &Report) -> Result<(), String> {
     if report.version != 2
-        || report.dom.as_ref().is_some_and(|dom| dom.sessions.len() > 1024)
+        || report
+            .dom
+            .as_ref()
+            .is_some_and(|dom| dom.sessions.len() > 1024)
         || report.samples.len() > MAX_SAMPLES
         || report.work.len() > MAX_WORK_SAMPLES
         || !finite(report.time_origin_ms)
@@ -616,7 +619,10 @@ mod tests {
             raw["samples"][0]["kind"] = json!(kind);
             let report: Report = serde_json::from_value(raw.clone()).unwrap();
             validate(&report).unwrap();
-            assert_eq!(serde_json::to_value(&report).unwrap()["samples"][0]["kind"], kind);
+            assert_eq!(
+                serde_json::to_value(&report).unwrap()["samples"][0]["kind"],
+                kind
+            );
         }
         for kind in [
             "snapshot-receive",
@@ -650,8 +656,8 @@ mod tests {
             "content-observer",
             "pi-history-convert",
         ] {
-            raw["work"] = json!([{ "kind": kind, "count": 2, "startedAtMs": 59000,
-                "peakStartedAtMs": 59125, "atMs": 60000, "totalMs": 10, "selfMs": 5, "maxMs": 7 }]);
+            raw["work"] = json!([{ "kind": kind, "count": 2, "startedAtMs": 59000.0,
+                "peakStartedAtMs": 59125.0, "atMs": 60000.0, "totalMs": 10.0, "selfMs": 5.0, "maxMs": 7.0 }]);
             let report: Report = serde_json::from_value(raw.clone()).unwrap();
             validate(&report).unwrap();
             assert_eq!(serde_json::to_value(&report).unwrap()["work"], raw["work"]);

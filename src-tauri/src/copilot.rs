@@ -129,6 +129,12 @@ impl SdkBridgeHost {
             .await?;
         Ok(generation)
     }
+    pub async fn release_owner(&self, owner: &str) {
+        let mut state = self.windows.lock().await;
+        state.closing.remove(owner);
+        state.generations.remove(owner);
+        state.retired.retain(|(id, _)| id != owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.windows.lock().await.closing.insert("*".into());
         self.stop_matching(|_, _| true).await
@@ -266,7 +272,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
 #[tauri::command]
 pub async fn start_copilot(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, CopilotHost>,
     config: Config,
     token: String,
@@ -317,7 +323,7 @@ pub(crate) struct BridgeLaunch {
 // Share the owned process group and NDJSON framing, not the SDK command sets.
 pub(crate) async fn launch_bridge(
     app: &tauri::AppHandle,
-    window: &tauri::Window,
+    window: &crate::project_owner::ProjectWindow,
     host: &SdkBridgeHost,
     launch: BridgeLaunch,
 ) -> Result<PathBuf, String> {
@@ -349,7 +355,7 @@ pub(crate) async fn launch_bridge(
             .directories
             .lock()
             .unwrap()
-            .get(window.label())
+            .get(window.owner())
             != Some(&cwd)
     {
         return Err("SDK bridge requires this window's canonical project directory".into());
@@ -364,15 +370,15 @@ pub(crate) async fn launch_bridge(
     #[cfg(unix)]
     {
         let windows = host.windows.lock().await;
-        if windows.closing.contains(window.label()) || windows.closing.contains("*") {
+        if windows.closing.contains(window.owner()) || windows.closing.contains("*") {
             return Err("Project is closing".into());
         }
-        if windows.generations.get(window.label()) != Some(&generation) {
+        if windows.generations.get(window.owner()) != Some(&generation) {
             return Err("SDK bridge launch belongs to an obsolete window generation".into());
         }
         if windows
             .retired
-            .contains(&(window.label().into(), token.clone()))
+            .contains(&(window.owner().into(), token.clone()))
         {
             return Err("SDK bridge launch token was already stopped".into());
         }
@@ -420,7 +426,7 @@ pub(crate) async fn launch_bridge(
         sessions.insert(
             token,
             Arc::new(Owned {
-                window: window.label().into(),
+                window: window.owner().into(),
                 writer,
                 stop: Mutex::new(StopState {
                     task: Some((stop, task)),
@@ -434,12 +440,12 @@ pub(crate) async fn launch_bridge(
 #[tauri::command]
 pub async fn write_copilot(
     host: tauri::State<'_, CopilotHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<(), String> {
     validate_message(&message)?;
-    write_bridge(&host, window.label(), token, message).await
+    write_bridge(&host, window.owner(), token, message).await
 }
 pub(crate) async fn write_bridge(
     host: &SdkBridgeHost,
@@ -476,13 +482,13 @@ pub(crate) async fn write_bridge(
 #[tauri::command]
 pub async fn stop_copilot(
     host: tauri::State<'_, CopilotHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<String, String> {
     if token.is_none() {
-        return host.reset_window(window.label()).await;
+        return host.reset_window(window.owner()).await;
     }
-    host.stop_window(window.label(), token.as_deref(), false)
+    host.stop_window(window.owner(), token.as_deref(), false)
         .await?;
     Ok(String::new())
 }

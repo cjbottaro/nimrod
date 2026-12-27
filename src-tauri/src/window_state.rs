@@ -17,7 +17,7 @@ pub(crate) struct Geometry {
 }
 pub struct WindowStates {
     cache: Mutex<HashMap<String, Geometry>>,
-    wayland: bool,
+    pub(crate) wayland: bool,
 }
 
 impl WindowStates {
@@ -42,7 +42,7 @@ fn key(cwd: Option<&Path>) -> String {
     format!(
         "window:{}",
         cwd.map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "welcome".into())
+            .unwrap_or_else(|| "main".into())
     )
 }
 
@@ -262,18 +262,17 @@ fn fit_wayland_geometry(app: &tauri::AppHandle, geometry: &mut Geometry, minimum
 
 fn load(app: &tauri::AppHandle, cwd: Option<&Path>) -> Option<Geometry> {
     let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
-    let value = snapshot.state.get(&key(cwd))?;
+    let value = snapshot.state.get(&key(cwd)).or_else(|| {
+        if cwd.is_none() {
+            snapshot.state.get("window:welcome")
+        } else {
+            None
+        }
+    })?;
     serde_json::from_value(value.clone()).ok()
 }
 
-pub fn restore(window: &tauri::WebviewWindow, cwd: Option<&Path>) {
-    if let Some(geometry) = load(window.app_handle(), cwd) {
-        restore_geometry(window, geometry, PROJECT_MINIMUM);
-    }
-}
-
-/// Give GTK the saved logical dimensions before mapping a new Wayland
-/// toplevel. An already-mounted welcome window still uses restore on rebind.
+/// Give GTK the saved logical dimensions before mapping a new Wayland toplevel.
 pub fn prepare_project<'a>(
     builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
     app: &tauri::AppHandle,

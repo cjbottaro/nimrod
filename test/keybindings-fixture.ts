@@ -5,6 +5,8 @@ export const INTENTIONALLY_UNBOUND_ACTIONS = [
   'minimize-window',
   'toggle-maximize-window',
   'close-window',
+  'close-other-projects',
+  'close-projects-below',
   'about',
   'new-with-harness',
   'temporary-with-harness',

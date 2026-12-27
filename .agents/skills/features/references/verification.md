@@ -2,9 +2,19 @@
 
 ## Offline test gate
 
-The latest recorded full offline gate is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
+The earlier recorded full offline pass is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
 
 Read area-specific entries below as evidence at the time of each change. “Unrun” or a failing suite in an older entry describes that checkpoint, not the current gate. Keep explicit skips, ignored probes, native observations and [remaining acceptance](#remaining-acceptance-by-area) separate. [Historical records](history/verification.md) preserve superseded investigations.
+
+## Multi-project main window
+
+Linux branch checkpoint (base `f47d52c1`). See [implementation boundaries](multi-project-architecture.md).
+
+- Second-pass remediation: TypeScript/Rust compile checks, Rust formatting and Clippy with warnings denied passed in the Linux development container. Separate Rust run: 284 unit tests and one integration test passed, three ignored. Includes admission fencing, real local fixture children in two main-window owners, document generations, startup storage and deletion cleanup.
+- `mise run test` passed the docs and type gates but stopped at JS/TS: 2,080 passed, 33 failed. All 33 failing test names also failed in a separate unmodified source archive of the base commit. This is not a green full gate. The targeted project bridge, keybindings and settings-choice run passed 26 tests.
+- The 12 focused WebKit cases in `multi-project.spec.ts`, `project-lifecycle.spec.ts` and `project-load.spec.ts` passed with a **mock** Tauri host. They cover launch projection, draft retention, resize/reorder/close, five live Pi fixtures, failed mount and retry, concurrent launch during close review, waiting Copilot permission alongside Pi, exact notification targets, delayed saves and stale selection. The original branch-wide run finished 155 passed / 68 failed. The second-pass broad rerun stopped at three failures (application notices, card plugins and Copilot images); not every broad failure has been classified. Do not infer a green full suite.
+- Sample offline comparison, one vs five streaming Pi fixtures plus ten dormant projects: synchronous input dispatch p95 was 1 ms in both (20 events), 6 vs 22 scoped preference reads through startup and interaction. Five warm switches took 30–34 ms to a second animation-frame callback, **not** a measured native paint time. One foreground document had 557 attached elements, four hidden documents 522 each, without attached Transcript viewports. Retained heap, native IPC latency and OS resource use were not measured.
+- Still verify packaged Tauri frame bootstrap, native launch forwarding and restarts, Wayland Alt+Tab/dock and standalone quit, macOS menus and focus, notification click-through, close under active work, and project-specific extensions and appearance. No native build or launch, live provider calls or platform acceptance in this checkpoint.
 
 ## Solid frontend
 

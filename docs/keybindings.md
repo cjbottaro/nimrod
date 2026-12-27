@@ -37,6 +37,11 @@ Use **Cmd** on macOS or **Ctrl** on Linux:
 | Switch session… | Cmd/Ctrl+T |
 | Resume session… | Cmd/Ctrl+K |
 | Close session | Cmd/Ctrl+W |
+| Switch project… | Cmd/Ctrl+Shift+T |
+| Previous / next project | Cmd+Option+[ / ] on macOS, Ctrl+Alt+[ / ] on Linux |
+| Toggle project sidebar | Cmd/Ctrl+Shift+B |
+| Close project | Cmd/Ctrl+Shift+W |
+| Close other projects / Close projects below | Unbound |
 | Toggle session sidebar | Cmd/Ctrl+B |
 | Previous / next open session | Cmd/Ctrl+Shift+[ / ] |
 | Global Settings… | Cmd/Ctrl+, |

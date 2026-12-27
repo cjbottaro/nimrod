@@ -33,6 +33,7 @@ mod popouts;
 mod preferences;
 mod process;
 mod project_extensions;
+mod project_owner;
 mod project_preferences;
 mod sdk_prompt;
 mod session_catalog;
@@ -43,6 +44,7 @@ mod session_menu;
 mod session_smoke;
 mod sessions;
 mod settings_window;
+mod shell_close;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod single_instance;
 mod tool_image_preview;
@@ -52,6 +54,7 @@ mod webview_navigation;
 mod window_appearance;
 mod window_presentation;
 mod window_state;
+mod working_set;
 mod workspace_windows;
 mod workspaces;
 use workspace_windows::{
@@ -182,7 +185,7 @@ fn resource(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
 async fn start_pi(
     app: tauri::AppHandle,
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     config: LaunchConfig,
     token: String,
     on_event: Channel<Packet>,
@@ -216,7 +219,7 @@ async fn start_pi(
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         != Some(&cwd)
     {
         return Err("Open this directory as a project before starting a session".into());
@@ -291,7 +294,7 @@ async fn start_pi(
         std::env::join_paths(paths).map_err(|e| e.to_string())?,
     );
     host.start(
-        window.label(),
+        window.owner(),
         command,
         cwd.clone(),
         token,
@@ -308,18 +311,18 @@ async fn start_pi(
 #[tauri::command]
 async fn session_file_info(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     path: PathBuf,
     session_id: String,
 ) -> Result<SessionFile, String> {
-    let cwd = host.cwd(window.label(), &token).await?;
+    let cwd = host.cwd(window.owner(), &token).await?;
     let info = tauri::async_runtime::spawn_blocking(move || {
         sessions::reported_file(&path, &cwd, &session_id)
     })
     .await
     .map_err(|e| e.to_string())??;
-    host.bind_file(window.label(), &token, info.path.clone())
+    host.bind_file(window.owner(), &token, info.path.clone())
         .await?;
     Ok(info)
 }
@@ -327,36 +330,36 @@ async fn session_file_info(
 #[tauri::command]
 async fn write_pi(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<(), String> {
-    host.write(window.label(), &token, message).await
+    host.write(window.owner(), &token, message).await
 }
 
 #[tauri::command]
 async fn stop_pi(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<(), String> {
-    host.stop_window(window.label(), token.as_deref()).await
+    host.stop_window(window.owner(), token.as_deref()).await
 }
 
 #[tauri::command]
 async fn open_link(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     href: String,
 ) -> Result<(), String> {
-    let cwd = host.cwd(window.label(), &token).await?;
+    let cwd = host.cwd(window.owner(), &token).await?;
     open_link_at(&window, &href, &cwd).await
 }
 
 #[tauri::command]
 async fn open_card_link(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, WorkspaceWindows>,
     href: String,
 ) -> Result<(), String> {
@@ -366,7 +369,7 @@ async fn open_card_link(
 
 #[tauri::command]
 async fn open_card_location(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, WorkspaceWindows>,
     href: String,
 ) -> Result<(), String> {
@@ -377,14 +380,14 @@ async fn open_card_location(
 }
 
 fn project_link_cwd(
-    window: &tauri::Window,
+    window: &crate::project_owner::ProjectWindow,
     workspaces: &WorkspaceWindows,
 ) -> Result<PathBuf, String> {
     workspaces
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or_else(|| "Card links require an owned project window".into())
 }
@@ -427,6 +430,14 @@ struct ExitState {
 }
 
 fn request_exit(app: &tauri::AppHandle) {
+    if app.get_webview_window("main").is_some() {
+        shell_close::request(app, true);
+    } else {
+        commit_exit(app);
+    }
+}
+
+fn commit_exit(app: &tauri::AppHandle) {
     let exit = app.state::<ExitState>();
     if exit.closing.swap(true, Ordering::SeqCst) {
         return;
@@ -676,6 +687,8 @@ fn main() {
             project_extensions::start_extension_processes,
             project_extensions::stop_extension_processes,
             project_extensions::project_extension_exec,
+            working_set::project_document,
+            working_set::working_set,
             window_workspace,
             list_workspace_sessions,
             inspect_workspace_session,
@@ -746,6 +759,10 @@ fn main() {
                 image_drop::on_drag(window, event);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                if window.label() == "main" {
+                    working_set::destroyed(window.app_handle());
+                    window_state::forget(window);
+                }
                 window.state::<image_drop::ImageDrops>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 session_menu::forget(window);
@@ -764,7 +781,7 @@ fn main() {
                 let app = window.app_handle();
                 if app
                     .state::<popouts::Popouts>()
-                    .on_focus(window.label(), *focused)
+                    .on_focus(&working_set::focused(app,window.label()), *focused)
                 {
                     if let Err(error) = popouts::hide_inactive(app) {
                         popouts::notify_error(app, error);
@@ -808,6 +825,10 @@ fn main() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if window.label() == "main" {
+                    shell_close::request(window.app_handle(),false);
+                    return;
+                }
                 window.app_handle().state::<antigravity::deletion::AntigravityDeletion>().forget(window.label());
                 window.app_handle().state::<cli_actions::CliActions>().forget_window(window.label());
                 window

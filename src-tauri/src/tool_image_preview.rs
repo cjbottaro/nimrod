@@ -13,7 +13,7 @@ pub(crate) static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_
 
 #[tauri::command]
 pub async fn read_tool_image_preview(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     path: String,
     artifact_session: Option<String>,
@@ -22,7 +22,7 @@ pub async fn read_tool_image_preview(
         .directories
         .lock()
         .unwrap()
-        .contains_key(window.label())
+        .contains_key(window.owner())
     {
         return Err("Image preview unavailable");
     }
@@ -59,31 +59,44 @@ pub async fn read_tool_image_preview(
 
 #[tauri::command]
 pub async fn read_transcript_image_preview(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     href: String,
     remote: bool,
 ) -> Result<tauri::ipc::Response, &'static str> {
     read_transcript_media(
-        window, workspaces, href, remote, raster_tag, "Image preview unavailable",
+        window,
+        workspaces,
+        href,
+        remote,
+        raster_tag,
+        "Image preview unavailable",
     )
     .await
 }
 
 #[tauri::command]
 pub async fn read_transcript_audio(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     href: String,
     remote: bool,
 ) -> Result<tauri::ipc::Response, &'static str> {
-    read_transcript_media(window, workspaces, href, remote, audio_tag, "Audio unavailable").await
+    read_transcript_media(
+        window,
+        workspaces,
+        href,
+        remote,
+        audio_tag,
+        "Audio unavailable",
+    )
+    .await
 }
 
 type MediaTag = fn(&[u8]) -> Option<u8>;
 
 async fn read_transcript_media(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     href: String,
     remote: bool,
@@ -94,7 +107,7 @@ async fn read_transcript_media(
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or(unavailable)?;
     let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| unavailable)? {
@@ -310,11 +323,14 @@ fn audio_tag(bytes: &[u8]) -> Option<u8> {
     let h = bytes.get(..4)?;
     let id3 = h.starts_with(b"ID3")
         && matches!(h[3], 2..=4)
-        && bytes.get(6..10).is_some_and(|size| size.iter().all(|b| *b < 128));
+        && bytes
+            .get(6..10)
+            .is_some_and(|size| size.iter().all(|b| *b < 128));
     let frame = h[0] == 0xff
         && h[1] & 0xe0 == 0xe0
         && h[1] & 0x18 != 0x08
-        && h[1] & 0x06 == 0x02 && !matches!(h[2] >> 4, 0 | 15)
+        && h[1] & 0x06 == 0x02
+        && !matches!(h[2] >> 4, 0 | 15)
         && h[2] & 0x0c != 0x0c;
     (id3 || frame).then_some(1)
 }
@@ -381,7 +397,10 @@ mod tests {
             panic!("expected a file link");
         };
         assert_eq!(project_media_path(&project, &path), Some(image.clone()));
-        assert_eq!(project_media_path(&alias.join("project"), &image), Some(image));
+        assert_eq!(
+            project_media_path(&alias.join("project"), &image),
+            Some(image)
+        );
         assert!(project_media_path(&project, &alias.join("outside.png")).is_none());
         assert!(project_media_path(&project, &project.join("escape.png")).is_none());
         assert!(project_media_path(&project, &project.join("escape-dir/outside.png")).is_none());

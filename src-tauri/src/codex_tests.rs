@@ -172,7 +172,8 @@ fn skill_input_allows_one_named_selector_only_on_turn_start() {
     }
     input.push(selector);
     assert!(validate_message(&attached).is_ok());
-    attached["params"]["input"][1] = serde_json::json!({"type":"image","url":"file:///fixture.png"});
+    attached["params"]["input"][1] =
+        serde_json::json!({"type":"image","url":"file:///fixture.png"});
     assert!(validate_message(&attached).is_err());
     packet["method"] = serde_json::json!("turn/steer");
     assert!(validate_message(&packet).is_err());

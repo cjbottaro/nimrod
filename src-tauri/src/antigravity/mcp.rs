@@ -65,7 +65,7 @@ fn servers(output: &str) -> Result<Vec<Server>, &'static str> {
 #[tauri::command]
 pub(crate) async fn antigravity_mcp_servers(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<Vec<Server>, String> {
     let cwd = cli::project(&app, &window)?;
     let exe = antigravity_executable(&app).ok_or("Antigravity CLI not found")?;

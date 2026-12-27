@@ -77,7 +77,7 @@ export function extensionHost(scope: ProjectWindow, state: ProjectState, notices
       const programs = Object.values(manifest.processes ?? {}).map(item => item?.executable).filter(Boolean);
       const executable = manifest.version === 1 || !!manifest.entry;
       const files = manifest.version === 2 ? 'extension.json and the package’s scripts, stylesheets and themes' : 'extension.json and extension.js';
-      return dialogs.confirm('Enable extension?', `${manifest.name} ${executable ? 'runs trusted JavaScript inside the Nimrod project window' : 'contributes styles or themes without running a script'}.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling it in this project. This also approves future revisions of this installation.`, undefined, 'Enable extension');
+      return dialogs.confirm('Enable extension?', `${manifest.name} ${executable ? 'runs trusted JavaScript with access to all projects in this window, not just the project approving it' : 'contributes styles or themes without running a script'}.${programs.length ? ' It can run ' + programs.join(', ') + ' with arguments under your user account.' : ''} Review ${files} in ${extensionDirectory(slot)} before enabling it in this project. This also approves future revisions of this installation.`, undefined, 'Enable extension');
     },
     presentationChanged: surface.presentationChanged,
     revokeCards: surface.revokeCards,

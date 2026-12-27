@@ -34,7 +34,7 @@ This invokes the same **Reload customizations** action as the command palette: i
 
 ## Targeting and completion
 
-The command does **not** open Nimrod, create a project window, bring it to the front or select a session. The matching project must already be open and ready in the running app. Missing, closing, unready or ambiguous targets return an error; the command never falls back to whichever window is focused.
+The command does **not** open Nimrod, create a project window, bring it to the front or select a session. The matching project must already be open and ready in the running app. After restoring the working set, select a project once to load its customizations before using this command. A loaded project can be reloaded while another is selected. Missing, closing, unready or ambiguous targets return an error; the command never falls back to whichever window is focused.
 
 Unlike `nimrod DIRECTORY`, which returns after the OS accepts a launch, an action command waits for the target window's actual result. All three branches are attempted independently: invalid templates keep the existing UI while card plugins can still refresh successfully. Errors are returned to the terminal as well as their normal in-app notices.
 

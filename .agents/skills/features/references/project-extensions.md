@@ -1,5 +1,7 @@
 # Project extensions
 
+The [multi-project host](multi-project-architecture.md) scopes activation and subprocess ownership by project incarnation. Project switching is not a reload/dispose boundary.
+
 The [unified extension reference](unified-extensions.md) owns the cross-contribution model and migration checklist. This page owns the runtime shared by global and project installations.
 
 Start with the [project extensions skill](../../project-extensions/SKILL.md) for authoring and the maintenance checklist. The [author guide](../../../../docs/project-extensions.md) and [public types](../../../../src/extension-api.ts) own the manifest, activation API, limits and example. [Card plugins](card-plugins.md) remain a compatibility reader; mounted cards have a shorter lifetime than an activation. Keep workflow policy, service identities, resource deduplication and icon artwork in the consuming extension.

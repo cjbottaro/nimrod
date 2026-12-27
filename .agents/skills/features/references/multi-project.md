@@ -1,6 +1,6 @@
 # Multi-project main window
 
-Design contract for replacing the [one-directory-per-window boundary](architecture.md#product-boundary) in ordinary Nimrod launches. The motivating workflow is four or five projects **all running agents concurrently**, opened primarily from terminals. Make it easy to see which projects need a response without losing the simple one-project experience.
+[Product boundary](architecture.md#product-boundary) for ordinary Nimrod launches. The motivating workflow is four or five projects **all running agents concurrently**, opened primarily from terminals. Make it easy to see which projects need a response without losing the simple one-project experience.
 
 **Standalone mode is excluded.** A Linux Wayland [desktop launcher](../../../../docs/projects.md#project-desktop-launchers-linux-wayland) using `nimrod --desktop-app-id ID DIRECTORY` gives one project a dedicated native window **and its own application identity in the desktop switcher (Alt+Tab) and dock**. A second window grouped under ordinary Nimrod is not equivalent. Preserve its launch, ownership, UI, persistence and shutdown behavior. Standalone launches neither join nor modify the main window's working set. Never add another directory to a standalone window or include standalone agents in main-window counts or stop operations.
 
@@ -67,7 +67,7 @@ The Project sidebar filter is independent of each project's remembered Session s
 
 Switch immediately to the project's retained selected session, sidebar view and scroll position, transcript position and auto-follow, disclosures, Composer draft and focus context. Background work continues uninterrupted. No replay, reconnect, synthetic selection of a disconnected session or focus theft from background requests. A notification activation must reveal the correct project **and** session.
 
-Register new actions through the [keybinding registry and command palette](keybindings.md). Proposed defaults below need native conflict review; preserve existing session shortcuts, including Cmd/Ctrl+Shift+[ and ] and Cmd/Ctrl+T.
+Register new actions through the [keybinding registry and command palette](keybindings.md). Default shortcuts below still need native conflict review; preserve existing session shortcuts, including Cmd/Ctrl+Shift+[ and ] and Cmd/Ctrl+T.
 
 | Action | macOS | Linux |
 | --- | --- | --- |
@@ -80,16 +80,10 @@ Cycle through **all** open projects in manual order, wrapping regardless of filt
 
 ## Close and ownership boundaries
 
-Close session remains session-local. Close project stops only its owned agents and removes the project without deleting saved history or drafts. Bulk close and window close must account for work in hidden projects. Confirm affected running work before stopping it, with one consolidated prompt (for example, “7 agents are still working across 4 projects”). Cancel leaves work and membership intact. Quit preserves the working set and existing quit safeguards.
+Close session remains session-local. Close project stops only its owned agents and removes the project without deleting saved history or drafts. Bulk close and window close must account for work in hidden projects. Use one window-owned confirmation for affected sessions, including pending permissions, queued work and integration-specific close policies. The Working indicator is not a shutdown predicate. Failed close leaves a recoverable reservation, not an active project. Cancel leaves work and membership intact. Quit preserves the working set and existing quit safeguards.
 
 Project identity must survive selection changes across native ownership, async completions, drafts, settings, themes, extensions and event routing. Window identity alone no longer identifies a project. Preserve token-scoped ownership, project-specific harness semantics and [optimistic interaction](architecture.md#optimistic-interaction-policy). Audit Pi, Copilot, Antigravity, Claude Code and Codex; do not invent a common harness protocol.
 
-## Implementation handoff
+## Implementation references
 
-Use the [implementation architecture](multi-project-architecture.md) for the ownership audit, runtime boundaries, proposed state keys, migration sequence and isolation gates. Its implementation proposals do not override the behavior above.
-
-1. Trace standalone dispatch first. Map [directory routing](single-instance.md), native ownership, window-scoped frontend state and [project persistence](projects-and-sessions.md). Apply the first-opener rule before creating a window or adding a working-set entry.
-2. Define working-set storage, migration, missing-directory recovery, empty startup behavior and next selection after close. Consider lazy initialization of inactive restored projects so opening many directories does not eagerly load every extension and transcript. Never suspend live agents to achieve this.
-3. Separate project state from window presentation before wiring the sidebars and commands. Specify filtered drag/drop and bulk-close scope so hidden projects cannot be inadvertently stopped. Resolve shortcut conflicts and narrow-window behavior.
-4. Cover cold/warm CLI ordering and duplicate paths, standalone isolation, one→many→one transitions, persisted widths/order, concurrent background activity, retained navigation, late events after switching, cancellation and shutdown isolation. Verify restoration starts no agents. Distinguish fixture coverage from macOS/Linux native acceptance.
-5. During implementation reconcile the one-directory assumptions in AGENTS.md, architecture, project/session, launch, settings, extension and notification contracts; update user guides and changelog with shipped behavior. Record executed evidence in [verification](verification.md).
+See the [implementation architecture](multi-project-architecture.md) for native ownership, document lifetimes, launch and close routing, storage keys and regression gates. [Verification](verification.md) owns automated and native evidence.
