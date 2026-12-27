@@ -46,7 +46,8 @@ test("actual stylesheet hides the idle main spinner while background activity re
   const main = createMainActivityDom(mainRoot);
   const background = createBackgroundActivityDom(document.getElementById("subagent-activity")!);
   assert.equal(main.text.parentElement?.nextElementSibling, background.root);
-  assert.equal(background.root.nextElementSibling, document.getElementById("status-controls"));
+  assert.equal(background.root.parentElement, mainRoot);
+  assert.equal(background.root.nextElementSibling, null);
   const spinner = main.spinner;
 
   renderMainActivity(main, { busy: true, text: "Working…" });

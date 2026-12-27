@@ -60,7 +60,7 @@ export function mountOpenSession(id: string, root: HTMLElement, mcpTitle: string
     createRenderEffect(() => root.setAttribute('aria-busy', String(state.busy)));
     const mcp = <button type="button" class="ghost-button mcp-inspector-action" hidden={!state.mcpLabel}
       disabled={state.preventMcp} title={mcpTitle} onClick={actions.inspect}>{state.mcpLabel}</button> as HTMLButtonElement;
-    root.querySelector('[data-pi-id="status-controls"]')!.before(mcp);
+    root.querySelector('[data-pi-id="main-activity"]')!.append(mcp);
     onCleanup(() => { disposeExtensionIndicators(extensionIndicator); mcp.remove(); });
     // Compare to the store itself, not a second cached snapshot. Only the
     // four shared fields also invalidate a linked-session view.

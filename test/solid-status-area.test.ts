@@ -9,9 +9,15 @@ import type { StatusAreaSnapshot } from '../src/status-area';
 
 function fixture() {
   const dom = new JSDOM(`<aside id="activity" hidden>
-    <div id="main-activity" hidden><div id="subagent-activity" hidden></div><button id="mcp">MCP</button>
-      <div id="status-controls"><button id="model"></button><span class="status-separator">•</span><button id="thinking"></button></div>
-    </div><div id="session-metrics" hidden></div>
+    <div class="status-summary">
+      <div class="status-summary-main">
+        <div id="main-activity" hidden><div id="subagent-activity" hidden></div><button id="mcp">MCP</button></div>
+        <div id="session-metrics" hidden></div>
+      </div>
+      <div class="status-summary-config">
+        <div id="status-controls"><button id="model"></button><span class="status-separator">•</span><button id="thinking"></button></div>
+      </div>
+    </div>
     <div id="extension-activity" hidden></div><div id="queue-activity" hidden></div></aside>`);
   const document = dom.window.document;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -96,9 +102,20 @@ test('usage, reported queue and local recovery stay independently reactive', () 
     f.paint({ statusArea: status, queue });
     f.recover(recovery);
     assert.equal(metrics.getAttribute('aria-label'), 'Usage');
-    const quota = metrics.parentElement?.querySelector('.status-quota');
-    assert.equal(quota?.textContent, 'Quota: 90%');
-    assert.equal(quota?.getAttribute('title'), 'Account quota');
+    const quota = f.controlsNode.nextElementSibling as HTMLElement;
+    assert.equal(quota.className, 'status-quota');
+    assert.equal(quota.textContent, 'Quota: 90%');
+    assert.equal(quota.title, 'Account quota');
+    assert.equal(quota.hidden, false);
+    const model = f.get('model');
+    model.focus();
+    f.paint({ statusArea: { ...status, quota: undefined }, queue });
+    assert.equal(quota.hidden, true);
+    assert.equal(f.document.activeElement, model);
+    f.paint({ statusArea: status, queue });
+    assert.equal(quota.hidden, false);
+    assert.equal(f.controlsNode.nextElementSibling, quota);
+    assert.equal(f.document.activeElement, model);
     const limit = metrics.querySelector('button')!;
     limit.focus();
     f.paint({ statusArea: { ...status, metrics: '1 / 200', metricsTitle: 'One token used',

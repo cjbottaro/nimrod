@@ -24,7 +24,8 @@ interface StatusAreaInputs {
 export function mountStatusArea(nodes: StatusAreaNodes, inputs: StatusAreaInputs): void {
   const { area, unavailable, queue, recovered, harnessLabel } = inputs;
   mountControls(nodes.controls, nodes.initialControls, area, unavailable);
-  mountUsage(nodes.metrics, area);
+  mountMetrics(nodes.metrics, area);
+  mountQuota(nodes.controls, area);
 
   const information = createMemo(() => area()?.capabilities.information ? area()?.information : undefined);
   mountRows(nodes.information, () => information()?.map((row, i) => [String(i), row] as const) ?? []);
@@ -148,19 +149,18 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
   });
 }
 
-function mountUsage(metrics: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
+function mountQuota(controls: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
+  const quotaText = createMemo(() => area()?.quota?.text ?? '');
+  const quotaTitle = createMemo(() => area()?.quota?.title ?? '');
+  const hasQuota = createMemo(() => !!area()?.quota);
+  controls.after(<div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div>);
+}
+
+function mountMetrics(metrics: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
   const capability = createMemo(() => area()?.capabilities.metrics);
   const metric = createMemo(() => capability() ? area()?.metrics : undefined);
   const title = createMemo(() => capability() ? area()?.metricsTitle || capability()?.label || '' : '');
-  const quotaText = createMemo(() => area()?.quota?.text ?? '');
-  const quotaTitle = createMemo(() => area()?.quota?.title ?? '');
   const hasMetrics = createMemo(() => metric() !== undefined);
-  const hasQuota = createMemo(() => !!area()?.quota);
-  const row = <div class="status-usage-row" hidden={!hasMetrics() && !hasQuota()}>
-    <div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div>
-  </div> as HTMLElement;
-  metrics.before(row);
-  row.prepend(metrics);
   createRenderEffect(() => { metrics.hidden = !hasMetrics(); });
   createRenderEffect(() => { const name = title(); metrics.title = name; metrics.setAttribute('aria-label', name); });
 
