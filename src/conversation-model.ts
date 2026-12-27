@@ -32,6 +32,8 @@ export interface ToolGroup {
 }
 
 export interface DisplayMessage {
+  /** Saved history is not evidence of live submission delivery. */
+  fromHistory?: boolean;
   key: string;
   role: string;
   originLabel?: string;

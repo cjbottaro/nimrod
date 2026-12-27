@@ -4,7 +4,7 @@ import type { ImageContent } from '../image-attachments';
 import packageInfo from '../../package.json';
 import { JsonRpcConnection, RpcConnectionError, RpcResponseError, isRecord, isRpcId, type RpcId, type RpcRecord } from '../json-rpc-connection';
 import { item, nonempty, page, record, thread, turn, type CodexApproval, type CodexApprovalDecision, type CodexEvent,
-  type CodexItemEntry, type CodexPacket, type CodexPage, type CodexPhase, type CodexThread, type CodexTurn } from './protocol';
+  type CodexItem, type CodexItemEntry, type CodexPacket, type CodexPage, type CodexPhase, type CodexThread, type CodexTurn } from './protocol';
 
 /** Native host supplies ordered writes and calls receive with ordered decoded records.
  * Framing/size bounds, daemon discovery and observed client teardown are NOT this port.
