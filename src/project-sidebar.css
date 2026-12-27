@@ -16,9 +16,16 @@ body.with-projects #workspace-layout { margin-inline-start:var(--project-width,2
 #open-projects { flex:1; overflow:auto; overflow-anchor:none; }
 #open-projects [data-drop=before] { box-shadow:0 -2px var(--vscode-focusBorder); }
 #open-projects [data-drop=after] { box-shadow:0 2px var(--vscode-focusBorder); }
-.project-badges { display:flex; align-items:center; gap:2px; }
-/* Reserve both 14px indicators so activity never shifts the name or path. */
-#open-projects .project-badges { flex:none; width:30px; justify-content:center; }
+/* Keep the dot stationary inside the existing animated session ring. */
+.project-badges { display:grid; flex:none; place-items:center; }
+#open-projects .project-badges { width:14px; }
+.project-badges > .session-indicator { grid-area:1 / 1; }
+.project-badges > [data-state=unread]::before {
+  content:""; width:10px; height:10px; border-radius:50%; background:currentColor;
+}
+.project-badges > [data-state=working]:not([hidden]) + [data-state=unread]::before {
+  width:6px; height:6px;
+}
 /* Ellipsize the start of long paths; the nested bdi keeps the path itself LTR. */
 #open-projects .session-row-text small { direction:rtl; text-align:left; }
 #project-menu { position:fixed; z-index:50; margin:0; padding:4px; border:1px solid var(--vscode-panel-border); border-radius:6px; background:var(--vscode-editorWidget-background); }

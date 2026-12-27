@@ -75,8 +75,8 @@ function OptionContent(props: { doc: Document; item: Accessor<PaletteItem>; mode
       {(project || props.preview) && createPickerEnterHint(doc)}
       <Show when={!project && item().shortcut}><kbd class="palette-item-shortcut">{item().shortcut}</kbd></Show>
       <Show when={item().projectActivity}>{activity => <span class="project-badges">
-        <span class="session-indicator" data-state="working" aria-label="Working" hidden={!activity().working} />
-        <span class="session-indicator" data-state="unread" aria-label="Needs attention" hidden={!activity().unread}>●</span>
+        <span class="session-indicator" role="img" data-state="working" aria-label="Working" hidden={!activity().working} />
+        <span class="session-indicator" role="img" data-state="unread" aria-label="Needs attention" hidden={!activity().unread} />
       </span>}</Show>
       <Show when={!project && item().badge}><span class="palette-item-badge">{item().badge}</span></Show>
     </div>

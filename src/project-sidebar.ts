@@ -85,8 +85,8 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
   }
   function indicator(state: 'working' | 'unread') {
     const badge = document.createElement('span'); badge.className = 'session-indicator'; badge.dataset.state = state;
+    badge.setAttribute('role', 'img');
     badge.setAttribute('aria-label', state === 'working' ? 'Working' : 'Needs attention');
-    if (state === 'unread') badge.textContent = '●';
     return badge;
   }
   function createRow(id: string, cwd: string) {
