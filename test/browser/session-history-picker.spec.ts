@@ -8,7 +8,7 @@ for (const outcome of ['cancel', 'delete'] as const) test(`incremental history k
   await page.setViewportSize({ width: 900, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const css = ['src/theme.css', 'src/workspace.css', 'src/modal.css'].map(path => readFileSync(path, 'utf8')).join('\n');
-  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '');
+  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/bootstrap.ts"></script>', '');
   await page.setContent(html.replace('</head>', `<style>${css}</style></head>`));
   const bundle = await build({ plugins: [solidTransform], stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
     import { installCommandPalette } from './src/command-palette';

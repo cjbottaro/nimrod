@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'nimrod-settings-check-'));
 try {
   const css = ['src/pi/transcript.css', 'src/theme.css', 'src/range-input.css', 'src/workspace.css'].map(path => readFileSync(path, 'utf8')).join('\n');
   const transcript = readFileSync('src/pi/transcript.html', 'utf8');
-  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '<script src="fixture.js"></script>')
+  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/bootstrap.ts"></script>', '<script src="fixture.js"></script>')
     .replace('</head>', `<style>${css}</style></head>`);
   const bundle = (await build({ plugins: [solidTransform], stdin: { contents: "export {installSettings,installRuntimeSettings} from './src/settings'; export {installSettingsNavigation} from './src/settings-navigation'; export {mountPiView} from './src/pi/webview-client'; export {installThemes} from './src/themes/picker'; export {updateRangeFill} from './src/range-input';", resolveDir: process.cwd() }, bundle: true, format: 'iife', globalName: 'Fixture', write: false })).outputFiles[0].text;
   const script = `

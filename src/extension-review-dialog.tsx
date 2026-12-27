@@ -17,7 +17,7 @@ export function reviewExtensions(doc: Document, entries: readonly Discovery[],
       <div class="modal-stack">
         <header class="modal-header">
           <h2 ref={heading} id="extension-review-title" class="modal-title" tabIndex={-1}>Review extensions</h2>
-          <p id="extension-review-description" class="modal-description">Approve extensions you trust, including future updates to the same installation. Extensions you don't choose will be shown the next time you open this project.</p>
+          <p id="extension-review-description" class="modal-description">Approved JavaScript can access all projects in this window. This includes existing approvals and future updates to the same installation. Extensions you don't choose will be shown the next time you open this project.</p>
         </header>
         <div class="modal-body">
           <For each={entries}>{(entry, index) => {

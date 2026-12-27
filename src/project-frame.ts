@@ -1,8 +1,10 @@
+import type { ActionId } from './keybindings';
+import type { PreferencesSnapshot } from './preferences';
 /** One retained, same-origin document per hydrated project. Frame boundaries
  * isolate component roots and styles, not trusted extension code. All IPC and
  * ordered Channel callbacks run through the top-level Tauri webview. */
-export interface ProjectEntry { id: string; cwd: string; closing: boolean; unavailable: boolean }
-export interface WorkingSet { entries: ProjectEntry[]; selected: string | null; revision: number; welcome?: string | null; error?: string }
+export interface ProjectEntry { id: string; cwd: string; closing: boolean; unavailable: boolean; failed?: boolean }
+export interface WorkingSet { entries: ProjectEntry[]; selected: string | null; revision: number; launch?: number; welcome?: string | null; error?: string }
 export type ProjectFilter = 'all' | 'unread' | 'working';
 export interface SidebarState { width: number; collapsed: boolean; filter: ProjectFilter }
 export interface Activity { working: number; unread: number }
@@ -10,23 +12,32 @@ export interface ProjectView extends WorkingSet {
   sidebar: SidebarState; mru: string[]; activity: Map<string, Activity>;
 }
 export interface Runtime {
-  render(view: ProjectView): void;
-  present(active: boolean): void;
+  present(active: boolean, targeted?: boolean): void;
+  risks(): string[];
   flush(): Promise<void>;
   settings(): void;
-  confirm(title: string, message: string, action: string): Promise<boolean>;
+  dispose(): void;
+  shortcut(event: KeyboardEvent): void;
+}
+export interface Navigation {
+  select(id: string, settings?: boolean, targeted?: boolean): boolean;
+  move(id: string, before: string | null): void;
+  close(ids: string[]): void;
+  sidebar(state: SidebarState): void;
+  view(): ProjectView;
 }
 export interface ProjectPort {
   id: string;
   active(): boolean;
   navigation(): () => boolean;
   attach(runtime: Runtime): void;
+  ready(): void;
+  fail(error: unknown): void;
   activity(value: Activity): void;
-  select(id: string, settings?: boolean): void;
-  move(id: string, before: string | null): void;
-  close(ids: string[]): void;
-  sidebar(state: SidebarState): void;
-  view(): ProjectView;
+  revealNotification(): boolean;
+  enabled(id: ActionId): boolean;
+  run(id: ActionId): Promise<void>;
+  preferences(receive: (snapshot?: PreferencesSnapshot) => void): () => void;
   dispose?(): void;
 }
 export type ProjectFrame = HTMLIFrameElement & { projectPort?: ProjectPort };
@@ -79,6 +90,7 @@ export function bindTransport(port: ProjectPort, parent: NativeWindow) {
     },
     unregisterCallback(id) { callbacks.delete(id); native.unregisterCallback(id); },
     async invoke(cmd, args = {}, options) {
+      if (cmd === 'plugin:webview|set_webview_zoom') return;
       if (cmd === 'plugin:event|unlisten') listeners.delete(Number(args.eventId));
       if (cmd === 'apply_window_appearance' || cmd === 'tint_window_titlebar') {
         appearance.set(cmd, args);

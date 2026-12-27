@@ -2,7 +2,7 @@ import type { installCommandPalette } from './command-palette';
 import { actionDefinition, type ActionId } from './keybindings';
 import { projectPathParts } from './project-path';
 import { installSidebarResize } from './sidebar-resize';
-import type { ProjectPort, ProjectView, ProjectFilter } from './project-frame';
+import type { Navigation, ProjectView, ProjectFilter } from './project-frame';
 
 const filters = ['all', 'unread', 'working'] as const;
 export const projectActions = ['switch-project', 'previous-project', 'next-project', 'project-sidebar', 'close-project', 'close-other-projects', 'close-projects-below'] as const;
@@ -20,8 +20,7 @@ export function cycleProject(view: ProjectView, step: number) {
   const index = entries.findIndex(e => e.id === view.selected);
   return entries[(index + step + entries.length) % entries.length]?.id;
 }
-export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typeof installCommandPalette>, open: () => Promise<void>) {
-  const group = document.getElementById('workspace-layout')!;
+export function installProjectSidebar(port: Navigation, palette: ReturnType<typeof installCommandPalette>, open: () => Promise<void>) {
   const sidebar = document.createElement('aside'); sidebar.id = 'project-sidebar'; sidebar.className = 'layout-sidebar';
   sidebar.setAttribute('aria-label', 'Open projects'); sidebar.hidden = true;
   const add = document.createElement('button'); add.id = 'project-open'; add.textContent = '+ Open project'; add.onclick = open;
@@ -46,12 +45,13 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
   const resize = installSidebarResize(window, { layout: document.body, sidebar, handle, toggle: add }, {
     read: () => port.view().sidebar.width, save: width => port.sidebar({ ...port.view().sidebar, width: width ?? 220 }),
   }, { widthProperty: '--project-width', defaultWidth: () => 220, minWidth: 160, maxWidth: 600, maxAvailableWidth: w => w * .4 });
-  function geometry() {
-    if (sidebar.hidden || !port.active()) return;
-    const rect = group.getBoundingClientRect();
-    for (const el of [sidebar, handle]) { el.style.top = `${rect.top}px`; el.style.height = `${rect.height}px`; }
+  function geometry(top: number, height: number, covered: boolean) {
+    for (const el of [sidebar, handle]) {
+      el.style.top = top + 'px'; el.style.height = height + 'px';
+      el.style.visibility = covered ? 'hidden' : '';
+    }
+    if (covered) dismiss();
   }
-  const observer = new ResizeObserver(geometry); observer.observe(group);
   const rows = new Map<string, HTMLDivElement>();
   let drag: string | undefined;
   const menu = document.createElement('div'); menu.id = 'project-menu'; menu.hidden = true; document.body.append(menu);
@@ -114,15 +114,17 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
   }
   let lastWidth: number | undefined;
   let previousFilter: ProjectFilter | undefined;
+  let retained: string | undefined;
   function render(view: ProjectView) {
     const { entries, activity, selected, sidebar: state } = view;
-    sidebar.hidden = handle.hidden = (!entries.some(e => e.unavailable) && entries.length < 2) || state.collapsed;
+    const recovery = entries.some(e => e.unavailable || e.failed);
+    sidebar.hidden = handle.hidden = !recovery && (entries.length < 2 || state.collapsed);
+    if (retained !== selected || previousFilter !== state.filter) retained = undefined;
     document.body.classList.toggle('with-projects', !sidebar.hidden);
     if (sidebar.hidden) return;
-    const unchangedFilter = previousFilter === state.filter;
     previousFilter = state.filter;
     if (lastWidth !== state.width) { resize.reload(); lastWidth = state.width; } else resize.refresh();
-    geometry();
+
     const matches = (id: string, filter: ProjectFilter) => filter === 'all' || !!activity.get(id)?.[filter];
     buttons.forEach((button,i) => {
       const key = filters[i], active = state.filter === key, count = entries.filter(e => matches(e.id,key)).length;
@@ -133,15 +135,16 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
     for (const [id,row] of rows) if (!entries.some(e => e.id === id)) { row.remove(); rows.delete(id); }
     const names = entries.map(e => name(e.cwd));
     let visible = 0;
-    entries.forEach(({ id, cwd, unavailable, closing },i) => {
+    entries.forEach(({ id, cwd, unavailable, failed, closing },i) => {
       const row = rows.get(id) ?? createRow(id), button = row.firstElementChild as HTMLButtonElement;
       const current = selected === id;
-      row.hidden = !matches(id,state.filter) && !(unchangedFilter && current && button.getAttribute('aria-current') === 'true' && !row.hidden);
+      if (current && matches(id,state.filter)) retained = id;
+      row.hidden = !unavailable && !failed && !matches(id,state.filter) && retained !== id;
       if (!row.hidden) visible++;
       row.draggable = state.filter === 'all'; button.setAttribute('aria-current', String(current)); button.title = cwd;
       button.disabled = closing;
       const title = names.indexOf(names[i]) !== names.lastIndexOf(names[i]) ? cwd : names[i];
-      button.firstElementChild!.textContent = unavailable ? `${title} · Retry` : closing ? `${title} · Closing…` : title;
+      button.firstElementChild!.textContent = failed ? `${title} · Retry close` : unavailable ? `${title} · Retry` : closing ? `${title} · Closing…` : title;
       const badges = button.lastElementChild!;
       (badges.firstElementChild as HTMLElement).hidden = !activity.get(id)?.working;
       (badges.lastElementChild as HTMLElement).hidden = !activity.get(id)?.unread;
@@ -151,7 +154,7 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
   }
   function enabled(id: ActionId) {
     const view = port.view();
-    return id.startsWith('close-') ? !!targets(view,id,port.id).length : view.entries.length > 1;
+    return id.startsWith('close-') ? !!targets(view,id,view.selected ?? '').length : view.entries.length > 1;
   }
   async function run(id: ActionId) {
     const view = port.view();
@@ -166,9 +169,9 @@ export function installProjectSidebar(port: ProjectPort, palette: ReturnType<typ
       const chosen = await picker.chooseItems(items, ids[1], undefined, 'selection');
       if (chosen) port.select(chosen);
     } else if (id === 'project-sidebar') port.sidebar({ ...view.sidebar, collapsed: !view.sidebar.collapsed });
-    else if (id.startsWith('close-')) port.close(targets(view,id,port.id));
+    else if (id.startsWith('close-')) port.close(targets(view,id,view.selected ?? ''));
     else { const next = cycleProject(view,id === 'next-project' ? 1 : -1); if (next) port.select(next); }
   }
-  return { render, enabled, run, commands: () => projectActions.filter(enabled).map(id => ({ id, label: actionDefinition(id).label, detail: 'Open projects', next: id === 'switch-project', run: () => run(id) })),
-    dispose() { events.abort(); observer.disconnect(); resize.dispose(); menu.remove(); sidebar.remove(); handle.remove(); } };
+  return { render, geometry, enabled, run,
+    dispose() { events.abort(); resize.dispose(); menu.remove(); sidebar.remove(); handle.remove(); } };
 }

@@ -3,10 +3,11 @@
 :root.project-host, .project-host > body { background:transparent; }
 .project-frame { position:fixed; inset:0; width:100%; height:100%; border:0; }
 #project-feedback,#project-problem { position:fixed; z-index:100; top:12px; left:50%; transform:translateX(-50%); padding:10px; border-radius:5px; background:var(--vscode-editorWidget-background); color:var(--vscode-foreground); }
-#project-feedback { pointer-events:none; }
+#project-feedback { display:flex; align-items:center; gap:8px; top:50%; left:calc(50% + var(--feedback-offset,0px)); transform:translate(-50%,-50%); }
+.with-projects #project-feedback { --feedback-offset:calc(var(--project-width,220px) / 2); }
 #project-problem { top:58px; color:var(--vscode-errorForeground); }
 body.with-projects #workspace-layout { margin-inline-start:var(--project-width,220px); }
-#project-sidebar { position:fixed; left:0; width:var(--project-width,220px); display:flex; flex-direction:column; overflow:hidden; }
+#project-sidebar { position:fixed; z-index:10; left:0; width:var(--project-width,220px); display:flex; flex-direction:column; overflow:hidden; }
 #project-resizer { position:fixed; left:var(--project-width,220px); }
 #open-projects { flex:1; overflow:auto; overflow-anchor:none; }
 #open-projects [data-drop=before] { box-shadow:0 -2px var(--vscode-focusBorder); }

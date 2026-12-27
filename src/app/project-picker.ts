@@ -31,7 +31,7 @@ export function projectPicker(scope: ProjectWindow, state: ProjectState, host: P
   function remember(path: string): void {
     // The ordinary native router atomically records explicit opens, not
     // hydration of dormant projects or stale per-document snapshots.
-    if (projectPort) return;
+    if (projectPort || getCurrentWindow().label.startsWith('workspace-')) return;
     state.save(recentKey, [path, ...recentWorkspaces().filter(p => p !== path)].slice(0, 30));
     renderRecents();
   }

@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { solidTransform } from '../solid-transform';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
@@ -42,7 +42,7 @@ const assets = 'https://nimrod.test/fixture/';
 function bundleShell(root: string) {
   // Keep dynamically imported features (especially Mermaid) off the startup
   // path just as the production ESM build does. Serve only the local output.
-  return build({ absWorkingDir: root, entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
+  return build({ absWorkingDir: root, entryPoints: { main: existsSync(path.join(root, 'src/bootstrap.ts')) ? 'src/bootstrap.ts' : 'src/main.ts' }, bundle: true, format: 'esm', splitting: true,
     platform: 'browser', write: false, outdir: 'fixture', minifyWhitespace: true,
     loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
@@ -82,7 +82,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   const files = await shellBytes.get(root)!;
   const bundled = performance.now();
   const css = [...(fixtureOptions?.projects ? ['src/project-sidebar.css'] : []), 'src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(path.join(root, p), 'utf8')).join('\n');
-  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
+  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<script type="module" src="\/src\/(?:main|bootstrap)\.ts"><\/script>/, '').replace('</head>', `<style>${css}</style></head>`);
   if (fixtureOptions?.enforceCsp) {
     const policy = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).app.security.csp as string;
     html = html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);
@@ -121,21 +121,25 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     }
   }
   const projects = fixtureOptions?.projects?.map((cwd, i) => ({ id: 'project-' + i, cwd }));
-  let revision = 1, selected = projects?.[0]?.id;
+  let revision = 1, launch = 0, selected = projects?.[0]?.id;
   const host = async (command: string, args: JsonRecord) => {
     calls.push({ command, args });
     if (projects && command === 'working_set') {
-      const { kind, id, before } = args.change as { kind: string; id: string; before: string };
-      if (kind === 'select') selected = id;
+      const { kind, id, before, ids, launch: expected } = args.change as { kind: string; id: string; before: string; ids: string[]; launch: number };
+      if (kind === 'select' && expected === launch) selected = id;
       if (kind === 'move') {
         const [entry] = projects.splice(projects.findIndex(entry => entry.id === id), 1);
         projects.splice(before ? projects.findIndex(entry => entry.id === before) : projects.length, 0, entry);
       }
       if (kind === 'close') {
-        projects.splice(projects.findIndex(entry => entry.id === id), 1);
-        if (selected === id) selected = projects[0]?.id;
+        for (const target of ids) {
+          const index = projects.findIndex(entry => entry.id === target);
+          projects.splice(index,1);
+          if (selected === target) selected = projects[index]?.id ?? projects[index-1]?.id;
+        }
       }
-      return { entries: projects, revision: ++revision, selected };
+      if (!['snapshot','ack','mount'].includes(kind)) revision++;
+      return { entries: projects, revision, selected, launch };
     }
     if (projects && command === 'plugin:window|set_title') return;
     if (projects && command === 'window_workspace') return projects.find(p => p.id === args.projectOwner)?.cwd;
@@ -380,7 +384,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       const existing = projects.find(entry => entry.cwd === cwd);
       selected = existing?.id ?? 'project-' + (revision + projects.length);
       if (!existing) projects.push({ id: selected, cwd });
-      await page.evaluate(value => (window as unknown as TestWindow).__fixtureProjects!(value), { entries: projects, selected, revision: ++revision });
+      await page.evaluate(value => (window as unknown as TestWindow).__fixtureProjects!(value), { entries: projects, selected, revision: ++revision, launch: ++launch });
     },
     async notificationClick(target: { session: string; token: string }) { await page.evaluate(payload => (window as unknown as TestWindow).__fixtureNotificationClick?.(payload), target); },
     state: () => structuredClone(preferences.value.state),
