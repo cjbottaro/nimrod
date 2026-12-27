@@ -16,6 +16,8 @@ type TestWindow = Window & {
   __fixtureHost(command: string, args: JsonRecord): Promise<unknown>;
   __fixtureChannels: Record<string, { onmessage(packet: Packet): void }>;
   __fixtureSettled: number;
+  __fixtureClose?: (id: string) => void;
+  __fixtureClickOwner?: (owner: string, payload: unknown) => void;
   __fixtureProjects?: (payload: unknown) => void;
   __fixtureOpacityReceive?: (snapshot: { revision: number; opacity: number | null; blur: number | null }) => void;
   __fixturePreferenceReceive?: (snapshot: PreferencesSnapshot) => void;
@@ -73,7 +75,7 @@ async function loadShell(target: Page, url: string, files: Map<string, Uint8Arra
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { projects?: string[]; frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { projects?: string[]; intercept?: (command: string, args: JsonRecord) => void | Promise<void>; frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const started = performance.now();
   // Cross-revision benchmarks share the same transport, inputs and bundler.
   // Only HTML, styles and frontend source come from the selected checkout.
@@ -122,11 +124,18 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   }
   const projects = fixtureOptions?.projects?.map((cwd, i) => ({ id: 'project-' + i, cwd }));
   let revision = 1, launch = 0, selected = projects?.[0]?.id;
+  const fixtureOwners = new Map<string, string>();
   const host = async (command: string, args: JsonRecord) => {
     calls.push({ command, args });
+    await fixtureOptions?.intercept?.(command,args);
+    if (projects && command === 'project_document') return 'fixture-document';
     if (projects && command === 'working_set') {
       const { kind, id, before, ids, launch: expected } = args.change as { kind: string; id: string; before: string; ids: string[]; launch: number };
       if (kind === 'select' && expected === launch) selected = id;
+      if (kind === 'retry') {
+        const project = projects.find(entry => entry.id === id)!;
+        project.id += '-retry'; selected = project.id;
+      }
       if (kind === 'move') {
         const [entry] = projects.splice(projects.findIndex(entry => entry.id === id), 1);
         projects.splice(before ? projects.findIndex(entry => entry.id === before) : projects.length, 0, entry);
@@ -134,6 +143,10 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       if (kind === 'close') {
         for (const target of ids) {
           const index = projects.findIndex(entry => entry.id === target);
+          if (index < 0) throw new Error('Unknown project');
+          for (const [token, owner] of fixtureOwners) if (owner === target) {
+            await stopChildren(token); fixtureOwners.delete(token);
+          }
           projects.splice(index,1);
           if (selected === target) selected = projects[index]?.id ?? projects[index-1]?.id;
         }
@@ -143,7 +156,12 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     }
     if (projects && command === 'plugin:window|set_title') return;
     if (projects && command === 'window_workspace') return projects.find(p => p.id === args.projectOwner)?.cwd;
-    if (projects && command === 'stop_pi' && !args.token) return;
+    if (projects && command === 'stop_pi' && !args.token) {
+      for (const [token, owner] of fixtureOwners) if (owner === args.projectOwner) await stopChildren(token);
+      return;
+    }
+    if (projects && command === 'start_pi') fixtureOwners.set(String(args.token), String(args.projectOwner));
+    if (projects && (command === 'write_pi' || command === 'stop_pi') && fixtureOwners.get(String(args.token)) !== args.projectOwner) throw new Error('Wrong fixture owner');
     if (command === 'tint_window_titlebar' || command === 'settings_window_ready' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
     if (command === 'installed_fonts') return [{ family: 'Courier New', monospace: true }, { family: 'Arial', monospace: false }];
     if (command === 'window_appearance_capabilities' || command === 'apply_window_appearance') return { platform: 'macos', transparency: true, frost: true, reducedTransparency: false };
@@ -280,10 +298,16 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     state.__fixtureSettled = 0; state.__fixtureChannels = {};
     const callbacks = new Map<number, (event: unknown) => void>();
     const preferenceCallbacks = new Set<number>();
+    const clicks = new Set<number>();
+    state.__fixtureClickOwner = (projectOwner, projectPayload) => {
+      for (const handler of clicks) callbacks.get(handler)?.({ event: 'nimrod-notification-click', payload: { projectOwner, projectPayload } });
+    };
     Object.assign(window, { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} }, __TAURI_INTERNALS__: {
       metadata: { currentWindow: { label: global ? 'settings' : 'main' }, currentWebview: { label: global ? 'settings' : 'main' } },
       transformCallback: (callback: (event: unknown) => void) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, unregisterCallback: () => {},
       invoke: async (command: string, args: JsonRecord = {}) => {
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-close-projects') state.__fixtureClose = id => callbacks.get(Number(args.handler))?.({ payload: {id,quit:false} });
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') clicks.add(Number(args.handler));
         if (command === 'plugin:event|listen' && args.event === 'nimrod-working-set') {
           state.__fixtureProjects = payload => callbacks.get(Number(args.handler))?.({ event: args.event, payload });
         }
@@ -379,6 +403,10 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   return {
     errors, metrics, calls, children, nativeDrafts,
     settingsWindow: openSettingsWindow,
+    async closeWindow() { await page.evaluate(() => (window as unknown as TestWindow).__fixtureClose!(crypto.randomUUID())); },
+    async projectNotification(projectOwner: string, target: unknown) {
+      await page.evaluate(([id, payload]) => (window as unknown as TestWindow).__fixtureClickOwner!(String(id),payload), [projectOwner,target]);
+    },
     async launchProject(cwd: string) {
       if (!projects) throw new Error('Not a multi-project fixture');
       const existing = projects.find(entry => entry.cwd === cwd);
