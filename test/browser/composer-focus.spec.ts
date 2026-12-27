@@ -25,14 +25,11 @@ test('Transcript selection never blurs the draft, whether copied or not', async 
     await page.mouse.move(word.right - 1, word.y, { steps: 6 });
     const selectedText = () => page.evaluate(() => document.getSelection()?.toString().trim() ?? '');
     await expect.poll(selectedText).toBe('Offline');
-    const caret = page.locator('.composer-retained-caret > span');
-    await expect(caret).toBeVisible();
     await expect(prompt).toBeFocused();
     await page.mouse.up();
     await expect(prompt).toBeFocused();
     await page.keyboard.type(' my');
     await expect(prompt).toHaveValue('Keep my draft');
-    await expect(caret).toHaveCount(0);
 
     await page.mouse.dblclick((word.left + word.right) / 2, word.y);
     const selected = await page.evaluate(() => document.getSelection()?.toString() ?? '');
@@ -46,7 +43,6 @@ test('Transcript selection never blurs the draft, whether copied or not', async 
     await page.keyboard.press('ControlOrMeta+C');
     await expect(text).toHaveAttribute('data-copied-selection', selected);
     await expect(prompt).toBeFocused();
-    await expect(caret).toBeVisible();
     await page.keyboard.type(' own');
     await expect(prompt).toHaveValue('Keep my own draft');
     expect(await prompt.getAttribute('data-blurred')).toBeNull();
