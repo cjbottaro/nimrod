@@ -179,6 +179,9 @@ impl WorkspaceHost {
         self.stop_window(window, None).await
     }
 
+    pub async fn release_owner(&self, owner: &str) {
+        self.closing.lock().await.remove(owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.closing.lock().await.insert("*".into());
         self.stop_all().await

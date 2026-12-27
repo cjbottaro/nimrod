@@ -44,6 +44,7 @@ mod session_menu;
 mod session_smoke;
 mod sessions;
 mod settings_window;
+mod shell_close;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod single_instance;
 mod tool_image_preview;
@@ -429,22 +430,14 @@ struct ExitState {
 }
 
 fn request_exit(app: &tauri::AppHandle) {
-    if app.get_webview_window("main").is_some()
-        && !app
-            .state::<WorkspaceWindows>()
-            .working
-            .lock()
-            .unwrap()
-            .shutting_down
-    {
-        use tauri::Emitter;
-        let _ = app.emit_to(
-            tauri::EventTarget::webview_window("main"),
-            "nimrod-close-projects",
-            true,
-        );
-        return;
+    if app.get_webview_window("main").is_some() {
+        shell_close::request(app, true);
+    } else {
+        commit_exit(app);
     }
+}
+
+fn commit_exit(app: &tauri::AppHandle) {
     let exit = app.state::<ExitState>();
     if exit.closing.swap(true, Ordering::SeqCst) {
         return;
@@ -832,8 +825,7 @@ fn main() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window.label() == "main" {
-                    use tauri::Emitter;
-                    let _ = window.emit_to(tauri::EventTarget::webview_window("main"), "nimrod-close-projects", false);
+                    shell_close::request(window.app_handle(),false);
                     return;
                 }
                 window.app_handle().state::<antigravity::deletion::AntigravityDeletion>().forget(window.label());

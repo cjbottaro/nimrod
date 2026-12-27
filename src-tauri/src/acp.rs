@@ -160,6 +160,9 @@ impl AcpHost {
         })
         .await
     }
+    pub async fn release_owner(&self, owner: &str) {
+        self.lifecycle.lock().await.remove(owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         let mut lifecycle = self.lifecycle.lock().await;
         lifecycle.insert("*".into());

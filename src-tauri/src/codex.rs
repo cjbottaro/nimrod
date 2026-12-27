@@ -131,6 +131,12 @@ impl CodexHost {
         self.release_window_deletion(window).await;
         Ok(generation)
     }
+    pub async fn release_owner(&self, owner: &str) {
+        let mut state = self.windows.lock().await;
+        state.closing.remove(owner);
+        state.generations.remove(owner);
+        state.retired.retain(|(id, _)| id != owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.windows.lock().await.closing.insert("*".into());
         self.stop_matching(|_, _| true).await

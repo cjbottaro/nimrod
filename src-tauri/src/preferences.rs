@@ -559,7 +559,22 @@ impl Preferences {
             snapshot.text = text;
         }
         for (key, value) in entries {
-            snapshot.state.entry(key).or_insert(value);
+            if key == "nimrod.workspaces.v1"
+                && let Some(native) = snapshot.state.get_mut(&key).and_then(Value::as_array_mut)
+            {
+                for path in value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|v| v.is_string())
+                {
+                    if !native.contains(path) && native.len() < 30 {
+                        native.push(path.clone());
+                    }
+                }
+            } else {
+                snapshot.state.entry(key).or_insert(value);
+            }
         }
         snapshot.state.insert("version".into(), Value::from(1));
         snapshot
@@ -633,7 +648,9 @@ impl Preferences {
     ) -> Result<Snapshot, String> {
         let mut snapshot = self.inner.lock().unwrap();
         Self::refresh(&mut snapshot);
-        if let Some(error) = &snapshot.error {
+        if let Some(error) = &snapshot.error
+            && error.starts_with(&format!("{}:", snapshot.state_path.display()))
+        {
             return Err(error.clone());
         }
         let mut state = snapshot.state.clone();
@@ -724,6 +741,13 @@ pub fn watch(app: &tauri::AppHandle) {
             let projects = app
                 .state::<crate::project_preferences::ProjectPreferences>()
                 .refresh_all(&snapshot.text);
+            if projects != previous_projects {
+                let _ = app.emit_to(
+                    tauri::EventTarget::webview_window("main"),
+                    "nimrod-project-revisions",
+                    &projects,
+                );
+            }
             if fingerprint != previous || projects != previous_projects {
                 previous = fingerprint;
                 previous_projects = projects;

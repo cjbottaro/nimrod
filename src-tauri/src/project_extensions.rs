@@ -673,7 +673,12 @@ pub(crate) fn start_extension_processes(
     activation: String,
 ) -> Result<(), String> {
     project(&window)?;
-    window.state::<Activations>().0.lock().unwrap().insert(
+    let activations = window.state::<Activations>();
+    let mut owners = activations.0.lock().unwrap();
+    if !window.live() {
+        return Err("Project is closing".into());
+    }
+    owners.insert(
         (window.owner().to_owned(), activation),
         tokio::sync::watch::channel(()).0,
     );

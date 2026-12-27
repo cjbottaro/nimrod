@@ -12,6 +12,10 @@ use tauri::Manager;
 #[derive(Default)]
 pub struct WorkspaceWindows {
     pub working: Mutex<crate::working_set::WorkingSet>,
+    pub admissions: crate::project_owner::Admissions,
+    pub lifecycle: tokio::sync::Mutex<()>,
+    pub publisher: Mutex<()>,
+    pub close: crate::shell_close::Coordinator,
     pub directories: Mutex<HashMap<String, PathBuf>>,
     routing: Mutex<()>,
     next: AtomicUsize,
@@ -127,6 +131,7 @@ pub fn open_initial_window(
 fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<(), String> {
     let registry = app.state::<WorkspaceWindows>();
     {
+        let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
         let mut set = registry.working.lock().unwrap();
         let standalone = registry
             .directories
@@ -136,12 +141,13 @@ fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<()
             .filter(|(label, _)| label.starts_with("workspace-"))
             .map(|(_, path)| path.clone())
             .collect();
-        set.restore(app, &standalone)?;
+        set.restore(&snapshot, &standalone);
         if let Some(path) = cwd {
             set.open(path)?;
         }
-        set.publish(app);
+        set.changed();
     }
+    crate::working_set::publish(app);
     if let Some(window) = app.get_webview_window("main") {
         crate::window_presentation::focus(app, &window)?;
         let owner = crate::working_set::focused(app, "main");
@@ -271,6 +277,7 @@ fn route(
                     id: owner.into(),
                     cwd: cwd.clone(),
                     closing: false,
+                    failed: false,
                     unavailable: false,
                 });
                 set.selected = Some(owner.into());
@@ -279,7 +286,10 @@ fn route(
                     .lock()
                     .unwrap()
                     .insert(owner.into(), cwd.clone());
-                set.publish(app);
+                set.launch += 1;
+                set.changed();
+                drop(set);
+                crate::working_set::publish(app);
                 return Ok(WorkspaceOpened { cwd, current: true });
             }
         }

@@ -117,7 +117,7 @@ impl SessionDeletion {
         publish();
     }
     pub fn blocked(&self, file: &Path) -> bool {
-        self.quarantine.lock().unwrap().contains(file)
+        self.state_invalid.load(Ordering::SeqCst) || self.quarantine.lock().unwrap().contains(file)
     }
     pub fn removed(&self, file: &Path) -> bool {
         self.deleted.lock().unwrap().contains(file)
@@ -133,7 +133,7 @@ impl SessionDeletion {
         // file set before updating quarantine and uses the opposite order.
         let files = self.files.lock().unwrap().clone();
         DeletionSnapshot {
-            pending: self.running.load(Ordering::SeqCst),
+            pending: self.running.load(Ordering::SeqCst) && !self.state_invalid.load(Ordering::SeqCst),
             quarantine: self.quarantine.lock().unwrap().iter().cloned().collect(),
             files,
             deleted: self.deleted.lock().unwrap().iter().cloned().collect(),
@@ -409,14 +409,23 @@ pub async fn delete_session_tree(
     {
         return Err("Nimrod is shutting down".into());
     }
-    state.begin()?;
+    {
+        // Publish owner and cancellation together, before the first await.
+        // Retirement closes admission before taking this same lock.
+        let mut owner = state.owner.lock().unwrap();
+        if !window.live() {
+            return Err("Project is retiring".into());
+        }
+        state.begin()?;
+        state.cancelled.store(false, Ordering::SeqCst);
+        *owner = window.owner().into();
+    }
     let host = app.state::<WorkspaceHost>();
     if let Err(error) = host.begin_deletion().await {
         state.running.store(false, Ordering::SeqCst);
         return Err(error);
     }
-    state.cancelled.store(false, Ordering::SeqCst);
-    *state.owner.lock().unwrap() = window.owner().into();
+
     let mut stopping = false;
     let mut results = Vec::new();
     let operation: Result<(), String> = async {
@@ -471,6 +480,7 @@ pub async fn delete_session_tree(
         }
         if state.closing.load(Ordering::SeqCst)
             || state.cancelled.load(Ordering::SeqCst)
+            || !window.live()
             || app.get_webview_window(window.label()).is_none()
         {
             return Err("Deletion cancelled before confirmation".into());
@@ -505,7 +515,10 @@ pub async fn delete_session_tree(
         .map_err(|e| e.to_string())?;
         let answer = loop {
             let notified = state.notified.notified();
-            if state.closing.load(Ordering::SeqCst) || state.cancelled.load(Ordering::SeqCst) {
+            if !window.live()
+                || state.closing.load(Ordering::SeqCst)
+                || state.cancelled.load(Ordering::SeqCst)
+            {
                 return Err("Deletion cancelled".into());
             }
             if let Some(answer) = state
@@ -525,6 +538,7 @@ pub async fn delete_session_tree(
         }
         if state.closing.load(Ordering::SeqCst)
             || state.cancelled.load(Ordering::SeqCst)
+            || !window.live()
             || app.get_webview_window(window.label()).is_none()
         {
             return Err("Deletion cancelled before shutdown".into());
@@ -598,6 +612,7 @@ pub async fn delete_session_tree(
         };
         if state.closing.load(Ordering::SeqCst)
             || state.cancelled.load(Ordering::SeqCst)
+            || !window.live()
             || app.get_webview_window(window.label()).is_none()
         {
             return Err("Deletion cancelled before removal".into());
@@ -899,7 +914,7 @@ mod tests {
             )
             .unwrap();
         let restored = SessionDeletion::new(&preferences);
-        assert!(restored.snapshot().pending);
+        assert!(!restored.snapshot().pending);
         assert!(restored.snapshot().error.is_some());
     }
     #[test]

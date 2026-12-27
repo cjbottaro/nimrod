@@ -160,6 +160,9 @@ impl CliActions {
             .send(result)
             .map_err(|_| "CLI caller is no longer waiting".into())
     }
+    pub fn release_owner(&self, owner: &str) {
+        self.ready.lock().unwrap().remove(owner);
+    }
     pub fn forget_window(&self, label: &str) {
         self.ready.lock().unwrap().insert(label.into(), false);
         self.pending

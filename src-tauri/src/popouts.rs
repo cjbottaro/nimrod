@@ -92,6 +92,9 @@ impl Popouts {
             .focused_owner()
             .map(str::to_owned)
     }
+    pub fn release_owner(&self, owner: &str) {
+        self.registry.lock().unwrap().retired.remove(owner);
+    }
     pub fn retire(&self, owner: &str) {
         let mut registry = self.registry.lock().unwrap();
         registry.retired.insert(owner.into());
