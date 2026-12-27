@@ -453,6 +453,9 @@ export class CodexSession {
     // or infer success for items without a terminal native snapshot.
     if (this.client.phase === 'idle') this.finishRows(true);
     this.hydrating = false;
+    // Commit the structural population before sideband events or async catalog
+    // reads can publish metadata-only revisions against it.
+    this.publish();
     // Catalog failure must not make an otherwise valid conversation unavailable.
     const models = timing?.start?.();
     try { await this.refreshModels(); } catch (error) { if (!this.ended) this.ui.notice(`Codex model catalog unavailable: ${String(error)}`); }
@@ -460,7 +463,7 @@ export class CodexSession {
     if (this.ended) throw new Error('Codex initialization was disconnected');
     for (const native of this.deferredAsyncItems.values()) this.asyncQuestions.offer(native);
     this.deferredAsyncItems.clear();
-    this.publish();
+    this.publish([]);
     void this.refreshSkills();
     for (const setting of ['mode', 'permissions'] as const)
       void this.refreshModeCatalog(setting).catch(error => this.capture('settings.catalog_failed', { setting, error: String(error) }));

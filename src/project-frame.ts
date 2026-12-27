@@ -12,6 +12,8 @@ export interface ProjectView extends WorkingSet {
   sidebar: SidebarState; mru: string[]; activity: Map<string, Activity>;
 }
 export interface Runtime {
+  /** Freeze the outgoing workspace in place during the cold-switch grace period. */
+  freezePresentation(): void;
   present(active: boolean, targeted?: boolean): void;
   risks(): string[];
   closeBarrier(): string | undefined;

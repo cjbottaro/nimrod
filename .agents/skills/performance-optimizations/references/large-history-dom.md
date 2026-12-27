@@ -40,11 +40,11 @@ A native Linux capture of a 74-turn Codex session found 2.78 s of a 2.82 s conne
 
 | Harness | Candidate path |
 | --- | --- |
-| Codex | Descending turn/item pages and on-demand older history implemented; compare the new initial-walk count and duration on the same session. |
-| Pi | `get_messages` currently transfers the full snapshot. After ordered receipt, prioritize the initial suffix for display; measure transport/parse separately before pursuing an upstream bounded read. |
-| Copilot | Pinned SDK `getEvents()` returns the complete log. Decouple unrelated configuration/catalog work from first publication where readiness allows, and preserve ordered event reconciliation while staging display work. |
-| Claude Code | SDK offsets count chronological messages, not turns or a cheap tail cursor. Measure/defer subsidiary history reads and stage display; retain parent/child joins and only claim upstream savings if verified. |
-| Antigravity / ACP | `session/load` replays the whole conversation in protocol order. Coalesce presentation without reordering semantics; this cannot make a later turn arrive earlier. No-history `session/resume` is not a substitute for a history source. |
+| Codex | Descending turn/item pages. The [native before/after capture](../../features/references/verification.md#codex-progressive-resume) measured the initial page budget and first-render improvement. |
+| Pi | `get_messages` transfers the full snapshot; stage the tail for display after ordered receipt. |
+| Copilot | Pinned SDK `getEvents()` returns the complete log. Stage display after ordered replay; bridge configuration/catalog isolation remains separate. |
+| Claude Code | SDK offsets count chronological messages, not turns or a cheap tail cursor. Stage display after history and its subagent joins; deferring subsidiary reads remains a separate candidate. |
+| Antigravity / ACP | `session/load` replays the whole conversation in protocol order. Coalesce publication until load completes and stage the tail; this cannot make a later turn arrive earlier. No-history `session/resume` is not a substitute for a history source. |
 
 Independently admit Mermaid rendering near the viewport after initial text paint, with parked-session work suppressed. Recheck a diagram-heavy cold open separately from transfer and hydration timing.
 

@@ -187,7 +187,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     finally { request.finish(); if (cancelOption === request.cancel) cancelOption = undefined; }
   }
   return {
-    lifecycle, conversation: conversationPort(host, () => backend.session, {
+    lifecycle, conversation: conversationPort(host, () => backend.session, 'retained', {
       ...acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering),
       assistantImage: adapter.assistantImage && (href => reference && adapter.assistantImage?.(href, reference.sessionId)),
     }),

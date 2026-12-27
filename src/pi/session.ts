@@ -235,7 +235,7 @@ export class PiSession {
       this.initialized = true;
       this.state = { ...this.state, sessionUnavailable: false };
       historyReady?.('pi-history-ready', this.state.messages.length, this.ui.active?.());
-      this.publish();
+      this.publish(true);
       try { await this.model.initialize(record(state.data)); }
       catch (error) { this.notice(`Model controls unavailable: ${errorText(error)}`); }
       if (this.disconnected) return;
@@ -304,7 +304,7 @@ export class PiSession {
     return measureWork(this.ui.performance, kind, work, this.ui.active?.());
   }
 
-  publish(): void {
+  publish(retainedHistory?: true): void {
     if (this.configurationSource !== this.configuration?.operations || this.commandSource !== this.commandQueue?.operations) {
       this.configurationSource = this.configuration?.operations; this.commandSource = this.commandQueue?.operations;
       const operations = [...(this.configurationSource ?? []), ...(this.commandSource ?? [])];
@@ -316,7 +316,7 @@ export class PiSession {
     const view = blocker ? { ...state, status: blocker } : state;
     const snapshot = this.measure('timeline-projection', () => this.transcript.snapshot(view));
     this.measure('snapshot-delivery', () => this.ui.publish({ type: 'snapshot', build: 'Nimrod PoC', commands: this.commands,
-      ...snapshot }));
+      ...snapshot, retainedHistory }));
     this.measure('shell-session-update', () => this.ui.changed(this.state));
     this.configuration?.update(); this.commandQueue?.update();
   }

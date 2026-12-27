@@ -139,7 +139,7 @@ Just ask for a diagram. Nimrod automatically tells the model about Mermaid in ne
 
 ## Long conversations
 
-When you resume a saved Codex session, the Transcript loads recent history first. Scroll to the start of the loaded history and choose **Load earlier history** to fetch more. Older history is added above your reading position. A large turn can span multiple loads; the Composer stays available while earlier history loads.
+When you resume a large saved session, the Transcript shows recent history first. Scroll up near the start of the loaded history to load more automatically. Older turns appear above your reading position, and scrolling back toward the latest turn restores the intervening content as you approach it. A large turn can span multiple loads; loading earlier history doesn’t block the Composer. Codex fetches older pages on demand; other harnesses may need to receive their saved history before showing the first batch.
 
 Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. Nested work stays with its owning turn, including a background subagent report that arrives after later prompts. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
 

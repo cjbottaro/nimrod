@@ -753,7 +753,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     projectDirectory: workspace,
     interaction: integration.conversation.interaction,
     messageInput: integration.conversation.messageInput,
-    async loadOlderHistory() { await integration.conversation.history?.loadOlder(); },
+    loadOlderHistory: () => integration.conversation.history.loadOlder(),
     commands: integration.commands,
     extensionSkillBrief: () => {
       const context = extensionContext;
@@ -822,7 +822,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
       // Best-effort durability of cleared drafts, not a gate on prompt dispatch.
       if (tab.integration.drafts.durability !== 'memory' && (previous?.recovered !== next?.recovered || previous?.attachments !== next?.attachments || (previous?.draft && !next?.draft))) void nativeDrafts?.flush().catch(draftPersistenceError);
     },
-    onMessage: receive => { tab.receive = receive; },
+    onMessage: receive => { tab.receive = message => receive(integration.conversation.history.present(message)); },
     promptSubmitted: () => {
       if (!unloading && tabs.includes(tab) && tab.integration.conversation.state && !tab.ended && !tab.closing && !tab.reloading && !tab.deleting) touchTab(tab);
     },
@@ -1345,6 +1345,7 @@ projectPort?.attach({
   flush: async () => {
     await Promise.all([nativeDrafts?.flush(), preferences.flush()]);
   },
+  freezePresentation() { presentation.current?.view.setActive(false); },
   present(visible, targeted) {
     if (foreground === visible) return;
     foreground = visible;

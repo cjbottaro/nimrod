@@ -93,6 +93,8 @@ export interface ConversationViewHost {
 }
 
 export interface ConversationViewMessage {
+  /** First authoritative saved snapshot for retained-history adapters. */
+  retainedHistory?: true;
   type?: string;
   key?: string;
   /** For submissionMessage: the harness established exact textual or image input identity. */

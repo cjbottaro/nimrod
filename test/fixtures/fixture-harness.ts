@@ -68,7 +68,7 @@ function session(host: HarnessSessionHost, request: SessionRequest, remember: (r
   };
   return { lifecycle,
     retention: { async check() { return reference ? 'saved' : 'absent'; }, forget() {} },
-    conversation: { interaction: genericInteraction('Fixture'), get state() { return state; },
+    conversation: { history: { present: message => message, async loadOlder() {} }, interaction: genericInteraction('Fixture'), get state() { return state; },
       messageInput: { capabilities: () => ({ imageUnavailableReason: 'Fixture is text-only' }), async submit(message) {
         const key = `fixture:${message.id}`;
         host.effects.publish({ type: 'submissionMessage', id: message.id, key });

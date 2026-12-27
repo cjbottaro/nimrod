@@ -542,7 +542,7 @@ export class CopilotSession {
       this.applyConfigurationSnapshot({ model: packet.model, mode: packet.mode });
       this.permissionMode = typeof packet.permissionMode === 'string' ? packet.permissionMode : undefined;
       this.usage.seed(this.initialUsage);
-      this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish();
+      this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish(undefined, true);
       this.usage.refresh(); this.usage.refreshContext();
     } else if (packet.kind === 'commands') {
       if (!Array.isArray(packet.commands)) throw new Error('Invalid Copilot command catalog');
@@ -798,7 +798,7 @@ export class CopilotSession {
       advertisedContextLimit: advertisedLimit, quota: this.ended || this.state.sessionUnavailable ? undefined : this.quota });
     if (this.state.statusArea !== statusArea) this.state = { ...this.state, statusArea };
   }
-  private publish(rows?: DisplayMessage[]): void {
+  private publish(rows?: DisplayMessage[], retainedHistory?: true): void {
     if (this.replaying) return;
     this.updateStatusArea();
     if (this.configuration && (this.configurationSource !== this.configuration.operations || this.commandSource !== this.commandQueue?.operations)) {
@@ -811,7 +811,7 @@ export class CopilotSession {
     }
     const base = this.revision++;
     const state = this.waitingStatus ? { ...this.state, status: this.waitingStatus } : this.state;
-    this.ui.publish({ type: 'snapshot', state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } }); this.ui.changed();
+    this.ui.publish({ type: 'snapshot', retainedHistory, state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } }); this.ui.changed();
     this.configuration?.update();
     this.commandQueue?.update();
   }

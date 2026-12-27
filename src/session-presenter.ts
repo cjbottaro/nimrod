@@ -103,7 +103,9 @@ export class SessionPresenter<T extends PresentedSession> {
     // captures the navigation focus target; existing dialogs retain priority.
     const document = conversation.ownerDocument;
     if (focus && session && !document.querySelector('dialog[open]')) {
-      (session.focus?.isConnected ? session.focus : session.root.querySelector<HTMLElement>('[data-pi-id="prompt"]'))?.focus({ preventScroll: true });
+      const saved = session.focus;
+      const usable = saved?.isConnected && session.root.contains(saved) && !saved.closest('[hidden],[inert],:disabled');
+      (usable ? saved : session.root.querySelector<HTMLElement>('[data-pi-id="prompt"]'))?.focus({ preventScroll: true });
     }
     if (changed && session) session.integration.interactions.setActive(true);
   }

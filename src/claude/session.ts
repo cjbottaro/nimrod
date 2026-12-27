@@ -123,7 +123,7 @@ export function createClaudeSession(
   }
   let revision = 0;
   let publishedBusyInput: boolean | undefined;
-  function publish() {
+  function publish(retainedHistory?: true) {
     const current = state();
     // The Composer also reads Claude-local policy. A skill may end while
     // another turn keeps busy true, so that transition needs a full refresh.
@@ -133,7 +133,7 @@ export function createClaudeSession(
     publishedBusyInput = allowsBusyInput;
     const base = revision++;
     try {
-      effects.publish({ type: 'snapshot', state: current, transcript: { base, revision, ...(rows ? { rows } : {}) } });
+      effects.publish({ type: 'snapshot', retainedHistory, state: current, transcript: { base, revision, ...(rows ? { rows } : {}) } });
     } catch (error) {
       // The consumer may have observed the revision but not queued its rows.
       publishedBusyInput = undefined;
@@ -470,7 +470,7 @@ export function createClaudeSession(
       if (request.mode === 'resume') savedEvidence = true;
       updateSaved();
       effects.publish({ type: 'sessionReset', composerState: host.drafts.read() });
-      publish();
+      publish(request.mode === 'resume' ? true : undefined);
       for (const e of early) receive(e);
       control.refreshContext();
       effects.resolve('connection');
@@ -598,7 +598,7 @@ export function createClaudeSession(
   const interaction = genericInteraction(label);
   return {
     lifecycle,
-    conversation: conversationPort(host, () => conversation, {
+    conversation: conversationPort(host, () => conversation, 'retained', {
       ...interaction,
       commands: () => [...commands.catalog().commands],
       userText: skillUserText((content, command) => command && content ? { label: command, content } : undefined),

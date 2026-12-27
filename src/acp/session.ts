@@ -79,7 +79,7 @@ export class AcpSession {
       },
       loaded: configuration => {
         this.finishMessages();
-        this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish();
+        this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish(undefined, true);
       },
       configured: configuration => { this.configure(configuration); this.publish([]); },
       selected: (kind, id) => { this.options = this.options.map(option => option.legacy === kind ? { ...option, current: id } : option); this.controls(); this.publish([]); },
@@ -279,7 +279,10 @@ export class AcpSession {
     }
   }
   private receipt(id: string, outcome: 'accepted' | 'rejected' | 'unknown', error?: string): void { this.ui.publish({ type: 'submissionReceipt', id, outcome, error }); }
-  private publish(rows?: DisplayMessage[]): void {
+  private publish(rows?: DisplayMessage[], retainedHistory?: true): void {
+    // Replay is ordered protocol reduction, not a live Transcript paint. Its
+    // completion publishes the first usable suffix without replaying UI effects.
+    if (this.client.phase === 'loading') return;
     if (this.configurationSource !== this.configuration?.operations || this.commandSource !== this.commandQueue?.operations) {
       this.configurationSource = this.configuration?.operations; this.commandSource = this.commandQueue?.operations;
       const operations = [...(this.configurationSource ?? []), ...(this.commandSource ?? [])];
@@ -287,7 +290,7 @@ export class AcpSession {
       this.state = { ...this.state, configurationOperations: operations };
     }
     const base = this.revision++;
-    this.ui.publish({ type: 'snapshot', state: this.state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } });
+    this.ui.publish({ type: 'snapshot', retainedHistory, state: this.state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } });
     this.ui.changed();
     this.configuration?.update(); this.commandQueue?.update();
   }

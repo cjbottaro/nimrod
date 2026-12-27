@@ -762,6 +762,10 @@ In the Project bar comparison (`6c241b6`, expanded in `0d5a74b`), the original s
 
 ## Performance observation
 
+### Codex progressive Resume
+
+In paired user-captured packaged Linux/WebKitGTK 2.54.5 cold opens, `8f27f435` took 3.01 s from saved-session connect start to first nonempty Transcript; `d5072fe4` took 79 ms. The history walk fell from 2,782 to 24 ms and from 1,515 to 4 item pages; first Transcript paint fell from 176 to 18 ms (11,901 to 23 rows). The final capture did not start Mermaid jobs; it does not verify a diagram-rendering change. This is limited native user evidence for the Codex bounded first page, not acceptance of later automatic edge loading, active-turn races or the other harnesses.
+
 ### Linux large-history modal latency
 
 On 2026-12-26 (UTC), a user reported that opening and dismissing the thinking/effort picker or Command palette was slow in one project window and fast in another. The earliest capture showed frame gaps up to 1,475 ms but did not time dialogs. Parking inactive transcripts alone did not resolve the complaint. After the rendering refactor the user reported that the same project felt snappy with the **100-turn default**.

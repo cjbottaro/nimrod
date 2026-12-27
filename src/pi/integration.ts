@@ -214,7 +214,7 @@ function createPiSession(host: HarnessSessionHost, request: SessionRequest, proj
       destructiveBusy: pending || !!state && !owner.ended && (!!state.busy || state.compacting || state.modelControls.changing || state.sessionUnavailable || !!state.queue.pendingCount || !!state.queue.steering.length || !!state.queue.followUp.length || subagents) };
   };
   return {
-    lifecycle, drafts: { durability: request.mode === 'temporary' ? 'memory' : 'persistent' }, conversation: conversationPort(host, readView, piInteraction), presentation: { snapshot }, configuration: { current: () => backend.session?.configuration },
+    lifecycle, drafts: { durability: request.mode === 'temporary' ? 'memory' : 'persistent' }, conversation: conversationPort(host, readView, 'retained', piInteraction), presentation: { snapshot }, configuration: { current: () => backend.session?.configuration },
     mcp: inspection,
     actions: { current: () => configurationActions(piSessionActions, { model: 'model', thinking: 'effort' }), async control() { throw new Error('This Pi control is no longer available'); } },
     deletion: { current: () => {

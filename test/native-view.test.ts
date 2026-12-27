@@ -60,28 +60,39 @@ function scrollFixture(f: ReturnType<typeof fixture>) {
   return { pane, readHistory, grow: () => { height += 500; } };
 }
 
-test('earlier history preserves the visible row and relocates focus only from the offscreen load button', async () => {
-  let release!: () => void;
-  const f = fixture({ loadOlderHistory: () => new Promise<void>(resolve => { release = resolve; }) });
+test('history edge coalesces upward gestures, preserves anchor and does not page on reveal', async () => {
+  let calls = 0, release!: () => void;
+  const f = fixture({ loadOlderHistory: () => new Promise<void>(resolve => { calls++; release = resolve; }) });
   const { pane } = scrollFixture(f);
   const doc = f.win.document, rect = (top: number, height: number) => new f.win.DOMRect(0, top, 800, height);
   pane.getBoundingClientRect = () => rect(0, 400);
   const recent = { key: 'recent', role: 'user', content: 'recent' };
-  f.snapshot({ messages: [recent], olderHistory: 'available' });
+  f.receive({ type: 'snapshot', state: { messages: [recent], olderHistory: 'available' } });
+  while (!doc.querySelector('[data-key="recent"]') && f.frames.size) {
+    const [id, frame] = f.frames.entries().next().value!;
+    f.frames.delete(id); frame(0);
+  }
+  assert.equal(pane.scrollTop, 1600, 'first population settles bottom in its own frame');
+  assert.equal(calls, 0, 'initial following does not start backfill');
   const saved = doc.querySelector<HTMLElement>('[data-key="recent"]')!;
-  const button = doc.querySelector<HTMLButtonElement>('.transcript-earlier-history')!;
+  const status = doc.querySelector<HTMLElement>('.transcript-history-edge')!;
   saved.getBoundingClientRect = () => rect((doc.querySelector('[data-key="older"]') ? 350 : 50) - pane.scrollTop, 80);
-  button.getBoundingClientRect = () => rect(-pane.scrollTop, 24);
+  const up = () => pane.dispatchEvent(new f.win.WheelEvent('wheel', { deltaY: -100 }));
   pane.scrollTop = 0;
-  button.focus();
-  button.click();
-  assert.equal(button.textContent, 'Loading earlier history…');
+  pane.focus();
+  up(); up(); f.flush();
+  assert.equal(status.textContent, 'Loading earlier history…');
+  assert.equal(calls, 1);
+  up(); f.flush(); assert.equal(calls, 1);
   f.snapshot({ messages: [{ key: 'older', role: 'user', content: 'older', fromHistory: true }, recent], olderHistory: 'available', historyPrepend: 1 });
   assert.equal(pane.scrollTop, 300);
   assert.equal(doc.activeElement, pane);
   assert.equal(doc.querySelector('[data-key="recent"]'), saved);
+  f.view.setActive(false);
   release();
-  await Promise.resolve();
+  await Promise.resolve(); await Promise.resolve();
+  f.view.setActive(true); f.flush();
+  assert.equal(calls, 1);
   f.dom.window.close();
 });
 

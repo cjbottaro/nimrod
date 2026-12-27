@@ -605,6 +605,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     measureWork(host.performance, 'transcript-paint', () => paintRows(state, delta), view.active);
     if (!index || index.rows.size <= index.queue.length) return;
     populated = true;
+    // First population already runs in the paint frame. If it was following,
+    // settle its pending bottom write before pixels can show the top of history.
+    if (first) transcriptScroll.flush();
     if (first || index.rows.size - before >= 32) {
       // Keep the population's work separate from subsequent status/stream paints.
       host.performance?.flushWork?.();

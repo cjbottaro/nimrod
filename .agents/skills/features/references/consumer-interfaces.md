@@ -19,7 +19,7 @@ Construction, persistence decoding and explicit integration-specific features ma
 ## Responsibility rules
 
 - **Project shell:** navigation, membership, mounted views, notices, focus, local bookkeeping and coordination of native effects. It composes concrete integrations and binds operations to their owning session.
-- **Transcript history:** the optional [older-history demand port](transcript-interaction.md#progressive-saved-history) is part of the conversation consumer, not discovery or lifecycle. It exposes no native cursor.
+- **Transcript history:** the required [history publication and demand port](transcript-interaction.md#progressive-saved-history) is part of the conversation consumer, not discovery or lifecycle. It exposes no native cursor.
 - **Concrete integration:** protocol ordering, identity validation, history replay, semantic readiness, prompt/cancel behavior, configuration and permissions. Pi file identities and ACP saved IDs are not interchangeable.
 - **Consumer interface:** only the projections/operations that its named consumer actually uses. An interface must not require importing the whole shell `Tab`, DOM, a concrete controller or another integration's owner state.
 - **Native host:** window/token process ownership, framing and validated filesystem/native operations. Shared interface extraction must not broaden IPC privileges or change shutdown guarantees.

@@ -4,7 +4,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
-- Large saved Codex sessions show recent history first. Load earlier history on demand without waiting for the full conversation to open.
+- Large saved sessions show recent history first across all harnesses. Scroll toward the start to load earlier history automatically; Codex fetches older pages on demand. First render settles the scroll position before showing the Transcript, avoiding a top-to-bottom flash on cold opens.
 
 - Switching projects keeps the Project sidebar steady and hides the incoming workspace until it’s ready. Slower switches show a centered spinner instead of flashing the welcome screen.
 

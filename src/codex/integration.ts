@@ -113,7 +113,7 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
       if (!backend.savedSessionId) return 'absent';
       return await history()?.retention(backend.savedSessionId) ?? 'unknown';
     }, forget() {} },
-    conversation: conversationPort(host, () => backend.session, codexInteraction(text => owner.starting || !backend.session ? 'Codex is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
+    conversation: conversationPort(host, () => backend.session, session => session.loadOlderHistory(), codexInteraction(text => owner.starting || !backend.session ? 'Codex is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
     configuration: { current: () => backend.session?.configuration },
     mcp: inspection,
     actions: { current: () => configurationActions(codexSessionActions(backend.session), { model: 'model', thinking: 'effort', mode: 'mode', permissions: 'permissions' }), async control() { throw new Error('This Codex control is no longer available'); } },

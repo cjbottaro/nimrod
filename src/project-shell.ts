@@ -294,6 +294,7 @@ export async function mountProjectShell() {
       const old = guests.get(selected);
       if (old?.ready && !guests.get(id)?.ready && selected !== state.welcome &&
           !old.frame.contentDocument?.querySelector('dialog[open], .modal-overlay.open')) {
+        old.runtime?.freezePresentation();
         old.frame.inert = true;
         outgoing = old;
       } else if (old) park(old);

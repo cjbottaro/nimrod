@@ -48,9 +48,9 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   onCleanup(() => host.attachments?.dispose?.());
   const messages = required("messages");
   const transcriptViewport = required("transcript-viewport");
-  const earlierHistory = document.createElement('button');
-  earlierHistory.type = 'button';
-  earlierHistory.className = 'ghost-button transcript-earlier-history';
+  const earlierHistory = document.createElement('div');
+  earlierHistory.className = 'transcript-history-edge';
+  earlierHistory.setAttribute('role', 'status');
   earlierHistory.hidden = true;
   messages.before(earlierHistory);
   // One sticky stack keeps multiple queued turns from covering one another.
@@ -149,6 +149,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   }
   function releaseResources(): void {
     cancelPresentationFrames();
+    cancelHistoryEdge();
     pendingState = undefined; pendingRows.clear();
     typographyOutputs.clear();
     if (composerResizeFrame !== undefined) window.cancelAnimationFrame(composerResizeFrame);
@@ -200,29 +201,75 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   const paintedState = () => untrack(snapshot) ?? initial;
   const latestState = () => pendingState ?? paintedState();
   let loadingOlder = false;
+  let historyEdgeFrame: number | undefined;
+  let edgeTop = 0, edgeMax = 0;
+  function settleHistoryEdge(): void {
+    edgeMax = Math.max(0, transcriptViewport.scrollHeight - transcriptViewport.clientHeight);
+    edgeTop = Math.min(edgeMax, Math.max(0, transcriptViewport.scrollTop));
+  }
+  function cancelHistoryEdge(): void {
+    if (historyEdgeFrame !== undefined) window.cancelAnimationFrame(historyEdgeFrame);
+    historyEdgeFrame = undefined;
+  }
   function showOlderHistory(state: State): void {
     const status = host.loadOlderHistory && state.olderHistory;
-    if (!status && earlierHistory === document.activeElement && active) transcriptViewport.focus({ preventScroll: true });
     earlierHistory.hidden = !status;
-    const loading = loadingOlder || status === 'loading';
-    const label = loading ? 'Loading earlier history…' : 'Load earlier history';
+    const label = status && (loadingOlder || status === 'loading') ? 'Loading earlier history…' : '';
     if (earlierHistory.textContent !== label) earlierHistory.textContent = label;
-    if (loading) earlierHistory.setAttribute('aria-disabled', 'true');
-    else earlierHistory.removeAttribute('aria-disabled');
   }
-  earlierHistory.addEventListener('click', () => {
-    if (!active || disposed || deletionLocked || loadingOlder || latestState().olderHistory !== 'available' || !host.loadOlderHistory) return;
-    const owner = userTextLifetime;
-    loadingOlder = true;
-    // Loading history at the head is a reading action, not bottom-follow.
-    transcriptScroll.cancel();
-    showOlderHistory(latestState());
-    void host.loadOlderHistory().finally(() => {
-      if (disposed || owner !== userTextLifetime) return;
-      loadingOlder = false;
-      showOlderHistory(paintedState());
+  function queueHistoryEdge(): void {
+    if (!active || disposed || deletionLocked || loadingOlder || historyEdgeFrame !== undefined || latestState().sessionUnavailable || latestState().olderHistory !== 'available' || !host.loadOlderHistory) return;
+    historyEdgeFrame = window.requestAnimationFrame(() => {
+      historyEdgeFrame = undefined;
+      const height = transcriptViewport.clientHeight;
+      if (!active || disposed || deletionLocked || loadingOlder || latestState().sessionUnavailable || latestState().olderHistory !== 'available' || !height ||
+          transcriptViewport.scrollTop > Math.min(240, height / 3) || !host.loadOlderHistory) return;
+      const owner = userTextLifetime;
+      loadingOlder = true;
+      transcriptScroll.cancel();
+      showOlderHistory(latestState());
+      void host.loadOlderHistory().catch(error => {
+        if (!disposed && owner === userTextLifetime) host.reportNotice?.({ id: 'older-transcript-history', operation: 'Load earlier history', message: 'Earlier history could not be loaded. Scroll up again to retry.', details: String(error) });
+      }).finally(() => {
+        if (disposed || owner !== userTextLifetime) return;
+        loadingOlder = false;
+        if (active) showOlderHistory(paintedState());
+      });
     });
-  }, { signal: listeners.signal });
+  }
+  const edgeListener = { passive: true, signal: listeners.signal } as const;
+  transcriptViewport.addEventListener('scroll', () => {
+    if (!active || !host.loadOlderHistory || !latestState().olderHistory) return;
+    const top = edgeTop, max = edgeMax;
+    settleHistoryEdge();
+    // Ignore layout clamps, reveals and our own anchor settlement.
+    if (edgeMax === max && edgeTop < top - 1) queueHistoryEdge();
+  }, edgeListener);
+  function nestedOwnsUp(target: EventTarget | null): boolean {
+    let node = target instanceof HTMLElement ? target : undefined;
+    while (node && node !== transcriptViewport) {
+      if (node.scrollTop > 1 && /auto|scroll/.test(window.getComputedStyle(node).overflowY)) return true;
+      node = node.parentElement ?? undefined;
+    }
+    return false;
+  }
+  transcriptViewport.addEventListener('wheel', event => {
+    if (event.deltaY < -Math.abs(event.deltaX) && !nestedOwnsUp(event.target)) queueHistoryEdge();
+  }, edgeListener);
+  transcriptViewport.addEventListener('keydown', event => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if ((['ArrowUp', 'PageUp', 'Home'].includes(event.key) || event.key === ' ' && event.shiftKey) && !nestedOwnsUp(target)) queueHistoryEdge();
+  }, edgeListener);
+  let touch: { x: number; y: number } | undefined;
+  function touchPoint(event: TouchEvent) {
+    const point = event.touches[0]; return point ? { x: point.clientX, y: point.clientY } : undefined;
+  }
+  transcriptViewport.addEventListener('touchstart', event => { touch = touchPoint(event); }, edgeListener);
+  transcriptViewport.addEventListener('touchmove', event => {
+    const previous = touch; touch = touchPoint(event);
+    if (previous && touch && touch.y - previous.y > Math.abs(touch.x - previous.x) && !nestedOwnsUp(event.target)) queueHistoryEdge();
+  }, edgeListener);
   if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(transcript.invalidateWindow));
   const [recovered, setRecovered] = createSignal(composer.recovered);
   const [attachments, setAttachments] = createSignal(composer.attachments);
@@ -426,13 +473,9 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   }
 
   function render(state: State, rows?: readonly DisplayMessage[]): void {
-    const prepended = state.historyPrepend !== undefined && state.historyPrepend !== paintedState().historyPrepend;
     if (host.performance) host.performance.measure('transcript-render', () => transcript.paint(state, rows), active);
     else transcript.paint(state, rows);
-    if (prepended && active && document.activeElement === earlierHistory) {
-      const button = earlierHistory.getBoundingClientRect(), pane = transcriptViewport.getBoundingClientRect();
-      if (button.bottom <= pane.top || button.top >= pane.bottom) transcriptViewport.focus({ preventScroll: true });
-    }
+    if (active && state.olderHistory && rows === undefined) settleHistoryEdge();
   }
 
   // Publish only after capturing pre-paint geometry, before updating any rows.
@@ -758,6 +801,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       loadingOlder = false;
+      cancelHistoryEdge();
       showOlderHistory(initial);
       transcript.reset();
       steeringTranscript = new SteeringTranscript();
@@ -778,6 +822,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     if (data.type === "sessionDisconnected") {
       userTextLifetime = {};
+      loadingOlder = false; cancelHistoryEdge();
       if (host.commands) slashCompletion.setCatalog(undefined);
       steeringTranscript.disconnect();
       composerGeneration++; setPreparing(0);
@@ -889,6 +934,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (disposed || active === value) return;
       if (!value) {
         keyboardHints.reset();
+        cancelHistoryEdge();
         transcript.suspend();
         cancelPresentationFrames();
       }
@@ -899,6 +945,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
         // The shell has revealed the root. Reconcile once while scroll/disclosure
         // intent is still suspended, before restoring focus or accepting input.
         transcript.resume(flushRender);
+        if (latestState().olderHistory) settleHistoryEdge();
         resizePrompt();
       } else if (composerResizeFrame !== undefined) {
         window.cancelAnimationFrame(composerResizeFrame);
