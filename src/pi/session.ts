@@ -216,6 +216,7 @@ export class PiSession {
   }
 
   async initialize(expectedName?: string): Promise<void> {
+    const historyReady = this.ui.performance?.start?.();
     this.publish();
     try {
       const state = await this.rpc.request('get_state', {}, 20_000, response => this.applyState(record(response.data)));
@@ -233,6 +234,7 @@ export class PiSession {
       if (expectedName !== undefined && this.state.sessionName !== expectedName) throw new Error('Pi did not confirm the selected session name');
       this.initialized = true;
       this.state = { ...this.state, sessionUnavailable: false };
+      historyReady?.('pi-history-ready', this.state.messages.length, this.ui.active?.());
       this.publish();
       try { await this.model.initialize(record(state.data)); }
       catch (error) { this.notice(`Model controls unavailable: ${errorText(error)}`); }

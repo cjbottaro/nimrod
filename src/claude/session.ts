@@ -416,6 +416,7 @@ export function createClaudeSession(
       const name = initialName;
       initialName = undefined;
       attempted = true;
+      const historyReceipt = ref && host.performance.start?.();
       const result = await c.request<{
         sessionId: string;
         title?: string;
@@ -441,6 +442,7 @@ export function createClaudeSession(
         (!temporary && lifetime.conflicts(identity))
       )
         throw new Error('Claude Code returned a conflicting identity. Nothing was replayed.');
+      historyReceipt?.('claude-history-receipt', result.history.length, lifetime.selected());
       if (!temporary && !ref) {
         host.drafts.bindScope(scope(identity.sessionId));
         ref = identity;
@@ -449,6 +451,7 @@ export function createClaudeSession(
       control.init(result.models, result.modesConfirmed, result);
       control.setSkills(result.skills);
       transcript = new ClaudeTranscript();
+      const historyReplay = historyReceipt && host.performance.start?.();
       for (const m of result.history) {
         transcript.history(m);
         if (host.transcriptLog.enabled)
@@ -461,6 +464,7 @@ export function createClaudeSession(
           });
       }
       transcript.finish(true);
+      historyReplay?.('claude-history-replay', result.history.length, lifetime.selected());
       busyInput = result.busyInput === true;
       opened = ready = true;
       if (request.mode === 'resume') savedEvidence = true;

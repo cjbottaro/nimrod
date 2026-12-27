@@ -322,7 +322,11 @@ const selectedConnection = new SessionConnection<Tab>({
     if (!ready || unloading || !workspace || !tabs.includes(tab) || !tab.project.availability.available() || tab.closing || tab.reloading || tab.awaitingSelection) return 'unavailable';
     return tab.lifecycle.eligibility();
   },
-  connect: tab => tab.lifecycle.connect({ acceptedAction: true }),
+  connect: async tab => {
+    const timing = tab.lifecycle.identity ? settingsSurface.performanceProbe.start?.() : undefined;
+    try { await tab.lifecycle.connect({ acceptedAction: true }); }
+    finally { timing?.('saved-session-connect', undefined, presentation.current === tab && (!projectPort || projectPort.active())); }
+  },
   failed: (tab, error) => { if (tabs.includes(tab)) showNotice(tab, `Could not connect ${tab.lifecycle.label}: ${error}`, true); },
 });
 let registryConstructed = false, deletionCoordinatorReady = false;

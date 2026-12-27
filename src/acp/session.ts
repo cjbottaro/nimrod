@@ -16,6 +16,7 @@ import { pickConfiguration } from '../configuration-picker';
 import { compactTokenCount, contextPercent, formatContextUsage, nonNegativeFinite } from '../usage-format';
 
 export interface AcpSessionUi {
+  performance?: import('../performance-diagnostics').PerformanceProbe;
   transcriptLog?: TranscriptLogSink;
   backend?: string;
   concurrentPromptSteering?: boolean;
@@ -184,7 +185,11 @@ export class AcpSession {
     this.agent = isRecord(info) ? text(info.name) || undefined : undefined;
     if (sessionId !== undefined) { this.state = { ...this.state, status: 'Loading saved ACP session…' }; this.publish([]); }
     if (sessionId === undefined) { beforeNew?.(); await this.deadline(this.client.newSession(cwd)); }
-    else await this.deadline(this.client.loadSession(cwd, sessionId));
+    else {
+      const replay = this.ui.performance?.start?.();
+      await this.deadline(this.client.loadSession(cwd, sessionId));
+      replay?.('acp-history-replay', this.state.messages.length);
+    }
   }
   private async deadline<T>(task: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;

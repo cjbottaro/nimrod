@@ -81,7 +81,7 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
         if (failure.kind === 'cleanup') effects.notice({ id: 'codex-cleanup', operation: 'Stop Codex', message: failure.message, details: failure.details });
         else effects.connection(failure.message, failure.resumable, failure.details);
       } },
-    ui: { transcriptLog: host.transcriptLog, publish: effects.publish, commandInteraction: commandInteraction(host),
+    ui: { performance: host.performance, transcriptLog: host.transcriptLog, publish: effects.publish, commandInteraction: commandInteraction(host),
       changed: state => {
         let title = effects.title();
         if (state.sessionName) title = state.sessionName;

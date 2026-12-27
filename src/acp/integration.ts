@@ -101,6 +101,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     let initialized = false;
     let stopQuota: (() => void) | undefined;
     const session = new AcpSession(message => transport.write(token, message), {
+      performance: host.performance,
       supportedCommandNames: adapter.supportedCommandNames, concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
       commandCompleted: adapter.accountQuota && (text => {
         if (active() && !owner.ended && text.trim() === adapter.accountQuota?.refreshAfterCommand)

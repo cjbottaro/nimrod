@@ -102,6 +102,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
     const valid = () => lifetime.current() && owner.token === token;
     let initialized = false;
     const session: CopilotSession = new CopilotSession(message => transport.send(token, message), {
+      performance: host.performance,
       transcriptLog: host.transcriptLog, diagnosticLog: host.diagnosticLog,
       publish: message => { if (valid()) effects.publish(message); },
       identified: id => {

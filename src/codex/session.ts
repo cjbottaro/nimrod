@@ -24,6 +24,7 @@ import type { TranscriptLogSink } from '../transcript-logs';
 const skillContent = (images: ImageContent[]) => images.length ? [{ type: 'text', text: '' }, ...images] : '';
 
 export interface CodexSessionUi {
+  performance?: import('../performance-diagnostics').PerformanceProbe;
   publish(message: ConversationViewMessage): void;
   changed(): void; notice(message: string): void;
   identified(id: string): void;
@@ -404,20 +405,26 @@ export class CodexSession {
 
   async initialize(cwd: string, savedId?: string, displayInstructions?: string): Promise<void> {
     this.cwd = cwd;
+    const timing = savedId === undefined ? undefined : this.ui.performance;
+    const binding = timing?.start?.();
     await this.client.initialize(); await this.client.open(cwd, savedId, displayInstructions);
+    binding?.('codex-resume-bind');
     if (savedId !== undefined) this.markHistoryConfirmed();
     const history: DisplayMessage[] = [];
     if (savedId) {
+      const walk = timing?.start?.(), firstPage = timing?.start?.();
+      let itemPages = 0;
       const cursors = new Set<string>(); let cursor: string | undefined;
       do {
         const page = await this.client.listTurns(cursor);
+        if (cursor === undefined) firstPage?.('codex-history-first-page', page.data.length);
         for (const turn of page.data) {
           this.client.recoverActiveTurn(turn);
           let items = turn.items;
           if (turn.itemsView !== 'full') {
             items = []; const seen = new Set<string>(); let next: string | undefined;
             do {
-              const page = await this.client.listItems(turn.id, next); items.push(...page.data.map(entry => entry.item)); next = page.nextCursor ?? undefined;
+              const page = await this.client.listItems(turn.id, next); itemPages++; items.push(...page.data.map(entry => entry.item)); next = page.nextCursor ?? undefined;
               if (next && seen.has(next)) throw new Error('Codex item history repeated a cursor'); if (next) seen.add(next);
             } while (next);
           }
@@ -426,6 +433,7 @@ export class CodexSession {
         cursor = page.nextCursor ?? undefined;
         if (cursor && cursors.has(cursor)) throw new Error('Codex turn history repeated a cursor'); if (cursor) cursors.add(cursor);
       } while (cursor);
+      walk?.('codex-history-walk', itemPages);
     }
     if (this.ended) throw new Error('Codex connection ended while loading history');
     // Live rows win over older snapshots; history establishes ordering only.
@@ -440,7 +448,9 @@ export class CodexSession {
     if (this.client.phase === 'idle') this.finishRows(true);
     this.hydrating = false;
     // Catalog failure must not make an otherwise valid conversation unavailable.
+    const models = timing?.start?.();
     try { await this.refreshModels(); } catch (error) { if (!this.ended) this.ui.notice(`Codex model catalog unavailable: ${String(error)}`); }
+    finally { models?.('codex-resume-models'); }
     if (this.ended) throw new Error('Codex initialization was disconnected');
     for (const native of this.deferredAsyncItems.values()) this.asyncQuestions.offer(native);
     this.deferredAsyncItems.clear();

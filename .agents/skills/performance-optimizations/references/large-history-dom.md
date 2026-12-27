@@ -34,6 +34,20 @@ The [100-turn timeline](../../features/references/verification.md#linux-large-hi
 
 **Not yet measured:** very large *expanded* groups, repeated expansion/eviction heap behavior and sustained scrolling through variable-height turns. A closed group's DOM is constant in child count, not its logical storage or the cost of explicitly expanding it. Only consider finer-grained windowing inside a turn if the expanded workload demonstrates a problem. CSS containment alone would not remove nodes or release plugin resources.
 
+### Faster cold Resume across harnesses
+
+Use the [adapter and population probes](../../features/references/performance-diagnostics.md#initial-population-and-settlement) to target time to the latest usable Transcript, separately from time to reconnect and time to finish older history. The prospective shared consumer is the Transcript: publish an initial suffix and indicate whether older history remains, with one deduplicated older-history request path. Extract that narrow contract from concrete implementations; do not add a universal wire cursor or put all harnesses behind a single replay strategy. Keep native identity/readiness and cursor semantics inside each adapter, and scope pages to the live connection. Prepend at a stable scroll anchor; live rows win on overlap. Historical pages may not fire live activity, focus, or notification effects. Moving older history off the first-paint path must not truncate harness context.
+
+| Harness | Candidate path |
+| --- | --- |
+| Codex | Descending turn pages, bounded item hydration, then request older pages near the viewport. Separate model discovery from initial Transcript publication. |
+| Pi | `get_messages` currently transfers the full snapshot. After ordered receipt, prioritize the initial suffix for display; measure transport/parse separately before pursuing an upstream bounded read. |
+| Copilot | Pinned SDK `getEvents()` returns the complete log. Decouple unrelated configuration/catalog work from first publication where readiness allows, and preserve ordered event reconciliation while staging display work. |
+| Claude Code | SDK offsets count chronological messages, not turns or a cheap tail cursor. Measure/defer subsidiary history reads and stage display; retain parent/child joins and only claim upstream savings if verified. |
+| Antigravity / ACP | `session/load` replays the whole conversation in protocol order. Coalesce presentation without reordering semantics; this cannot make a later turn arrive earlier. No-history `session/resume` is not a substitute for a history source. |
+
+Independently admit Mermaid rendering near the viewport after initial text paint, with parked-session work suppressed. Recheck a diagram-heavy cold open separately from transfer and hydration timing.
+
 ## Regression risks and maintenance guardrails
 
 - Keep [windowing and scroll intent](../../features/references/transcript-interaction.md#transcript-windowing), [Activity membership](../../features/references/transcript-cards.md#activity-cards) and [plugin lifetimes](../../features/references/card-plugins.md#disclosure-lifetime) in their canonical owners. Do not move parent discovery into DOM placement or call a body renderer just to obtain a summary. Summary-visible thumbnails are intentional; legacy imperative plugins need not opt into lazy bodies.
