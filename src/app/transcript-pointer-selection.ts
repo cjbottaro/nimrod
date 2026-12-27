@@ -1,3 +1,5 @@
+import { showComposerCaret } from './composer-caret';
+
 const viewportSelector = '[data-pi-id="transcript-viewport"]';
 const nativeControl = 'a[href], button, input, textarea, select, label, summary, audio, video, img, [role="button"], [role="link"], [contenteditable], [draggable="true"]';
 
@@ -11,6 +13,12 @@ export function installTranscriptPointerSelection(window: Window, activeRoot: ()
   let gesture: Gesture | undefined;
   let frame = 0;
   let draft: { prompt: HTMLTextAreaElement; start: number; end: number; direction: 'forward' | 'backward' | 'none' } | undefined;
+  let removeCaret: (() => void) | undefined;
+  const paintCaret = () => {
+    if (!removeCaret && draft && draft.start === draft.end && !draft.prompt.readOnly) {
+      removeCaret = showComposerCaret(draft.prompt, draft.start);
+    }
+  };
   const stop = () => {
     gesture = undefined;
     if (frame) window.cancelAnimationFrame(frame);
@@ -20,6 +28,7 @@ export function installTranscriptPointerSelection(window: Window, activeRoot: ()
     stop();
     const saved = draft;
     draft = undefined;
+    removeCaret?.(); removeCaret = undefined;
     // On blur, cache the old draft caret for re-entry. Do not refocus it.
     saved?.prompt.setSelectionRange(saved.start, saved.end, saved.direction);
   };
@@ -36,7 +45,11 @@ export function installTranscriptPointerSelection(window: Window, activeRoot: ()
     const box = viewport.getBoundingClientRect();
     const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
     const point = pointAt(viewport, clamp(x, box.left + 1, box.right - 1), clamp(y, box.top + 1, box.bottom - 1));
-    if (point) document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, point.node, point.offset);
+    const selection = document.getSelection();
+    if (point && selection) {
+      selection.setBaseAndExtent(anchor.node, anchor.offset, point.node, point.offset);
+      paintCaret();
+    }
   };
   const drag = () => {
     frame = 0;
@@ -76,14 +89,17 @@ export function installTranscriptPointerSelection(window: Window, activeRoot: ()
     if (!extending) restoreDraftCaret();
     draft ??= { prompt, start: prompt.selectionStart, end: prompt.selectionEnd, direction: prompt.selectionDirection };
     gesture = { viewport, anchor, x: event.clientX, y: event.clientY, moved: false };
-    if (extending) selection.setBaseAndExtent(anchor.node, anchor.offset, point.node, point.offset);
-    else if (event.detail >= 2) {
+    if (extending) {
+      selection.setBaseAndExtent(anchor.node, anchor.offset, point.node, point.offset);
+      paintCaret();
+    } else if (event.detail >= 2) {
       selection.collapse(point.node, point.offset);
       const unit = event.detail === 2 ? 'word' : 'paragraphboundary';
       selection.modify('move', 'backward', unit);
       selection.modify('extend', 'forward', unit);
       if (selection.anchorNode && viewport.contains(selection.anchorNode) && viewport.contains(selection.focusNode)) {
         gesture.anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
+        paintCaret();
       } else restoreDraftCaret();
     }
   });

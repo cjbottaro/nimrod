@@ -6,7 +6,7 @@ The send/steer/queue behavior below describes **Pi sessions**. Other harnesses u
 
 ## Composer focus
 
-With a session visible, ordinary clicks return typing focus to the prompt field. Drag to select or double-click a word in the Transcript without taking focus from the prompt field. Copy the selection or just keep typing; you don’t need to click the Composer again. Pickers and dialogs, including Model and Thinking in the Status area, keep focus until dismissed. Closing the last dialog returns focus to the prompt field. Tab navigation and other text fields still work normally.
+With a session visible, ordinary clicks return typing focus to the prompt field. Drag to select or double-click a word in the Transcript without taking focus or hiding the typing caret in the prompt field. Copy the selection or just keep typing; you don’t need to click the Composer again. Pickers and dialogs, including Model and Thinking in the Status area, keep focus until dismissed. Closing the last dialog returns focus to the prompt field. Tab navigation and other text fields still work normally.
 
 ## Keyboard hint feedback
 

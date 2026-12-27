@@ -321,6 +321,9 @@ summary { cursor:pointer; color:var(--vscode-descriptionForeground); } :is(.tool
 .composer-hint-active { color:var(--vscode-foreground); }
 .composer-inline-completion { position:absolute; inset:0 44px 0 0; overflow:hidden; pointer-events:none; user-select:none; }
 .composer-inline-completion[hidden] { display:none; }
+.composer-retained-caret { position:absolute; inset:0; overflow:hidden; pointer-events:none; user-select:none; }
+.composer-retained-caret > .composer-inline-mirror { width:calc(100% - 54px); visibility:hidden; }
+.composer-retained-caret > span { position:absolute; width:1px; background:var(--vscode-input-foreground); }
 .composer-inline-mirror { box-sizing:content-box; width:calc(100% - 10px); padding:9px 0 9px 10px; border:0; margin:0; font:inherit; line-height:20px; white-space:pre-wrap; overflow-wrap:break-word; tab-size:8; }
 .composer-inline-prefix { color:transparent; }
 .composer-inline-anchor { display:inline-block; width:0; vertical-align:baseline; white-space:pre; }
