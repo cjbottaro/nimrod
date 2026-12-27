@@ -5,10 +5,21 @@
 :root.project-host:not(:has(> body.with-projects)),
 :root:not(.project-host):has(> body.with-projects) { background:transparent; }
 .project-frame { position:fixed; inset:0; width:100%; height:100%; border:0; z-index:1; }
+/* Reserve real geometry for boot and warm returns. Hidden frames are inert;
+   the session presenter still parks their expensive Transcript viewports. */
+.project-frame[hidden] { display:block !important; visibility:hidden; pointer-events:none; }
 #project-sidebar[inert], #project-resizer[inert] { z-index:0; }
 #project-feedback,#project-problem { position:fixed; z-index:100; top:12px; left:50%; transform:translateX(-50%); padding:10px; border-radius:5px; background:var(--vscode-editorWidget-background); color:var(--vscode-foreground); }
 #project-feedback { display:flex; align-items:center; gap:8px; top:50%; left:calc(50% + var(--feedback-offset,0px)); transform:translate(-50%,-50%); }
-.with-projects #project-feedback { --feedback-offset:calc(var(--project-width,220px) / 2); }
+.with-projects #project-feedback { --feedback-offset:calc(var(--project-width,220px) / 2); --loading-left:var(--project-width,220px); }
+#project-feedback[data-loading] {
+  inset:0 0 0 var(--loading-left,0px); transform:none; justify-content:center;
+  padding:0; border-radius:0; pointer-events:none; background:transparent; z-index:2;
+}
+#project-feedback[data-loading=pending] .session-indicator { visibility:hidden; }
+#project-feedback[data-loading=visible] { background:var(--nimrod-surface-content,var(--vscode-editor-background)); }
+#project-feedback[data-loading] .session-indicator { width:24px; height:24px; }
+#project-feedback[data-loading] .session-indicator::before { width:24px; height:24px; border-width:3px; }
 #project-problem { top:58px; color:var(--vscode-errorForeground); }
 body.with-projects #workspace-layout { margin-inline-start:var(--project-width,220px); }
 #project-sidebar { position:fixed; z-index:10; left:0; width:var(--project-width,220px); display:flex; flex-direction:column; overflow:hidden; }

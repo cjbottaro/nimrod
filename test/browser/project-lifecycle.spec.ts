@@ -18,6 +18,48 @@ async function send(page: Page, message: string) {
   await prompt.fill(message); await prompt.press('Enter');
 }
 
+test('cold switches keep the sidebar fixed and show only a delayed spinner until the guest is ready', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const demo = await demoFixture(page, {}, [], undefined, undefined, {
+    projects: ['/alpha','/beta'], intercept(command, args) {
+      if (command === 'cli_action_window_ready' && args.projectOwner === 'project-1') return held;
+    },
+  });
+  try {
+    await ready(page);
+    const sidebar = page.locator('#project-sidebar');
+    const before = (await sidebar.boundingBox())!;
+    const pending = await project(page,1).evaluate(button => {
+      button.click();
+      return {
+        selected: button.getAttribute('aria-current'),
+        inert: document.querySelector('iframe:not([hidden])')?.hasAttribute('inert'),
+        loading: document.getElementById('project-feedback')?.dataset.loading,
+      };
+    });
+    expect(pending).toEqual({ selected: 'true', inert: true, loading: 'pending' });
+    const loading = page.locator('#project-feedback[data-loading=visible]');
+    await expect(loading).toBeVisible();
+    await expect.poll(() => demo.calls.some(c => c.command === 'cli_action_window_ready' && c.args.projectOwner === 'project-1')).toBe(true);
+    await expect(page.locator('iframe.project-frame:not([hidden])')).toHaveCount(0);
+    await expect(loading).toHaveText('');
+    expect(await sidebar.boundingBox()).toEqual(before);
+    const ring = (await loading.locator('.session-indicator').boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(ring.x + ring.width / 2).toBeCloseTo((before.x + before.width + viewport.width) / 2, 0);
+    expect(ring.y + ring.height / 2).toBeCloseTo(viewport.height / 2, 0);
+    release();
+    await ready(page);
+    await expect(active(page).locator('#workspace-bar')).toContainText('beta');
+    expect(await sidebar.boundingBox()).toEqual(before);
+    await project(page,0).click();
+    await expect(active(page).locator('#workspace-bar')).toContainText('alpha');
+    await expect(page.locator('#project-feedback')).toBeHidden();
+    expect(demo.errors).toEqual([]);
+  } finally { release(); await demo.close(); }
+});
+
 test('failed hydration keeps a shared sidebar, Back and a fresh Retry', async ({ page }) => {
   const demo = await demoFixture(page, {}, [], undefined, undefined, {
     projects: ['/alpha','/beta'], intercept(cmd,args) {

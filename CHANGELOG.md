@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Switching projects keeps the Project sidebar steady and hides the incoming workspace until it’s ready. Slower switches show a centered spinner instead of flashing the welcome screen.
+
 - Project sidebar rows now match the Session sidebar, with one activity icon beside the name and project path. When a project is working and has unread sessions, the spinner circles the unread dot.
 
 - Reload Codex MCP configuration from the [MCP inspector](docs/mcp.md) without restarting the daemon or replacing the thread. Inspector actions and their feedback stay above the scrollable server details.

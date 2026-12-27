@@ -317,7 +317,7 @@ const notifications = projectNotifications(scope, {
   },
 });
 const selectedConnection = new SessionConnection<Tab>({
-  selected: () => presentation.current,
+  selected: () => projectPort && !projectPort.active() ? undefined : presentation.current,
   eligibility: tab => {
     if (!ready || unloading || !workspace || !tabs.includes(tab) || !tab.project.availability.available() || tab.closing || tab.reloading || tab.awaitingSelection) return 'unavailable';
     return tab.lifecycle.eligibility();
@@ -647,7 +647,7 @@ const unlistenProjectPicker = await projects.listenForRequests();
 function sessionHost(tab: Tab, owner: SessionLifecycleOwner): HarnessSessionHost {
   const project = workspace ?? '';
   const current = () => !unloading && workspace === project && tabs.includes(tab);
-  const selected = () => presentation.current === tab;
+  const selected = () => presentation.current === tab && (!projectPort || projectPort.active());
   let noticeResetToken: string | undefined;
   const focusComposer = () => {
     if (current() && selected() && !settings.isOpen && !tab.closing && !tab.reloading && !document.querySelector('dialog[open]') &&

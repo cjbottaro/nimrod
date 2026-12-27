@@ -21,6 +21,7 @@ import './project-sidebar.css';
 import './window-appearance.css';
 
 const sidebarKey = 'nimrod.project-sidebar.v1';
+const loadingDelayMs = 120;
 export function sidebarState(value: unknown): SidebarState {
   const saved = value as Partial<SidebarState> | null;
   return { filter: saved?.filter === 'working' || saved?.filter === 'unread' ? saved.filter : 'all',
@@ -52,6 +53,8 @@ export async function mountProjectShell() {
   const root = document.documentElement;
   root.classList.add('project-host');
   const feedback = document.createElement('section'); feedback.id = 'project-feedback'; feedback.setAttribute('role', 'status');
+  const spinner = document.createElement('span');
+  spinner.className = 'session-indicator'; spinner.dataset.state = 'working'; spinner.setAttribute('aria-hidden', 'true');
   const problem = document.createElement('button'); problem.id = 'project-problem'; problem.hidden = true;
   problem.onclick = () => { problem.hidden = true; };
   const dialog = document.querySelector<HTMLDialogElement>('#host-dialog')!;
@@ -112,7 +115,8 @@ export async function mountProjectShell() {
     error: report,
   });
   window.addEventListener('keydown', event => {
-    if (!closing && !event.defaultPrevented && !picker.open && !dialog.open && (event.metaKey || event.ctrlKey)) guests.get(selected)?.runtime?.shortcut(event);
+    const guest = guests.get(selected);
+    if (guest?.ready && !closing && !event.defaultPrevented && !picker.open && !dialog.open && (event.metaKey || event.ctrlKey)) guest.runtime?.shortcut(event);
   });
 
   // The sidebar stays in this document across every switch. The guest only
@@ -130,24 +134,32 @@ export async function mountProjectShell() {
       if (value) root.dataset[key] = value; else delete root.dataset[key];
     }
   }
+  // Never measure about:blank or the provisional Welcome layout. Keep the
+  // last Project bar inset while the new document is preparing its own UI.
+  let sidebarTop = 48, sidebarBottom = 0;
+  function reserveSidebar(doc: Document) {
+    const width = document.body.style.getPropertyValue('--project-width');
+    if (doc.body.style.getPropertyValue('--project-width') !== width) doc.body.style.setProperty('--project-width', width);
+    doc.body.classList.toggle('with-projects', document.body.classList.contains('with-projects'));
+  }
   function geometry() {
     const guest = guests.get(selected);
     const doc = guest?.frame.contentDocument;
-    const group = doc?.getElementById('workspace-layout');
-    const bounds = group?.getBoundingClientRect();
-    const layer = doc?.querySelector('#settings-page[open]') ? 'settings'
-      : doc?.querySelector('dialog[open], #dialog.open') ? 'modal' : 'workspace';
-    projects.geometry(bounds?.top ?? 0, bounds?.height || innerHeight, layer);
-    if (doc?.body) {
-      const width = document.body.style.getPropertyValue('--project-width');
-      if (doc.body.style.getPropertyValue('--project-width') !== width) doc.body.style.setProperty('--project-width', width);
-      doc.body.classList.toggle('with-projects',document.body.classList.contains('with-projects'));
+    if (doc?.body) reserveSidebar(doc);
+    const bounds = guest?.ready && doc?.getElementById('workspace-layout')?.getBoundingClientRect();
+    if (bounds && bounds.height > 0) {
+      sidebarTop = bounds.top;
+      sidebarBottom = innerHeight - bounds.bottom;
     }
+    const layer = !guest?.ready ? 'workspace' : doc?.querySelector('#settings-page[open]') ? 'settings'
+      : doc?.querySelector('dialog[open], #dialog.open') ? 'modal' : 'workspace';
+    projects.geometry(sidebarTop, Math.max(0, innerHeight - sidebarTop - sidebarBottom), layer);
   }
   new MutationObserver(geometry).observe(document.body,{attributes:true,attributeFilter:['style','class']});
   function observe() {
     resize.disconnect(); attributes.disconnect(); style.disconnect();
-    const doc = guests.get(selected)?.frame.contentDocument;
+    const guest = guests.get(selected);
+    const doc = guest?.ready ? guest.frame.contentDocument : undefined;
     const group = doc?.getElementById('workspace-layout');
     if (doc && group) {
       resize.observe(group);
@@ -161,11 +173,45 @@ export async function mountProjectShell() {
   function feedbackButton(label:string, run:()=>void) {
     const button = document.createElement('button'); button.textContent=label; button.onclick=run; feedback.append(button);
   }
+  // Selection changes immediately. Keep the previous, inert workspace only
+  // for the grace period, never the splash or an outgoing modal.
+  let outgoing: Guest | undefined;
+  let loadingTimer: number | undefined;
+  function park(guest: Guest) {
+    guest.runtime?.present(false);
+    guest.frame.inert = true;
+    guest.frame.hidden = true;
+  }
+  function releaseOutgoing() {
+    if (outgoing) park(outgoing);
+    outgoing = undefined;
+  }
+  function endLoading() {
+    clearTimeout(loadingTimer); loadingTimer = undefined;
+    releaseOutgoing();
+    delete feedback.dataset.loading;
+    feedback.removeAttribute('aria-label');
+  }
   function status() {
     const entry = state.entries.find(e => e.id === selected), guest = guests.get(selected);
     const message = entry?.failed ? 'This project could not finish closing.' : guest?.failure;
+    if (!closing && !message && !guest?.ready) {
+      feedback.hidden = false;
+      feedback.setAttribute('aria-label', `Opening ${entry?.cwd ?? 'Nimrod'}`);
+      // Reconciliations and rapid switches share one bounded wait.
+      if (!feedback.dataset.loading) {
+        feedback.replaceChildren(spinner);
+        feedback.dataset.loading = 'pending';
+        loadingTimer = window.setTimeout(() => {
+          releaseOutgoing();
+          feedback.dataset.loading = 'visible';
+        }, loadingDelayMs);
+      }
+      return;
+    }
+    endLoading();
     feedback.hidden = !!guest?.ready && !message && !closing;
-    feedback.textContent = closing ? 'Closing…' : message || `Opening ${entry?.cwd ?? 'Nimrod'}…`;
+    feedback.textContent = closing ? 'Closing…' : message ?? '';
     if (closing || feedback.hidden) return;
     if (message && !entry?.failed) feedbackButton('Retry', () => retry(selected));
     if (entry) feedbackButton(entry.failed ? 'Retry close' : 'Close project', () => { void close([entry.id]); });
@@ -175,6 +221,7 @@ export async function mountProjectShell() {
   function remove(id: string) {
     const guest = guests.get(id);
     if (!guest) return;
+    if (outgoing === guest) outgoing = undefined;
     guests.delete(id); activity.delete(id); clearTimeout(guest.timer);
     if (selected === id) { resize.disconnect(); attributes.disconnect(); style.disconnect(); }
     try { guest.runtime?.dispose(); } catch (error) { report(error); }
@@ -201,12 +248,16 @@ export async function mountProjectShell() {
         return select(id, false, true);
       },
       preferences(receive) { guest.preferences = receive; return () => { guest.preferences = undefined; }; },
-      attach(runtime) { if (guests.get(id) === guest) guest.runtime = runtime; else runtime.dispose(); },
+      attach(runtime) {
+        if (guests.get(id) !== guest) { runtime.dispose(); return; }
+        guest.runtime = runtime;
+        if (frame.contentDocument?.body) reserveSidebar(frame.contentDocument);
+      },
       ready() {
         if (guests.get(id) !== guest) return;
         clearTimeout(guest.timer); guest.ready = true; guest.failure = undefined;
-        guest.runtime?.present(active());
         if (active()) reveal(guest);
+        else guest.runtime?.present(false);
       },
       fail,
       activity(value) {
@@ -222,15 +273,14 @@ export async function mountProjectShell() {
       frame.onerror = () => fail('Could not load the project interface.');
       frame.src = new URL('index.html?project-frame', location.href).href;
       document.body.append(frame);
-      // A hidden document can throttle initial layout. Keep it non-interactive
-      // until the runtime and all drain hooks have registered.
-      frame.hidden = !active();
     } catch (error) { fail(error); }
   }
   function reveal(guest: Guest, targeted = false) {
-    guest.frame.hidden = false; guest.frame.inert = closing || !guest.ready;
+    if (!guest.ready) { observe(); return; }
+    endLoading();
     observe();
-    if (guest.ready && !closing) {
+    guest.frame.hidden = false; guest.frame.inert = closing;
+    if (!closing) {
       guest.frame.contentWindow?.focus();
       guest.runtime?.present(true, targeted);
       if (pendingSettings === selected) { pendingSettings = undefined; guest.runtime?.settings(); }
@@ -242,8 +292,11 @@ export async function mountProjectShell() {
     if (id !== selected) {
       navigation++;
       const old = guests.get(selected);
-      old?.runtime?.present(false);
-      if (old) old.frame.hidden = true;
+      if (old?.ready && !guests.get(id)?.ready && selected !== state.welcome &&
+          !old.frame.contentDocument?.querySelector('dialog[open], .modal-overlay.open')) {
+        old.frame.inert = true;
+        outgoing = old;
+      } else if (old) park(old);
       selected = id;
       if (id && id !== state.welcome) mru = [id, ...mru.filter(other => other !== id)];
       const entry = state.entries.find(e => e.id === id);
@@ -392,6 +445,8 @@ export async function mountProjectShell() {
         const current = guests.get(selected);
         if (current?.ready) {
           current.frame.inert = false;
+          // A cold guest may have finished booting under the close review.
+          current.runtime?.present(true);
           if (current === original && focus?.isConnected && !focus.closest('[hidden],[inert],:disabled')) focus.focus({ preventScroll: true });
         }
       }
