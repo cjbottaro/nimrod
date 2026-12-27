@@ -5,8 +5,11 @@ const frames = 'iframe.project-frame';
 const active = (page: Page) => page.frameLocator(`${frames}:not([hidden])`);
 const project = (page: Page, index: number) => page.locator('#open-projects .session-row').nth(index);
 async function ready(page: Page) {
-  await expect(page.locator('#project-feedback')).toBeHidden();
+  // The bar can render while the guest is still booting, and the parent
+  // status node does not exist until the shell module has loaded.
+  await expect(page.locator('iframe.project-frame:not([hidden]):not([inert])')).toBeVisible();
   await expect(active(page).locator('#workspace-bar')).toBeVisible();
+  await expect(page.locator('#project-feedback')).toBeHidden();
 }
 async function send(page: Page, message: string) {
   const prompt = active(page).locator(visible('prompt'));
@@ -39,6 +42,7 @@ test('a terminal launch cannot hide a close review or silently expand its scope'
   const demo = await demoFixture(page, {}, [], undefined, undefined, { projects:['/alpha'] });
   try {
     await ready(page); await send(page,'busy during review');
+    await expect(active(page).locator('#sidebar-working-count')).toHaveText('1');
     await demo.closeWindow();
     await expect(page.locator('#host-dialog')).toBeVisible();
     await demo.launchProject('/beta');
