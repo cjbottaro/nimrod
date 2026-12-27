@@ -139,6 +139,8 @@ Just ask for a diagram. Nimrod automatically tells the model about Mermaid in ne
 
 ## Long conversations
 
+When you resume a saved Codex session, the Transcript loads recent history first. Scroll to the start of the loaded history and choose **Load earlier history** to fetch more. Older history is added above your reading position. A large turn can span multiple loads; the Composer stays available while earlier history loads.
+
 Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. Nested work stays with its owning turn, including a background subagent report that arrives after later prompts. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
 
 [Global Settings → Performance](settings.md#performance) sets a soft limit. Visible content, selections, focus and streaming work can keep extra turns mounted. Individual turns can still be large. Nimrod retains conversation data and remembers manual tool, reasoning and activity disclosures. Custom cards are recreated after turn eviction or closing their enclosing Activity card. Their private controls may reset. Only mounted text is available for browser selection, search and accessibility; use **0** to keep the full transcript rendered.

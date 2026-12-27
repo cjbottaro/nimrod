@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Large saved Codex sessions show recent history first. Load earlier history on demand without waiting for the full conversation to open.
+
 - Switching projects keeps the Project sidebar steady and hides the incoming workspace until it’s ready. Slower switches show a centered spinner instead of flashing the welcome screen.
 
 - Project sidebar rows now match the Session sidebar, with one activity icon beside the name and project path. When a project is working and has unread sessions, the spinner circles the unread dot.

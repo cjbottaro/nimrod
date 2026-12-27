@@ -16,6 +16,10 @@ export interface ConversationViewState {
   recoveryNotice?: string;
   inputLocked?: boolean;
   statusArea?: StatusAreaSnapshot;
+  /** Absent for full snapshots or when no older history remains. */
+  olderHistory?: 'available' | 'loading';
+  /** Adapter-local revision, advanced only by a structural history prepend. */
+  historyPrepend?: number;
   /** Optional queue presentation supplied only by integrations with real queue semantics. */
   queue?: { steering?: string[]; followUp?: string[]; authoritative?: boolean; pendingCount?: number; unavailableLabel?: string };
 }
@@ -62,6 +66,7 @@ export interface ConversationViewHost {
   messageInput: import('./session-message-input').SessionMessageInput;
   /** Always supplied by registered sessions; optional for legacy standalone views. */
   commands?: import('./session-commands').SessionCommands;
+  loadOlderHistory?(): Promise<void>;
   /** App-owned authoring context; may reject synchronously if it is unavailable. */
   extensionSkillBrief?(): string;
   performance?: import('./performance-diagnostics').PerformanceProbe;

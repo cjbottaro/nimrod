@@ -753,6 +753,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     projectDirectory: workspace,
     interaction: integration.conversation.interaction,
     messageInput: integration.conversation.messageInput,
+    async loadOlderHistory() { await integration.conversation.history?.loadOlder(); },
     commands: integration.commands,
     extensionSkillBrief: () => {
       const context = extensionContext;

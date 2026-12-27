@@ -610,8 +610,19 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     }
   }
 
+  let historyPrepend: number | undefined;
   function paintRows(state: State, delta?: readonly DisplayMessage[]) {
+    const prepended = state.historyPrepend !== undefined && state.historyPrepend !== historyPrepend;
     const following = measureWork(host.performance, 'transcript-capture', () => transcriptScroll.capture());
+    // A partial oldest turn can gain its user row and change turn identity.
+    // Keep a retained visible root as a fallback to the normal turn anchor.
+    const pane = prepended && !following ? transcriptViewport.getBoundingClientRect() : undefined;
+    const anchor = pane && Array.from(messages.children).find((child): child is HTMLElement => {
+      if (!(child instanceof window.HTMLElement) || child === queuedTurns || child.classList.contains('transcript-spacer')) return false;
+      const bounds = child.getBoundingClientRect();
+      return bounds.bottom > pane.top && bounds.top < pane.bottom;
+    });
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : undefined;
     const existing = index;
     const changed = delta && existing && measureWork(host.performance, 'transcript-patch', () => existing.patch(delta, !!state.busy));
     if (!changed || !index) {
@@ -631,11 +642,17 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     if (!changed || windowDirty || changed.window && limit > 0 && index.turns.length > limit) {
       windowDirty = false;
       const current = index;
-      const selected = measureWork(host.performance, 'transcript-window', () => windowed.select(current.turns, limit, following, !!state.busy));
+      const selected = measureWork(host.performance, 'transcript-window', () => windowed.select(current.turns, limit, following, !!state.busy, prepended));
       plan = measureWork(host.performance, 'transcript-plan', () => materialization.project(current, selected));
     }
     if (changed) plan = measureWork(host.performance, 'transcript-plan', () => materialization.patch(changed, plan));
     commit(plan!, following, !changed, state);
+    if (pane && anchor && anchorTop !== undefined && messages.contains(anchor) && transcriptViewport.clientHeight) {
+      const scale = pane.height / transcriptViewport.clientHeight || 1;
+      transcriptViewport.scrollTop += (anchor.getBoundingClientRect().top - anchorTop) / scale;
+      transcriptScroll.preserveAnchor();
+    }
+    historyPrepend = state.historyPrepend;
   }
 
   /** Exactly one generation teardown for recovery, reset and permanent disposal. */
@@ -646,7 +663,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     mounts.clear(); ports.clear(reset); media.clear(); materialization.clear(); windowed.clear();
     queuedTurns.replaceChildren(); queuedTurns.hidden = true; messages.replaceChildren();
     windowDirty = true;
-    if (reset) { populated = false; index = undefined; expanded.clear(); manualGroups.clear(); }
+    if (reset) { populated = false; index = undefined; historyPrepend = undefined; expanded.clear(); manualGroups.clear(); }
   }
 
   function recover(state: State) {

@@ -21,6 +21,8 @@ import { immutableSnapshot } from '../pi/immutable-snapshot';
 import type { StatusAreaControl } from '../status-area';
 import type { TranscriptLogSink } from '../transcript-logs';
 
+import { CodexTranscriptHistory, type SavedItem } from './transcript-history';
+
 const skillContent = (images: ImageContent[]) => images.length ? [{ type: 'text', text: '' }, ...images] : '';
 
 export interface CodexSessionUi {
@@ -58,6 +60,8 @@ export class CodexSession {
   private cwd = '';
   private ended = false;
   private hydrating = true;
+  private savedHistory?: CodexTranscriptHistory;
+  private loadingOlder = false;
   private savedHistoryConfirmed = false;
   private historyCheck?: Promise<void>;
   private submitting = 0;
@@ -410,38 +414,33 @@ export class CodexSession {
     await this.client.initialize(); await this.client.open(cwd, savedId, displayInstructions);
     binding?.('codex-resume-bind');
     if (savedId !== undefined) this.markHistoryConfirmed();
-    const history: DisplayMessage[] = [];
     if (savedId) {
-      const walk = timing?.start?.(), firstPage = timing?.start?.();
-      let itemPages = 0;
-      const cursors = new Set<string>(); let cursor: string | undefined;
-      do {
-        const page = await this.client.listTurns(cursor);
-        if (cursor === undefined) firstPage?.('codex-history-first-page', page.data.length);
-        for (const turn of page.data) {
+      const walk = timing?.start?.();
+      let firstPage = timing?.start?.();
+      this.savedHistory = new CodexTranscriptHistory(async (cursor, limit) => {
+        const page = await this.client.listTurns(cursor, limit, 'desc');
+        firstPage?.('codex-history-first-page', page.data.length);
+        firstPage = undefined;
+        return page;
+      }, (id, cursor, limit, seed) => this.client.listItems(id, cursor, limit, 'desc', seed));
+      const batch = await this.savedHistory.load({
+        active: turn => {
           this.client.recoverActiveTurn(turn);
-          let items = turn.items;
-          if (turn.itemsView !== 'full') {
-            items = []; const seen = new Set<string>(); let next: string | undefined;
-            do {
-              const page = await this.client.listItems(turn.id, next); itemPages++; items.push(...page.data.map(entry => entry.item)); next = page.nextCursor ?? undefined;
-              if (next && seen.has(next)) throw new Error('Codex item history repeated a cursor'); if (next) seen.add(next);
-            } while (next);
+          return turn.status === 'inProgress' && this.client.activeTurnId === turn.id;
+        },
+        seed: (turn, items) => {
+          if (this.client.activeTurnId !== turn.id) return;
+          for (const item of items) {
+            const key = `codex:${turn.id}:${item.id}`;
+            if (!this.native.has(key)) this.native.set(key, item);
           }
-          for (const entry of items) history.push(this.project(entry, turn.id, turn.status !== 'inProgress', true));
-        }
-        cursor = page.nextCursor ?? undefined;
-        if (cursor && cursors.has(cursor)) throw new Error('Codex turn history repeated a cursor'); if (cursor) cursors.add(cursor);
-      } while (cursor);
-      walk?.('codex-history-walk', itemPages);
+        },
+      });
+      walk?.('codex-history-walk', batch.itemPages);
+      if (!this.ended) this.prependHistory(batch.rows, true);
     }
     if (this.ended) throw new Error('Codex connection ended while loading history');
-    // Live rows win over older snapshots; history establishes ordering only.
-    const current = new Map(this.state.messages.map(row => [row.key, row]));
-    const merged = new Map(history.map(row => [row.key, this.live.has(row.key) ? current.get(row.key)! : row]));
-    for (const row of this.state.messages) if (!merged.has(row.key)) merged.set(row.key, row);
-    this.state = { ...this.state, messages: [...merged.values()], busy: this.client.phase === 'working', sessionUnavailable: false, status: this.client.phase === 'working' ? 'Working…' : 'Idle' };
-    this.reindex();
+    this.state = { ...this.state, busy: this.client.phase === 'working', sessionUnavailable: false, status: this.client.phase === 'working' ? 'Working…' : 'Idle' };
     // A stale page can still contain in-progress items after a terminal event
     // arrived during hydration. An idle owner cannot leave those spinners live
     // or infer success for items without a terminal native snapshot.
@@ -468,6 +467,34 @@ export class CodexSession {
     // Read-only, best effort and independent of Send readiness. An unavailable
     // history page is not proof of an untouched thread or permission to replace it.
     if (savedId === undefined) void this.confirmSavedHistory();
+  }
+  async loadOlderHistory(): Promise<void> {
+    const history = this.savedHistory;
+    if (this.ended || this.hydrating || !history?.hasOlder || this.loadingOlder) return;
+    this.loadingOlder = true;
+    this.state = { ...this.state, olderHistory: 'loading' };
+    this.publish([]);
+    let changed = false;
+    try {
+      const batch = await history.load();
+      if (!this.ended) changed = this.prependHistory(batch.rows, false);
+    } finally {
+      this.loadingOlder = false;
+      if (!this.ended) this.publish(changed ? undefined : []);
+    }
+  }
+  private prependHistory(rows: SavedItem[], initial: boolean): boolean {
+    if (!rows.length) return false;
+    const merged = new Map<string, DisplayMessage>();
+    for (const { turn, item } of rows) {
+      const row = this.project(item, turn.id, !initial || turn.status !== 'inProgress', initial ? 'initial' : 'older');
+      merged.set(row.key, row);
+    }
+    for (const row of this.state.messages) if (!merged.has(row.key)) merged.set(row.key, row);
+    this.state = { ...this.state, messages: [...merged.values()],
+      ...(initial ? {} : { historyPrepend: (this.state.historyPrepend ?? 0) + 1 }) };
+    this.reindex();
+    return true;
   }
   private markHistoryConfirmed(): void {
     if (this.ended || this.savedHistoryConfirmed) return;
@@ -640,7 +667,7 @@ export class CodexSession {
     if (this.hydrating) this.deferredAsyncItems.set(native.id, native);
     else this.asyncQuestions.offer(native);
   }
-  private project(value: CodexItem, turnId: string, completed: boolean, history = false): DisplayMessage {
+  private project(value: CodexItem, turnId: string, completed: boolean, history?: 'initial' | 'older'): DisplayMessage {
     const identity = `codex:${turnId}:${value.id}`;
     const key = value.type === 'userMessage' && typeof value.clientId === 'string' ? this.aliases.get(value.clientId) || identity : identity;
     const position = this.positions.get(key), previousRow = position === undefined ? undefined : this.state.messages[position];
@@ -652,7 +679,7 @@ export class CodexSession {
       const submission = this.skillSubmission;
       const liveSkill = !history && submission && value.clientId === submission.id ? submission : undefined;
       if (liveSkill && !previousRow) this.ui.publish({ type: 'submissionMessage', id: liveSkill.id, key, exact: true });
-      if (history && Array.isArray(value.content)) for (const input of value.content) {
+      if (history === 'initial' && Array.isArray(value.content)) for (const input of value.content) {
         if (isRecord(input) && input.type === 'text' && typeof input.text === 'string') this.asyncQuestions.reconcile(input.text);
       }
       const inputs = Array.isArray(value.content) ? value.content.filter(isRecord) : [];
@@ -698,6 +725,8 @@ export class CodexSession {
   private response(): string | undefined { for (let i = this.state.messages.length - 1; i >= 0; i--) { const row = this.state.messages[i]; if (row.role === 'assistant' && Array.isArray(row.content)) { const text = row.content.map(block => block.text || '').join(''); if (text) return text; } } }
   private receipt(id: string, outcome: 'accepted' | 'rejected' | 'unknown', error?: string): void { this.ui.publish({ type: 'submissionReceipt', id, outcome, error }); }
   private publish(rows?: DisplayMessage[]): void {
+    const olderHistory = this.ended || this.hydrating || !this.savedHistory?.hasOlder ? undefined : this.loadingOlder ? 'loading' : 'available';
+    if (this.state.olderHistory !== olderHistory) this.state = { ...this.state, olderHistory };
     if (this.configurationSource !== this.configuration?.operations || this.commandSource !== this.commandQueue?.operations) {
       this.configurationSource = this.configuration?.operations; this.commandSource = this.commandQueue?.operations;
       this.state = { ...this.state, configurationOperations: [...(this.configurationSource ?? []), ...(this.commandSource ?? [])] };

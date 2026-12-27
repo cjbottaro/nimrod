@@ -48,6 +48,11 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   onCleanup(() => host.attachments?.dispose?.());
   const messages = required("messages");
   const transcriptViewport = required("transcript-viewport");
+  const earlierHistory = document.createElement('button');
+  earlierHistory.type = 'button';
+  earlierHistory.className = 'ghost-button transcript-earlier-history';
+  earlierHistory.hidden = true;
+  messages.before(earlierHistory);
   // One sticky stack keeps multiple queued turns from covering one another.
   const queuedTurns = document.createElement('div');
   queuedTurns.className = 'queued-turns';
@@ -194,6 +199,30 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   const initial: State = {};
   const paintedState = () => untrack(snapshot) ?? initial;
   const latestState = () => pendingState ?? paintedState();
+  let loadingOlder = false;
+  function showOlderHistory(state: State): void {
+    const status = host.loadOlderHistory && state.olderHistory;
+    if (!status && earlierHistory === document.activeElement && active) transcriptViewport.focus({ preventScroll: true });
+    earlierHistory.hidden = !status;
+    const loading = loadingOlder || status === 'loading';
+    const label = loading ? 'Loading earlier history…' : 'Load earlier history';
+    if (earlierHistory.textContent !== label) earlierHistory.textContent = label;
+    if (loading) earlierHistory.setAttribute('aria-disabled', 'true');
+    else earlierHistory.removeAttribute('aria-disabled');
+  }
+  earlierHistory.addEventListener('click', () => {
+    if (!active || disposed || deletionLocked || loadingOlder || latestState().olderHistory !== 'available' || !host.loadOlderHistory) return;
+    const owner = userTextLifetime;
+    loadingOlder = true;
+    // Loading history at the head is a reading action, not bottom-follow.
+    transcriptScroll.cancel();
+    showOlderHistory(latestState());
+    void host.loadOlderHistory().finally(() => {
+      if (disposed || owner !== userTextLifetime) return;
+      loadingOlder = false;
+      showOlderHistory(paintedState());
+    });
+  }, { signal: listeners.signal });
   if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(transcript.invalidateWindow));
   const [recovered, setRecovered] = createSignal(composer.recovered);
   const [attachments, setAttachments] = createSignal(composer.attachments);
@@ -404,6 +433,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   // Publish only after capturing pre-paint geometry, before updating any rows.
   function commitSnapshot(state: State, full: boolean): boolean {
     const wasBusy = untrack(busy);
+    showOlderHistory(state);
     batch(() => {
       setSnapshot(state);
       setDeletionLock(deletionLocked);
@@ -722,6 +752,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       committedRevision = receivedRevision = pendingBase = undefined; lastCommands = undefined;
       composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
+      loadingOlder = false;
+      showOlderHistory(initial);
       transcript.reset();
       steeringTranscript = new SteeringTranscript();
       configurationTranscript = new ConfigurationTranscript();

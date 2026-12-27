@@ -30,6 +30,7 @@ Read the [features skill](../features/SKILL.md), [architecture](../features/refe
 
 ## Potential future optimizations
 
+- [Faster cold Resume across harnesses](references/large-history-dom.md#faster-cold-resume-across-harnesses) — measured Codex history bottleneck, bounded latest-first loading, and remaining harness/media work.
 - [Initial Transcript rendering and residual dialog frame gaps](references/large-history-dom.md#remaining-performance-opportunities) — separate synchronous rendering from later frame stalls before optimizing. Revisit if the delay is perceptible or a comparable capture regresses.
 
 ## Maintenance

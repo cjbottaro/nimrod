@@ -317,21 +317,22 @@ export class CodexClient {
   }
 
   /** Separate pages are deliberate: a resume response is not a complete transcript. */
-  async listTurns(cursor?: string, limit = 100): Promise<CodexPage<CodexTurn>> {
+  async listTurns(cursor?: string, limit = 100, sortDirection: 'asc' | 'desc' = 'asc'): Promise<CodexPage<CodexTurn>> {
     const threadId = this.requireBound(); if (cursor !== undefined) nonempty(cursor, 'turn cursor');
     let result!: CodexPage<CodexTurn>;
-    await this.rpc('thread/turns/list', { threadId, sortDirection: 'asc', itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
+    await this.catalogRequest('thread/turns/list', { threadId, sortDirection, itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
     return result;
   }
-  async listItems(turnId: string, cursor?: string): Promise<CodexPage<CodexItemEntry>> {
+  async listItems(turnId: string, cursor?: string, limit = 8, sortDirection: 'asc' | 'desc' = 'asc', seed?: (items: CodexItem[]) => void): Promise<CodexPage<CodexItemEntry>> {
     const threadId = this.requireBound(); nonempty(turnId, 'history turn ID'); if (cursor !== undefined) nonempty(cursor, 'item cursor');
     let result!: CodexPage<CodexItemEntry>;
-    await this.rpc('thread/items/list', { threadId, turnId, sortDirection: 'asc', limit: 8, ...(cursor === undefined ? {} : { cursor }) }, value => {
+    await this.catalogRequest('thread/items/list', { threadId, turnId, sortDirection, limit, ...(cursor === undefined ? {} : { cursor }) }, value => {
       result = page(value, entry => {
         const decoded = record(entry, 'item entry');
         if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');
         item(decoded.item); return decoded as CodexItemEntry;
       });
+      if (seed) seed(result.data.map(entry => entry.item));
     });
     return result;
   }
@@ -418,10 +419,10 @@ export class CodexClient {
     }
     return combined;
   }
-  private async catalogRequest(method: string, params: RpcRecord): Promise<unknown> {
+  private async catalogRequest(method: string, params: RpcRecord, apply?: (value: unknown) => void): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error(`Codex ${method} timed out. No setting was changed.`)), this.timeoutMs);
-    try { return await this.connection.request(method, params, undefined, controller.signal); }
+    try { return await this.connection.request(method, params, apply, controller.signal); }
     finally { clearTimeout(timer); }
   }
   private rpc(method: string, params: RpcRecord, apply: (value: unknown) => void): Promise<unknown> {

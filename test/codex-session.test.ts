@@ -519,11 +519,12 @@ test('Codex history hydration does not overwrite live rows or the native delta b
     }
     if (packet.method === 'thread/items/list') {
       const params = packet.params as Record<string, unknown>;
+      assert.equal(params.sortDirection, 'desc');
       if (!params.cursor) {
-        reply({ data: [{ turnId: 'turn', item: { id: 'earlier', type: 'agentMessage', text: 'earlier' } }], nextCursor: 'next-item' });
+        reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'old' } }], nextCursor: 'next-item' });
       } else {
         assert.equal(params.cursor, 'next-item');
-        reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'old' } }], nextCursor: null });
+        reply({ data: [{ turnId: 'turn', item: { id: 'earlier', type: 'agentMessage', text: 'earlier' } }], nextCursor: null });
       }
       return true;
     }
