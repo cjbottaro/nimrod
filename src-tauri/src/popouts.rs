@@ -400,11 +400,11 @@ pub async fn reconcile_visibility(app: &tauri::AppHandle) -> Result<(), String> 
 #[tauri::command]
 pub async fn sync_popout_sessions(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     sessions: Vec<SessionBinding>,
     active: Option<String>,
 ) -> Result<SyncResult, String> {
-    let owner = window.label();
+    let owner = window.owner();
     let cwd = project(&app, owner)?;
     if sessions.len() > 512
         || sessions
@@ -621,20 +621,20 @@ pub async fn sync_popout_sessions(
 #[tauri::command]
 pub async fn open_code_popout(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     snapshot: CodeSnapshot,
 ) -> Result<(), String> {
     snapshot.validate()?;
-    let cwd = project(&app, window.label())?;
+    let cwd = project(&app, window.owner())?;
     let state = app.state::<Popouts>();
     let _operations = state.operations.lock().await;
-    if !state.visible(window.label(), &snapshot.session) {
+    if !state.visible(window.owner(), &snapshot.session) {
         return Err("Select the source project and session before opening its pop-out".into());
     }
-    let binding = note_binding(&app, window.label(), &snapshot.session)?;
+    let binding = note_binding(&app, window.owner(), &snapshot.session)?;
     let hash = snapshot.fingerprint();
-    if let Some((id, entry)) = state.owned(window.label()).into_iter().find(|(_, entry)| {
-        same_session(entry, window.label(), &binding) && entry.fingerprint == hash
+    if let Some((id, entry)) = state.owned(window.owner()).into_iter().find(|(_, entry)| {
+        same_session(entry, window.owner(), &binding) && entry.fingerprint == hash
     }) {
         return open_note_entry(&app, &id, entry).await;
     }
@@ -649,7 +649,7 @@ pub async fn open_code_popout(
         return open_note_entry(
             &app,
             &id,
-            PopoutEntry::restored(window.label(), &binding, saved, restored),
+            PopoutEntry::restored(window.owner(), &binding, saved, restored),
         )
         .await;
     }
@@ -660,7 +660,7 @@ pub async fn open_code_popout(
         .as_millis() as u64;
     let details = NoteDetails::capture(&snapshot, created);
     let mut entry = PopoutEntry {
-        owner: window.label().into(),
+        owner: window.owner().into(),
         runtime_id: binding.runtime_id.clone(),
         cwd,
         details,
@@ -766,10 +766,10 @@ pub struct NoteSummary {
 #[tauri::command]
 pub async fn list_session_notes(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     session: String,
 ) -> Result<Vec<NoteSummary>, String> {
-    let owner = window.label();
+    let owner = window.owner();
     let cwd = project(&app, owner)?;
     let state = app.state::<Popouts>();
     let _operations = state.operations.lock().await;
@@ -831,11 +831,11 @@ pub async fn list_session_notes(
 #[tauri::command]
 pub async fn open_session_note(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     session: String,
     id: String,
 ) -> Result<(), String> {
-    let owner = window.label();
+    let owner = window.owner();
     let cwd = project(&app, owner)?;
     let state = app.state::<Popouts>();
     let _operations = state.operations.lock().await;
@@ -868,11 +868,11 @@ pub async fn open_session_note(
 #[tauri::command]
 pub async fn delete_session_note(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     session: String,
     id: String,
 ) -> Result<(), String> {
-    let owner = window.label();
+    let owner = window.owner();
     let cwd = project(&app, owner)?;
     let state = app.state::<Popouts>();
     let _operations = state.operations.lock().await;
@@ -1006,10 +1006,10 @@ fn scoped_keys(keys: Vec<String>) -> Result<HashSet<String>, String> {
 #[tauri::command]
 pub async fn count_session_notes(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     keys: Vec<String>,
 ) -> Result<usize, String> {
-    let cwd = project(&app, window.label())?;
+    let cwd = project(&app, window.owner())?;
     let keys = scoped_keys(keys)?;
     let state = app.state::<Popouts>();
     let _operations = state.operations.lock().await;
@@ -1023,10 +1023,10 @@ pub async fn count_session_notes(
 #[tauri::command]
 pub async fn purge_session_notes(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     keys: Vec<String>,
 ) -> Result<(), String> {
-    let owner = window.label();
+    let owner = window.owner();
     // Confirmed cleanup must still run while the project window is retiring.
     let cwd = app
         .state::<crate::WorkspaceWindows>()

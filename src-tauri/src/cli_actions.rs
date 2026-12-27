@@ -178,7 +178,7 @@ impl CliActions {
 
 #[tauri::command]
 pub fn cli_action_window_ready(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, CliActions>,
 ) -> Result<(), String> {
     if host.stopping.load(Ordering::SeqCst) {
@@ -190,20 +190,20 @@ pub fn cli_action_window_ready(
         .directories
         .lock()
         .unwrap()
-        .contains_key(window.label())
+        .contains_key(window.owner())
     {
         return Err("CLI actions require a project window".into());
     }
-    host.mark_ready(window.label())
+    host.mark_ready(window.owner())
 }
 #[tauri::command]
 pub fn complete_cli_action(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, CliActions>,
     request_id: String,
     result: ReloadResult,
 ) -> Result<(), String> {
-    host.complete(window.label(), &request_id, result)
+    host.complete(window.owner(), &request_id, result)
 }
 
 fn target_label(
@@ -252,7 +252,7 @@ async fn dispatch(app: &tauri::AppHandle, request: ActionRequest) -> ActionRespo
         Ok(label) => label,
         Err(error) => return failure(Outcome::NotDispatched, error),
     };
-    let Some(window) = app.get_webview_window(&label) else {
+    let Some(window) = app.get_webview_window(crate::project_owner::physical(&label)) else {
         return failure(Outcome::NotDispatched, "Project window is closing".into());
     };
     let host = app.state::<CliActions>();
@@ -269,7 +269,7 @@ async fn dispatch(app: &tauri::AppHandle, request: ActionRequest) -> ActionRespo
         host.pending.lock().unwrap().insert(
             request_id.clone(),
             Pending {
-                window: label,
+                window: label.clone(),
                 result: sender,
             },
         );
@@ -280,7 +280,7 @@ async fn dispatch(app: &tauri::AppHandle, request: ActionRequest) -> ActionRespo
     if let Err(error) = app.emit_to(
         tauri::EventTarget::webview_window(window.label()),
         event,
-        serde_json::json!({ "requestId": request_id }),
+        crate::project_owner::payload(&label, serde_json::json!({ "requestId": request_id })),
     ) {
         host.pending.lock().unwrap().remove(&request_id);
         return failure(

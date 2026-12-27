@@ -193,9 +193,8 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         return Err("notifications.enabled must be a boolean".into());
     }
     if object.get("performance.transcriptTurns").is_some_and(|v| {
-        !v.as_f64().is_some_and(|n| {
-            (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0
-        })
+        !v.as_f64()
+            .is_some_and(|n| (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0)
     }) {
         return Err("performance.transcriptTurns must be a non-negative integer".into());
     }
@@ -954,10 +953,17 @@ mod tests {
 
     #[test]
     fn accepts_only_normalized_extension_theme_references() {
-        for id in ["extension:style:evening.theme.json", "extension:style:themes/evening.theme.json"] {
+        for id in [
+            "extension:style:evening.theme.json",
+            "extension:style:themes/evening.theme.json",
+        ] {
             validate(&serde_json::json!({"appearance.theme": id}).to_string()).unwrap();
         }
-        for id in ["extension:style:../evening.theme.json", "extension:Style:evening.theme.json", "extension:style:evening.json"] {
+        for id in [
+            "extension:style:../evening.theme.json",
+            "extension:Style:evening.theme.json",
+            "extension:style:evening.json",
+        ] {
             assert!(validate(&serde_json::json!({"appearance.theme": id}).to_string()).is_err());
         }
     }

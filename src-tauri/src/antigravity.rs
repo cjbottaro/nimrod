@@ -27,7 +27,7 @@ pub fn antigravity_runtime_available(app: tauri::AppHandle) -> bool {
 #[tauri::command]
 pub async fn start_antigravity(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, acp::AcpHost>,
     cwd: PathBuf,
     token: String,
@@ -38,7 +38,7 @@ pub async fn start_antigravity(
     command.arg("acp");
     let observer = app
         .state::<AntigravityDeletion>()
-        .observe(window.label(), &cwd);
+        .observe(window.owner(), &cwd);
     acp::launch(
         &app,
         &window,

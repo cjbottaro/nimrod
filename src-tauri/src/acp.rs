@@ -268,7 +268,7 @@ fn validate_message(message: &Value, cwd: &Path) -> Result<(), String> {
 /// Internal launch boundary. Only curated native commands construct the child command.
 pub(crate) async fn launch(
     app: &tauri::AppHandle,
-    window: &tauri::Window,
+    window: &crate::project_owner::ProjectWindow,
     host: &AcpHost,
     cwd: &Path,
     token: String,
@@ -277,7 +277,7 @@ pub(crate) async fn launch(
 ) -> Result<PathBuf, String> {
     let cwd = validate_launch(app, window, &token, cwd)?;
     host.start(
-        window.label(),
+        window.owner(),
         token,
         cwd.clone(),
         program,
@@ -289,7 +289,7 @@ pub(crate) async fn launch(
 
 fn validate_launch(
     app: &tauri::AppHandle,
-    window: &tauri::Window,
+    window: &crate::project_owner::ProjectWindow,
     token: &str,
     cwd: &Path,
 ) -> Result<PathBuf, String> {
@@ -310,7 +310,7 @@ fn validate_launch(
             .directories
             .lock()
             .unwrap()
-            .get(window.label())
+            .get(window.owner())
             != Some(&cwd)
     {
         return Err("ACP launch requires this window's canonical project directory".into());
@@ -321,19 +321,19 @@ fn validate_launch(
 #[tauri::command]
 pub async fn write_acp(
     host: tauri::State<'_, AcpHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<(), String> {
-    host.write(window.label(), &token, message).await
+    host.write(window.owner(), &token, message).await
 }
 #[tauri::command]
 pub async fn stop_acp(
     host: tauri::State<'_, AcpHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<(), String> {
-    host.stop_window(window.label(), token.as_deref(), false)
+    host.stop_window(window.owner(), token.as_deref(), false)
         .await
 }
 

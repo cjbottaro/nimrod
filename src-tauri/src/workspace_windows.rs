@@ -24,14 +24,14 @@ pub struct WorkspaceOpened {
 
 #[tauri::command]
 pub async fn window_workspace(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, WorkspaceWindows>,
 ) -> Result<Option<PathBuf>, String> {
     Ok(workspaces
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned())
 }
 
@@ -208,7 +208,9 @@ fn route(
     } else {
         builder
     };
-    let builder = builder.inner_size(1100.0, 800.0).min_inner_size(560.0, 420.0);
+    let builder = builder
+        .inner_size(1100.0, 800.0)
+        .min_inner_size(560.0, 420.0);
     let (builder, restore) = crate::window_state::prepare_project(builder, app, Some(&cwd));
     let result = crate::window_presentation::prepare(builder, app, &label)
         .title(format!("Nimrod — {}", cwd.display()))
@@ -235,7 +237,7 @@ fn route(
 #[tauri::command]
 pub async fn inspect_workspace_session(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     path: PathBuf,
 ) -> Result<crate::sessions::SessionFile, String> {
     let cwd = app
@@ -243,7 +245,7 @@ pub async fn inspect_workspace_session(
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or("Open a project first")?;
     tauri::async_runtime::spawn_blocking(move || crate::sessions::inspect(&path, &cwd))
@@ -255,7 +257,7 @@ pub async fn inspect_workspace_session(
 #[tauri::command]
 pub async fn workspace_session_file_info(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     path: PathBuf,
     session_id: String,
 ) -> Result<crate::sessions::SessionFile, String> {
@@ -264,7 +266,7 @@ pub async fn workspace_session_file_info(
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or("Open a project first")?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -277,14 +279,14 @@ pub async fn workspace_session_file_info(
 #[tauri::command]
 pub async fn list_workspace_sessions(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<crate::session_catalog::Catalog, String> {
     let cwd = app
         .state::<WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or("Open a project first")?;
     let home = app.path().home_dir().map_err(|e| e.to_string())?;

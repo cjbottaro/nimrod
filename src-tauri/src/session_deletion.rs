@@ -194,8 +194,12 @@ impl SessionDeletion {
             note_count: None,
         };
         for window in &participants {
-            app.emit_to(window, EVENT, &event)
-                .map_err(|e| e.to_string())?;
+            app.emit_to(
+                crate::project_owner::physical(window),
+                EVENT,
+                crate::project_owner::payload(window, &event),
+            )
+            .map_err(|e| e.to_string())?;
         }
         tokio::time::timeout(Duration::from_secs(25), async {
             loop {
@@ -223,7 +227,7 @@ pub fn deletion_snapshot(state: tauri::State<'_, SessionDeletion>) -> DeletionSn
 }
 #[tauri::command]
 pub async fn acknowledge_deletion(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     state: tauri::State<'_, SessionDeletion>,
     id: String,
     sessions: Vec<SessionReport>,
@@ -232,7 +236,7 @@ pub async fn acknowledge_deletion(
         return Err("Invalid deletion report".into());
     }
     let mut round = state.round.lock().await;
-    if round.id != id || !round.participants.contains(window.label()) {
+    if round.id != id || !round.participants.contains(window.owner()) {
         return Err("Stale deletion acknowledgement".into());
     }
     if sessions
@@ -241,7 +245,7 @@ pub async fn acknowledge_deletion(
     {
         return Err("Invalid deletion report".into());
     }
-    round.reports.insert(window.label().into(), sessions);
+    round.reports.insert(window.owner().into(), sessions);
     drop(round);
     state.notified.notify_one();
     Ok(())
@@ -249,7 +253,7 @@ pub async fn acknowledge_deletion(
 #[tauri::command]
 pub async fn recover_deletion_session(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     path: PathBuf,
     session_id: String,
 ) -> Result<(), String> {
@@ -257,7 +261,7 @@ pub async fn recover_deletion_session(
     if state.state_invalid.load(Ordering::SeqCst) {
         return Err("Deletion state is invalid; saved-session recovery is blocked".into());
     }
-    let cwd = project(&app, window.label())?;
+    let cwd = project(&app, window.owner())?;
     let file = crate::sessions::inspect(&path, &cwd)?;
     if file.session_id != session_id {
         return Err("Saved session identity changed".into());
@@ -374,14 +378,14 @@ fn accept_review(
 }
 #[tauri::command]
 pub fn confirm_session_deletion(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     state: tauri::State<'_, SessionDeletion>,
     id: String,
     confirmed: bool,
 ) -> Result<(), String> {
     accept_review(
         &mut state.review.lock().unwrap(),
-        window.label(),
+        window.owner(),
         &id,
         confirmed,
     )?;
@@ -392,7 +396,7 @@ pub fn confirm_session_deletion(
 #[tauri::command]
 pub async fn delete_session_tree(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     root: PathBuf,
     session_id: String,
 ) -> Result<Vec<DeleteResult>, String> {
@@ -412,7 +416,7 @@ pub async fn delete_session_tree(
         return Err(error);
     }
     state.cancelled.store(false, Ordering::SeqCst);
-    *state.owner.lock().unwrap() = window.label().into();
+    *state.owner.lock().unwrap() = window.owner().into();
     let mut stopping = false;
     let mut results = Vec::new();
     let operation: Result<(), String> = async {
@@ -430,7 +434,7 @@ pub async fn delete_session_tree(
             },
         )
         .map_err(|e| e.to_string())?;
-        let cwd = project(&app, window.label())?;
+        let cwd = project(&app, window.owner())?;
         // Validate the header through discovery, not a full live transcript read:
         // an active Pi may be partway through appending a JSONL record.
         let root = root
@@ -474,26 +478,29 @@ pub async fn delete_session_tree(
         let review_id = uuid::Uuid::new_v4().to_string();
         *state.review.lock().unwrap() = Some(ReviewRound {
             id: review_id.clone(),
-            owner: window.label().into(),
+            owner: window.owner().into(),
             answer: None,
         });
         app.emit_to(
             window.label(),
             EVENT,
-            DeletionEvent {
-                id: review_id,
-                phase: "review".into(),
-                files: files.clone(),
-                results: vec![],
-                message: None,
-                pending: true,
-                tree: Some(tree),
-                note_count: Some(
-                    crate::popout_store::SnapshotStore(&app.state::<Preferences>())
-                        .session_ids(&membership)
-                        .len(),
-                ),
-            },
+            crate::project_owner::payload(
+                window.owner(),
+                DeletionEvent {
+                    id: review_id,
+                    phase: "review".into(),
+                    files: files.clone(),
+                    results: vec![],
+                    message: None,
+                    pending: true,
+                    tree: Some(tree),
+                    note_count: Some(
+                        crate::popout_store::SnapshotStore(&app.state::<Preferences>())
+                            .session_ids(&membership)
+                            .len(),
+                    ),
+                },
+            ),
         )
         .map_err(|e| e.to_string())?;
         let answer = loop {

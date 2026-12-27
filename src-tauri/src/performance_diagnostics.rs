@@ -260,7 +260,10 @@ fn finite(value: f64) -> bool {
 
 fn validate(report: &Report) -> Result<(), String> {
     if report.version != 2
-        || report.dom.as_ref().is_some_and(|dom| dom.sessions.len() > 1024)
+        || report
+            .dom
+            .as_ref()
+            .is_some_and(|dom| dom.sessions.len() > 1024)
         || report.samples.len() > MAX_SAMPLES
         || report.work.len() > MAX_WORK_SAMPLES
         || !finite(report.time_origin_ms)
@@ -616,7 +619,10 @@ mod tests {
             raw["samples"][0]["kind"] = json!(kind);
             let report: Report = serde_json::from_value(raw.clone()).unwrap();
             validate(&report).unwrap();
-            assert_eq!(serde_json::to_value(&report).unwrap()["samples"][0]["kind"], kind);
+            assert_eq!(
+                serde_json::to_value(&report).unwrap()["samples"][0]["kind"],
+                kind
+            );
         }
         for kind in [
             "snapshot-receive",

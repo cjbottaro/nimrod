@@ -168,7 +168,10 @@ async fn accepts(owner: &WireOwner, value: &Value) -> Result<bool, String> {
         }
         incoming.insert(id);
     } else if !owner.catalog {
-        if matches!(value["method"].as_str(), Some("account/rateLimits/updated" | "skills/changed")) {
+        if matches!(
+            value["method"].as_str(),
+            Some("account/rateLimits/updated" | "skills/changed")
+        ) {
             return Ok(owner.binding.lock().await.is_some());
         }
         if thread.is_none() || thread != owner.binding.lock().await.as_deref() {
@@ -199,7 +202,9 @@ async fn write(
     if value["method"] == "thread/settings/update"
         && (opened_thread.is_none() || opened_thread != value["params"]["threadId"].as_str())
     {
-        return Ok(Some("Codex settings require a successfully opened thread".into()));
+        return Ok(Some(
+            "Codex settings require a successfully opened thread".into(),
+        ));
     }
     if value["method"] == "config/read" && binding.is_some() {
         return Ok(Some(

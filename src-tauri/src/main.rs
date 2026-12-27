@@ -33,6 +33,7 @@ mod popouts;
 mod preferences;
 mod process;
 mod project_extensions;
+mod project_owner;
 mod project_preferences;
 mod sdk_prompt;
 mod session_catalog;
@@ -182,7 +183,7 @@ fn resource(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
 async fn start_pi(
     app: tauri::AppHandle,
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     config: LaunchConfig,
     token: String,
     on_event: Channel<Packet>,
@@ -216,7 +217,7 @@ async fn start_pi(
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         != Some(&cwd)
     {
         return Err("Open this directory as a project before starting a session".into());
@@ -291,7 +292,7 @@ async fn start_pi(
         std::env::join_paths(paths).map_err(|e| e.to_string())?,
     );
     host.start(
-        window.label(),
+        window.owner(),
         command,
         cwd.clone(),
         token,
@@ -308,18 +309,18 @@ async fn start_pi(
 #[tauri::command]
 async fn session_file_info(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     path: PathBuf,
     session_id: String,
 ) -> Result<SessionFile, String> {
-    let cwd = host.cwd(window.label(), &token).await?;
+    let cwd = host.cwd(window.owner(), &token).await?;
     let info = tauri::async_runtime::spawn_blocking(move || {
         sessions::reported_file(&path, &cwd, &session_id)
     })
     .await
     .map_err(|e| e.to_string())??;
-    host.bind_file(window.label(), &token, info.path.clone())
+    host.bind_file(window.owner(), &token, info.path.clone())
         .await?;
     Ok(info)
 }
@@ -327,36 +328,36 @@ async fn session_file_info(
 #[tauri::command]
 async fn write_pi(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<(), String> {
-    host.write(window.label(), &token, message).await
+    host.write(window.owner(), &token, message).await
 }
 
 #[tauri::command]
 async fn stop_pi(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<(), String> {
-    host.stop_window(window.label(), token.as_deref()).await
+    host.stop_window(window.owner(), token.as_deref()).await
 }
 
 #[tauri::command]
 async fn open_link(
     host: tauri::State<'_, WorkspaceHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     href: String,
 ) -> Result<(), String> {
-    let cwd = host.cwd(window.label(), &token).await?;
+    let cwd = host.cwd(window.owner(), &token).await?;
     open_link_at(&window, &href, &cwd).await
 }
 
 #[tauri::command]
 async fn open_card_link(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, WorkspaceWindows>,
     href: String,
 ) -> Result<(), String> {
@@ -366,7 +367,7 @@ async fn open_card_link(
 
 #[tauri::command]
 async fn open_card_location(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, WorkspaceWindows>,
     href: String,
 ) -> Result<(), String> {
@@ -377,14 +378,14 @@ async fn open_card_location(
 }
 
 fn project_link_cwd(
-    window: &tauri::Window,
+    window: &crate::project_owner::ProjectWindow,
     workspaces: &WorkspaceWindows,
 ) -> Result<PathBuf, String> {
     workspaces
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or_else(|| "Card links require an owned project window".into())
 }

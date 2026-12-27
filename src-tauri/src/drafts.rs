@@ -294,14 +294,14 @@ impl Drafts {
         Ok(ids)
     }
 }
-fn project(window: &tauri::Window, project: &str) -> Result<(), String> {
+fn project(window: &crate::project_owner::ProjectWindow, project: &str) -> Result<(), String> {
     if window
         .app_handle()
         .state::<crate::workspace_windows::WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         != Some(&PathBuf::from(project))
     {
         return Err("Draft project does not belong to this window".into());
@@ -310,7 +310,7 @@ fn project(window: &tauri::Window, project: &str) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn drafts_load(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     drafts: tauri::State<'_, Drafts>,
     project: String,
 ) -> Result<Vec<Record>, String> {
@@ -322,7 +322,7 @@ pub async fn drafts_load(
 }
 #[tauri::command]
 pub async fn drafts_stage(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     drafts: tauri::State<'_, Drafts>,
     project: String,
     record: Record,
@@ -335,7 +335,7 @@ pub async fn drafts_stage(
 }
 #[tauri::command]
 pub async fn drafts_flush(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     drafts: tauri::State<'_, Drafts>,
     project: String,
 ) -> Result<(), String> {

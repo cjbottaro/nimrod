@@ -12,7 +12,10 @@ use tokio::{
     time::timeout,
 };
 
-pub(super) fn project(app: &tauri::AppHandle, window: &tauri::Window) -> Result<PathBuf, String> {
+pub(super) fn project(
+    app: &tauri::AppHandle,
+    window: &crate::project_owner::ProjectWindow,
+) -> Result<PathBuf, String> {
     if app.state::<ExitState>().closing.load(Ordering::SeqCst) {
         return Err("Nimrod is shutting down".into());
     }
@@ -20,7 +23,7 @@ pub(super) fn project(app: &tauri::AppHandle, window: &tauri::Window) -> Result<
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or_else(|| "Antigravity CLI operation requires an owned project window".into())
 }

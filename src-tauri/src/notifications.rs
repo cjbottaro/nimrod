@@ -81,11 +81,11 @@ fn clicked(app: &tauri::AppHandle, identifier: &str) {
     {
         return;
     }
-    if let Some(window) = app.get_webview_window(&route.window) {
+    if let Some(window) = app.get_webview_window(crate::project_owner::physical(&route.window)) {
         let _ = app.emit_to(
             tauri::EventTarget::webview_window(window.label()),
             "nimrod-notification-click",
-            route.target,
+            crate::project_owner::payload(&route.window, route.target),
         );
     }
 }
@@ -94,7 +94,7 @@ fn clicked(app: &tauri::AppHandle, identifier: &str) {
 #[tauri::command]
 pub async fn focus_notification_window(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<(), String> {
     project(&app, &window)?;
     if app
@@ -150,12 +150,15 @@ fn body(kind: AttentionKind, preview: Option<&str>) -> String {
     .into()
 }
 
-fn project(app: &tauri::AppHandle, window: &tauri::Window) -> Result<String, String> {
+fn project(
+    app: &tauri::AppHandle,
+    window: &crate::project_owner::ProjectWindow,
+) -> Result<String, String> {
     app.state::<WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .map(|path| {
             path.file_name()
                 .map(|name| label(&name.to_string_lossy()))
@@ -190,7 +193,7 @@ pub fn initialize(app: &tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn notification_diagnostics(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<String, String> {
     project(&app, &window)?;
     #[cfg(target_os = "macos")]
@@ -208,7 +211,7 @@ pub async fn notification_diagnostics(
 #[tauri::command]
 pub async fn prepare_notifications(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<(), String> {
     project(&app, &window)?;
     if suppressed(&app, &window, false)? {
@@ -221,21 +224,21 @@ pub async fn prepare_notifications(
 
 async fn dispatch(
     app: &tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     selected: bool,
     title: String,
     body: String,
     target: Option<NotificationTarget>,
 ) -> Result<NotificationDispatch, String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let identifier = target.map(|target| click_identifier(window.label(), target));
+    let identifier = target.map(|target| click_identifier(window.owner(), target));
     #[cfg(target_os = "macos")]
     {
-        macos::send(app, window, selected, title, body, identifier).await
+        macos::send(app, (*window).clone(), selected, title, body, identifier).await
     }
     #[cfg(target_os = "linux")]
     {
-        linux::send(app, window, selected, title, body, identifier).await
+        linux::send(app, (*window).clone(), selected, title, body, identifier).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -258,7 +261,7 @@ async fn dispatch(
 #[tauri::command]
 pub async fn test_notification(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<NotificationDispatch, String> {
     let project = project(&app, &window)?;
     prepare_notifications(app.clone(), window.clone()).await?;
@@ -277,7 +280,7 @@ pub async fn test_notification(
 #[tauri::command]
 pub async fn notify_session(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     kind: AttentionKind,
     session: String,
     selected: bool,
