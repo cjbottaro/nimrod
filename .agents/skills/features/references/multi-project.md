@@ -80,7 +80,7 @@ Cycle through **all** open projects in manual order, wrapping regardless of filt
 
 ## Close and ownership boundaries
 
-Close session remains session-local. Close project stops only its owned agents and removes the project without deleting saved history or drafts. Bulk close and window close must account for work in hidden projects. Confirm affected running work before stopping it, with one consolidated prompt (for example, “7 agents are still working across 4 projects”). Cancel leaves work and membership intact. Quit preserves the working set and existing quit safeguards.
+Close session remains session-local. Close project stops only its owned agents and removes the project without deleting saved history or drafts. Bulk close and window close must account for work in hidden projects. Use one window-owned confirmation for affected sessions, including pending permissions, queued work and integration-specific close policies. The Working indicator is not a shutdown predicate. Failed close leaves a recoverable reservation, not an active project. Cancel leaves work and membership intact. Quit preserves the working set and existing quit safeguards.
 
 Project identity must survive selection changes across native ownership, async completions, drafts, settings, themes, extensions and event routing. Window identity alone no longer identifies a project. Preserve token-scoped ownership, project-specific harness semantics and [optimistic interaction](architecture.md#optimistic-interaction-policy). Audit Pi, Copilot, Antigravity, Claude Code and Codex; do not invent a common harness protocol.
 

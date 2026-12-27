@@ -22,7 +22,9 @@ Opening a directory selects it in the main window without starting or resuming a
 
 ## Startup and restoration
 
-Closing the main window or quitting keeps the list of open projects, their order and selection. **Close project** removes a directory from that list. By default the next ordinary launch restores the list and selects any directory you supplied. Projects load on first selection. Saved session rows come back disconnected; select a session to reconnect. An unavailable directory can be retried or closed.
+Closing the main window or quitting keeps the list of open projects, their order and selection. **Close project** removes a directory from that list. By default the next ordinary launch restores the list and selects any directory you supplied. Projects load on first selection. Saved session rows come back disconnected; select a session to reconnect. If a project takes time to open, the Project sidebar remains available. Use **Back** to return to a loaded project, or **Retry** if loading failed. You can also close an unavailable project.
+
+Closing reviews running or pending work across the affected projects, including hidden ones. If the selection or work changes during review, Nimrod may ask you to try again. A project that failed to stop offers **Retry close**. If the project list could not be saved, cancel and repair storage before retrying, or explicitly discard the list changes. Discarding may restore the previous list on the next launch.
 
 Choose **Global Settings → Interaction → On startup → Start fresh** to skip restoring projects. This doesn't clear recent directories, saved sessions or drafts, and doesn't change what happens when you open another directory while the main window is running.
 
