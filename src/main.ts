@@ -1,3 +1,7 @@
+import { projectPort, restoreAppearance } from './project-frame';
+import { mountProjectShell } from './project-shell';
+import { installProjectSidebar, isProjectAction } from './project-sidebar';
+import './project-sidebar.css';
 import { customizationBrief, type CustomizationAuthoringContext } from './customization-brief';
 import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable } from './nimrod-extension-skill';
 import type { CustomizationReloadResult, CliCustomizationRequest } from './customization-reload';
@@ -220,6 +224,15 @@ let extensionContext: { project: string; value?: CustomizationAuthoringContext; 
 let homeDirectory: string | undefined;
 let sidebarVisible = stored('nimrod.sidebar.visible') !== false;
 let active: Tab | undefined;
+let parked: Tab | undefined;
+let foreground = projectPort?.active() ?? true;
+const activity = { working: 0, unread: 0 };
+function projectActivity(previous?: Tab['membership'], next?: Tab['membership']) {
+  if (!projectPort) return;
+  activity.working += Number(!!next?.working) - Number(!!previous?.working);
+  activity.unread += Number(!!next?.unread) - Number(!!previous?.unread);
+  projectPort.activity({ ...activity });
+}
 // Navigation selection remains independent from the conversation shown by the filter.
 const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isConnected });
 const sessionContextMenu = installSessionContextMenu();
@@ -298,6 +311,7 @@ const notifications = projectNotifications(scope, {
   updateTab, beginNavigation,
   show: tab => {
     // Dismiss shell navigation, never resolve/cancel pending harness input.
+    if (projectPort && !projectPort.active()) projectPort.select(projectPort.id);
     palette.close(); settings.close();
     activate(tab, 'notification');
   },
@@ -353,6 +367,7 @@ const disposeTimeRefresh = installSessionTimeRefresh(window, () => {
 });
 window.addEventListener('unload', () => {
   unloading = true;
+  projectSidebar?.dispose();
   harnesses.dispose();
   notices.dispose();
   settingsSurface.dispose();
@@ -388,7 +403,7 @@ function controls(): void {
   sidebarResize.refresh();
   renderSidebar(); reloadControl();
 }
-function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snapshot(sidebarView, presentation.current, active); }
+function navigationSnapshot(): NavigationSnapshot<Tab> { return navigation.snapshot(sidebarView, foreground ? presentation.current : parked, active); }
 function sidebarTabs(): readonly Tab[] { return navigationSnapshot().visible; }
 function touchTab(tab: Tab): void {
   tab.lastUsed = navigation.nextRecency();
@@ -464,6 +479,7 @@ function collectionPresentationChanged(intent: 'navigation' | 'inventory'): void
   const target = extensionSidebar.active
     ? active && extensions.presentInCollection(active) ? active : undefined
     : navigation.presented(navigationSnapshot());
+  if (!foreground) { parked = target; return; }
   const changed = target !== presentation.current;
   if (changed) {
     presentation.show(target);
@@ -583,6 +599,7 @@ const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(
     const active = presentation.current;
     return [
     ...applicationCommands(window, runApplication),
+    ...(projectSidebar?.commands() ?? []),
     { id: 'open-recent-project', label: 'Open recent project…', detail: 'Open or focus a previously opened project', next: true, run: () => palette.projects() },
     { id: 'capture-performance', label: 'Capture performance report', detail: settingsSurface.performancePath ? `Last report: ${settingsSurface.performancePath}` : 'Save recent timing data and copy its path; enable in global Settings → Diagnostics first.', run: () => capturePerformance(true) },
     { id: 'reload-customizations', label: 'Reload customizations', detail: 'Reload layout, Project bar, card plugins and project extensions without restarting agents', keywords: actionDefinition('reload-customizations').keywords, run: async () => { await reloadCustomizations(); } },
@@ -618,6 +635,7 @@ const palette: ReturnType<typeof installCommandPalette> = installCommandPalette(
 const { sessionCommands, sessionActions, runSessionAction, cancelConfiguration } =
   sessionActionDispatch(scope, windowNotices, palette);
 
+const projectSidebar = projectPort && installProjectSidebar(projectPort, palette, pickWorkspace);
 const pickTheme = createThemeSelection(palette, preferences, themes);
 settingsSurface.onSelectTheme(pickTheme);
 settingsSurface.onChooseSetting(settingsChoicePage(palette, required<HTMLDialogElement>('settings-page')));
@@ -855,7 +873,8 @@ function activate(tab: Tab, intent: SelectionIntent = 'explicit'): void {
     if (workspace) save(`nimrod.sidebar.view:${workspace}`, sidebarView);
   }
   active = plan.target;
-  presentation.show(inCollection ? tab : navigation.presented(navigationSnapshot()), plan.focus);
+  const target = inCollection ? tab : navigation.presented(navigationSnapshot());
+  if (foreground) presentation.show(target, plan.focus); else parked = target;
   if (presentation.current === tab) tab.unread = false;
   // Effects live at this one boundary; the model never touches Pi or drafts.
   publishAllRows();
@@ -878,6 +897,7 @@ function updateTab(tab: Tab, reconcile = true): void {
     const unread = needsAttention(tab);
     if (previous && previous.unread === unread && previous.working === working && previous.pinned === tab.pinned) return;
     tab.membership = { unread, working, pinned: tab.pinned };
+    projectActivity(previous, tab.membership);
     if (reconcile) renderSidebar();
   }, presentation.current === tab);
 }
@@ -1022,6 +1042,9 @@ function selectCleanupReplacement(before: NavigationSnapshot<Tab>): void {
 // Deletion removes membership before teardown for the entire batch. Ordinary
 // close keeps it through the close hook and remembers the saved association.
 function deactivateTab(tab: Tab): void {
+  if (parked === tab) parked = undefined;
+  projectActivity(tab.membership);
+  tab.membership = undefined;
   // Deactivate while its interaction/notices/view ports are still alive.
   presentation.remove(tab);
   tab.integration.interactions.dispose();
@@ -1188,7 +1211,8 @@ const unlistenProjectSettings = await listen('nimrod-project-settings', () => { 
 const keybindingDispatch = installKeybindingDispatch(window, {
   read: () => preferences.keybindings(),
   enabled: id => {
-    if (unloading) return false;
+    if (unloading || !foreground) return false;
+    if (isProjectAction(id)) return ready && !!projectSidebar?.enabled(id);
     const contributed = new Set<string>(projectExtensions.actions(presentation.current?.id).filter(action => action.enabled).map(action => action.id));
     if (presentation.current) {
       for (const action of sessionActions(presentation.current)) contributed.add(action.id);
@@ -1222,6 +1246,7 @@ const keybindingDispatch = installKeybindingDispatch(window, {
     return true;
   },
   run: (id: ActionId) => {
+    if (isProjectAction(id)) return projectSidebar?.run(id);
     if (isApplicationAction(window, id)) return runApplication(id);
     const creation = creationActions.find(action => action.id === id);
     if (creation) return requestCreation(creation.kind, creation.picker);
@@ -1283,9 +1308,40 @@ async function boot(): Promise<void> {
     await projects.takeProjectPickerRequest();
   } catch (e) { error.textContent = `Could not initialize the native host: ${e}`; }
 }
-void boot();
+void boot().finally(() => projectPort?.attach({
+  render: view => projectSidebar?.render(view),
+  settings: () => settings.open(),
+  confirm: (title, message, action) => dialogs.confirm(title, message, undefined, action),
+  flush: async () => {
+    if (deletions.pending) throw new Error('Finish session deletion before closing this project.');
+    await nativeDrafts?.flush();
+  },
+  present(visible) {
+    if (foreground === visible) return;
+    foreground = visible;
+    ++navigationRevision;
+    if (!visible) {
+      parked = presentation.current;
+      presentation.show(undefined);
+      selectedConnection.request(); // clears a deferred selection, without connecting
+    } else {
+      restoreAppearance?.();
+      sidebarResize.refresh();
+      const target = parked && tabs.includes(parked) ? parked : undefined;
+      parked = undefined;
+      presentation.show(target, true);
+      if (target && !settings.isOpen && !document.querySelector('dialog[open]')) {
+        target.unread = false;
+        updateTab(target);
+      }
+      controls();
+    }
+  },
+}));
 }
-if (new URLSearchParams(location.search).has('popout')) {
+if (new URLSearchParams(location.search).has('projects')) {
+  void mountProjectShell().catch(error => { document.body.textContent = 'Could not open projects: ' + String(error); });
+} else if (new URLSearchParams(location.search).has('popout')) {
   document.body.replaceChildren();
   void import('./popout').then(module => module.mountPopout());
 } else if (new URLSearchParams(location.search).has('settings')) {

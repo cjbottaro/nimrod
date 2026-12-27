@@ -1,0 +1,15 @@
+.project-frame { position:fixed; inset:0; width:100%; height:100%; border:0; }
+#project-feedback,#project-problem { position:fixed; z-index:100; top:12px; left:50%; transform:translateX(-50%); padding:10px; border-radius:5px; background:var(--vscode-editorWidget-background); color:var(--vscode-foreground); }
+#project-feedback { pointer-events:none; }
+#project-problem { top:58px; color:var(--vscode-errorForeground); }
+body.with-projects #workspace-layout { margin-inline-start:var(--project-width,220px); }
+#project-sidebar { position:fixed; left:0; width:var(--project-width,220px); display:flex; flex-direction:column; overflow:hidden; }
+#project-resizer { position:fixed; left:var(--project-width,220px); }
+#open-projects { flex:1; overflow:auto; overflow-anchor:none; }
+#open-projects [data-drop=before] { box-shadow:0 -2px var(--vscode-focusBorder); }
+#open-projects [data-drop=after] { box-shadow:0 2px var(--vscode-focusBorder); }
+.project-badges { display:flex; align-items:center; }
+.project-badges:has(:first-child:not([hidden])) :last-child:not([hidden]) { margin:-10px 0 0 -3px; font-size:11px; }
+#project-menu { margin:0; padding:4px; border:1px solid var(--vscode-panel-border); border-radius:6px; background:var(--vscode-editorWidget-background); }
+#project-menu button { display:block; width:100%; text-align:left; background:transparent; color:var(--vscode-foreground); }
+#project-menu button:hover { background:var(--vscode-toolbar-hoverBackground); }
