@@ -73,6 +73,8 @@ export function parseSettings(text: string): Record<string, unknown> {
   const turnLimit = settings['performance.transcriptTurns'];
   if (turnLimit !== undefined && (!Number.isSafeInteger(turnLimit) || Number(turnLimit) < 0))
     throw new Error('performance.transcriptTurns must be a non-negative integer.');
+  const startup = settings['projects.startup'];
+  if (startup !== undefined && startup !== 'fresh' && startup !== 'restore') throw new Error('projects.startup must be restore or fresh.');
   const sendAutoFollow = settings['appearance.autoFollowAfterSending'];
   if (sendAutoFollow !== undefined && !['always', 'whenIdle', 'never'].includes(sendAutoFollow as string)) throw new Error('appearance.autoFollowAfterSending must be always, whenIdle or never.');
   const zoom = settings['appearance.zoom'];
@@ -300,6 +302,8 @@ export async function installPreferences(host: PreferencesHost, storage: Storage
     saveDefaultHarness(id: string) { return patch({ [DEFAULT_HARNESS_SETTING]: id }); },
     autocompleteAccept(): AutocompleteAccept { return readAutocompleteAccept(settings); },
     saveAutocompleteAccept(mode: AutocompleteAccept) { return patch({ [AUTOCOMPLETE_ACCEPT_SETTING]: mode }); },
+    projectStartup(): 'restore' | 'fresh' { return globalSettings['projects.startup'] === 'fresh' ? 'fresh' : 'restore'; },
+    saveProjectStartup(value: 'restore' | 'fresh') { return patch({ 'projects.startup': value }, false); },
     sendAutoFollow(): SendAutoFollow { return globalSettings['appearance.autoFollowAfterSending'] as SendAutoFollow ?? DEFAULT_SEND_AUTO_FOLLOW; },
     saveSendAutoFollow(mode: SendAutoFollow) { return patch({ 'appearance.autoFollowAfterSending': mode }, false); },
     modalAnimation(style?: ModalAnimation['style']) { return readModalAnimation(style ? { ...globalSettings, [MODAL_ANIMATION_KEYS.style]: style } : globalSettings); },

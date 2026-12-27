@@ -119,6 +119,11 @@ console.log(greeting); // 0123456789</code></pre>
       </section>
       <section id="settings-panel-interaction" class="settings-panel" data-category="interaction" role="tabpanel" aria-labelledby="settings-category-interaction" tabindex="0" hidden>
         <h2>Interaction</h2><p class="settings-description">Session defaults and keyboard behavior.</p>
+        <div id="settings-project-startup" class="settings-group settings-spaced-group"><div class="settings-row">
+          <label for="project-startup">On startup</label>
+          <div class="settings-field"><span id="project-startup-current" class="settings-choice-value"></span></div><div class="settings-control-actions"><button id="project-startup" type="button" class="secondary utility-button" aria-haspopup="dialog" aria-describedby="project-startup-current project-startup-hint">Change…</button></div>
+          <p id="project-startup-hint" class="settings-hint settings-row-note">Restore open projects in the main window or start fresh. Agents never resume automatically.</p>
+        </div></div>
         <div class="settings-group settings-spaced-group"><div class="settings-row">
           <label for="default-harness">Default harness</label>
           <div class="settings-field"><span id="default-harness-current" class="settings-choice-value"></span></div><div class="settings-control-actions"><button id="default-harness" type="button" class="secondary utility-button" aria-haspopup="dialog" aria-describedby="default-harness-current default-harness-hint">Change…</button></div>

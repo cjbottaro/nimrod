@@ -11,6 +11,10 @@ export const SETTINGS_CHOICES = {
     { id: 'none', label: 'None' }, { id: 'subtle', label: 'Subtle', detail: 'Default · fade and lift' },
     { id: 'crt', label: 'CRT power-on' }, { id: 'hologram', label: 'Hologram' }, { id: 'pixel', label: 'Pixel dissolve' },
   ] },
+  'project-startup': { heading: 'On startup', choices: [
+    { id: 'restore', label: 'Restore open projects', detail: 'Default · keep your projects and their order' },
+    { id: 'fresh', label: 'Start fresh', detail: 'Open only the requested directory' },
+  ] },
   'send-auto-follow': { heading: 'Change auto-follow after sending', choices: [
     { id: 'always', label: 'Always' }, { id: 'whenIdle', label: 'When idle', detail: 'Default · preserve reading position for steering and queued follow-ups' },
     { id: 'never', label: 'Never' },
