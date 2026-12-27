@@ -13,6 +13,7 @@ export function sidebarState(value: unknown): SidebarState {
 const request = (kind: string, args = {}) => invoke<WorkingSet>('working_set', { change: { kind, ...args } });
 
 export async function mountProjectShell() {
+  document.documentElement.classList.add('project-host');
   const feedback = document.createElement('div'); feedback.id = 'project-feedback'; feedback.setAttribute('role', 'status');
   const problem = document.createElement('button'); problem.id = 'project-problem'; problem.hidden = true;
   problem.onclick = () => { problem.hidden = true; };
@@ -115,7 +116,9 @@ export async function mountProjectShell() {
     if (next.error) report(next.error);
     if (first && selected !== undefined) sidebar = { ...sidebar, collapsed: false };
     const optimistic = next.entries.find(entry => entry.id === pendingSelection && !entry.closing);
-    present(optimistic?.id ?? next.selected ?? next.welcome ?? '');
+    // Don't start a new welcome runtime between closing the last project
+    // and destroying its native window.
+    if (!closing || next.entries.length) present(optimistic?.id ?? next.selected ?? next.welcome ?? '');
     if (next.selected && !mru.includes(next.selected)) mru.unshift(next.selected);
     for (const id of frames.keys()) if (id !== next.welcome && !state.entries.some(e => e.id === id)) remove(id);
   }
@@ -165,12 +168,22 @@ export async function mountProjectShell() {
       for (const [, frame] of affected) frame.inert = true;
       await Promise.all([preferences.flush(), ...affected.map(([id]) => runtimes.get(id)?.flush())]);
       if (windowQuit === undefined) {
-        for (const id of ids) accept(await request('close', { id }));
+        // Keep the selected document until last, avoiding hydration of a
+        // replacement project that is itself in the same bulk-close set.
+        const order = ids.filter(id => id !== selected);
+        if (selected && targets.has(selected)) order.push(selected);
+        for (const id of order) accept(await request('close', { id }));
         if (state.entries.length) return;
       }
       await request('finish', { revision: windowQuit === undefined ? state.revision : initial, quit: windowQuit ?? false });
-    } catch (error) { report(error); }
-    finally { closing = false; for (const frame of frames.values()) frame.inert = false; updateFeedback(); }
+    } catch (error) {
+      report(error);
+      if (!frames.size && state.welcome) present(state.welcome);
+    } finally {
+      closing = false;
+      for (const frame of frames.values()) frame.inert = false;
+      updateFeedback();
+    }
   }
   await listen<WorkingSet>('nimrod-working-set', event => accept(event.payload));
   await listen<boolean>('nimrod-close-projects', event => { void close(state.entries.map(e => e.id), event.payload); });
