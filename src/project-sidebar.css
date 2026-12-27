@@ -1,7 +1,11 @@
-/* Only the selected document paints the background. An opaque parent
-   would mask native window translucency even with a transparent guest. */
-:root.project-host, .project-host > body { background:transparent; }
-.project-frame { position:fixed; inset:0; width:100%; height:100%; border:0; }
+/* The host mirrors the selected theme, including native translucency. In
+   multi-project view let that canvas show through the guest's reserved lane.
+   A guest dialog and its real backdrop can then paint over the inert sidebar,
+   even when the dialog is wider than the conversation area. */
+:root.project-host:not(:has(> body.with-projects)),
+:root:not(.project-host):has(> body.with-projects) { background:transparent; }
+.project-frame { position:fixed; inset:0; width:100%; height:100%; border:0; z-index:1; }
+#project-sidebar[inert], #project-resizer[inert] { z-index:0; }
 #project-feedback,#project-problem { position:fixed; z-index:100; top:12px; left:50%; transform:translateX(-50%); padding:10px; border-radius:5px; background:var(--vscode-editorWidget-background); color:var(--vscode-foreground); }
 #project-feedback { display:flex; align-items:center; gap:8px; top:50%; left:calc(50% + var(--feedback-offset,0px)); transform:translate(-50%,-50%); }
 .with-projects #project-feedback { --feedback-offset:calc(var(--project-width,220px) / 2); }

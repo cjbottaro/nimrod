@@ -46,12 +46,13 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
   const resize = installSidebarResize(window, { layout: document.body, sidebar, handle, toggle: add }, {
     read: () => port.view().sidebar.width, save: width => port.sidebar({ ...port.view().sidebar, width: width ?? 220 }),
   }, { widthProperty: '--project-width', defaultWidth: () => 220, minWidth: 160, maxWidth: 600, maxAvailableWidth: w => w * .4 });
-  function geometry(top: number, height: number, covered: boolean) {
+  function geometry(top: number, height: number, layer: 'workspace' | 'modal' | 'settings') {
     for (const el of [sidebar, handle]) {
       el.style.top = top + 'px'; el.style.height = height + 'px';
-      el.style.visibility = covered ? 'hidden' : '';
+      el.inert = layer !== 'workspace';
+      el.style.visibility = layer === 'settings' ? 'hidden' : '';
     }
-    if (covered) dismiss();
+    if (layer !== 'workspace') dismiss();
   }
   const rows = new Map<string, HTMLDivElement>();
   let drag: string | undefined;

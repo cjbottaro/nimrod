@@ -21,6 +21,43 @@ test('forwarded launches add or select a project without starting sessions or mo
   } finally { await demo.close(); }
 });
 
+test('the guest command palette dims the Project sidebar without hiding it or letting it intercept clicks', async ({ page }) => {
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { projects: ['/alpha', '/beta'] });
+  try {
+    const frame = page.locator('iframe.project-frame:not([hidden]):not([inert])');
+    const guest = frame.contentFrame();
+    const sidebar = page.locator('#project-sidebar');
+    const row = sidebar.locator('.session-row').first();
+    await expect(frame).toBeVisible();
+    await expect(row).toBeVisible();
+    // A visible DOM node can still be obscured by an opaque guest canvas.
+    // Sample the row's left padding, outside the centered dialog.
+    await row.evaluate(el => { el.style.background = 'rgb(255, 0, 255)'; });
+    await guest.locator('#workspace-bar').click();
+    await page.keyboard.press('ControlOrMeta+Shift+p');
+    await expect(guest.locator('#palette-input')).toBeFocused();
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar).toHaveAttribute('inert', '');
+    await expect(page.locator('#project-resizer')).toHaveAttribute('inert', '');
+    const rect = (await row.boundingBox())!;
+    const clip = { x: Math.floor(rect.x + 3), y: Math.floor(rect.y + rect.height / 2), width: 1, height: 1 };
+    const png = await page.screenshot({ clip, scale: 'css', animations: 'disabled' });
+    const [red, green, blue] = await page.evaluate(async source => {
+      const image = new Image(); image.src = 'data:image/png;base64,' + source; await image.decode();
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }, png.toString('base64'));
+    expect(Math.min(red, blue)).toBeGreaterThan(green + 60);
+    expect(red).toBeLessThan(255);
+    await page.keyboard.press('Escape');
+    await expect(sidebar).not.toHaveAttribute('inert', '');
+    await sidebar.locator('.session-row').nth(1).click();
+    await expect(guest.locator('#workspace-bar')).toContainText('beta');
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
 test('shared shell hydrates on demand and parks independent live project views', async ({ page }) => {
   const demo = await demoFixture(page, {}, [], undefined, undefined, { projects: [process.cwd(), '/fixture/beta', '/fixture/gamma'], enforceCsp: true });
   try {

@@ -132,7 +132,9 @@ export async function mountProjectShell() {
     const doc = guest?.frame.contentDocument;
     const group = doc?.getElementById('workspace-layout');
     const bounds = group?.getBoundingClientRect();
-    projects.geometry(bounds?.top ?? 0, bounds?.height || innerHeight, !!doc?.querySelector('dialog[open], #dialog.open'));
+    const layer = doc?.querySelector('#settings-page[open]') ? 'settings'
+      : doc?.querySelector('dialog[open], #dialog.open') ? 'modal' : 'workspace';
+    projects.geometry(bounds?.top ?? 0, bounds?.height || innerHeight, layer);
     if (doc?.body) {
       const width = document.body.style.getPropertyValue('--project-width');
       if (doc.body.style.getPropertyValue('--project-width') !== width) doc.body.style.setProperty('--project-width', width);
