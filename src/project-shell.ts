@@ -114,7 +114,9 @@ export async function mountProjectShell() {
 
   // The sidebar stays in this document across every switch. The guest only
   // reserves its width, below its own (possibly customized) Project bar.
-  const resize = new ResizeObserver(geometry), attributes = new MutationObserver(geometry);
+  const resize = new ResizeObserver(geometry), attributes = new MutationObserver(records => {
+    if (records.some(record => (record.target as Element).localName === 'dialog')) geometry();
+  });
   const style = new MutationObserver(syncAppearance);
   function syncAppearance() {
     const doc = guests.get(selected)?.frame.contentDocument;
@@ -169,6 +171,7 @@ export async function mountProjectShell() {
     const guest = guests.get(id);
     if (!guest) return;
     guests.delete(id); activity.delete(id); clearTimeout(guest.timer);
+    if (selected === id) { resize.disconnect(); attributes.disconnect(); style.disconnect(); }
     try { guest.runtime?.dispose(); } catch (error) { report(error); }
     guest.frame.projectPort?.dispose?.(); guest.frame.remove();
   }
@@ -299,7 +302,12 @@ export async function mountProjectShell() {
     state = { ...state, entries }; render();
     mutations = mutations.then(async () => {
       try { accept(await request('move', { id: from, before })); }
-      catch (error) { report(error); accept(await request('snapshot')); }
+      catch (error) {
+        report(error);
+        const actual = await request('snapshot');
+        if (actual.revision === state.revision && state.entries === entries) { state = actual; render(); }
+        else accept(actual);
+      }
     }).catch(report);
   }
 
@@ -311,10 +319,16 @@ export async function mountProjectShell() {
     closing = true; navigation++;
     let committed = false;
     const windowClose = !!intent;
+    const requestedLaunch = state.launch;
+    const original = guests.get(selected);
+    const focus = original?.frame.contentDocument?.activeElement as HTMLElement | null;
     const affected = ids.map(id => guests.get(id)).filter((g): g is Guest => !!g);
     for (const guest of guests.values()) guest.frame.inert = true;
     try {
       await bounded(mutations);
+      if (requestedLaunch !== state.launch || (windowClose && (ids.length !== state.entries.length || state.entries.some(entry => !ids.includes(entry.id))))) {
+        throw new Error('Projects changed. Please review again.');
+      }
       const revision = state.revision;
       guardClose();
       const initial = new Set(risks(ids));
@@ -371,7 +385,10 @@ export async function mountProjectShell() {
       if (!committed) {
         closing = false; reconcile();
         const current = guests.get(selected);
-        if (current?.ready) current.frame.inert = false;
+        if (current?.ready) {
+          current.frame.inert = false;
+          if (current === original && focus?.isConnected && !focus.closest('[hidden],[inert],:disabled')) focus.focus({ preventScroll: true });
+        }
       }
     }
   }
@@ -388,7 +405,20 @@ export async function mountProjectShell() {
     } catch (error) { report(error); }
     finally { clearInterval(heartbeat); await ack(true).catch(() => {}); responding = false; }
   }
-  await listen<WorkingSet>('nimrod-working-set', event => accept(event.payload));
-  await listen<Intent>('nimrod-close-projects', event => { void review(event.payload); });
-  accept(await request('attach'));
+  // Forwarded opens may arrive while the native Attach command is draining
+  // the previous document. Do not request Mount against an unaccepted epoch.
+  let attached = false, pendingClose: Intent | undefined, queued: WorkingSet | undefined;
+  await listen<WorkingSet>('nimrod-working-set', event => {
+    if (attached) accept(event.payload);
+    else if (!queued || queued.revision < event.payload.revision) queued = event.payload;
+  });
+  await listen<Intent>('nimrod-close-projects', event => {
+    if (attached) void review(event.payload);
+    else pendingClose = event.payload;
+  });
+  const initial = await request('attach');
+  attached = true;
+  accept(queued && queued.revision > initial.revision ? queued : initial);
+  queued = undefined;
+  if (pendingClose) void review(pendingClose);
 }

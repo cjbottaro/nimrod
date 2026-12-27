@@ -52,6 +52,36 @@ test('a terminal launch cannot hide a close review or silently expand its scope'
   } finally { await demo.close(); }
 });
 
+test('a hidden Copilot permission is reviewed on Close even without a Working badge', async ({ page }) => {
+  const demo = await demoFixture(page, {}, [], undefined, undefined, { projects: [process.cwd(), '/peer'] });
+  try {
+    await ready(page);
+    await active(page).locator('#workspace-bar').click();
+    await page.keyboard.press('ControlOrMeta+Shift+p');
+    const palette = active(page).locator('#palette-input');
+    await palette.fill('New session with harness'); await palette.press('Enter');
+    await active(page).locator('#palette-list [data-key=copilot-sdk]').click();
+    const prompt = active(page).locator(visible('prompt'));
+    await expect(active(page).locator(visible('send'))).toBeEnabled();
+    await prompt.fill('Offline SDK request'); await prompt.press('Enter');
+    await expect(active(page).locator('.acp-permission-summary')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(active(page).locator('.session-view:not([hidden]) .notice-pending')).toContainText('Review requests');
+    await project(page,1).click(); await ready(page);
+    await send(page,'Fixture peer');
+    const source = project(page,0);
+    await expect(source.locator('[data-state=working]')).toBeHidden();
+    await expect(source.locator('[data-state=unread]')).toBeVisible();
+    await source.click({button:'right'});
+    await page.locator('#project-menu').getByText('Close project',{exact:true}).click();
+    await expect(page.locator('#host-dialog')).toContainText('1 session across 1 project');
+    await page.locator('#host-dialog [value=cancel]').click();
+    await source.click(); await ready(page);
+    await expect(active(page).locator('.session-view:not([hidden]) .notice-pending')).toContainText('Review requests');
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
 test('notification reveals the exact session without reading the parked response', async ({page}) => {
   const demo = await demoFixture(page, {}, [], undefined, undefined, { projects:['/alpha','/beta'] });
   try {
@@ -62,12 +92,39 @@ test('notification reveals the exact session without reading the parked response
     await expect.poll(() => demo.calls.filter(c => c.command === 'notify_session').length,{timeout:12000}).toBe(2);
     const token = demo.calls.find(c => c.command === 'start_pi')!.args.token;
     const click = demo.calls.find(c => c.command === 'notify_session' && (c.args.target as {token:string}).token === token)!;
+    await project(page,1).press('ControlOrMeta+Shift+t');
+    await expect(page.locator('#command-palette')).toBeVisible();
     await demo.projectNotification(String(click.args.projectOwner),click.args.target);
+    await expect(page.locator('#command-palette')).toBeHidden();
     await expect(active(page).locator('#'+first)).toBeVisible();
     await expect(active(page).locator('#sidebar-unread-count')).toHaveText('1');
     await expect(project(page,0).locator('[data-state=unread]')).toBeVisible();
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
+});
+
+test('Quit waits for every project save and never restores editing after authorization', async ({page}) => {
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume=resolve; });
+  const demo = await demoFixture(page, {}, [], undefined, undefined, {
+    projects: ['/one','/two'], intercept(cmd,args) {
+      if (cmd !== 'drafts_flush') return;
+      if (args.projectOwner === 'project-0') throw new Error('Fixture write failure');
+      return held;
+    },
+  });
+  try {
+    await ready(page);
+    await project(page,1).click(); await ready(page);
+    await demo.closeWindow(true);
+    await expect.poll(() => demo.calls.filter(c => c.command==='drafts_flush').length).toBe(2);
+    await expect(page.locator('#host-dialog')).toBeHidden();
+    resume();
+    await expect(page.locator('#host-dialog')).toContainText('/one');
+    await page.locator('#host-dialog [value=ok]').click();
+    await expect.poll(() => demo.calls.some(c => (c.args.change as {kind:string})?.kind==='finish')).toBe(true);
+    await expect(page.locator('iframe:not([hidden])')).toHaveAttribute('inert','');
+  } finally { resume(); await demo.close(); }
 });
 
 test('a newer terminal launch supersedes queued shortcuts and stale replies', async ({page}) => {

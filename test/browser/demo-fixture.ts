@@ -16,7 +16,7 @@ type TestWindow = Window & {
   __fixtureHost(command: string, args: JsonRecord): Promise<unknown>;
   __fixtureChannels: Record<string, { onmessage(packet: Packet): void }>;
   __fixtureSettled: number;
-  __fixtureClose?: (id: string) => void;
+  __fixtureClose?: (id: string, quit: boolean) => void;
   __fixtureClickOwner?: (owner: string, payload: unknown) => void;
   __fixtureProjects?: (payload: unknown) => void;
   __fixtureOpacityReceive?: (snapshot: { revision: number; opacity: number | null; blur: number | null }) => void;
@@ -160,8 +160,8 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       for (const [token, owner] of fixtureOwners) if (owner === args.projectOwner) await stopChildren(token);
       return;
     }
-    if (projects && command === 'start_pi') fixtureOwners.set(String(args.token), String(args.projectOwner));
-    if (projects && (command === 'write_pi' || command === 'stop_pi') && fixtureOwners.get(String(args.token)) !== args.projectOwner) throw new Error('Wrong fixture owner');
+    if (projects && (command === 'start_pi' || command === 'start_copilot')) fixtureOwners.set(String(args.token), String(args.projectOwner));
+    if (projects && args.token && ['write_pi','stop_pi','write_copilot','stop_copilot'].includes(command) && fixtureOwners.get(String(args.token)) !== args.projectOwner) throw new Error('Wrong fixture owner');
     if (command === 'tint_window_titlebar' || command === 'settings_window_ready' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
     if (command === 'installed_fonts') return [{ family: 'Courier New', monospace: true }, { family: 'Arial', monospace: false }];
     if (command === 'window_appearance_capabilities' || command === 'apply_window_appearance') return { platform: 'macos', transparency: true, frost: true, reducedTransparency: false };
@@ -261,6 +261,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       }
       // A tokenless generation reset stops only the Copilot bridges.
       for (const token of [...copilotTokens]) {
+        if (projects && fixtureOwners.get(token) !== args.projectOwner) continue;
         copilotTokens.delete(token);
         await stopChildren(token);
       }
@@ -306,7 +307,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       metadata: { currentWindow: { label: global ? 'settings' : 'main' }, currentWebview: { label: global ? 'settings' : 'main' } },
       transformCallback: (callback: (event: unknown) => void) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, unregisterCallback: () => {},
       invoke: async (command: string, args: JsonRecord = {}) => {
-        if (command === 'plugin:event|listen' && args.event === 'nimrod-close-projects') state.__fixtureClose = id => callbacks.get(Number(args.handler))?.({ payload: {id,quit:false} });
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-close-projects') state.__fixtureClose = (id, quit) => callbacks.get(Number(args.handler))?.({ payload: {id,quit} });
         if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') clicks.add(Number(args.handler));
         if (command === 'plugin:event|listen' && args.event === 'nimrod-working-set') {
           state.__fixtureProjects = payload => callbacks.get(Number(args.handler))?.({ event: args.event, payload });
@@ -403,7 +404,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   return {
     errors, metrics, calls, children, nativeDrafts,
     settingsWindow: openSettingsWindow,
-    async closeWindow() { await page.evaluate(() => (window as unknown as TestWindow).__fixtureClose!(crypto.randomUUID())); },
+    async closeWindow(quit=false) { await page.evaluate(quit => (window as unknown as TestWindow).__fixtureClose!(crypto.randomUUID(),quit),quit); },
     async projectNotification(projectOwner: string, target: unknown) {
       await page.evaluate(([id, payload]) => (window as unknown as TestWindow).__fixtureClickOwner!(String(id),payload), [projectOwner,target]);
     },
