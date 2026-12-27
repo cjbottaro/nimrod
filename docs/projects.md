@@ -14,7 +14,7 @@ Opening a directory selects it in the main window without starting or resuming a
 
 ## Manage open projects
 
-- Use **+ Open project**, or launch another directory from your terminal. Switching keeps agents running and returns you to the project's conversation and draft. Hover over a directory name for the path.
+- Use **+ Open project**, or launch another directory from your terminal. Switching keeps agents running and returns you to the project's conversation and draft. Each row shows the directory name above its full path, with `~` for your home directory. Hover for the unabridged path.
 - A spinner means at least one session is working. A dot means a reply is unread, an agent needs input, or a session failed. Both can appear together. **Unread** and **Working** count projects; each project's [Session sidebar](session-sidebar.md) has independent filters.
 - The Project sidebar stays visible behind the command palette. Dismiss the palette to interact with the sidebar again.
 - Drag rows in **All** to reorder them. Resize either sidebar by its edge. Toggle the Project sidebar with **⌘/Ctrl+Shift+B**. It disappears when only one project remains.

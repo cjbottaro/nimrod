@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
 test('forwarded launches add or select a project without starting sessions or moving rows', async ({ page }) => {
-  const demo = await demoFixture(page, { 'nimrod.project-sidebar.v1': { width: 249 } }, [], undefined, undefined, { projects: ['/one/app'] });
+  const demo = await demoFixture(page, { 'nimrod.project-sidebar.v1': { width: 249 } }, [], undefined, undefined, { projects: ['/one/app'], home: '/one' });
   try {
     const active = page.frameLocator('iframe.project-frame:not([hidden])');
     await expect(active.locator('#workspace-bar')).toContainText('app');
@@ -10,6 +10,9 @@ test('forwarded launches add or select a project without starting sessions or mo
     await demo.launchProject('/two/app');
     const rows = page.locator('#open-projects .session-row');
     await expect(rows).toHaveCount(2);
+    await expect(rows.locator('.session-row-label')).toHaveText(['app', 'app']);
+    await expect(rows.locator('.session-row-text small')).toHaveText(['~/app', '/two/app']);
+    await expect(rows.locator(':scope > .project-badges:first-child')).toHaveCount(2);
     await expect(page.locator('#project-resizer')).toHaveAttribute('aria-valuenow', '249');
     await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
     await demo.launchProject('/one/app');

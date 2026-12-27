@@ -36,15 +36,17 @@ Project bar — selected project, full window width
 + Open project    │ + New session    │ Transcript
 All Unread Working│ All Unread Working│
 ──────────────────┤──────────────────┤
-nimrod          ◌ │ Notifications    │
-my-api         ◌● │ Extension API    │
-website         ● │                  ├────────────────────────
-dotfiles          │                  │ Status area / Composer
+◌  nimrod         │ Notifications    │
+   ~/dev/nimrod   │                  │
+◌● my-api         │ Extension API    │
+   ~/dev/my-api   │                  ├────────────────────────
+●  website        │                  │ Status area / Composer
+   ~/dev/website  │                  │
 ```
 
 Mirror the [Session sidebar](../../../../docs/session-sidebar.md) controls, selection, hover, row density, fixed header and scrolling list. Reuse presentation where practical. **+ Open project** invokes the directory chooser. Both sidebars resize and collapse independently. Remember each user-chosen width across launches, including when the Project sidebar disappears; the exact initial width is not a product constraint.
 
-- Show the directory basename as text, not a monogram or icon. Tooltip shows the full absolute path. Add enough parent context to distinguish identical names.
+- Use the shared two-line sidebar row: directory basename above the muted full directory path (including the basename). Abbreviate the canonical home directory as `~` for display only. Truncate long paths from the start; the tooltip retains the full absolute path. Identical basenames use the path line for disambiguation.
 - Drag to reorder and persist the resulting manual order. Append new projects. Selecting, working, receiving attention or filtering never reorders projects. Filtered views preserve relative order.
 - Project row context menu: Open project…, Project settings…, Close project, Close other projects, Close projects below. Target the clicked row, not an unrelated selection. Project settings and Project bar actions must have an unambiguous project target.
 
@@ -57,7 +59,7 @@ Derive two independent booleans from **all** open sessions in each project using
 | Animated working spinner | At least one session is working | Working |
 | Solid attention dot | At least one session is Unread: unread response, pending input/permission/review or failure per session rules | Unread |
 
-Use existing session colors and motion. When both apply, show both diagonally offset at the row's trailing edge, dot upper-right of spinner. No numeric row badges. Neither predicate means no badge. All includes every open project. Tab counts count **projects**, not sessions. A project may count in both filtered views.
+Use existing session colors and motion. Reserve a fixed leading indicator column aligned with Session sidebar rows. When both apply, show both diagonally offset, dot upper-right of spinner. No numeric row badges. Neither predicate means no badge. All includes every open project. Tab counts count **projects**, not sessions. A project may count in both filtered views.
 
 Keep a selected row visible when its last matching session settles until selection changes, excluding it from the count. Activity must not steal selection or scroll position. Selecting a project does not mark its sessions read en masse, answer pending requests or clear failures.
 

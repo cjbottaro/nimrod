@@ -1,6 +1,7 @@
 import type { installCommandPalette } from './command-palette';
 import { actionDefinition, type ActionId } from './keybindings';
-import { projectPathParts } from './project-path';
+import { abbreviateHome, projectPathParts } from './project-path';
+import { sidebarRowText } from './session-row';
 import { captureSidebarScroll } from './session-recency';
 import { installSidebarResize } from './sidebar-resize';
 import type { Navigation, ProjectView, ProjectFilter } from './project-frame';
@@ -21,7 +22,7 @@ export function cycleProject(view: ProjectView, step: number) {
   const index = entries.findIndex(e => e.id === view.selected);
   return entries[(index + step + entries.length) % entries.length]?.id;
 }
-export function installProjectSidebar(port: Navigation, palette: ReturnType<typeof installCommandPalette>, open: () => Promise<void>) {
+export function installProjectSidebar(port: Navigation, palette: ReturnType<typeof installCommandPalette>, open: () => Promise<void>, home?: string) {
   const sidebar = document.createElement('aside'); sidebar.id = 'project-sidebar'; sidebar.className = 'layout-sidebar';
   sidebar.setAttribute('aria-label', 'Open projects'); sidebar.hidden = true;
   const add = document.createElement('button'); add.id = 'project-open'; add.textContent = '+ Open project'; add.onclick = open;
@@ -54,7 +55,7 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
     }
     if (layer !== 'workspace') dismiss();
   }
-  const rows = new Map<string, HTMLDivElement>();
+  const rows = new Map<string, ReturnType<typeof createRow>>();
   let drag: string | undefined;
   const menu = document.createElement('div'); menu.id = 'project-menu'; menu.hidden = true; document.body.append(menu);
   const events = new AbortController();
@@ -68,7 +69,7 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
     menu.replaceChildren();
     menu.onkeydown = event => {
       if (event.key === 'Escape') {
-        event.preventDefault(); dismiss(); rows.get(id)?.querySelector('button')?.focus();
+        event.preventDefault(); dismiss(); rows.get(id)?.button.focus();
       }
     };
     function item(label: string, run: () => void) {
@@ -82,17 +83,24 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
     menu.hidden = false; menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth)}px`;
     menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight)}px`; menu.querySelector('button')?.focus();
   }
-  function createRow(id: string) {
+  function indicator(state: 'working' | 'unread') {
+    const badge = document.createElement('span'); badge.className = 'session-indicator'; badge.dataset.state = state;
+    badge.setAttribute('aria-label', state === 'working' ? 'Working' : 'Needs attention');
+    if (state === 'unread') badge.textContent = '●';
+    return badge;
+  }
+  function createRow(id: string, cwd: string) {
     const row = document.createElement('div'); row.className = 'open-session';
     const select = document.createElement('button'); select.className = 'session-row'; select.onclick = () => port.select(id);
-    const title = document.createElement('span'); title.className = 'session-row-label';
+    select.title = cwd;
     const badges = document.createElement('span'); badges.className = 'project-badges';
-    for (const state of ['working','unread']) {
-      const badge = document.createElement('span'); badge.className = 'session-indicator'; badge.dataset.state = state;
-      badge.setAttribute('aria-label', state === 'working' ? 'Working' : 'Needs attention');
-      if (state === 'unread') badge.textContent = '●'; badges.append(badge);
-    }
-    select.append(title, badges); row.append(select);
+    const working = indicator('working'), unread = indicator('unread');
+    badges.append(working, unread);
+    const label = document.createElement('span'); label.className = 'session-row-label';
+    const detail = document.createElement('small');
+    const path = document.createElement('bdi'); path.dir = 'ltr'; path.textContent = abbreviateHome(cwd, home);
+    detail.append(path);
+    select.append(badges, sidebarRowText(document, label, detail)); row.append(select);
     row.oncontextmenu = event => { event.preventDefault(); context(id, event.clientX, event.clientY); };
     select.onkeydown = event => {
       if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) {
@@ -112,7 +120,7 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
       const before = row.dataset.drop === 'after' ? ids[ids.indexOf(id) + 1] ?? null : id;
       delete row.dataset.drop; port.move(drag, before); drag = undefined;
     };
-    rows.set(id,row); return row;
+    return { row, button: select, label, working, unread };
   }
   let lastWidth: number | undefined;
   let previousFilter: ProjectFilter | undefined;
@@ -135,22 +143,22 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
       button.setAttribute('aria-selected',String(active)); button.tabIndex = active ? 0 : -1;
       if (active) list.setAttribute('aria-labelledby',button.id);
     });
-    for (const [id,row] of rows) if (!entries.some(e => e.id === id)) { row.remove(); rows.delete(id); }
-    const names = entries.map(e => name(e.cwd));
+    for (const [id, fields] of rows) if (!entries.some(e => e.id === id)) { fields.row.remove(); rows.delete(id); }
     let visible = 0;
     entries.forEach(({ id, cwd, unavailable, failed, closing },i) => {
-      const row = rows.get(id) ?? createRow(id), button = row.firstElementChild as HTMLButtonElement;
+      let fields = rows.get(id);
+      if (!fields) { fields = createRow(id, cwd); rows.set(id, fields); }
+      const { row, button, label, working, unread } = fields;
       const current = selected === id;
       if (current && matches(id,state.filter)) retained = id;
       row.hidden = !unavailable && !failed && !matches(id,state.filter) && retained !== id;
       if (!row.hidden) visible++;
-      row.draggable = state.filter === 'all'; button.setAttribute('aria-current', String(current)); button.title = cwd;
+      row.draggable = state.filter === 'all'; button.setAttribute('aria-current', String(current));
       button.disabled = closing;
-      const title = names.indexOf(names[i]) !== names.lastIndexOf(names[i]) ? cwd : names[i];
-      button.firstElementChild!.textContent = failed ? `${title} · Retry close` : unavailable ? `${title} · Retry` : closing ? `${title} · Closing…` : title;
-      const badges = button.lastElementChild!;
-      (badges.firstElementChild as HTMLElement).hidden = !activity.get(id)?.working;
-      (badges.lastElementChild as HTMLElement).hidden = !activity.get(id)?.unread;
+      const title = name(cwd) + (failed ? ' · Retry close' : unavailable ? ' · Retry' : closing ? ' · Closing…' : '');
+      if (label.textContent !== title) label.textContent = title;
+      working.hidden = !activity.get(id)?.working;
+      unread.hidden = !activity.get(id)?.unread;
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
     });
     restore?.();

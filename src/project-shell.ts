@@ -59,7 +59,10 @@ export async function mountProjectShell() {
   document.body.replaceChildren(feedback, problem, dialog, picker);
   installModalMotion(document);
   const dialogs = new Dialogs();
-  const epoch = await invoke<string>('project_document');
+  const [epoch, home] = await Promise.all([
+    invoke<string>('project_document'),
+    invoke<{ home?: string }>('runtime_defaults').then(defaults => defaults.home, () => undefined),
+  ]);
   const request = (kind: string, args = {}) => invoke<WorkingSet>('working_set', { epoch, change: { kind, ...args } });
   function report(error: unknown) { problem.textContent = String(error) + ' · Dismiss'; problem.hidden = false; }
   const guests = new Map<string, Guest>();
@@ -100,7 +103,7 @@ export async function mountProjectShell() {
       const cwd = await open({ directory: true, multiple: false, title: 'Open project directory' });
       if (typeof cwd === 'string') await invoke('open_project_directory', { cwd });
     } catch (error) { report(error); }
-  });
+  }, home);
   installKeybindingDispatch(window, {
     read: () => preferences.keybindings(),
     actions: ['switch-project','previous-project','next-project','project-sidebar','close-project','close-other-projects','close-projects-below','open-project','quit','settings'],

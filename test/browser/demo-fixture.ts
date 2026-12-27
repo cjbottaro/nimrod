@@ -75,7 +75,7 @@ async function loadShell(target: Page, url: string, files: Map<string, Uint8Arra
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { projects?: string[]; intercept?: (command: string, args: JsonRecord) => void | Promise<void>; frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { projects?: string[]; home?: string; intercept?: (command: string, args: JsonRecord) => void | Promise<void>; frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const started = performance.now();
   // Cross-revision benchmarks share the same transport, inputs and bundler.
   // Only HTML, styles and frontend source come from the selected checkout.
@@ -204,7 +204,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     }
     if (command === 'pi_runtime_available' || command === 'copilot_runtime_available') return true;
     if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available' || command === 'claude_runtime_available') return false;
-    if (command === 'runtime_defaults') return { cwd: process.cwd(), node: 'node', pi: 'pi' };
+    if (command === 'runtime_defaults') return { cwd: process.cwd(), home: fixtureOptions?.home, node: 'node', pi: 'pi' };
     if (command === 'take_project_picker_request') return false;
     if (command === 'list_projects') return (preferences.value.state['nimrod.workspaces.v1'] as string[] || []).map(cwd => ({ cwd, open: cwd === process.cwd() }));
     if (command === 'open_project_directory') return { cwd: args.cwd, current: false };
