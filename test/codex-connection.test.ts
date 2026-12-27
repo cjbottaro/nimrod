@@ -19,6 +19,7 @@ function fixture(options: { savedId?: string; initialName?: string; renameGate?:
   const nameFailures: unknown[] = [];
   const publications: ConversationViewMessage[] = [], failures: Parameters<CodexConnectionHost['effects']['failure']>[0][] = [];
   const resolutions: string[] = [], identities: unknown[] = [];
+  const timings: { kind: string; count?: number }[] = [];
   const writer = new NativeDrafts(project, error => errors.push(error), {
     load: async () => [], stage: async (_project, record) => { stages.push(record); }, flush: async () => {},
   });
@@ -67,14 +68,15 @@ function fixture(options: { savedId?: string; initialName?: string; renameGate?:
         receive({ id: packet.id, result });
       },
     },
-    ui: { publish: message => publications.push(message), changed() {}, notice: message => errors.push(message),
+    ui: { performance: { measure: (_kind, work) => work(), record() {}, start: () => (kind, count) => timings.push({ kind, count }) },
+      publish: message => publications.push(message), changed() {}, notice: message => errors.push(message),
       approval: async () => 'cancel', completed() {} },
     effects: { changed() {}, nameFailed: error => nameFailures.push(error), retire() {}, identified: () => identities.push(lifecycle.identity),
       resolved: issue => resolutions.push(issue), hasConnectionOutcome: () => hasOutcome, failure: failure => failures.push(failure) },
   });
   const coordinator = new SessionConnection({ selected: () => lifecycle, eligibility: target => target.eligibility(),
     connect: target => target.connect({ acceptedAction: true }), failed: (_target, error) => errors.push(error) });
-  return { owner, backend, lifecycle, coordinator, nameFailures, packets, stops, starts, publications, failures, resolutions, identities, stages, writer, drafts, errors,
+  return { owner, backend, lifecycle, coordinator, nameFailures, packets, stops, starts, publications, failures, resolutions, identities, stages, writer, drafts, errors, timings,
     disconnect: (message: string) => disconnected(message),
     retire: () => { current = false; }, block: () => { available = false; },
     teardown: () => { tearingDown = true; }, conflict: () => { conflict = true; }, outcome: () => { hasOutcome = true; } };
@@ -204,6 +206,12 @@ test('successful exact Resume establishes saved history without changing the dra
     'initialize', 'initialized', 'thread/read', 'thread/resume', 'thread/turns/list', 'model/list', 'account/rateLimits/read',
   ]);
   assert.deepEqual(f.packets.find(packet => packet.method === 'thread/read')?.params, { threadId: 'persisted-thread', includeTurns: false });
+  assert.deepEqual(f.timings, [
+    { kind: 'codex-resume-bind', count: undefined },
+    { kind: 'codex-history-first-page', count: 0 },
+    { kind: 'codex-history-walk', count: 0 },
+    { kind: 'codex-resume-models', count: undefined },
+  ]);
   f.teardown(); await f.lifecycle.stop(); f.lifecycle.disconnect('done');
 });
 
