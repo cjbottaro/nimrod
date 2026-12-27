@@ -14,6 +14,7 @@ export interface ProjectView extends WorkingSet {
 export interface Runtime {
   present(active: boolean, targeted?: boolean): void;
   risks(): string[];
+  closeBarrier(): string | undefined;
   flush(): Promise<void>;
   settings(): void;
   dispose(): void;

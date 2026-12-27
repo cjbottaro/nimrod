@@ -1,6 +1,7 @@
 import type { installCommandPalette } from './command-palette';
 import { actionDefinition, type ActionId } from './keybindings';
 import { projectPathParts } from './project-path';
+import { captureSidebarScroll } from './session-recency';
 import { installSidebarResize } from './sidebar-resize';
 import type { Navigation, ProjectView, ProjectFilter } from './project-frame';
 
@@ -122,6 +123,7 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
     if (retained !== selected || previousFilter !== state.filter) retained = undefined;
     document.body.classList.toggle('with-projects', !sidebar.hidden);
     if (sidebar.hidden) return;
+    const restore = list.scrollTop && previousFilter === state.filter ? captureSidebarScroll(list, [...list.children] as HTMLElement[]) : undefined;
     previousFilter = state.filter;
     if (lastWidth !== state.width) { resize.reload(); lastWidth = state.width; } else resize.refresh();
 
@@ -150,6 +152,7 @@ export function installProjectSidebar(port: Navigation, palette: ReturnType<type
       (badges.lastElementChild as HTMLElement).hidden = !activity.get(id)?.unread;
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
     });
+    restore?.();
     empty.hidden = visible > 0; empty.textContent = state.filter === 'working' ? 'No projects working.' : 'No unread projects.';
   }
   function enabled(id: ActionId) {

@@ -311,7 +311,7 @@ const notifications = projectNotifications(scope, {
   updateTab, beginNavigation,
   show: tab => {
     // Dismiss shell navigation, never resolve/cancel pending harness input.
-    if (projectPort && !projectPort.active() && !projectPort.revealNotification()) return;
+    if (projectPort && !projectPort.revealNotification()) return;
     palette.close(); settings.close();
     activate(tab, 'notification');
   },
@@ -734,7 +734,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     lastUsed: lastUsed(used), root, notice, notices: sessionNotices, sidebar, row, rowNode, extensionIndicator,
     drafts: drafts.fork(), closing: false, reloading: false, deleting: false, deletionExecuting: false,
     awaitingSelection: false, inputCount: 0, unread: false, failed: false,
-    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, setActive() {}, scrollToBottom() {}, dispose() {} } };
+    view: { userTextLifetime: {}, stageSlashCommand: () => 'Session view is not ready', receiveImageDrop() {}, preparingImages: () => false, setActive() {}, scrollToBottom() {}, dispose() {} } };
   try { integration = harnesses.create(project, sessionHost(tab, owner), request); }
   catch (error) { sidebar.dispose(); sessionNotices.dispose(); root.remove(); throw error; }
   tab.failed = blocked(tab);
@@ -1335,8 +1335,9 @@ projectPort?.attach({
         ? [JSON.stringify([tab.id,tab.token,tab.inputCount,tab.starting,tab.reloading,state.pending,state.queuePending])] : [];
     });
   },
+  closeBarrier: () => deletions.pending ? 'Finish the pending session deletion before closing.'
+    : tabs.some(tab => tab.view.preparingImages()) ? 'An image is still being prepared. Try closing after it finishes.' : undefined,
   flush: async () => {
-    if (deletions.pending) throw new Error('Finish session deletion before closing this project.');
     await Promise.all([nativeDrafts?.flush(), preferences.flush()]);
   },
   present(visible, targeted) {

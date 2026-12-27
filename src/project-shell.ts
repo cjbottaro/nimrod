@@ -27,6 +27,14 @@ export function sidebarState(value: unknown): SidebarState {
     width: typeof saved?.width === 'number' && Number.isFinite(saved.width) ? Math.max(160, Math.min(600, saved.width)) : 220,
     collapsed: saved?.collapsed === true };
 }
+async function bounded(work: Promise<unknown>) {
+  let timer: number | undefined;
+  try {
+    await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error('Timed out waiting for project writes. Retry close.')), 15000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 interface Intent { id: string; quit: boolean }
 interface Guest {
   frame: ProjectFrame;
@@ -51,14 +59,14 @@ export async function mountProjectShell() {
   document.body.replaceChildren(feedback, problem, dialog, picker);
   installModalMotion(document);
   const dialogs = new Dialogs();
-  const epoch = crypto.randomUUID();
+  const epoch = await invoke<string>('project_document');
   const request = (kind: string, args = {}) => invoke<WorkingSet>('working_set', { epoch, change: { kind, ...args } });
   function report(error: unknown) { problem.textContent = String(error) + ' · Dismiss'; problem.hidden = false; }
   const guests = new Map<string, Guest>();
   const activity = new Map<string, Activity>();
   let state: WorkingSet = { entries: [], selected: null, revision: -1 };
   let selected = '', navigation = 0, closing = false, pendingSettings: string | undefined;
-  let pendingSelection: string | undefined, mutations = Promise.resolve(), mru: string[] = [];
+  let pendingSelection: { id: string } | undefined, mutations = Promise.resolve(), mru: string[] = [];
   const preferences = await installNativePreferences(error => { if (error) report(error); }, snapshot => {
     for (const guest of guests.values()) guest.preferences?.(snapshot);
   });
@@ -179,7 +187,11 @@ export async function mountProjectShell() {
     frame.projectPort = {
       id, active, enabled: projects.enabled, run: projects.run,
       navigation() { const revision = ++navigation; return () => navigation === revision && !closing; },
-      revealNotification: () => select(id, false, true),
+      revealNotification() {
+        if (closing) return false;
+        palette.close();
+        return select(id, false, true);
+      },
       preferences(receive) { guest.preferences = receive; return () => { guest.preferences = undefined; }; },
       attach(runtime) { if (guests.get(id) === guest) guest.runtime = runtime; else runtime.dispose(); },
       ready() {
@@ -239,7 +251,7 @@ export async function mountProjectShell() {
     for (const id of guests.keys()) if (!valid(id)) remove(id);
     mru = mru.filter(id => state.entries.some(e => e.id === id));
     if (pendingSettings && !valid(pendingSettings)) pendingSettings = undefined;
-    const target = pendingSelection && valid(pendingSelection) ? pendingSelection : state.selected ?? state.welcome ?? '';
+    const target = pendingSelection && valid(pendingSelection.id) ? pendingSelection.id : state.selected ?? state.welcome ?? '';
     if (target === selected && state.selected && !mru.includes(target)) mru.unshift(target);
     present(target);
   }
@@ -259,13 +271,14 @@ export async function mountProjectShell() {
     pendingSettings = settings && !guests.get(id)?.ready ? id : undefined;
     if (id !== selected) {
       const launch = state.launch ?? 0;
-      pendingSelection = id;
+      const intent = { id };
+      pendingSelection = intent;
       present(id, targeted);
       mutations = mutations.then(async () => {
-        if (pendingSelection !== id || (state.launch ?? 0) !== launch) return;
+        if (pendingSelection !== intent || (state.launch ?? 0) !== launch) return;
         try { accept(await request('select', { id, launch })); }
         catch (error) { report(error); }
-        finally { if (pendingSelection === id) { pendingSelection = undefined; reconcile(); } }
+        finally { if (pendingSelection === intent) { pendingSelection = undefined; reconcile(); } }
       });
     }
     if (settings && !pendingSettings) guests.get(id)?.runtime?.settings();
@@ -296,12 +309,14 @@ export async function mountProjectShell() {
   async function close(ids: string[], intent?: Intent) {
     if (closing) return;
     closing = true; navigation++;
+    let committed = false;
     const windowClose = !!intent;
     const affected = ids.map(id => guests.get(id)).filter((g): g is Guest => !!g);
     for (const guest of guests.values()) guest.frame.inert = true;
     try {
-      await mutations;
+      await bounded(mutations);
       const revision = state.revision;
+      guardClose();
       const initial = new Set(risks(ids));
       const busy = affected.filter(g => g.runtime?.risks().length).length;
       const title = intent?.quit ? 'Quit Nimrod?' : windowClose ? 'Close window?' : `Close ${ids.length === 1 ? 'project' : `${ids.length} projects`}?`;
@@ -312,13 +327,27 @@ export async function mountProjectShell() {
       }
       status();
       let discard = false;
-      try { await Promise.all([preferences.flush(), ...affected.map(g => g.runtime?.flush())]); }
+      function guardClose() {
+        for (const guest of affected) {
+          const reason = guest.runtime?.closeBarrier();
+          if (reason) throw new Error(guest.frame.title + ': ' + reason);
+        }
+      }
+      guardClose();
+      try {
+        const saves = [preferences.flush(), ...affected.map(g => g.runtime?.flush())];
+        const settled = await Promise.allSettled(saves.map(save => bounded(Promise.resolve(save))));
+        const failures = settled.flatMap((result, i) => result.status === 'rejected'
+          ? [(i ? affected[i-1].frame.title : 'Settings') + ': ' + String(result.reason)] : []);
+        if (failures.length) throw new Error(failures.join('\n'));
+      }
       catch (error) {
         if (!intent?.quit) throw error;
         if (!await dialogs.confirm('Quit without saving?', `${error}. Unsaved edits may be lost.`, undefined, 'Quit anyway')) return;
         discard = true;
       }
       function validate() {
+        guardClose();
         if (revision !== state.revision || risks(ids).some(key => !initial.has(key))) throw new Error('Projects or work changed. Please review again.');
       }
       validate();
@@ -333,13 +362,17 @@ export async function mountProjectShell() {
         const reviewed = state.revision;
         if (!await dialogs.confirm('Close without saving the project list?', `${error}. The previous list may be restored next time. Cancel to retry later.`, undefined, 'Discard changes')) return;
         if (state.revision !== reviewed || risks(ids).some(key => !initial.has(key))) throw new Error('Projects changed. Please review again.');
+        guardClose();
         discard = true; await finish();
       }
+      committed = true;
     } catch (error) { report(error); }
     finally {
-      closing = false; reconcile();
-      const current = guests.get(selected);
-      if (current?.ready) current.frame.inert = false;
+      if (!committed) {
+        closing = false; reconcile();
+        const current = guests.get(selected);
+        if (current?.ready) current.frame.inert = false;
+      }
     }
   }
   let responding = false;
@@ -349,7 +382,7 @@ export async function mountProjectShell() {
     const ack = (done: boolean) => request('ack', { id: intent.id, done });
     const heartbeat = window.setInterval(() => { void ack(false).catch(() => {}); }, 2000);
     try {
-      await ack(false);
+      accept(await ack(false));
       if (closing) { report('A close request is already in progress.'); return; }
       await close(state.entries.map(e => e.id), intent);
     } catch (error) { report(error); }
@@ -357,5 +390,5 @@ export async function mountProjectShell() {
   }
   await listen<WorkingSet>('nimrod-working-set', event => accept(event.payload));
   await listen<Intent>('nimrod-close-projects', event => { void review(event.payload); });
-  accept(await request('snapshot'));
+  accept(await request('attach'));
 }
