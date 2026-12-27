@@ -47,16 +47,14 @@ impl<'a> CommandArg<'a, tauri::Wry> for ProjectWindow {
             _ => None,
         };
         let owner = id.unwrap_or(window.label()).to_string();
-        if id.is_some()
-            && (physical(&owner) != window.label()
-                || !window
-                    .state::<crate::WorkspaceWindows>()
-                    .directories
-                    .lock()
-                    .unwrap()
-                    .contains_key(&owner))
-        {
-            return Err("Project is closed or belongs to another window".into());
+        if id.is_some() {
+            let registry = window.state::<crate::WorkspaceWindows>();
+            let mounted = registry.directories.lock().unwrap().contains_key(&owner);
+            if physical(&owner) != window.label()
+                || (!mounted && registry.working.lock().unwrap().welcome.as_ref() != Some(&owner))
+            {
+                return Err("Project is closed or belongs to another window".into());
+            }
         }
         Ok(Self { window, owner })
     }

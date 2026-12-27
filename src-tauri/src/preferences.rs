@@ -580,6 +580,26 @@ impl Preferences {
         })
     }
 
+    /// A restored frame is not a new open. Merge explicit directory launches
+    /// here rather than letting an older frame overwrite newer recents.
+    pub fn remember_project(&self, path: &Path) -> Result<(), String> {
+        let current = serde_json::to_value(path).map_err(|e| e.to_string())?;
+        self.change_state(|state| {
+            let key = "nimrod.workspaces.v1";
+            let mut recent = state
+                .get(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            recent.retain(|v| v.is_string() && v != &current);
+            recent.insert(0, current);
+            recent.truncate(30);
+            state.insert(key.into(), Value::Array(recent));
+            Ok(())
+        })
+        .map(|_| ())
+    }
+
     pub fn record_command_usage(&self, id: &str) -> Result<Snapshot, String> {
         self.change_state(|state| {
             let now = std::time::SystemTime::now()

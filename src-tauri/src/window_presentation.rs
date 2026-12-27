@@ -44,18 +44,11 @@ pub fn focus_existing(app: &tauri::AppHandle) -> Result<(), String> {
     {
         return Err("Nimrod is shutting down".into());
     }
-    let windows = app.webview_windows();
-    let window = windows
-        .values()
-        .find(|w| w.is_focused().unwrap_or(false))
-        .or_else(|| {
-            windows.values().find(|window| {
-                window.label() != crate::settings_window::LABEL
-                    || crate::settings_window::is_ready(app)
-            })
-        })
-        .ok_or("No open project window")?;
-    focus(app, window)
+    if let Some(main) = app.get_webview_window("main") {
+        focus(app, &main)
+    } else {
+        crate::workspace_windows::open_initial_window(app, None)
+    }
 }
 
 #[derive(Default)]

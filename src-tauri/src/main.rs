@@ -765,8 +765,8 @@ fn main() {
                 image_drop::on_drag(window, event);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                if window.label()=="main" {
-                    *window.state::<WorkspaceWindows>().working.lock().unwrap()=Default::default();
+                if window.label() == "main" {
+                    working_set::destroyed(window.app_handle());
                     window_state::forget(window);
                 }
                 window.state::<image_drop::ImageDrops>().forget(window.label());
@@ -831,9 +831,9 @@ fn main() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                if window.label()=="main" {
+                if window.label() == "main" {
                     use tauri::Emitter;
-                    let _=window.emit_to(tauri::EventTarget::webview_window("main"),"nimrod-close-projects",false);
+                    let _ = window.emit_to(tauri::EventTarget::webview_window("main"), "nimrod-close-projects", false);
                     return;
                 }
                 window.app_handle().state::<antigravity::deletion::AntigravityDeletion>().forget(window.label());

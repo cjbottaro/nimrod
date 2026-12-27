@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { PalettePage } from '../command-palette';
+import { projectPort } from '../project-frame';
 import { projectPathParts } from '../project-path';
 import type { ProjectWindow } from './project-session';
 import type { ProjectState } from './project-state';
@@ -28,6 +29,9 @@ export function projectPicker(scope: ProjectWindow, state: ProjectState, host: P
   function renderRecents(): void { host.render(recentWorkspaces()); }
 
   function remember(path: string): void {
+    // The ordinary native router atomically records explicit opens, not
+    // hydration of dormant projects or stale per-document snapshots.
+    if (projectPort) return;
     state.save(recentKey, [path, ...recentWorkspaces().filter(p => p !== path)].slice(0, 30));
     renderRecents();
   }

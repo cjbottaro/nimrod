@@ -34,15 +34,13 @@ impl ImageDrops {
 }
 
 pub fn on_drag(window: &tauri::Window, event: &DragDropEvent) {
+    let owner = crate::working_set::focused(window.app_handle(), window.label());
     if !window
         .state::<crate::workspace_windows::WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .contains_key(&crate::working_set::focused(
-            window.app_handle(),
-            window.label(),
-        ))
+        .contains_key(&owner)
     {
         return;
     }
@@ -70,7 +68,7 @@ pub fn on_drag(window: &tauri::Window, event: &DragDropEvent) {
                 })
                 .collect();
             window.state::<ImageDrops>().0.lock().unwrap().insert(
-                window.label().into(),
+                owner.clone(),
                 Grant {
                     token,
                     files: paths.iter().take(MAX_FILES).cloned().map(Some).collect(),
@@ -84,19 +82,23 @@ pub fn on_drag(window: &tauri::Window, event: &DragDropEvent) {
         DragDropEvent::Leave => serde_json::json!({}),
         _ => return,
     };
-    let _ = window.emit_to(EventTarget::webview_window(window.label()), EVENT, payload);
+    let _ = window.emit_to(
+        EventTarget::webview_window(window.label()),
+        EVENT,
+        crate::project_owner::payload(&owner, payload),
+    );
 }
 
 #[tauri::command]
 pub async fn read_dropped_image(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     drops: tauri::State<'_, ImageDrops>,
     token: String,
     index: usize,
 ) -> Result<tauri::ipc::Response, &'static str> {
     let token = uuid::Uuid::parse_str(&token).map_err(|_| "Image drop is no longer available.")?;
     let path = drops
-        .take(window.label(), token, index)
+        .take(window.owner(), token, index)
         .ok_or("Image drop is no longer available.")?;
     let _permit = crate::tool_image_preview::READS
         .acquire()

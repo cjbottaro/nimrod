@@ -42,7 +42,7 @@ fn key(cwd: Option<&Path>) -> String {
     format!(
         "window:{}",
         cwd.map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "welcome".into())
+            .unwrap_or_else(|| "main".into())
     )
 }
 
@@ -262,7 +262,13 @@ fn fit_wayland_geometry(app: &tauri::AppHandle, geometry: &mut Geometry, minimum
 
 fn load(app: &tauri::AppHandle, cwd: Option<&Path>) -> Option<Geometry> {
     let snapshot = app.state::<crate::preferences::Preferences>().snapshot();
-    let value = snapshot.state.get(&key(cwd))?;
+    let value = snapshot.state.get(&key(cwd)).or_else(|| {
+        if cwd.is_none() {
+            snapshot.state.get("window:welcome")
+        } else {
+            None
+        }
+    })?;
     serde_json::from_value(value.clone()).ok()
 }
 

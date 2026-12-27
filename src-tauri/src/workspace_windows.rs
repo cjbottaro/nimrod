@@ -103,10 +103,10 @@ pub async fn open_project_directory(
 #[tauri::command]
 pub async fn open_workspace(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     cwd: PathBuf,
 ) -> Result<WorkspaceOpened, String> {
-    route_workspace(&app, Some(window.label()), cwd)
+    route_workspace(&app, Some(window.owner()), cwd)
 }
 
 /// Create exactly one initial window. Configured windows have `create: false`,
@@ -143,7 +143,21 @@ fn open_main(app: &tauri::AppHandle, cwd: Option<&std::path::Path>) -> Result<()
         set.publish(app);
     }
     if let Some(window) = app.get_webview_window("main") {
-        return crate::window_presentation::focus(app, &window);
+        crate::window_presentation::focus(app, &window)?;
+        let owner = crate::working_set::focused(app, "main");
+        if app
+            .state::<crate::popouts::Popouts>()
+            .on_focus(&owner, true)
+        {
+            crate::popouts::hide_inactive(app)?;
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = crate::popouts::reconcile_visibility(&app).await {
+                    crate::popouts::notify_error(&app, error);
+                }
+            });
+        }
+        return Ok(());
     }
     let mut config = app
         .config()
@@ -190,7 +204,9 @@ fn route(
 ) -> Result<WorkspaceOpened, String> {
     #[cfg(not(target_os = "linux"))]
     let _ = desktop_app_id;
-    if source.is_some_and(|label| label != "main" && !label.starts_with("workspace-")) {
+    if source.is_some_and(|label| {
+        label != "main" && !label.starts_with("workspace-") && !label.starts_with("project-")
+    }) {
         return Err("This auxiliary window cannot be rebound to a project".into());
     }
     let workspaces = app.state::<WorkspaceWindows>();
@@ -208,6 +224,12 @@ fn route(
         return Err("Nimrod is shutting down".into());
     }
     let _route = workspaces.routing.lock().unwrap();
+    if let Err(error) = app
+        .state::<crate::preferences::Preferences>()
+        .remember_project(&cwd)
+    {
+        eprintln!("Remember project: {error}");
+    }
     let existing = workspaces
         .directories
         .lock()
@@ -240,6 +262,27 @@ fn route(
         || desktop_app_id.is_none()
         || !app.state::<crate::window_state::WindowStates>().wayland
     {
+        // Only an explicit welcome form submission adopts its runtime. A
+        // forwarded launch must not inherit a pending creation or Resume.
+        if let Some(owner) = source {
+            let mut set = workspaces.working.lock().unwrap();
+            if set.welcome.as_deref() == Some(owner) && !set.shutting_down && !shared {
+                set.entries.push(crate::working_set::Entry {
+                    id: owner.into(),
+                    cwd: cwd.clone(),
+                    closing: false,
+                    unavailable: false,
+                });
+                set.selected = Some(owner.into());
+                workspaces
+                    .directories
+                    .lock()
+                    .unwrap()
+                    .insert(owner.into(), cwd.clone());
+                set.publish(app);
+                return Ok(WorkspaceOpened { cwd, current: true });
+            }
+        }
         open_main(app, Some(&cwd))?;
         return Ok(WorkspaceOpened {
             cwd,
