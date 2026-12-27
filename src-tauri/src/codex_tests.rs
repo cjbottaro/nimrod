@@ -96,6 +96,21 @@ fn only_codex_dialect_and_implemented_operations_cross_the_native_boundary() {
     );
 }
 #[test]
+fn global_mcp_reload_accepts_only_a_parameterless_request() {
+    let method = "config/mcpServer/reload";
+    assert!(validate_message(&serde_json::json!({"id":1,"method":method})).is_ok());
+    for params in [
+        serde_json::Value::Null,
+        serde_json::json!({}),
+        serde_json::json!({"threadId":"thread"}),
+    ] {
+        assert!(
+            validate_message(&serde_json::json!({"id":1,"method":method,"params":params})).is_err()
+        );
+    }
+}
+
+#[test]
 fn command_operations_have_narrow_reviewed_parameters() {
     for (method, params) in [
         (

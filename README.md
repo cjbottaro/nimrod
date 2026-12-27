@@ -60,7 +60,7 @@ Without installation, use `./bin/nimrod .`. Directory launches add or select a p
 - [Session configuration](docs/model-thinking.md) — change supported model, thinking, mode and context-window settings during work, plus [Copilot live permission policy](docs/copilot.md#change-permissions-during-work).
 - [Pop-outs and session notes](docs/pop-outs.md) — capture, trim and reopen code or Markdown notes by session.
 - [Notifications](docs/notifications.md) — background-session alerts and delivery troubleshooting.
-- [MCP inspector](docs/mcp.md) — read-only session server status, exposure, counts and reported errors.
+- [MCP inspector](docs/mcp.md) — session server status, exposure, counts, reported errors and supported harness actions.
 - [Command palette](docs/command-palette.md) and [Keybindings](docs/keybindings.md) — searchable commands and customizable shortcuts.
 - [Performance reports](docs/performance-diagnostics.md) — opt-in local timing captures for sluggish typing/scrolling.
 - [Diagnostic logs](docs/diagnostic-logs.md) — opt-in, metadata-only Copilot connection/context traces, separate from conversations and performance reports.

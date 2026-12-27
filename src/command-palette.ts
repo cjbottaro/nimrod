@@ -37,7 +37,11 @@ export interface PaletteItem {
   remove?(): void | Promise<void>;
   next?: boolean;
 }
-export interface PalettePage { items: PaletteItem[]; notice?: string; }
+export interface PalettePage {
+  items: PaletteItem[];
+  notice?: string;
+  inspectionControls?: { description: string; feedback?: string; actions: readonly InspectionAction[] };
+}
 export interface PaletteOptions {
   commands(): (PaletteItem & { detail: string })[];
   sessions(signal: AbortSignal, publish: (page: PalettePage) => void): Promise<PalettePage>;

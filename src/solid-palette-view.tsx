@@ -39,6 +39,8 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
   const context = <section id="palette-context" role="region" aria-label="Choice context" hidden/> as HTMLElement;
   const inputRow = input.parentElement!;
   inputRow.before(context);
+  const inspectionControls = <section id="palette-inspection-controls" aria-label="MCP configuration controls" hidden/> as HTMLElement;
+  inputRow.after(inspectionControls);
   const formActions = <div class="modal-actions" hidden/> as HTMLDivElement;
   dialog.append(formActions);
   const remaining = <span id="palette-remaining" hidden/> as HTMLElement;
@@ -214,6 +216,12 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
   });
   const canActOnInspection = () => mode() === 'inspection' && !anotherDialog() && isCurrent(pageGeneration()!);
   const focusInspectionFilter = () => { if (canActOnInspection()) input.focus({ preventScroll: true }); };
+  const controls = createMemo(() => mode() === 'inspection' ? page()?.inspectionControls : undefined);
+  const controlsDescription = <p class="palette-inspection-feedback" hidden={!controls()}>{controls()?.description ?? ''}</p> as HTMLElement;
+  const controlsFeedback = inspectionFeedback(() => controls()?.feedback);
+  inspectionControls.append(controlsDescription, controlsFeedback);
+  createRenderEffect(() => { inspectionControls.hidden = !controls(); });
+  mountInspectionActions(inspectionControls, controlsDescription, () => controls()?.actions, canActOnInspection, focusInspectionFilter);
   let lostInspectionFocus = false;
   createRenderEffect(() => {
     const key = inspectionKey();
@@ -239,30 +247,30 @@ export function createPaletteView(dialog: HTMLDialogElement, ranking: CommandRan
 /** One retained detail view per selected server. Updating feedback must not
  * replace its text selection, scroll container, live region or action targets. */
 function mountInspectionDetails(section: HTMLElement, item: () => PaletteItem | undefined, canAct: () => boolean, focusFilter: () => void): void {
-  const doc = section.ownerDocument;
   const detail = () => item()?.inspection;
   const fields = createMemo(() => {
     const seen = new Map<string, number>();
     return new Map(detail()?.fields.map(pair => [occurrenceKey(seen, pair[0]), pair]));
   });
-  const actionValues = createMemo(() => detail()?.actions);
-  const message = createMemo(() => detail()?.feedback);
-  const feedback = <p class="palette-inspection-feedback" role="status" hidden={!message()}>{message() ?? ''}</p> as HTMLElement;
-  const actions = <div class="palette-inspection-actions"/> as HTMLDivElement;
+  const feedback = inspectionFeedback(() => detail()?.feedback);
   const title = <h3>{item()?.label}</h3> as HTMLElement;
   const values = <dl><For each={[...fields().keys()]}>{key => {
     const pair = () => fields().get(key);
     return <><dt>{pair()?.[0]}</dt><dd>{pair()?.[1]}</dd></>;
   }}</For></dl> as HTMLElement;
-  section.append(title, values, feedback);
-  // The actions retain their own focus policy below. Keep the description
-  // before them and leave the feedback live region mounted throughout.
-  const text = <pre>{detail()?.text}</pre> as HTMLElement;
-  createRenderEffect(() => {
-    if (!detail()?.text) text.remove();
-    else if (!text.parentNode) values.after(text);
-  });
+  const text = <pre hidden={!detail()?.text} tabIndex={0}>{detail()?.text}</pre> as HTMLElement;
+  section.append(title, values, feedback, text);
+  mountInspectionActions(section, feedback, () => detail()?.actions, canAct, focusFilter);
+}
 
+function inspectionFeedback(message: () => string | undefined): HTMLElement {
+  return <p class="palette-inspection-feedback" role="status" hidden={!message()}>{message() ?? ''}</p> as HTMLElement;
+}
+
+function mountInspectionActions(section: HTMLElement, before: HTMLElement, actionValues: () => readonly InspectionAction[] | undefined,
+  canAct: () => boolean, focusFilter: () => void): void {
+  const doc = section.ownerDocument;
+  const actions = <div class="palette-inspection-actions"/> as HTMLDivElement;
   interface MountedAction { button: HTMLButtonElement; action: InspectionAction; }
   const mountedActions = new Map<string, MountedAction>();
   const retireAction = (mounted: MountedAction) => { mounted.button.onclick = null; mounted.button.remove(); };
@@ -300,7 +308,7 @@ function mountInspectionDetails(section: HTMLElement, item: () => PaletteItem | 
     }
     for (const [key, mounted] of mountedActions) if (!keep.has(key)) { retireAction(mounted); mountedActions.delete(key); }
     if (!values.length) actions.remove();
-    else if (!actions.parentNode) section.insertBefore(actions, feedback);
+    else if (!actions.parentNode) section.insertBefore(actions, before);
     if (focused && canAct()) {
       if (focused.disabled || !actions.contains(focused)) focusFilter();
       else if (doc.activeElement !== focused) focused.focus({ preventScroll: true });

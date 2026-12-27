@@ -124,9 +124,25 @@ export class CodexClient {
     return result;
   }
   async mcpServers(verbose: boolean, cursor?: string, serverName?: string): Promise<CodexPage<RpcRecord>> {
-    const threadId = this.requireBound(); let result!: CodexPage<RpcRecord>;
-    await this.rpc('mcpServerStatus/list', { threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}), ...(serverName ? { serverName } : {}) }, value => { result = page(value, mcpServer); });
-    return result;
+    const threadId = this.requireBound();
+    return page(await this.mcpRequest('mcpServerStatus/list', {
+      threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly',
+      ...(cursor ? { cursor } : {}), ...(serverName ? { serverName } : {}),
+    }), mcpServer);
+  }
+  async reloadMcpConfiguration(): Promise<void> {
+    this.requireBound();
+    record(await this.mcpRequest('config/mcpServer/reload', undefined), 'MCP configuration reload response');
+  }
+  private async mcpRequest(method: 'mcpServerStatus/list' | 'config/mcpServer/reload', params: RpcRecord | undefined): Promise<unknown> {
+    const controller = new AbortController();
+    const message = method === 'config/mcpServer/reload'
+      ? 'Codex did not confirm the MCP configuration reload before timeout. It may still apply; nothing was retried.'
+      : 'Codex MCP status request timed out.';
+    const timer = setTimeout(() => controller.abort(new Error(message)), this.timeoutMs);
+    // An optional MCP operation must never tear down the conversation client.
+    try { return await this.connection.request(method, params, undefined, controller.signal); }
+    finally { clearTimeout(timer); }
   }
   async backgroundTerminals(cursor?: string): Promise<CodexPage<RpcRecord>> {
     const threadId = this.requireBound(); let result!: CodexPage<RpcRecord>;

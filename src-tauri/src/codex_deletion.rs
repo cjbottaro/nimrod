@@ -118,6 +118,11 @@ impl Gate {
             {
                 return Err("Command requires this writer's bound Codex thread".into());
             }
+            if method == Some("config/mcpServer/reload")
+                && (bound.is_none() || self.current.is_some())
+            {
+                return Err("Codex MCP configuration reload requires a bound thread and no deletion reservation".into());
+            }
             if matches!(
                 method,
                 Some("skills/list" | "hooks/list" | "account/rateLimits/read")
@@ -546,6 +551,19 @@ mod tests {
                 .is_err()
         );
     }
+    #[test]
+    fn global_mcp_reload_requires_a_bound_writer_and_respects_any_deletion_reservation() {
+        let message = serde_json::json!({"id":1,"method":"config/mcpServer/reload"});
+        assert!(
+            Gate::default()
+                .check(false, Some("other"), "writer", &message)
+                .is_ok()
+        );
+        assert!(Gate::default().check(false, None, "writer", &message).is_err());
+        assert!(Gate::default().check(true, None, "catalog", &message).is_err());
+        assert!(gate(false).check(false, Some("other"), "writer", &message).is_err());
+    }
+
     #[test]
     fn command_adapters_require_the_owned_thread_and_respect_reservations() {
         for method in [

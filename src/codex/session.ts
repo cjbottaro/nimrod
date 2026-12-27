@@ -303,6 +303,11 @@ export class CodexSession {
       throw error;
     } finally { this.commandRunning = false; this.publish([]); }
   }
+  async reloadMcpConfiguration(): Promise<void> {
+    if (this.ended || this.hydrating || this.state.sessionUnavailable)
+      throw new Error('Connect this session before reloading Codex MCP configuration.');
+    await this.client.reloadMcpConfiguration();
+  }
   async inspectMcp(current: () => boolean, full: boolean, serverName?: string): Promise<RpcRecord[] | undefined> {
     if (this.ended || this.hydrating || this.state.sessionUnavailable) throw new Error('Connect this session before inspecting MCP servers.');
     const servers = await this.reportPages(cursor => this.client.mcpServers(full, cursor, serverName), current);

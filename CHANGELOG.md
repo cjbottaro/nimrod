@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- Reload Codex MCP configuration from the [MCP inspector](docs/mcp.md) without restarting the daemon or replacing the thread. Inspector actions and their feedback stay above the scrollable server details.
+
 - The Project sidebar stays visible behind the command palette and other project dialogs instead of turning blank.
 
 - Manage [multiple projects](docs/projects.md#manage-open-projects) in one window. Switch projects without interrupting agents, see which projects are working or need attention, drag to reorder, and restore open projects on startup. Closing a project or window reviews running and pending work, including requests in hidden projects. Linux Wayland desktop launchers still support standalone windows; an already-open directory stays in its original window.

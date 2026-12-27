@@ -24,5 +24,11 @@ export async function codexMcpPage(session: CodexSession, current: () => boolean
   const servers = await session.inspectMcp(current, detail === 'full');
   if (!servers) return;
   return { count: servers.length, items: detail === 'summary' ? [] : servers.map(server => row(session, server)),
-    notice: servers.length ? undefined : 'No MCP servers reported by Codex.' };
+    notice: servers.length ? undefined : 'No MCP servers reported by Codex.',
+    reload: detail === 'full' ? {
+      label: 'Reload Codex MCP configuration',
+      description: 'Applies to all loaded threads on this Codex daemon.',
+      pending: 'Reloading MCP configuration…',
+      execute: () => session.reloadMcpConfiguration(),
+    } : undefined };
 }

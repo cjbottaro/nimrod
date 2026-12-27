@@ -233,6 +233,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 | "thread/compact/start"
                 | "thread/read"
                 | "thread/settings/update"
+                | "config/mcpServer/reload"
                 | "mcpServerStatus/list"
                 | "thread/backgroundTerminals/list"
                 | "skills/list"
@@ -329,6 +330,9 @@ fn validate_message(value: &Value) -> Result<(), String> {
                     return Err("Invalid Codex MCP server name".into());
                 }
             }
+        }
+        if method.as_str() == Some("config/mcpServer/reload") && value.get("params").is_some() {
+            return Err("Codex MCP configuration reload takes no parameters".into());
         }
         if method.as_str() == Some("account/rateLimits/read")
             && value["params"]

@@ -430,6 +430,10 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
         } else if (options.codexConversation && request.method === 'skills/list') {
           assert.deepEqual(request.params, { cwds: [workspace] });
           send({ id: request.id, result: { data: [{ cwd: workspace, skills: [], errors: [] }] } });
+        } else if (options.codexConversation && request.method === 'config/mcpServer/reload') {
+          assert.notEqual(target.config.catalog, true);
+          assert.equal('params' in request, false);
+          send({ id: request.id, result: {} });
         } else if (options.codexConversation && request.method === 'mcpServerStatus/list') {
           const full = (request.params as JsonRecord).detail === 'full';
           send({ id: request.id, result: { data: (full ? options.codexMcpFull : undefined) ?? options.codexMcp ?? [], nextCursor: null } });
@@ -6226,7 +6230,7 @@ test('Pi MCP reconnect is explicit, exact-server and confirmed by a subsequent r
   } finally { f.win.close(); }
 });
 
-test('Codex MCP inspection supplements missing runtime state and checks the selected server without sending', async () => {
+test('Codex MCP inspection checks one server and reloads configuration without stopping an active thread', async () => {
   const server = { name: 'fixture-mcp', authStatus: 'oAuth', tools: { query: { description: 'Find entries' } },
     resources: [{ name: 'Fixture index', uri: 'fixture://index' }], resourceTemplates: [] };
   const options: ShellOptions = { windowWorkspace: '/project', codexConversation: true,
@@ -6258,7 +6262,29 @@ test('Codex MCP inspection supplements missing runtime state and checks the sele
       { threadId: 'codex-fixture', detail: 'full', limit: 100, serverName: 'fixture-mcp' },
       { threadId: 'codex-fixture', detail: 'toolsAndAuthOnly', limit: 100, serverName: 'fixture-mcp' },
     ]);
-    assert.equal(requests.some(request => request.method === 'turn/start' || request.method === 'turn/steer'), false);
+    const controls = f.element('palette-inspection-controls');
+    assert.match(controls.textContent!, /all loaded threads/);
+    const reload = controls.querySelector('button')!;
+    assert.equal(reload.textContent, 'Reload Codex MCP configuration');
+    assert.ok(controls.compareDocumentPosition(f.element('palette-list')) & f.win.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(details.querySelector('button')!.compareDocumentPosition(details.querySelector('pre')!) & f.win.Node.DOCUMENT_POSITION_FOLLOWING);
+    const token = String(f.calls.find(call => call.command === 'start_codex' && !(call.args.config as JsonRecord).catalog)!.args.token);
+    f.codexSessions.get(token)!.channel.onmessage({ kind: 'rpc', value: { method: 'turn/started',
+      params: { threadId: 'codex-fixture', turn: { id: 'working', status: 'inProgress', items: [], itemsView: 'full' } } } });
+    options.codexMcpFull = [{ ...server, runtimeStatus: 'connected' }];
+    const beforeReload = f.calls.length;
+    reload.focus(); reload.click(); reload.click();
+    assert.match(controls.textContent!, /Reloading MCP configuration/);
+    await f.tick(); await f.tick();
+    assert.match(controls.textContent!, /MCP configuration reloaded/);
+    assert.match(f.element('palette-list').textContent!, /Live/);
+    assert.equal(f.win.document.activeElement, reload);
+    const subsequent = f.calls.slice(beforeReload);
+    assert.equal(subsequent.some(call => call.command === 'stop_codex' || call.command === 'start_codex'), false);
+    const afterReload = subsequent.filter(call => call.command === 'write_codex').map(call => call.args.message as JsonRecord);
+    assert.deepEqual(afterReload.map(request => request.method), ['config/mcpServer/reload', 'mcpServerStatus/list']);
+    assert.deepEqual(afterReload[1].params, { threadId: 'codex-fixture', detail: 'full', limit: 100 });
+    assert.equal(requests.some(request => ['turn/start', 'turn/steer', 'turn/interrupt'].includes(String(request.method))), false);
     assert.equal(prompt.value, 'Unsent');
   } finally { f.win.close(); }
 });
