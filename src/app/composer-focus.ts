@@ -1,3 +1,5 @@
+import { installTranscriptPointerSelection } from './transcript-pointer-selection';
+
 const editable = 'input, textarea, select, label, [contenteditable]:not([contenteditable="false"])';
 
 export function hasTranscriptSelection(root: HTMLElement): boolean {
@@ -10,6 +12,7 @@ export function hasTranscriptSelection(root: HTMLElement): boolean {
 /** The project shell owns pointer-to-prompt handoff, not individual harness controls. */
 export function installComposerFocus(window: Window, activeRoot: () => HTMLElement | undefined): void {
   const { document } = window;
+  installTranscriptPointerSelection(window, activeRoot);
   let inputRevision = 0;
   const inputStarted = () => { inputRevision++; };
   document.addEventListener('pointerdown', inputStarted, true);
@@ -22,8 +25,7 @@ export function installComposerFocus(window: Window, activeRoot: () => HTMLEleme
   };
   const afterDefault = (root: HTMLElement) => {
     const revision = inputRevision;
-    // Native copy must read the selection first. Native close listeners (and their
-    // continuations) must also finish restoring or handing off any modal focus.
+    // Let native close listeners finish restoring or handing off modal focus.
     window.setTimeout(() => { if (inputRevision === revision) restore(root); }, 0);
   };
   document.addEventListener('click', event => {
@@ -36,12 +38,6 @@ export function installComposerFocus(window: Window, activeRoot: () => HTMLEleme
       document.activeElement?.matches(`:not([data-pi-id="prompt"]):is(${editable})`)) return;
     restore(root);
   });
-  document.addEventListener('copy', () => {
-    const root = activeRoot();
-    const focused = document.activeElement;
-    if (root && hasTranscriptSelection(root) && !focused?.matches(`:not([data-pi-id="prompt"]):is(${editable})`) &&
-      !document.querySelector('dialog[open]') && !root.querySelector('.modal-overlay.open')) afterDefault(root);
-  }, true);
   document.addEventListener('close', event => {
     const dialog = event.target as HTMLDialogElement;
     const root = activeRoot();

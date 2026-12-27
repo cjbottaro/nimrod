@@ -1,24 +1,40 @@
 import { expect, test } from '@playwright/test';
 import { demoFixture, visible } from './demo-fixture';
 
-test('native Transcript copy returns typing to the draft without consuming the selection early', async ({ page }) => {
+test('Transcript selection never blurs the draft, whether copied or not', async ({ page }) => {
   const demo = await demoFixture(page);
   try {
     await demo.turn(1);
     const prompt = page.locator(visible('prompt'));
     await prompt.fill('Keep draft');
-    await prompt.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(4, 4));
+    await prompt.evaluate((node: HTMLTextAreaElement) => {
+      node.setSelectionRange(4, 4);
+      node.addEventListener('blur', () => { node.dataset.blurred = 'true'; }, { once: true });
+    });
     const text = page.locator(visible('messages')).getByText('Offline fixture message 1', { exact: true });
     await text.scrollIntoViewIfNeeded();
-    const { x, y } = await text.evaluate(node => {
+    const word = await text.evaluate(node => {
       const range = document.createRange();
       range.setStart(node.firstChild!, 0); range.setEnd(node.firstChild!, 7);
-      const bounds = range.getBoundingClientRect();
-      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      const { left, right, top, height } = range.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
     });
-    await page.mouse.dblclick(x, y);
+    await page.mouse.move(word.left + 1, word.y);
+    await page.mouse.down();
+    await expect(prompt).toBeFocused();
+    await page.mouse.move(word.right - 1, word.y, { steps: 6 });
+    const selectedText = () => page.evaluate(() => document.getSelection()?.toString().trim() ?? '');
+    await expect.poll(selectedText).toBe('Offline');
+    await expect(prompt).toBeFocused();
+    await page.mouse.up();
+    await expect(prompt).toBeFocused();
+    await page.keyboard.type(' my');
+    await expect(prompt).toHaveValue('Keep my draft');
+
+    await page.mouse.dblclick((word.left + word.right) / 2, word.y);
     const selected = await page.evaluate(() => document.getSelection()?.toString() ?? '');
     expect(selected.trim()).toBe('Offline');
+    await expect(prompt).toBeFocused();
     await text.evaluate(node => {
       document.addEventListener('copy', () => {
         (node as HTMLElement).dataset.copiedSelection = document.getSelection()?.toString();
@@ -27,8 +43,9 @@ test('native Transcript copy returns typing to the draft without consuming the s
     await page.keyboard.press('ControlOrMeta+C');
     await expect(text).toHaveAttribute('data-copied-selection', selected);
     await expect(prompt).toBeFocused();
-    await page.keyboard.type(' my');
-    await expect(prompt).toHaveValue('Keep my draft');
+    await page.keyboard.type(' own');
+    await expect(prompt).toHaveValue('Keep my own draft');
+    expect(await prompt.getAttribute('data-blurred')).toBeNull();
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
 });
