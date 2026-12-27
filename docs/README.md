@@ -5,7 +5,7 @@
 
 ## Projects and conversations
 
-- [Projects](projects.md) — open directories, recent projects and terminal launches.
+- [Projects](projects.md) — open, switch, reorder and restore projects, including terminal launches.
 - [Sessions](sessions.md) — create, switch, resume, reload, close and delete conversations.
 - [Codex sessions](codex.md) — installed app-server, project history, streaming, steering, approvals and current limitations.
 - [Claude Code sessions](claude-code.md) — CLI setup, permissions, MCP, saved history and deletion.

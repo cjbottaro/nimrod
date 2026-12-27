@@ -1,5 +1,7 @@
 # Preferences, bookkeeping and window state
 
+[Multi-project persistence](multi-project-architecture.md#working-set-state-and-startup) owns working-set restoration, the global Interaction choice `projects.startup` and `nimrod.project-sidebar.v1`. Project preference snapshots are scoped by native project owner, not by the foreground selection.
+
 **Status: implemented.** User guide: [Settings](../../../../docs/settings.md). Related: [Settings layout](settings-layout.md), [drafts/session storage](projects-and-sessions.md#ownership-discovery-and-persistence), [build workflow](build-cache.md).
 
 ## Specification and acceptance criteria

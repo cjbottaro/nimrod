@@ -2,9 +2,18 @@
 
 ## Offline test gate
 
-The latest recorded full offline gate is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
+The earlier recorded full offline pass is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
 
 Read area-specific entries below as evidence at the time of each change. “Unrun” or a failing suite in an older entry describes that checkpoint, not the current gate. Keep explicit skips, ignored probes, native observations and [remaining acceptance](#remaining-acceptance-by-area) separate. [Historical records](history/verification.md) preserve superseded investigations.
+
+## Multi-project main window
+
+Linux branch checkpoint (base `f47d52c1`). See [implementation boundaries](multi-project-architecture.md).
+
+- `mise run check` passed including the final shell follow-up. Rust formatting, Clippy with warnings denied and native fixture tests passed separately in the development container (274 unit tests and one integration test passed, three ignored).
+- `mise run test` passed the docs and type gates but stopped at JS/TS: 2,080 passed, 33 failed. All 33 failing test names also failed in a separate unmodified source archive of the base commit. This is not a green full gate. The targeted project bridge, keybindings and settings-choice run passed 26 tests.
+- All four `test/browser/multi-project.spec.ts` fixtures passed in offline WebKit, including simulated forwarded opens, cold hydration, switching without connecting, retained drafts, drag order, independent collapse and width, closing to one project, five simultaneously working offline Pi fixtures, cancellation and independent filters. These exercise the real frontend with a **mock** Tauri host. The broader WebKit run encountered failures; representative application-notice, card-plugin and Copilot SDK failures also reproduced on the base. No claim that every broad browser failure is pre-existing.
+- Still verify packaged Tauri frame bootstrap, native launch forwarding and restarts, Wayland Alt+Tab/dock and standalone quit, macOS menus and focus, notification click-through, close under active work, and project-specific extensions and appearance. No native build or launch, live provider calls or platform acceptance in this checkpoint.
 
 ## Solid frontend
 

@@ -89,6 +89,8 @@ Installed-font discovery and visual behavior still need native acceptance on mac
 
 ## Interaction
 
+**On startup** (global only, `projects.startup`) defaults to **Restore open projects** (`restore`). Choose **Start fresh** (`fresh`) to skip [working-set restoration](projects.md#startup-and-restoration).
+
 **Default harness** shows the effective harness beside **Change…**, globally or as a project override. Initially Pi; choose Pi, Copilot or Codex from the registered harness list. It applies only to new conversations, never existing sessions, Resume or Reload. A one-off **New session with harness…** choice does not modify it. An unavailable or unsupported default opens an explicit picker instead of silently substituting another harness. See [session creation](sessions.md#create-a-session).
 
 **Accept autocomplete with** shows its current value beside **Change…**. Project inheritance stays in the separate provenance column.

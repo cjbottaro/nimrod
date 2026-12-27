@@ -2,7 +2,7 @@
 
 A dedicated cross-platform app for directory-backed coding projects and agent sessions. Conversations belong here; files, searches and diffs stay in your editor.
 
-**One project directory per window, with bespoke harness integrations.** Pi is primary, using your installed Pi and its configuration, extensions, models and authentication. Built-in [Copilot](docs/copilot.md) uses the bundled official SDK with your installed/authenticated CLI. [Claude Code](docs/claude-code.md) uses the bundled Agent SDK with your installed CLI. [Codex](docs/codex.md) uses your installed CLI's native app-server; installed-runtime/native acceptance is pending. [Antigravity](docs/antigravity.md) uses your installed, signed-in Antigravity CLI over ACP. There is no generic ACP profile UI. SDK fixtures, packaging and real-agent/native acceptance are pending.
+**One window for your projects, with independently running agents and bespoke harness integrations.** Pi is primary, using your installed Pi and its configuration, extensions, models and authentication. Built-in [Copilot](docs/copilot.md) uses the bundled official SDK with your installed/authenticated CLI. [Claude Code](docs/claude-code.md) uses the bundled Agent SDK with your installed CLI. [Codex](docs/codex.md) uses your installed CLI's native app-server; installed-runtime/native acceptance is pending. [Antigravity](docs/antigravity.md) uses your installed, signed-in Antigravity CLI over ACP. There is no generic ACP profile UI. SDK fixtures, packaging and real-agent/native acceptance are pending.
 
 Use Nimrod to work in a session: read the transcript, invoke skills, inspect MCP
 status and change supported session controls. Use the harness's TUI or config
@@ -42,11 +42,11 @@ nimrod ~/Projects/another-project
 nimrod --action reload-customizations --project /path/to/open/project --json
 ```
 
-Without installation, use `./bin/nimrod .`. Directory launches open or focus a project window; they never start or resume a session. [CLI actions](docs/cli-actions.md) can reload customizations in an already-open project and wait for the result, without opening/focusing a window. It supports macOS and Linux. See [Projects and terminal launches](docs/projects.md).
+Without installation, use `./bin/nimrod .`. Directory launches add or select a project in the main window; they never start or resume a session. [CLI actions](docs/cli-actions.md) can reload customizations in an already-open project and wait for the result, without opening/focusing a window. It supports macOS and Linux. See [Projects and terminal launches](docs/projects.md).
 
 ## Features
 
-- [Projects](docs/projects.md) — directory-backed windows and recent-project navigation.
+- [Projects](docs/projects.md) — Project sidebar, concurrent agents, startup restoration and standalone Wayland launchers.
 - [Sessions](docs/sessions.md) — persistent and temporary conversations, resume, reload, close and deletion.
 - [Claude Code sessions](docs/claude-code.md) — saved and temporary sessions, permissions, model selection, MCP inspection and project history through the Agent SDK and your installed CLI.
 - [Codex sessions](docs/codex.md) — native app-server, explicit create/Resume, project history, drafts, text steering/Stop, image input, approvals and structured questions, result-confirmed model/effort controls, [skill invocation](docs/codex.md#skills) and reviewed spawned-thread tree deletion; native acceptance pending.
