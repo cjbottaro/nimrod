@@ -12,21 +12,21 @@ export function hasTranscriptSelection(root: HTMLElement): boolean {
 /** The project shell owns pointer-to-prompt handoff, not individual harness controls. */
 export function installComposerFocus(window: Window, activeRoot: () => HTMLElement | undefined): void {
   const { document } = window;
-  installTranscriptPointerSelection(window, activeRoot);
+  const restoreDraftCaret = installTranscriptPointerSelection(window, activeRoot);
   let inputRevision = 0;
   const inputStarted = () => { inputRevision++; };
   document.addEventListener('pointerdown', inputStarted, true);
   document.addEventListener('keydown', inputStarted, true);
-  const restore = (root: HTMLElement) => {
+  const restore = (root: HTMLElement, beforeFocus?: () => boolean) => {
     if (root !== activeRoot() || !document.hasFocus() || document.querySelector('dialog[open]') ||
       root.querySelector('.modal-overlay.open')) return;
     const prompt = root.querySelector<HTMLTextAreaElement>('[data-pi-id="prompt"]');
-    if (prompt && document.activeElement !== prompt) prompt.focus({ preventScroll: true });
+    if (prompt && (!beforeFocus || beforeFocus()) && document.activeElement !== prompt) prompt.focus({ preventScroll: true });
   };
-  const afterDefault = (root: HTMLElement) => {
+  const afterDefault = (root: HTMLElement, beforeFocus?: () => boolean) => {
     const revision = inputRevision;
-    // Let native close listeners finish restoring or handing off modal focus.
-    window.setTimeout(() => { if (inputRevision === revision) restore(root); }, 0);
+    // Run after native Copy has read the range or close listeners have handed off focus.
+    window.setTimeout(() => { if (inputRevision === revision) restore(root, beforeFocus); }, 0);
   };
   document.addEventListener('click', event => {
     const root = activeRoot();
@@ -38,6 +38,20 @@ export function installComposerFocus(window: Window, activeRoot: () => HTMLEleme
       document.activeElement?.matches(`:not([data-pi-id="prompt"]):is(${editable})`)) return;
     restore(root);
   });
+  document.addEventListener('copy', event => {
+    const root = activeRoot();
+    const selection = document.getSelection();
+    if (!root || !selection || !hasTranscriptSelection(root) ||
+      document.activeElement?.matches(`:not([data-pi-id="prompt"]):is(${editable})`)) return;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    afterDefault(root, () => {
+      if (event.defaultPrevented || selection.isCollapsed || selection.anchorNode !== anchorNode ||
+        selection.anchorOffset !== anchorOffset || selection.focusNode !== focusNode || selection.focusOffset !== focusOffset) return false;
+      selection.removeAllRanges();
+      restoreDraftCaret();
+      return true;
+    });
+  }, true);
   document.addEventListener('close', event => {
     const dialog = event.target as HTMLDialogElement;
     const root = activeRoot();

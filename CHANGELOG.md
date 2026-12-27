@@ -8,7 +8,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - The Status area shows execution and permission modes separately where the harness reports them, including Copilot permissions and Codex collaboration modes and permission profiles. Claude Code keeps one combined permission mode.
 
-- Selecting Transcript text leaves the Composer focused, even if you don’t copy it. Focus also returns to the Composer after dismissing a picker, including Model and Thinking in the Status area.
+- Selecting Transcript text leaves the Composer focused. Copy clears the Transcript highlight and restores the draft caret. Focus also returns to the Composer after dismissing a picker, including Model and Thinking in the Status area.
 
 - [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
 

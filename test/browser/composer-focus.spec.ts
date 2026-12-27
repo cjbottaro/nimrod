@@ -42,7 +42,9 @@ test('Transcript selection never blurs the draft, whether copied or not', async 
     });
     await page.keyboard.press('ControlOrMeta+C');
     await expect(text).toHaveAttribute('data-copied-selection', selected);
+    await expect.poll(selectedText).toBe('');
     await expect(prompt).toBeFocused();
+    expect(await prompt.evaluate((node: HTMLTextAreaElement) => node.selectionStart)).toBe(7);
     await page.keyboard.type(' own');
     await expect(prompt).toHaveValue('Keep my own draft');
     expect(await prompt.getAttribute('data-blurred')).toBeNull();

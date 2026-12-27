@@ -6,7 +6,7 @@ type Gesture = { viewport: HTMLElement; anchor: Point; x: number; y: number; mov
 
 /** WebKit's mouse-down default couples text selection to moving focus. Use a real
  * document Selection for the pointer gesture, without running that focus step. */
-export function installTranscriptPointerSelection(window: Window, activeRoot: () => HTMLElement | undefined): void {
+export function installTranscriptPointerSelection(window: Window, activeRoot: () => HTMLElement | undefined): () => void {
   const { document } = window;
   let gesture: Gesture | undefined;
   let frame = 0;
@@ -116,4 +116,5 @@ export function installTranscriptPointerSelection(window: Window, activeRoot: ()
   for (const type of ['compositionstart', 'beforeinput', 'paste', 'cut']) {
     document.addEventListener(type, event => { if (event.target === draft?.prompt) restoreDraftCaret(); }, true);
   }
+  return restoreDraftCaret;
 }
