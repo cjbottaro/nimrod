@@ -65,7 +65,7 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
     render(markdown, options): string {
       // Match only complete fenced blocks from Marked's code tokens, not raw HTML or an open streaming fence.
       const marker = options?.mermaidFences && /\bmermaid\b/i.test(markdown) ? `nimrod-mermaid-${window.crypto.randomUUID()}` : undefined;
-      const linkMarker = options?.markMediaLinks && /\.(png|jpe?g|gif|webp|mp3|wav)|%/i.test(markdown)
+      const linkMarker = options?.markMediaLinks && /[\[(<.:]/.test(markdown)
         ? `nimrod-media-link-${window.crypto.randomUUID()}` : undefined;
       const renderer = marker || linkMarker ? new marked.Renderer() : undefined;
       if (renderer && linkMarker) {
@@ -81,7 +81,7 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
         renderer.image = function (token) {
           // Route local Markdown embeds through the same validated preview path
           // as ordinary links. Never emit a webview image URL for these files.
-          if (linkDepth || imageLinkKind(token.href) !== 'local')
+          if (linkDepth || !isSafeLink(token.href) || imageLinkKind(token.href) !== 'local')
             return marked.Renderer.prototype.image.call(this, token);
           const text = token.text || 'Linked image';
           return mark(marked.Renderer.prototype.link.call(this, {

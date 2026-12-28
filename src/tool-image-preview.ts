@@ -9,8 +9,8 @@ import { installImageViewerInteraction } from './image-viewer-interaction';
 
 const mimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
-export async function readLocalImagePreview(path: string, artifactSession?: string): Promise<Blob> {
-  return imageBlob(await invoke<ArrayBuffer>('read_tool_image_preview', { path, artifactSession }));
+export async function readLocalImagePreview(path: string): Promise<Blob> {
+  return imageBlob(await invoke<ArrayBuffer>('read_tool_image_preview', { path }));
 }
 
 export async function readTranscriptImagePreview(href: string, remote: boolean): Promise<Blob> {
@@ -105,6 +105,8 @@ export function createImagePreview(document: Document, name: string, load: () =>
     loaded?.('image-load'); loaded = undefined;
     releaseUrl();
     if (disposed) return;
+    // Pending inline slots have no footprint. A non-image needs no layout work.
+    if (bounds.inline && button.hidden) { slot.hidden = true; return; }
     mutate(slot, () => {
       if (bounds.inline) slot.hidden = true;
       else { status.textContent = 'Image unavailable'; status.dataset.broken = ''; }

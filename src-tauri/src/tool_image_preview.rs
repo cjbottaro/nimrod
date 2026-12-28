@@ -6,7 +6,6 @@ use std::{
     path::{Component, Path, PathBuf},
     time::Duration,
 };
-use tauri::Manager;
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
@@ -16,7 +15,6 @@ pub async fn read_tool_image_preview(
     window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     path: String,
-    artifact_session: Option<String>,
 ) -> Result<tauri::ipc::Response, &'static str> {
     if !workspaces
         .directories
@@ -26,35 +24,16 @@ pub async fn read_tool_image_preview(
     {
         return Err("Image preview unavailable");
     }
-    let home = if artifact_session.is_some() {
-        Some(
-            window
-                .path()
-                .home_dir()
-                .map_err(|_| "Image preview unavailable")?,
-        )
-    } else {
-        None
-    };
     let _permit = READS
         .acquire()
         .await
         .map_err(|_| "Image preview unavailable")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = Path::new(&path);
-        match (home, artifact_session) {
-            (Some(home), Some(session)) => {
-                read_image(&antigravity_artifact(&home, &session, path)?)
-            }
-            (None, None) => read_image(path),
-            _ => None,
-        }
-    })
-    .await
-    .ok()
-    .flatten()
-    .map(tauri::ipc::Response::new)
-    .ok_or("Image preview unavailable")
+    tauri::async_runtime::spawn_blocking(move || read_image(Path::new(&path)))
+        .await
+        .ok()
+        .flatten()
+        .map(tauri::ipc::Response::new)
+        .ok_or("Image preview unavailable")
 }
 
 #[tauri::command]
@@ -69,8 +48,7 @@ pub async fn read_transcript_image_preview(
         workspaces,
         href,
         remote,
-        raster_tag,
-        true,
+        TranscriptMedia::Image,
         "Image preview unavailable",
     )
     .await
@@ -88,8 +66,7 @@ pub async fn read_transcript_audio(
         workspaces,
         href,
         remote,
-        audio_tag,
-        false,
+        TranscriptMedia::Audio,
         "Audio unavailable",
     )
     .await
@@ -97,13 +74,34 @@ pub async fn read_transcript_audio(
 
 type MediaTag = fn(&[u8]) -> Option<u8>;
 
+#[derive(Clone, Copy)]
+enum TranscriptMedia {
+    Image,
+    Audio,
+}
+
+impl TranscriptMedia {
+    fn tag(self) -> MediaTag {
+        match self {
+            Self::Image => raster_tag,
+            Self::Audio => audio_tag,
+        }
+    }
+
+    fn read_local(self, cwd: &Path, path: &Path) -> Option<Vec<u8>> {
+        match self {
+            Self::Image => read_image(path),
+            Self::Audio => read_media(&project_media_path(cwd, path)?, audio_tag),
+        }
+    }
+}
+
 async fn read_transcript_media(
     window: crate::project_owner::ProjectWindow,
     workspaces: tauri::State<'_, crate::workspace_windows::WorkspaceWindows>,
     href: String,
     remote: bool,
-    media_tag: MediaTag,
-    allow_codex_artifacts: bool,
+    media: TranscriptMedia,
     unavailable: &'static str,
 ) -> Result<tauri::ipc::Response, &'static str> {
     let cwd = workspaces
@@ -116,30 +114,21 @@ async fn read_transcript_media(
     let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| unavailable)? {
         crate::links::Link::File { path, .. } if !remote => {
             let _permit = READS.acquire().await.map_err(|_| unavailable)?;
-            let home = if allow_codex_artifacts {
-                window.path().home_dir().ok()
-            } else {
-                None
-            };
-            tauri::async_runtime::spawn_blocking(move || {
-                let target = project_media_path(&cwd, &path).or_else(|| {
-                    let home = home.as_deref()?;
-                    let configured_home = std::env::var_os("CODEX_HOME").map(PathBuf::from);
-                    codex_generated_image(home, configured_home.as_deref(), &path)
-                })?;
-                read_media(&target, media_tag)
-            })
-            .await
-            .ok()
-            .flatten()
+            tauri::async_runtime::spawn_blocking(move || media.read_local(&cwd, &path))
+                .await
+                .ok()
+                .flatten()
         }
         crate::links::Link::Web(url) if remote => {
             static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
             let _permit = FETCHES.try_acquire().map_err(|_| unavailable)?;
-            tokio::time::timeout(Duration::from_secs(12), fetch_public_media(&url, media_tag))
-                .await
-                .ok()
-                .flatten()
+            tokio::time::timeout(
+                Duration::from_secs(12),
+                fetch_public_media(&url, media.tag()),
+            )
+            .await
+            .ok()
+            .flatten()
         }
         _ => None,
     };
@@ -237,54 +226,6 @@ fn public_ip(ip: IpAddr) -> bool {
                 && !(a == 0x2001 && (b < 0x0200 || b == 0x0db8))
         }
     }
-}
-
-fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathBuf> {
-    let id = uuid::Uuid::parse_str(session).ok()?;
-    if id.to_string() != session {
-        return None;
-    }
-    let suffix = Path::new(".gemini")
-        .join("antigravity-cli")
-        .join("brain")
-        .join(session);
-    contained_artifact(home, &suffix, path)
-}
-
-fn codex_generated_image(
-    home: &Path,
-    configured_home: Option<&Path>,
-    path: &Path,
-) -> Option<PathBuf> {
-    if let Some(base) = configured_home.filter(|base| base.is_absolute()) {
-        contained_artifact(base, Path::new("generated_images"), path)
-    } else {
-        contained_artifact(home, Path::new(".codex/generated_images"), path)
-    }
-}
-
-fn contained_artifact(base: &Path, suffix: &Path, path: &Path) -> Option<PathBuf> {
-    let root = base.canonicalize().ok()?.join(suffix);
-    let lexical_root = base.join(suffix);
-    if path.components().any(|part| part == Component::ParentDir) {
-        return None;
-    }
-    let relative = path
-        .strip_prefix(&lexical_root)
-        .or_else(|_| path.strip_prefix(&root))
-        .ok()?;
-    if !relative
-        .components()
-        .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return None;
-    }
-    // Neither a redirected artifact root nor an escaping file symlink grants access.
-    if root.canonicalize().ok()? != root {
-        return None;
-    }
-    let target = root.join(relative).canonicalize().ok()?;
-    (target != root && target.starts_with(root)).then_some(target)
 }
 
 pub(crate) fn read_image(path: &Path) -> Option<Vec<u8>> {
@@ -437,74 +378,35 @@ mod tests {
         assert!(project_media_path(&project, &project.join("Art/../Art/front.png")).is_none());
     }
 
-    #[cfg(unix)]
     #[test]
-    fn antigravity_artifacts_stay_inside_the_exact_session_directory() {
-        use std::os::unix::fs::symlink;
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().canonicalize().unwrap();
-        let id = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb";
-        let root = home.join(".gemini/antigravity-cli/brain").join(id);
-        std::fs::create_dir_all(&root).unwrap();
-        let good = root.join("art.jpg");
-        let outside = home.join("outside.jpg");
-        std::fs::write(&good, b"fixture").unwrap();
-        std::fs::write(&outside, b"fixture").unwrap();
-        symlink(&outside, root.join("escape.jpg")).unwrap();
-        assert_eq!(antigravity_artifact(&home, id, &good), Some(good.clone()));
-        assert!(antigravity_artifact(&home, id, &outside).is_none());
-        assert!(antigravity_artifact(&home, id, &root.join("escape.jpg")).is_none());
-        assert!(
-            antigravity_artifact(&home, id, &root.join("../").join(id).join("art.jpg")).is_none()
-        );
-        assert!(antigravity_artifact(&home, "not-a-session", &good).is_none());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn codex_generated_images_allow_home_aliases_but_not_artifact_escapes() {
-        use std::os::unix::fs::symlink;
+    fn transcript_images_sniff_regular_files_outside_the_project_without_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
-        let home = base.join("real-home");
-        let alias = base.join("home");
-        let root = home.join(".codex/generated_images");
-        let image = root.join("thread/art.png");
-        let outside = home.join(".codex/private.png");
-        std::fs::create_dir_all(image.parent().unwrap()).unwrap();
-        std::fs::write(&image, b"fixture").unwrap();
-        std::fs::write(&outside, b"fixture").unwrap();
-        symlink(&home, &alias).unwrap();
-        symlink(&outside, root.join("escape.png")).unwrap();
+        let project = base.join("project");
+        std::fs::create_dir(&project).unwrap();
+        let file = base.join("export");
+        let png = b"\x89PNG\r\n\x1a\nfixture";
+        std::fs::write(&file, png).unwrap();
+        let wav = base.join("sound.wav");
+        std::fs::write(&wav, b"RIFF\x00\x00\x00\x00WAVE").unwrap();
+        for href in [
+            "../export".to_owned(),
+            url::Url::from_file_path(&file).unwrap().to_string(),
+        ] {
+            let crate::links::Link::File { path, .. } =
+                crate::links::parse_link(&href, &project).unwrap()
+            else {
+                panic!("expected a file link");
+            };
+            let image = TranscriptMedia::Image.read_local(&project, &path).unwrap();
+            assert_eq!(&image[1..], png);
+        }
+        assert!(TranscriptMedia::Image.read_local(&project, &wav).is_none());
+        assert!(TranscriptMedia::Audio.read_local(&project, &wav).is_none());
+        std::fs::write(&wav, png).unwrap();
         assert_eq!(
-            codex_generated_image(&alias, None, &image),
-            Some(image.clone())
-        );
-        assert_eq!(
-            codex_generated_image(
-                &alias,
-                None,
-                &alias.join(".codex/generated_images/thread/art.png")
-            ),
-            Some(image.clone())
-        );
-        assert!(codex_generated_image(&alias, None, &outside).is_none());
-        assert!(codex_generated_image(&alias, None, &root.join("escape.png")).is_none());
-        assert!(
-            codex_generated_image(&alias, None, &root.join("thread/../thread/art.png")).is_none()
-        );
-
-        let custom = base.join("custom-codex-home");
-        std::fs::create_dir(&custom).unwrap();
-        symlink(&root, custom.join("generated_images")).unwrap();
-        let custom_image = custom.join("generated_images/thread/art.png");
-        assert!(codex_generated_image(&alias, Some(&custom), &custom_image).is_none());
-        std::fs::remove_file(custom.join("generated_images")).unwrap();
-        std::fs::create_dir_all(custom_image.parent().unwrap()).unwrap();
-        std::fs::write(&custom_image, b"fixture").unwrap();
-        assert_eq!(
-            codex_generated_image(&alias, Some(&custom), &custom_image),
-            Some(custom_image)
+            &TranscriptMedia::Image.read_local(&project, &wav).unwrap()[1..],
+            png
         );
     }
 

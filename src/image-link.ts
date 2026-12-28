@@ -18,7 +18,7 @@ export function imageLinkKind(href: string): 'local' | 'remote' | undefined {
   if (!href || href.length > 8192 || href.startsWith('//') || href.startsWith('#')) return;
   try {
     const remote = /^https?:/i.test(href);
-    const pathname = remote || /^file:/i.test(href) ? new URL(href).pathname : href.split(/[?#]/, 1)[0];
-    if (/\.(png|jpe?g|gif|webp)$/i.test(decodeURIComponent(pathname))) return remote ? 'remote' : 'local';
+    if (!remote) return 'local'; // The caller validates the href; native code sniffs the file bytes.
+    if (/\.(png|jpe?g|gif|webp)$/i.test(decodeURIComponent(new URL(href).pathname))) return 'remote';
   } catch { return undefined; }
 }

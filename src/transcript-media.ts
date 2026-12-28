@@ -19,7 +19,7 @@ export interface MediaSurface {
   reportRenderError(error: unknown): void;
 }
 
-export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showLinkMenu' | 'performance' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
+export type MediaHost = Pick<ConversationViewHost, 'cardActions' | 'showLinkMenu' | 'performance' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
 
 /** Media, rich text and code actions have the lifetime of the mounted Transcript.
  * A hidden session defers geometry changes until its own activation. */
@@ -66,37 +66,46 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-media-link][href]')) {
       const href = link.getAttribute('href')!;
       const audioKind = audioLinkKind(href);
-      const kind = audioKind ?? imageLinkKind(href);
-      if (!kind) continue;
-      const standalone = !audioKind && kind === 'local' && isStandaloneImageLink(link);
-      const artifact = !audioKind && kind === 'local' ? host.interaction.assistantImage?.(href) : undefined;
-      const name = artifact?.name || link.textContent?.trim() || (audioKind ? 'linked audio' : 'linked image');
+      const kind = imageLinkKind(href);
+      if (!kind && !audioKind) continue;
       const count = (occurrences.get(href) ?? 0) + 1;
       occurrences.set(href, count);
-      const key = JSON.stringify([href, count, artifact?.key, standalone]);
-      const load = artifact?.load ?? (() => readTranscriptImagePreview(href, kind === 'remote'));
-      const preview = retained?.get(key) ?? (audioKind
-        ? audio.create(href, audioKind === 'remote', name)
-        : kind === 'remote'
+      const label = link.textContent?.trim();
+      const standalone = kind === 'local' && isStandaloneImageLink(link);
+      let insertionPoint: Element = link;
+      function attach(key: string, control: LinkControl): void {
+        retained?.delete(key);
+        previews.set(key, control);
+        const focused = document.activeElement;
+        insertionPoint.after(control.node);
+        insertionPoint = control.node;
+        if (focused instanceof HTMLElement && control.node.contains(focused)) queueMicrotask(() => {
+          if (view.active && focused.isConnected && document.activeElement === document.body)
+            focused.focus({ preventScroll: true });
+        });
+      }
+      if (kind) {
+        const key = JSON.stringify([href, count, 'image', standalone]);
+        const load = () => readTranscriptImagePreview(href, kind === 'remote');
+        const name = label || 'linked image';
+        const preview = retained?.get(key) ?? (kind === 'remote'
           ? createRemoteImagePreview(document, name, load, listenMediaControl)
           : createImagePreview(document, name, load, mutateMediaLayout, listenMediaControl,
             standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
-      if (!audioKind && kind === 'local') imagePreviewLinks.set(preview.node, href);
-      if (standalone) {
-        preview.node.classList.add('image-link-standalone');
-        const item = link.closest('li');
-        const list = item?.parentElement;
-        if (list?.tagName === 'UL' && list.parentElement === root && list.childElementCount === 1)
-          list.classList.add('image-link-only-list');
+        if (kind === 'local') imagePreviewLinks.set(preview.node, href);
+        if (standalone) {
+          preview.node.classList.add('image-link-standalone');
+          const item = link.closest('li');
+          const list = item?.parentElement;
+          if (list?.tagName === 'UL' && list.parentElement === root && list.childElementCount === 1)
+            list.classList.add('image-link-only-list');
+        }
+        attach(key, preview);
       }
-      retained?.delete(key);
-      previews.set(key, preview);
-      const focused = document.activeElement;
-      link.after(preview.node);
-      if (focused instanceof HTMLElement && preview.node.contains(focused)) queueMicrotask(() => {
-        if (view.active && focused.isConnected && document.activeElement === document.body)
-          focused.focus({ preventScroll: true });
-      });
+      if (audioKind) {
+        const key = JSON.stringify([href, count, 'audio']);
+        attach(key, retained?.get(key) ?? audio.create(href, audioKind === 'remote', label || 'linked audio'));
+      }
     }
     if (previous) disposeAssistantPreviews(previous);
     if (previews.size) assistantPreviews.set(root, previews);

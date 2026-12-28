@@ -11,7 +11,6 @@ import { savedDraftScope } from '../draft-scope';
 import type { AcpTransport } from './native-transport';
 import type { SessionRetention } from '../session-retention';
 import type { HarnessProjectHost, HarnessSessionHost } from '../harness-host';
-import type { AssistantImageReference } from '../conversation-view-host';
 import type { StatusAreaSnapshot } from '../status-area';
 import type { HarnessActionMetadata, HarnessSession, SessionRequest } from '../harness-contract';
 
@@ -28,7 +27,6 @@ export interface AcpSessionAdapter {
   concurrentPromptSteering?: boolean;
   supportedCommandNames: readonly string[];
   elicitationForms?: boolean;
-  assistantImage?(href: string, sessionId: string): AssistantImageReference | undefined;
   inspectMcp?(current: () => boolean, detail: 'summary' | 'full'): Promise<McpSnapshot | undefined>;
   accountQuota?: {
     subscribe(observer: { value(quota: StatusAreaSnapshot['quota']): void; failed(): void }): () => void;
@@ -189,7 +187,6 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
   return {
     lifecycle, conversation: conversationPort(host, () => backend.session, 'retained', {
       ...acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering),
-      assistantImage: adapter.assistantImage && (href => reference && adapter.assistantImage?.(href, reference.sessionId)),
     }),
     configuration: { current: () => backend.session?.configuration },
     actions: { current: () => {

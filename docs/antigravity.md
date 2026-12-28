@@ -8,7 +8,7 @@ Nimrod uses the installed [Antigravity CLI](https://antigravity.google/docs/cli/
 
 Nimrod supports text and advertised image input, Stop, streamed responses and tool cards, permission requests, and the session settings Antigravity advertises over ACP. Nimrod does not offer native Antigravity skills in the Composer because Antigravity’s ACP command discovery does not distinguish invocable skills. Dismiss a Permission picker to read the transcript; **Review requests** reopens it without answering. Use **Antigravity session options…** for advertised settings beyond the inline controls.
 
-- [Image link previews](reading-conversations.md#image-links) also support files in the current Antigravity session’s artifact directory.
+- Images linked in assistant replies use Nimrod’s shared [image link previews](reading-conversations.md#image-links).
 - The Status area shows the lowest reported remaining percentage per window across Antigravity model groups. Hover for the per-group breakdown and reset times. Nimrod reads this separately from ACP on connect and after completed model turns, at most once per minute per project window with one final refresh if turns finish during that minute. A successful `/usage` bypasses that delay. If the CLI can't report limits, no new reading is shown.
 - The Status area shows session context utilization and optional cost when the installed CLI sends an ACP usage update. Some versions don't send it; Nimrod doesn't derive context or cost from account quota or per-turn token counts.
 - **MCP servers…** opens the [MCP inspector](mcp.md), even with no configured servers. A nonzero count in the Status area opens the same inspector. It shows the CLI's configuration, not inferred live connections.
