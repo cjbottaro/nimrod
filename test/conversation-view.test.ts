@@ -81,7 +81,7 @@ test('session action contributions expose only the owning integration operations
 const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
   bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Partial<Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief' | 'attachments' | 'messageInput' | 'getState'>> = {}) {
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Partial<Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief' | 'attachments' | 'messageInput' | 'getState' | 'showLinkMenu'>> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
@@ -759,6 +759,26 @@ test('image links in a Pi reply preserve list items and defer remote reads until
     await Promise.resolve();
     assert.deepEqual(calls.at(-1), { command: 'read_transcript_image_preview', href, remote: true });
   } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
+test('assistant local Markdown embeds use the native image preview and expose their original link', () => {
+  const menus: string[] = [];
+  const f = fixture(codexInteraction(() => undefined), { showLinkMenu: href => menus.push(href) });
+  const href = '/var/home/fixture/.codex/generated_images/thread/warrior%20concept.png';
+  const calls: unknown[] = [];
+  try {
+    Object.assign(f.win, { __TAURI_INTERNALS__: { async invoke(command: string, args: object) {
+      calls.push({ command, ...args }); throw new Error('No filesystem in fixture');
+    } } });
+    f.snapshot({ messages: [{ key: 'assistant', role: 'assistant',
+      content: `![Warrior concept](${href})\n\n![Remote](https://example.test/image.png)\n\n\`![Literal](art/example.png)\`` }] });
+    const preview = f.win.document.querySelector('.image-link-standalone')!;
+    assert.equal(preview.previousElementSibling?.getAttribute('href'), href);
+    assert.equal(preview.previousElementSibling?.textContent, 'Warrior concept');
+    assert.deepEqual(calls, [{ command: 'read_transcript_image_preview', href, remote: false }]);
+    preview.dispatchEvent(new f.win.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    assert.deepEqual(menus, [href]);
+  } finally { f.view.dispose(); f.win.close(); }
 });
 
 test('assistant audio links load on Play, retain controls during streaming, and stop on session switch', async () => {

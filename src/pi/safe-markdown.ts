@@ -68,11 +68,27 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
       const linkMarker = options?.markMediaLinks && /\.(png|jpe?g|gif|webp|mp3|wav)|%/i.test(markdown)
         ? `nimrod-media-link-${window.crypto.randomUUID()}` : undefined;
       const renderer = marker || linkMarker ? new marked.Renderer() : undefined;
-      if (renderer && linkMarker) renderer.link = function (token) {
-        const link = marked.Renderer.prototype.link.call(this, token);
-        return (imageLinkKind(token.href) || audioLinkKind(token.href)) ? link.replace(/^<a /, `<a class="${linkMarker}" `)
-          : link;
-      };
+      if (renderer && linkMarker) {
+        const mark = (link: string) => link.replace(/^<a /, `<a class="${linkMarker}" `);
+        let linkDepth = 0;
+        renderer.link = function (token) {
+          linkDepth++;
+          try {
+            const link = marked.Renderer.prototype.link.call(this, token);
+            return imageLinkKind(token.href) || audioLinkKind(token.href) ? mark(link) : link;
+          } finally { linkDepth--; }
+        };
+        renderer.image = function (token) {
+          // Route local Markdown embeds through the same validated preview path
+          // as ordinary links. Never emit a webview image URL for these files.
+          if (linkDepth || imageLinkKind(token.href) !== 'local')
+            return marked.Renderer.prototype.image.call(this, token);
+          const text = token.text || 'Linked image';
+          return mark(marked.Renderer.prototype.link.call(this, {
+            ...token, type: 'link', text, tokens: [{ type: 'text', raw: text, text }],
+          }));
+        };
+      }
       if (renderer && marker) renderer.code = function (token) {
         return marked.Renderer.prototype.code.call(this, closedMermaidFence(token) ? { ...token, lang: marker } : token);
       };

@@ -11,12 +11,12 @@ interface LinkMenuTarget {
 /** Native selection is correlated with the exact link and originating session. */
 export function installTranscriptLinkMenu(copy: (href: string) => Promise<void>) {
   let disposed = false;
-  let target: { request: string; value: LinkMenuTarget } | undefined;
+  let target: { request: string; local: boolean; value: LinkMenuTarget } | undefined;
   const listening = listen<{ request: string; action: string }>('nimrod-transcript-link-menu', event => {
     const current = target;
     if (disposed || !current || current.request !== event.payload.request) return;
     const { action } = event.payload;
-    if (action !== 'open' && action !== 'copy' && action !== 'location') return;
+    if (action !== 'open' && action !== 'copy' && (action !== 'location' || !current.local)) return;
     target = undefined;
     const { href, valid, error } = current.value;
     if (!valid()) return;
@@ -30,11 +30,12 @@ export function installTranscriptLinkMenu(copy: (href: string) => Promise<void>)
     async show(next: LinkMenuTarget, position: { x: number; y: number }): Promise<void> {
       if (disposed || !next.valid()) return;
       const request = crypto.randomUUID();
-      target = { request, value: next };
+      const local = !/^https?:/i.test(next.href);
+      target = { request, local, value: next };
       try {
         await listening;
         if (disposed || target?.request !== request || !next.valid()) return;
-        await invoke('popup_transcript_link_menu', { request, ...position });
+        await invoke('popup_transcript_link_menu', { request, local, ...position });
       } catch (error) {
         if (disposed || target?.request !== request) return;
         target = undefined;

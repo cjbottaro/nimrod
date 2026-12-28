@@ -19,7 +19,7 @@ export interface MediaSurface {
   reportRenderError(error: unknown): void;
 }
 
-export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showFileLinkMenu' | 'performance' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
+export type MediaHost = Pick<ConversationViewHost, 'interaction' | 'cardActions' | 'showLinkMenu' | 'performance' | 'projectDirectory' | 'reportNotice' | 'postMessage'>;
 
 /** Media, rich text and code actions have the lifetime of the mounted Transcript.
  * A hidden session defers geometry changes until its own activation. */
@@ -32,6 +32,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
   const pendingMediaLayout = new Map<HTMLElement, () => void>();
   type LinkControl = { node: HTMLElement; dispose(): void };
   const assistantPreviews = new WeakMap<HTMLElement, Map<string, LinkControl>>();
+  const imagePreviewLinks = new WeakMap<Element, string>();
   let audioErrorSequence = 0;
   const audio = createTranscriptAudio(document, listenMediaControl, name => {
     host.reportNotice?.({ id: `audio:${++audioErrorSequence}`, operation: 'Play audio',
@@ -80,6 +81,7 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
           ? createRemoteImagePreview(document, name, load, listenMediaControl)
           : createImagePreview(document, name, load, mutateMediaLayout, listenMediaControl,
             standalone ? { width: 560, height: 360, inline: true } : { width: 128, height: 80, inline: true }));
+      if (!audioKind && kind === 'local') imagePreviewLinks.set(preview.node, href);
       if (standalone) {
         preview.node.classList.add('image-link-standalone');
         const item = link.closest('li');
@@ -230,22 +232,23 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     setCopyStatus(pending.button, pending.status, success);
   }
 
-  function showFileLinkMenu(event: MouseEvent | KeyboardEvent): void {
-    if (!host.showFileLinkMenu || !view.active || view.deletionLocked || ('repeat' in event && event.repeat)) return;
-    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-    const href = link?.getAttribute('href');
-    if (!link || !href || !isSafeLink(href) || /^https?:/i.test(href)) return;
+  function showLinkMenu(event: MouseEvent | KeyboardEvent): void {
+    if (!host.showLinkMenu || !view.active || view.deletionLocked || ('repeat' in event && event.repeat)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const link = target?.closest('a[href], .image-link-preview');
+    const href = link && (imagePreviewLinks.get(link) ?? link.getAttribute('href'));
+    if (!link || !href || !isSafeLink(href)) return;
     event.preventDefault();
     event.stopPropagation();
     const position = 'clientX' in event && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY }
       : { x: link.getBoundingClientRect().left, y: link.getBoundingClientRect().bottom };
-    host.showFileLinkMenu(href, { x: position.x * window.devicePixelRatio, y: position.y * window.devicePixelRatio });
+    host.showLinkMenu(href, { x: position.x * window.devicePixelRatio, y: position.y * window.devicePixelRatio });
   }
 
-  messages.addEventListener('contextmenu', showFileLinkMenu, { signal });
+  messages.addEventListener('contextmenu', showLinkMenu, { signal });
   messages.addEventListener('keydown', event => {
-    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) showFileLinkMenu(event);
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) showLinkMenu(event);
   }, { signal });
 
   messages.addEventListener("click", (event) => {

@@ -14,6 +14,7 @@ pub fn popup_transcript_link_menu(
     window: tauri::Window,
     menus: tauri::State<'_, LinkMenus>,
     request: String,
+    local: bool,
     x: f64,
     y: f64,
 ) -> Result<(), String> {
@@ -33,18 +34,20 @@ pub fn popup_transcript_link_menu(
             );
             menu.append(&MenuItem::with_id(&window, id, label, true, None::<&str>)?)?;
         }
-        menu.append(&PredefinedMenuItem::separator(&window)?)?;
-        let id = format!(
-            "{PREFIX}{}",
-            serde_json::json!([window.label(), request, "location"])
-        );
-        menu.append(&MenuItem::with_id(
-            &window,
-            id,
-            "Open location",
-            true,
-            None::<&str>,
-        )?)?;
+        if local {
+            menu.append(&PredefinedMenuItem::separator(&window)?)?;
+            let id = format!(
+                "{PREFIX}{}",
+                serde_json::json!([window.label(), request, "location"])
+            );
+            menu.append(&MenuItem::with_id(
+                &window,
+                id,
+                "Open location",
+                true,
+                None::<&str>,
+            )?)?;
+        }
         Ok(menu)
     };
     let menu = build().map_err(|error| error.to_string())?;

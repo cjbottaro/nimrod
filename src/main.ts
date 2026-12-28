@@ -787,7 +787,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     cardRenderers: cardPlugins,
     cardRenderer: data => cardPlugins.select(data),
     customMessageRenderer: data => cardPlugins.selectCustomMessage(data),
-    showFileLinkMenu: (href, position) => {
+    showLinkMenu: (href, position) => {
       void transcriptLinkMenu.show({
         href,
         valid: () => {

@@ -70,6 +70,7 @@ pub async fn read_transcript_image_preview(
         href,
         remote,
         raster_tag,
+        true,
         "Image preview unavailable",
     )
     .await
@@ -88,6 +89,7 @@ pub async fn read_transcript_audio(
         href,
         remote,
         audio_tag,
+        false,
         "Audio unavailable",
     )
     .await
@@ -101,6 +103,7 @@ async fn read_transcript_media(
     href: String,
     remote: bool,
     media_tag: MediaTag,
+    allow_codex_artifacts: bool,
     unavailable: &'static str,
 ) -> Result<tauri::ipc::Response, &'static str> {
     let cwd = workspaces
@@ -113,8 +116,17 @@ async fn read_transcript_media(
     let bytes = match crate::links::parse_link(&href, &cwd).map_err(|_| unavailable)? {
         crate::links::Link::File { path, .. } if !remote => {
             let _permit = READS.acquire().await.map_err(|_| unavailable)?;
+            let home = if allow_codex_artifacts {
+                window.path().home_dir().ok()
+            } else {
+                None
+            };
             tauri::async_runtime::spawn_blocking(move || {
-                let target = project_media_path(&cwd, &path)?;
+                let target = project_media_path(&cwd, &path).or_else(|| {
+                    let home = home.as_deref()?;
+                    let configured_home = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+                    codex_generated_image(home, configured_home.as_deref(), &path)
+                })?;
                 read_media(&target, media_tag)
             })
             .await
@@ -236,9 +248,27 @@ fn antigravity_artifact(home: &Path, session: &str, path: &Path) -> Option<PathB
         .join("antigravity-cli")
         .join("brain")
         .join(session);
-    let real_home = home.canonicalize().ok()?;
-    let root = real_home.join(&suffix);
-    let lexical_root = home.join(&suffix);
+    contained_artifact(home, &suffix, path)
+}
+
+fn codex_generated_image(
+    home: &Path,
+    configured_home: Option<&Path>,
+    path: &Path,
+) -> Option<PathBuf> {
+    if let Some(base) = configured_home.filter(|base| base.is_absolute()) {
+        contained_artifact(base, Path::new("generated_images"), path)
+    } else {
+        contained_artifact(home, Path::new(".codex/generated_images"), path)
+    }
+}
+
+fn contained_artifact(base: &Path, suffix: &Path, path: &Path) -> Option<PathBuf> {
+    let root = base.canonicalize().ok()?.join(suffix);
+    let lexical_root = base.join(suffix);
+    if path.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
     let relative = path
         .strip_prefix(&lexical_root)
         .or_else(|_| path.strip_prefix(&root))
@@ -428,6 +458,54 @@ mod tests {
             antigravity_artifact(&home, id, &root.join("../").join(id).join("art.jpg")).is_none()
         );
         assert!(antigravity_artifact(&home, "not-a-session", &good).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_generated_images_allow_home_aliases_but_not_artifact_escapes() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let home = base.join("real-home");
+        let alias = base.join("home");
+        let root = home.join(".codex/generated_images");
+        let image = root.join("thread/art.png");
+        let outside = home.join(".codex/private.png");
+        std::fs::create_dir_all(image.parent().unwrap()).unwrap();
+        std::fs::write(&image, b"fixture").unwrap();
+        std::fs::write(&outside, b"fixture").unwrap();
+        symlink(&home, &alias).unwrap();
+        symlink(&outside, root.join("escape.png")).unwrap();
+        assert_eq!(
+            codex_generated_image(&alias, None, &image),
+            Some(image.clone())
+        );
+        assert_eq!(
+            codex_generated_image(
+                &alias,
+                None,
+                &alias.join(".codex/generated_images/thread/art.png")
+            ),
+            Some(image.clone())
+        );
+        assert!(codex_generated_image(&alias, None, &outside).is_none());
+        assert!(codex_generated_image(&alias, None, &root.join("escape.png")).is_none());
+        assert!(
+            codex_generated_image(&alias, None, &root.join("thread/../thread/art.png")).is_none()
+        );
+
+        let custom = base.join("custom-codex-home");
+        std::fs::create_dir(&custom).unwrap();
+        symlink(&root, custom.join("generated_images")).unwrap();
+        let custom_image = custom.join("generated_images/thread/art.png");
+        assert!(codex_generated_image(&alias, Some(&custom), &custom_image).is_none());
+        std::fs::remove_file(custom.join("generated_images")).unwrap();
+        std::fs::create_dir_all(custom_image.parent().unwrap()).unwrap();
+        std::fs::write(&custom_image, b"fixture").unwrap();
+        assert_eq!(
+            codex_generated_image(&alias, Some(&custom), &custom_image),
+            Some(custom_image)
+        );
     }
 
     #[test]

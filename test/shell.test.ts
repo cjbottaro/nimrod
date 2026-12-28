@@ -1560,7 +1560,7 @@ test('keyboard row menu suppresses the webview default and native failures stay 
   } finally { f.win.close(); }
 });
 
-test('Transcript Open location targets the selected local link, not an earlier popup or a web link', async () => {
+test('Transcript link menus copy web targets and reveal only the selected local target', async () => {
   const f = await fixture(undefined, { windowWorkspace: '/project' });
   try {
     f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
@@ -1575,7 +1575,15 @@ test('Transcript Open location targets the selected local link, not an earlier p
       anchor.dispatchEvent(event);
       return event.defaultPrevented;
     }
-    assert.equal(rightClick(link('https://example.com/file.txt')), false);
+    const url = 'https://example.com/art%20work.png?download=1#preview';
+    assert.equal(rightClick(link(url)), true);
+    await f.tick();
+    const web = f.calls.find(call => call.command === 'popup_transcript_link_menu')!;
+    assert.equal(web.args.local, false);
+    f.transcriptLinkMenuEvent(String(web.args.request), 'location');
+    f.transcriptLinkMenuEvent(String(web.args.request), 'copy');
+    await f.tick();
+    assert.equal(f.calls.find(call => call.command === 'plugin:clipboard-manager|write_text')?.args.text, url);
     assert.equal(rightClick(link('assets/old.txt')), true);
     await f.tick();
     const current = link('assets/a%20file.txt#L12');
@@ -1583,7 +1591,7 @@ test('Transcript Open location targets the selected local link, not an earlier p
     current.dispatchEvent(keyboard);
     assert.equal(keyboard.defaultPrevented, true);
     await f.tick();
-    const popups = f.calls.filter(call => call.command === 'popup_transcript_link_menu');
+    const popups = f.calls.filter(call => call.command === 'popup_transcript_link_menu' && call.args.local);
     assert.equal(popups.length, 2);
     f.transcriptLinkMenuEvent(String(popups[0].args.request), 'location');
     f.transcriptLinkMenuEvent(String(popups[1].args.request), 'location');
