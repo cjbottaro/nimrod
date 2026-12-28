@@ -81,6 +81,7 @@ export function createCodexConnection(readOwner: () => SessionLifecycleOwner, ba
     const session = new CodexSession({ write: packet => host.transport.write(token, packet),
       runtimeCwdMatches: (actual, project) => host.transport.runtimeCwdMatches?.(token, actual, project) === true,
     }, {
+      performance: host.ui.performance,
       transcriptLog: host.ui.transcriptLog,
       publish: message => { if (valid()) host.ui.publish(message); },
       identified: id => {

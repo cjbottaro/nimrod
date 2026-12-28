@@ -154,11 +154,12 @@ function supportsBusyInput(version) {
   return !!v && (+v[1] > 2 || (+v[1] === 2 && (+v[2] > 1 || (+v[2] === 1 && +v[3] >= 296))));
 }
 function models(rows = []) {
-  return rows.map(({ value, displayName, resolvedModel, supportedEffortLevels }) => ({
+  return rows.map(({ value, displayName, resolvedModel, supportedEffortLevels, supportsAutoMode }) => ({
     value,
     label: displayName,
     resolvedModel,
     levels: supportedEffortLevels,
+    ...(typeof supportsAutoMode === 'boolean' ? { supportsAutoMode } : {}),
   }));
 }
 // get_settings is undeclared in the pinned SDK types. Return only the applied values: the full report can hold secrets.
@@ -553,7 +554,8 @@ async function dispatch(r) {
     }
     case 'context': {
       const v = await query.getContextUsage({ detail: 'summary' });
-      return { model: v.model, tokens: v.totalTokens, limit: v.rawMaxTokens, percentage: v.percentage };
+      return { model: v.model, tokens: v.totalTokens, limit: v.rawMaxTokens, percentage: v.percentage,
+        autoCompactionEnabled: v.isAutoCompactEnabled };
     }
     case 'mcp':
       return (await query.mcpServerStatus()).map(({ name, status, error, source, tools }) => ({

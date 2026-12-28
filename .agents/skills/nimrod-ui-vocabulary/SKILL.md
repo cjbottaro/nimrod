@@ -32,7 +32,11 @@ Resume and other saved-history actions live in the command palette, not a sideba
 
 | Term | Meaning |
 | --- | --- |
-| **Project** | A canonical directory associated with one window and its sessions' cwd. No repository/manifest requirement. “Workspace” remains an internal compatibility name. |
+| **Project** | A canonical directory that determines its sessions' cwd. No repository/manifest requirement. “Workspace” remains an internal compatibility name. |
+| **Standalone app** | A [Linux Wayland desktop launcher](../../../docs/projects.md#project-desktop-launchers-linux-wayland) project with its own window and desktop app identity (`--desktop-app-id`), not a separate Nimrod process. |
+| **Working set** | Ordered open projects in the [multi-project design](../features/references/multi-project.md), distinct from recent projects. |
+| **Project sidebar** | Project navigation to the left of the Session sidebar when multiple projects are open. Its All / Unread / Working filters count projects. |
+| **Switch project** | Picker for open projects, distinct from Open project and Open recent project. |
 | **Open / closed session** | Membership in the Session sidebar, independent of connectivity or filters. |
 | **Connected / disconnected** | Live connection to a Nimrod-owned agent, not whether it is working. |
 | **Working / idle** | Agent activity, not sidebar membership. Do not label all open sessions “Live sessions.” |
@@ -105,7 +109,7 @@ A **card** needn't have a visible rectangle. A **disclosure** expands/collapses;
 - **Customize Nimrod…** — session action that stages the built-in `/nimrod-extension` skill in the Composer without sending; the [specification](../customize-nimrod/SKILL.md) owns the workflow.
 - **Session-row context menu** — OS-rendered menu opened by right-click/Control-click or Menu key/Shift+F10 on a sidebar row; actions target that row, not necessarily the selected session. **Pinned session** means an open session organized above unpinned rows, not protected from Close/Delete.
 - **Command palette** — modal action selector; subordinate pickers are pages in that interaction.
-- **MCP inspector / MCP servers…** — server inspection page with explicit per-server actions, and the session action that opens it, available from the command palette, inline server count in the Status area and an optional keybinding. [MCP inspector](../features/references/mcp-inspector.md) owns its contract.
+- **MCP inspector / MCP servers…** — server inspection page with explicit harness-provided actions, and the session action that opens it, available from the command palette, inline server count in the Status area and an optional keybinding. [MCP inspector](../features/references/mcp-inspector.md) owns its contract.
 - **Skills browser / Browse skills…** — searchable command-palette page and action for staging an invocable skill in the composer. [Skills browser](../features/references/composer.md#skills-browser) owns its contract.
 - **Model picker / thinking-level picker / mode picker / context-window picker** — session configuration selection pages; “effort” is a thinking-level search alias. Mode and context-window pickers appear only when the selected session contributes those actions.
 - **Activity indicator** — spinner/dot with activity context; specify main agent/subagent/tool/reasoning when ambiguous.

@@ -131,6 +131,12 @@ impl CodexHost {
         self.release_window_deletion(window).await;
         Ok(generation)
     }
+    pub async fn release_owner(&self, owner: &str) {
+        let mut state = self.windows.lock().await;
+        state.closing.remove(owner);
+        state.generations.remove(owner);
+        state.retired.retain(|(id, _)| id != owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.windows.lock().await.closing.insert("*".into());
         self.stop_matching(|_, _| true).await
@@ -220,11 +226,14 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 | "turn/steer"
                 | "turn/interrupt"
                 | "model/list"
+                | "collaborationMode/list"
+                | "permissionProfile/list"
                 | "thread/delete"
                 | "thread/name/set"
                 | "thread/compact/start"
                 | "thread/read"
                 | "thread/settings/update"
+                | "config/mcpServer/reload"
                 | "mcpServerStatus/list"
                 | "thread/backgroundTerminals/list"
                 | "skills/list"
@@ -322,6 +331,9 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 }
             }
         }
+        if method.as_str() == Some("config/mcpServer/reload") && value.get("params").is_some() {
+            return Err("Codex MCP configuration reload takes no parameters".into());
+        }
         if method.as_str() == Some("account/rateLimits/read")
             && value["params"]
                 .as_object()
@@ -337,22 +349,62 @@ fn validate_message(value: &Value) -> Result<(), String> {
         {
             return Err("Codex display guidance requires an exact project config read".into());
         }
+        if method.as_str() == Some("collaborationMode/list")
+            && value["params"]
+                .as_object()
+                .is_none_or(|params| !params.is_empty())
+        {
+            return Err("Invalid Codex collaboration mode catalog parameters".into());
+        }
+        if method.as_str() == Some("permissionProfile/list") {
+            let params = value["params"]
+                .as_object()
+                .ok_or("Invalid Codex permission profile catalog")?;
+            if params
+                .keys()
+                .any(|key| !matches!(key.as_str(), "cwd" | "limit" | "cursor"))
+                || value["params"]["cwd"].as_str().is_none_or(str::is_empty)
+                || value["params"]["limit"].as_u64() != Some(100)
+                || params.get("cursor").is_some_and(|cursor| {
+                    cursor
+                        .as_str()
+                        .is_none_or(|s| s.is_empty() || s.len() > 4096)
+                })
+            {
+                return Err("Invalid Codex permission profile catalog parameters".into());
+            }
+        }
         if method.as_str() == Some("thread/settings/update") {
             let params = value["params"]
                 .as_object()
                 .ok_or("Invalid Codex settings parameters")?;
-            // This boundary permits only one advertised model/effort change,
-            // never cwd, permissions, sandbox or other settings mutations.
+            // Enforce the shape of one setting change. The adapter revalidates
+            // catalog membership and Codex enforces effective profile policy.
+            // Raw sandbox and approval-policy overrides are not profile choices.
+            let nonempty = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+            let valid_mode = |mode: &Value| {
+                let settings = &mode["settings"];
+                mode.as_object().is_some_and(|value| value.len() == 2)
+                    && matches!(mode["mode"].as_str(), Some("default" | "plan"))
+                    && settings.as_object().is_some_and(|value| {
+                        value.len() == 3
+                            && value.contains_key("developer_instructions")
+                            && value.contains_key("reasoning_effort")
+                    })
+                    && nonempty(&settings["model"])
+                    && settings["developer_instructions"].is_null()
+                    && (settings["reasoning_effort"].is_null()
+                        || nonempty(&settings["reasoning_effort"]))
+            };
             if params.len() != 2
-                || params
-                    .keys()
-                    .any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
-                // Codex defines effort as an open string; the session adapter
-                // checks the active model's advertised catalog before dispatch.
-                || params
-                    .get("model")
-                    .or_else(|| params.get("effort"))
-                    .is_none_or(|value| value.as_str().is_none_or(|value| value.trim().is_empty()))
+                || !params.iter().any(|(key, value)| match key.as_str() {
+                    "model" | "effort" => nonempty(value),
+                    "permissions" => value.as_str().is_some_and(|s| {
+                        !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
+                    }),
+                    "collaborationMode" => valid_mode(value),
+                    _ => false,
+                })
             {
                 return Err("Unsupported Codex settings update".into());
             }
@@ -399,14 +451,20 @@ fn validate_message(value: &Value) -> Result<(), String> {
                             || input[1..index].iter().any(|block| block["type"] != "image")
                             || part.as_object().is_none_or(|object| object.len() != 3)
                             || name.len() > 128
-                            || !name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-                            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                            || !name
+                                .as_bytes()
+                                .first()
+                                .is_some_and(u8::is_ascii_alphanumeric)
+                            || !name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
                             || path.len() > 4096
                             || !Path::new(path).is_absolute()
                             || !path.ends_with("/SKILL.md")
                             || path.chars().any(|c| c <= '\u{1f}')
                             || !input[0]["text"].as_str().is_some_and(|text| {
-                                text.strip_prefix('$').and_then(|text| text.strip_prefix(name))
+                                text.strip_prefix('$')
+                                    .and_then(|text| text.strip_prefix(name))
                                     .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
                             })
                         {
@@ -482,7 +540,7 @@ fn validate_message(value: &Value) -> Result<(), String> {
 #[tauri::command]
 pub async fn start_codex(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, CodexHost>,
     config: Config,
     token: String,
@@ -508,7 +566,7 @@ pub async fn start_codex(
             .directories
             .lock()
             .unwrap()
-            .get(window.label())
+            .get(window.owner())
             != Some(&cwd)
     {
         return Err("Codex requires this window's canonical project directory".into());
@@ -521,15 +579,15 @@ pub async fn start_codex(
     #[cfg(unix)]
     {
         let windows = host.windows.lock().await;
-        if windows.closing.contains(window.label()) || windows.closing.contains("*") {
+        if windows.closing.contains(window.owner()) || windows.closing.contains("*") {
             return Err("Project is closing".into());
         }
-        if windows.generations.get(window.label()) != Some(&config.generation) {
+        if windows.generations.get(window.owner()) != Some(&config.generation) {
             return Err("Codex launch belongs to an obsolete window generation".into());
         }
         if windows
             .retired
-            .contains(&(window.label().into(), token.clone()))
+            .contains(&(window.owner().into(), token.clone()))
         {
             return Err("Codex launch token was already stopped".into());
         }
@@ -561,7 +619,7 @@ pub async fn start_codex(
         sessions.insert(
             token,
             Arc::new(Owned {
-                window: window.label().into(),
+                window: window.owner().into(),
                 cwd: cwd.clone(),
                 catalog: config.catalog,
                 binding,
@@ -587,17 +645,17 @@ pub async fn start_codex(
 #[tauri::command]
 pub async fn write_codex(
     host: tauri::State<'_, CodexHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<Option<String>, String> {
     validate_message(&message)?;
     let windows = host.windows.lock().await;
-    if windows.closing.contains(window.label())
+    if windows.closing.contains(window.owner())
         || windows.closing.contains("*")
         || windows
             .retired
-            .contains(&(window.label().into(), token.clone()))
+            .contains(&(window.owner().into(), token.clone()))
     {
         return Err("Codex connection was already stopped".into());
     }
@@ -606,9 +664,14 @@ pub async fn write_codex(
         .lock()
         .await
         .get(&token)
-        .filter(|owner| owner.window == window.label())
+        .filter(|owner| owner.window == window.owner())
         .cloned()
         .ok_or("Unknown Codex connection or wrong window")?;
+    if message["method"] == "thread/settings/update"
+        && owner.binding.lock().await.as_deref() != message["params"]["threadId"].as_str()
+    {
+        return Err("Codex settings update requires the connection's bound thread".into());
+    }
     if let Some(cwd) = message["params"].get("cwd") {
         if cwd.as_str() != owner.cwd.to_str() {
             return Err("Codex cwd must match its project".into());
@@ -652,13 +715,13 @@ pub async fn write_codex(
 #[tauri::command]
 pub async fn stop_codex(
     host: tauri::State<'_, CodexHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<String, String> {
     if token.is_none() {
-        return host.reset_window(window.label()).await;
+        return host.reset_window(window.owner()).await;
     }
-    host.stop_window(window.label(), token.as_deref(), false)
+    host.stop_window(window.owner(), token.as_deref(), false)
         .await?;
     Ok(String::new())
 }

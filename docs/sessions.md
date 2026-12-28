@@ -110,6 +110,10 @@ Enter/click opens the integration's review above the still-visible picker withou
 
 Pi deletion includes descendants, not just the listed row. Codex deletion includes its reviewed spawned subtree, including archived/non-interactive descendants. Copilot and Antigravity deletion each target one conversation.
 
+## Usage metrics
+
+The Status area shows session usage as `$0.387 · 6.9% / 1.1M · Auto compact` when all three are available. The percentage is the share of the context window in use, not lifetime token consumption. Cost and auto-compaction state are omitted when the harness doesn't report them. Cost estimates aren't invoices. Account quota, when available, is separate.
+
 ## Drafts and recovery
 
 [Saved-session drafts](drafts.md) are Rust-managed Nimrod state, separate from Pi history. Legacy webview drafts are ignored without migration. Send clears the composer immediately; acknowledgement tracking is separate and never changes newer edits. Failed or uncertain sends show an error without submission recovery or automatic resend.

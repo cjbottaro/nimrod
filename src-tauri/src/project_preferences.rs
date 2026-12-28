@@ -190,20 +190,26 @@ impl ProjectPreferences {
     }
 }
 
-fn owned_project(app: &tauri::AppHandle, window: &tauri::Window) -> Option<PathBuf> {
+fn owned_project(
+    app: &tauri::AppHandle,
+    window: &crate::project_owner::ProjectWindow,
+) -> Option<PathBuf> {
     app.state::<crate::WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
 }
 
 #[tauri::command]
-pub fn scoped_preferences_snapshot(app: tauri::AppHandle, window: tauri::Window) -> ScopedSnapshot {
+pub fn scoped_preferences_snapshot(
+    app: tauri::AppHandle,
+    window: crate::project_owner::ProjectWindow,
+) -> ScopedSnapshot {
     let cwd = owned_project(&app, &window).or_else(|| {
         app.state::<crate::popouts::Popouts>()
-            .reference_project(window.label())
+            .reference_project(window.owner())
     });
     app.state::<ProjectPreferences>()
         .snapshot(app.state::<Preferences>().snapshot(), cwd.as_deref())
@@ -212,7 +218,7 @@ pub fn scoped_preferences_snapshot(app: tauri::AppHandle, window: tauri::Window)
 #[tauri::command]
 pub fn project_preferences_settings(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     expected: String,
     text: String,
 ) -> Result<ScopedSnapshot, String> {

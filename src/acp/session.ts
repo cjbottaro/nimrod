@@ -13,8 +13,10 @@ import { patchTool } from './tool-state';
 import type { StatusAreaSnapshot } from '../status-area';
 import { ConfigurationDeferred, ConfigurationSuperseded, SessionConfigurationController } from '../session-configuration';
 import { pickConfiguration } from '../configuration-picker';
+import { compactTokenCount, contextPercent, formatContextUsage, nonNegativeFinite } from '../usage-format';
 
 export interface AcpSessionUi {
+  performance?: import('../performance-diagnostics').PerformanceProbe;
   transcriptLog?: TranscriptLogSink;
   backend?: string;
   concurrentPromptSteering?: boolean;
@@ -77,7 +79,7 @@ export class AcpSession {
       },
       loaded: configuration => {
         this.finishMessages();
-        this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish();
+        this.configure(configuration); this.state = { ...this.state, sessionUnavailable: false, status: 'Idle' }; this.controls(); this.publish(undefined, true);
       },
       configured: configuration => { this.configure(configuration); this.publish([]); },
       selected: (kind, id) => { this.options = this.options.map(option => option.legacy === kind ? { ...option, current: id } : option); this.controls(); this.publish([]); },
@@ -99,7 +101,7 @@ export class AcpSession {
       },
     });
     this.configuration = new SessionConfigurationController({
-      capabilities: () => this.options.map(option => ({ id: this.configurationId(option), label: option.name,
+      capabilities: () => this.options.filter(option => option.options.length > 0).map(option => ({ id: this.configurationId(option), label: option.name,
         availability: this.ended || this.state.sessionUnavailable ? 'unavailable' as const : this.canSubmit ? 'ready' as const : 'deferred' as const,
         ...(option.category === 'thought_level' && this.controlOption('model') ? { dependsOn: ['model'] } : {}) })),
       get: id => this.options.find(option => this.configurationId(option) === id)?.current,
@@ -183,7 +185,11 @@ export class AcpSession {
     this.agent = isRecord(info) ? text(info.name) || undefined : undefined;
     if (sessionId !== undefined) { this.state = { ...this.state, status: 'Loading saved ACP session…' }; this.publish([]); }
     if (sessionId === undefined) { beforeNew?.(); await this.deadline(this.client.newSession(cwd)); }
-    else await this.deadline(this.client.loadSession(cwd, sessionId));
+    else {
+      const replay = this.ui.performance?.start?.();
+      await this.deadline(this.client.loadSession(cwd, sessionId));
+      replay?.('acp-history-replay', this.state.messages.length);
+    }
   }
   private async deadline<T>(task: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -273,7 +279,10 @@ export class AcpSession {
     }
   }
   private receipt(id: string, outcome: 'accepted' | 'rejected' | 'unknown', error?: string): void { this.ui.publish({ type: 'submissionReceipt', id, outcome, error }); }
-  private publish(rows?: DisplayMessage[]): void {
+  private publish(rows?: DisplayMessage[], retainedHistory?: true): void {
+    // Replay is ordered protocol reduction, not a live Transcript paint. Its
+    // completion publishes the first usable suffix without replaying UI effects.
+    if (this.client.phase === 'loading') return;
     if (this.configurationSource !== this.configuration?.operations || this.commandSource !== this.commandQueue?.operations) {
       this.configurationSource = this.configuration?.operations; this.commandSource = this.commandQueue?.operations;
       const operations = [...(this.configurationSource ?? []), ...(this.commandSource ?? [])];
@@ -281,7 +290,7 @@ export class AcpSession {
       this.state = { ...this.state, configurationOperations: operations };
     }
     const base = this.revision++;
-    this.ui.publish({ type: 'snapshot', state: this.state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } });
+    this.ui.publish({ type: 'snapshot', retainedHistory, state: this.state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } });
     this.ui.changed();
     this.configuration?.update(); this.commandQueue?.update();
   }
@@ -351,13 +360,19 @@ export class AcpSession {
     else if (kind === 'current_mode_update') { this.options = this.options.map(option => option.legacy === 'mode' || option.category === 'mode' ? { ...option, current: text(update.currentModeId) } : option); this.controls(); }
     else if (kind === 'session_info_update' && typeof update.title === 'string') this.state = { ...this.state, sessionName: update.title };
     else if (kind === 'plan') this.state = { ...this.state, statusArea: { ...this.state.statusArea, information: Array.isArray(update.entries) ? update.entries.filter(isRecord).map(entry => ({ label: 'plan', text: `${text(entry.status)} · ${text(entry.content)}` })) : [] } };
-    else if (kind === 'usage_update' && typeof update.used === 'number' && Number.isFinite(update.used) && update.used >= 0 &&
-      typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0) {
-      const percent = Math.round(update.used / update.size * 100);
-      const cost = isRecord(update.cost) && typeof update.cost.amount === 'number' && Number.isFinite(update.cost.amount) &&
-        typeof update.cost.currency === 'string' && /^[A-Z]{3}$/.test(update.cost.currency) ? ` · ${update.cost.amount} ${update.cost.currency}` : '';
-      this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics: `Context ${percent}%${cost}`,
-        metricsTitle: `${update.used} / ${update.size} tokens${cost}` } };
+    else if (kind === 'usage_update') {
+      const percent = contextPercent(update.used, update.size);
+      const usage = percent !== undefined && typeof update.size === 'number'
+        ? formatContextUsage(percent, compactTokenCount(update.size)) : undefined;
+      const cost = isRecord(update.cost) && nonNegativeFinite(update.cost.amount) &&
+        typeof update.cost.currency === 'string' && /^[A-Z]{3}$/.test(update.cost.currency) ? update.cost : undefined;
+      const price = cost && typeof cost.amount === 'number' ? (cost.currency === 'USD'
+        ? `$${cost.amount.toFixed(3)}` : `${cost.amount} ${cost.currency}`) : undefined;
+      const metrics = [price, usage].filter(Boolean).join(' · ');
+      const metricsTitle = [cost && `Reported session cost: ${cost.amount} ${cost.currency}`,
+        usage && `Context: ${update.used} / ${update.size} tokens`].filter(Boolean).join('\n');
+      if (metrics !== this.state.statusArea.metrics || metricsTitle !== this.state.statusArea.metricsTitle)
+        this.state = { ...this.state, statusArea: { ...this.state.statusArea, metrics, metricsTitle } };
     }
     this.publish([]);
   }
@@ -408,9 +423,9 @@ export class AcpSession {
     // values remain authoritative; progress belongs only to the transcript.
     this.state = { ...this.state, statusArea: { ...this.state.statusArea, controls: ['model', 'thinking', 'mode'].flatMap(id => {
       const option = this.controlOption(id);
-      if (!option) return [];
+      if (!option || !option.current.trim()) return [];
       const label = option.options.find(value => value.value === option.current)?.name || option.current;
-      return [{ id, label, title: `Select ${option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended }];
+      return [{ id, label, title: `${option.options.length ? 'Select ' : ''}${option.name}: ${label}${option.description ? ` — ${option.description}` : ''}`, disabled: this.state.sessionUnavailable === true || this.ended, ...(option.options.length ? {} : { readOnly: true }) }];
     }) } };
   }
   /** Called before a new row or terminal snapshot, so both changes paint together. */

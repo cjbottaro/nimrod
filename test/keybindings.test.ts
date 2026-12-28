@@ -45,6 +45,11 @@ test('defaults distinguish creation, named creation, open-session switching and 
   assert.deepEqual(bindingsFor('new', {}), ['primary+n']);
   assert.deepEqual(bindingsFor('new-named', {}), ['primary+alt+n']);
   assert.deepEqual(bindingsFor('switch-session', {}), ['primary+t']);
+  assert.deepEqual(bindingsFor('switch-project', {}), ['primary+shift+t']);
+  assert.deepEqual(bindingsFor('project-sidebar', {}), ['primary+shift+b']);
+  assert.deepEqual(bindingsFor('previous-project', {}), ['primary+alt+[']);
+  assert.deepEqual(bindingsFor('next-project', {}), ['primary+alt+]']);
+  assert.deepEqual(bindingsFor('close-project', {}), ['primary+shift+w']);
   assert.equal(ACTIONS.some(action => action.defaults.some(binding => String(binding) === 'primary+p')), false);
   assert.deepEqual(bindingsFor('resume', {}), ['primary+k']);
   assert.deepEqual(bindingsFor('reload', {}), ['primary+r']);

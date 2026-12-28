@@ -30,6 +30,10 @@ function compileAssertions(session: HarnessSession, project: HarnessProject, reg
   const { conversation, ...withoutConversation } = session;
   // @ts-expect-error Core input/output cannot be omitted or supplied by the project shell.
   const missingConversation: HarnessSession = withoutConversation;
+  const { history: transcriptHistory, ...withoutTranscriptHistory } = conversation;
+  // @ts-expect-error Every session must route Transcript publication and demand through its history port.
+  const missingTranscriptHistory: HarnessSession['conversation'] = withoutTranscriptHistory;
+  void [transcriptHistory, missingTranscriptHistory];
   const { commands, ...withoutCommands } = session;
   // @ts-expect-error Commands are a required consumer port, even for an empty catalog.
   defineHarness({ ...registration, create: () => ({ ...project, create: () => withoutCommands }) });

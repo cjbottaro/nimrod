@@ -4,7 +4,25 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
-- [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
+- Large saved sessions show recent history first across all harnesses. Scroll toward the start to load earlier history automatically; Codex fetches older pages on demand. First render settles the scroll position before showing the Transcript, avoiding a top-to-bottom flash on cold opens.
+
+- Switching projects keeps the Project sidebar steady and hides the incoming workspace until it’s ready. Slower switches show a centered spinner instead of flashing the welcome screen.
+
+- Project sidebar rows now match the Session sidebar, with one activity icon beside the name and project path. When a project is working and has unread sessions, the spinner circles the unread dot.
+
+- Reload Codex MCP configuration from the [MCP inspector](docs/mcp.md) without restarting the daemon or replacing the thread. Inspector actions and their feedback stay above the scrollable server details.
+
+- The Project sidebar stays visible behind the command palette and other project dialogs instead of turning blank.
+
+- Manage [multiple projects](docs/projects.md#manage-open-projects) in one window. Switch projects without interrupting agents, see which projects are working or need attention, drag to reorder, and restore open projects on startup. Closing a project or window reviews running and pending work, including requests in hidden projects. Linux Wayland desktop launchers still support standalone windows; an already-open directory stays in its original window.
+
+- Codex keeps your draft if you send while an execution-mode or permission-profile change is pending, and no longer disconnects on unrelated settings updates during a change.
+
+- The Status area shows execution and permission modes separately where the harness reports them, including Copilot permissions and Codex collaboration modes and permission profiles. Claude Code keeps one combined permission mode.
+
+- Selecting Transcript text leaves the Composer focused. Copy clears the Transcript highlight and restores the draft caret. Focus also returns to the Composer after dismissing a picker, including Model and Thinking in the Status area.
+
+- [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate connection and history-loading phases across all five harnesses from initial Transcript rendering and warm switches, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
 
 - Missing UI template files no longer trigger a false load error. The Application notice strip stays in place when opening or closing a modal.
 
@@ -133,6 +151,10 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Public card-plugin presentation/shell-output helpers, explicit harness/agent targeting and mount-time applicability, preserving legacy plugins as Pi-only by default.
 
 ### Changed
+
+- The Status area shows Pi subagents and Claude Code background tasks beside the main agent’s activity, with a separate spinner so you can tell when the main agent is ready for a message.
+
+- Align session usage metrics across harnesses: show context as a percentage of the reported window, refresh Claude Code context automatically, and omit unreported cost and auto-compaction state.
 
 - Opening a project restores session rows, pins and drafts without selecting or connecting a conversation. Sidebar collections hide unrelated conversations, and Reload customizations keeps the selected collection when it remains available.
 

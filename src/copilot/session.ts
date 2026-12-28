@@ -52,6 +52,7 @@ function commandErrorMessage(error: unknown): string {
 export type CopilotDecision = import('../../copilot/permissions.mjs').PermissionDecision
   | { answer: string; wasFreeform: boolean } | { approved: boolean; selectedAction?: string; feedback?: string };
 export interface CopilotSessionUi {
+  performance?: import('../performance-diagnostics').PerformanceProbe;
   publish(message: ConversationViewMessage): void;
   changed(): void;
   identified(id: string): void;
@@ -89,6 +90,7 @@ export class CopilotSession {
   confirmedModel?: string;
   private effort?: string;
   private mode?: string;
+  private permissionMode?: string;
   private contextTier?: string;
   private contextLimits = new Map<string, number>();
   private configuring = false;
@@ -99,6 +101,7 @@ export class CopilotSession {
   private initialUsage?: CopilotUsageSeed;
   private ended = false;
   private replaying = false;
+  private historyReceipt?: import('../performance-diagnostics').FinishInterval;
   private failed = false;
   private stopped = false;
   private acceptedCompletion?: { summary?: string; response?: string };
@@ -221,6 +224,7 @@ export class CopilotSession {
     this.initialUsage = initialCopilotUsage(sessionId === undefined);
     const status = await this.connection.request('initialize');
     if (record(status) && typeof status.version === 'string') this.runtimeVersion = status.version;
+    this.historyReceipt = sessionId === undefined ? undefined : this.ui.performance?.start?.();
     const result = await this.connection.request('connect', {
       ...(sessionId === undefined ? {} : { sessionId }), ...(displayInstructions ? { displayInstructions } : {}),
     });
@@ -231,9 +235,11 @@ export class CopilotSession {
       this.state = { ...this.state, status: 'Waiting for folder trust…' }; this.publish([]);
       // Human interaction has no transport deadline. Dismissal stays pending;
       // disconnect/owner disposal aborts without granting or sending anything.
+      this.historyReceipt = undefined;
       const trust = await this.ui.trustFolder(signal);
       if (this.ended || signal.aborted || trust === undefined) throw new Error('Copilot folder-trust setup was interrupted.');
       this.state = { ...this.state, status: 'Connecting Copilot…' }; this.publish([]);
+      this.historyReceipt = sessionId === undefined ? undefined : this.ui.performance?.start?.();
       await this.connection.request('folder-trust', { trust });
     }
     if (this.state.sessionUnavailable) throw new Error('Copilot did not publish a connected session');
@@ -521,16 +527,24 @@ export class CopilotSession {
         const { events: _events, ...connection } = packet;
         this.capture('bridge.connected', connection);
       }
+      const receipt = this.historyReceipt;
+      this.historyReceipt = undefined;
+      receipt?.('copilot-history-receipt', packet.events.length);
+      const replay = receipt && this.ui.performance?.start?.();
       this.replaying = true;
-      try { for (const event of packet.events) this.event(event); this.finish(); }
-      finally { this.replaying = false; }
+      try {
+        for (const event of packet.events) this.event(event);
+        this.finish();
+        replay?.('copilot-history-replay', packet.events.length);
+      } finally { this.replaying = false; }
       // The exact session's current name outranks history. Buffered live events
       // still reconcile it after this snapshot in the ordered channel.
       if (typeof packet.sessionName === 'string' && packet.sessionName.trim())
         this.state = { ...this.state, sessionName: packet.sessionName };
       this.applyConfigurationSnapshot({ model: packet.model, mode: packet.mode });
+      this.permissionMode = typeof packet.permissionMode === 'string' ? packet.permissionMode : undefined;
       this.usage.seed(this.initialUsage);
-      this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish();
+      this.state = { ...this.state, sessionUnavailable: false, busy: false, status: 'Idle' }; this.publish(undefined, true);
       this.usage.refresh(); this.usage.refreshContext();
     } else if (packet.kind === 'commands') {
       if (!Array.isArray(packet.commands)) throw new Error('Invalid Copilot command catalog');
@@ -654,6 +668,7 @@ export class CopilotSession {
         ...(complete ? { isError: data.success === false, resultOutput: result ? copilotToolResult(result) : JSON.stringify(error ?? data, null, 2) } : {}),
       });
     } else if (type === 'session.permissions_changed' && !raw.agentId) {
+      this.permissionMode = string('mode') || undefined;
       this.publish([]);
     } else if (type === 'session.model_change' && !raw.agentId) {
       this.configurationVersion++;
@@ -778,13 +793,14 @@ export class CopilotSession {
       const signature = JSON.stringify(metadata);
       if (signature !== this.contextDiagnostic) { this.contextDiagnostic = signature; this.diagnostic('display.context', metadata); }
     } else this.contextDiagnostic = undefined;
-    const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, supportsModel: this.supports('model'),
+    const statusArea = this.projectStatus({ model: this.model, effort: this.effort, mode: this.mode, permissionMode: this.permissionMode,
+      canChangePermissions: findCopilotCommand(this.commands, 'permissions')?.kind === 'builtin', supportsModel: this.supports('model'),
       supportsThinking: this.supports('thinking'), supportsMode: this.supports('mode'), supportsContext: this.supports('context'),
       available: !this.ended && !this.state.sessionUnavailable, usage: this.usage.snapshot, contextTier: this.contextTier,
       advertisedContextLimit: advertisedLimit, quota: this.ended || this.state.sessionUnavailable ? undefined : this.quota });
     if (this.state.statusArea !== statusArea) this.state = { ...this.state, statusArea };
   }
-  private publish(rows?: DisplayMessage[]): void {
+  private publish(rows?: DisplayMessage[], retainedHistory?: true): void {
     if (this.replaying) return;
     this.updateStatusArea();
     if (this.configuration && (this.configurationSource !== this.configuration.operations || this.commandSource !== this.commandQueue?.operations)) {
@@ -797,7 +813,7 @@ export class CopilotSession {
     }
     const base = this.revision++;
     const state = this.waitingStatus ? { ...this.state, status: this.waitingStatus } : this.state;
-    this.ui.publish({ type: 'snapshot', state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } }); this.ui.changed();
+    this.ui.publish({ type: 'snapshot', retainedHistory, state, commands: this.commands, transcript: { base, revision: this.revision, ...(rows ? { rows } : {}) } }); this.ui.changed();
     this.configuration?.update();
     this.commandQueue?.update();
   }

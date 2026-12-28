@@ -491,6 +491,8 @@ function mountSettingsSurface(
     button.addEventListener('change', change, { signal });
     return change;
   }
+  const changeStartup = bindChoice('project-startup', () => preferences.projectStartup(), value => preferences.saveProjectStartup(value),
+    'project-startup-settings', 'Save project startup setting');
   const changeSendAutoFollow = bindChoice('send-auto-follow', () => preferences.sendAutoFollow(), value => preferences.saveSendAutoFollow(value),
     'send-auto-follow-settings', 'Save auto-follow setting');
   const changeDefaultHarness = bindChoice('default-harness', () => preferences.defaultHarness(), value => preferences.saveDefaultHarness(value),
@@ -544,7 +546,7 @@ function mountSettingsSurface(
     choose: (...args) => chooseSetting(...args),
     harnesses,
     apply: { 'default-harness': changeDefaultHarness, 'zoom-level': value => zoom.select(Number(value)), 'modal-animation-style': changeAnimationStyle,
-      'send-auto-follow': changeSendAutoFollow, 'autocomplete-accept': changeAutocomplete },
+      'project-startup': changeStartup, 'send-auto-follow': changeSendAutoFollow, 'autocomplete-accept': changeAutocomplete },
     error: (id, error) => feedback('settings-choice:' + id, 'Change setting')(String(error)),
   });
 

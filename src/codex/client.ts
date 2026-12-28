@@ -4,7 +4,7 @@ import type { ImageContent } from '../image-attachments';
 import packageInfo from '../../package.json';
 import { JsonRpcConnection, RpcConnectionError, RpcResponseError, isRecord, isRpcId, type RpcId, type RpcRecord } from '../json-rpc-connection';
 import { item, nonempty, page, record, thread, turn, type CodexApproval, type CodexApprovalDecision, type CodexEvent,
-  type CodexItemEntry, type CodexPacket, type CodexPage, type CodexPhase, type CodexThread, type CodexTurn } from './protocol';
+  type CodexItem, type CodexItemEntry, type CodexPacket, type CodexPage, type CodexPhase, type CodexThread, type CodexTurn } from './protocol';
 
 /** Native host supplies ordered writes and calls receive with ordered decoded records.
  * Framing/size bounds, daemon discovery and observed client teardown are NOT this port.
@@ -33,6 +33,7 @@ interface CompactAttempt {
 }
 export class CodexCompactionUncertain extends Error {}
 interface StartingTurn { observedId?: string; completed?: boolean; }
+type CodexConfigurationField = 'model' | 'effort' | 'collaborationMode' | 'permissions';
 const MAX_EARLY_EVENTS = 128;
 const MAX_EARLY_BYTES = 1024 * 1024;
 
@@ -47,7 +48,7 @@ export class CodexClient {
   private currentTurn?: { id: string; completed: boolean };
   private startingTurn?: StartingTurn;
   private compactAttempt?: CompactAttempt;
-  private configurationAttempt?: { setting: 'model' | 'effort'; value: string; confirmed: boolean; finish(outcome: { settings?: RpcRecord; error?: Error }): void };
+  private configurationAttempt?: { setting: CodexConfigurationField; value: string; confirmed: boolean; finish(outcome: { settings?: RpcRecord; error?: Error }): void };
   private early: CodexEvent[] = [];
   private earlyBytes = 0;
   private earlyRequestCount = 0;
@@ -123,9 +124,25 @@ export class CodexClient {
     return result;
   }
   async mcpServers(verbose: boolean, cursor?: string, serverName?: string): Promise<CodexPage<RpcRecord>> {
-    const threadId = this.requireBound(); let result!: CodexPage<RpcRecord>;
-    await this.rpc('mcpServerStatus/list', { threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}), ...(serverName ? { serverName } : {}) }, value => { result = page(value, mcpServer); });
-    return result;
+    const threadId = this.requireBound();
+    return page(await this.mcpRequest('mcpServerStatus/list', {
+      threadId, limit: 100, detail: verbose ? 'full' : 'toolsAndAuthOnly',
+      ...(cursor ? { cursor } : {}), ...(serverName ? { serverName } : {}),
+    }), mcpServer);
+  }
+  async reloadMcpConfiguration(): Promise<void> {
+    this.requireBound();
+    record(await this.mcpRequest('config/mcpServer/reload', undefined), 'MCP configuration reload response');
+  }
+  private async mcpRequest(method: 'mcpServerStatus/list' | 'config/mcpServer/reload', params: RpcRecord | undefined): Promise<unknown> {
+    const controller = new AbortController();
+    const message = method === 'config/mcpServer/reload'
+      ? 'Codex did not confirm the MCP configuration reload before timeout. It may still apply; nothing was retried.'
+      : 'Codex MCP status request timed out.';
+    const timer = setTimeout(() => controller.abort(new Error(message)), this.timeoutMs);
+    // An optional MCP operation must never tear down the conversation client.
+    try { return await this.connection.request(method, params, undefined, controller.signal); }
+    finally { clearTimeout(timer); }
   }
   async backgroundTerminals(cursor?: string): Promise<CodexPage<RpcRecord>> {
     const threadId = this.requireBound(); let result!: CodexPage<RpcRecord>;
@@ -300,29 +317,38 @@ export class CodexClient {
   }
 
   /** Separate pages are deliberate: a resume response is not a complete transcript. */
-  async listTurns(cursor?: string, limit = 100): Promise<CodexPage<CodexTurn>> {
+  async listTurns(cursor?: string, limit = 100, sortDirection: 'asc' | 'desc' = 'asc'): Promise<CodexPage<CodexTurn>> {
     const threadId = this.requireBound(); if (cursor !== undefined) nonempty(cursor, 'turn cursor');
-    let result!: CodexPage<CodexTurn>;
-    await this.rpc('thread/turns/list', { threadId, sortDirection: 'asc', itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) }, value => { result = page(value, turn); });
-    return result;
+    const result = await this.catalogRequest('thread/turns/list', { threadId, sortDirection, itemsView: 'notLoaded', limit, ...(cursor === undefined ? {} : { cursor }) });
+    return page(result, turn);
   }
-  async listItems(turnId: string, cursor?: string): Promise<CodexPage<CodexItemEntry>> {
+  async listItems(turnId: string, cursor?: string, limit = 8, sortDirection: 'asc' | 'desc' = 'asc', seed?: (items: CodexItem[]) => void): Promise<CodexPage<CodexItemEntry>> {
     const threadId = this.requireBound(); nonempty(turnId, 'history turn ID'); if (cursor !== undefined) nonempty(cursor, 'item cursor');
-    let result!: CodexPage<CodexItemEntry>;
-    await this.rpc('thread/items/list', { threadId, turnId, sortDirection: 'asc', limit: 8, ...(cursor === undefined ? {} : { cursor }) }, value => {
-      result = page(value, entry => {
-        const decoded = record(entry, 'item entry');
-        if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');
-        item(decoded.item); return decoded as CodexItemEntry;
-      });
+    const decode = (value: unknown) => page(value, entry => {
+      const decoded = record(entry, 'item entry');
+      if (decoded.turnId !== turnId) throw new Error('Codex returned an item from another turn');
+      item(decoded.item); return decoded as CodexItemEntry;
     });
+    const params = { threadId, turnId, sortDirection, limit, ...(cursor === undefined ? {} : { cursor }) };
+    if (!seed) return decode(await this.catalogRequest('thread/items/list', params));
+    // Active Resume alone seeds native bases at the ordered response boundary.
+    // Page validation failures are local to the read, not RPC framing failures.
+    let result!: CodexPage<CodexItemEntry>, failure: unknown;
+    await this.catalogRequest('thread/items/list', params, value => {
+      try {
+        result = decode(value);
+        if (result.data.length > limit) throw new Error('Codex history exceeded its item page limit');
+        seed(result.data.map(entry => entry.item));
+      } catch (error) { failure = error; }
+    });
+    if (failure !== undefined) throw failure;
     return result;
   }
   /** Update the live thread, including before its first saved rollout. The empty
    * acknowledgement alone is not effective-state evidence: await native settings
    * in either response/event order. Never resume, submit a turn or retry.
    */
-  async configure(cwd: string, setting: 'model' | 'effort', value: string): Promise<RpcRecord> {
+  async configure(cwd: string, setting: CodexConfigurationField, value: string, modeSettings?: RpcRecord): Promise<RpcRecord> {
     if (this.state !== 'idle' || this.configurationAttempt) throw new Error('Codex configuration requires idle');
     const threadId = this.requireBound(); nonempty(value, 'configuration value');
     if (cwd !== this.projectCwd) throw new Error('Codex configuration project does not match the bound thread');
@@ -333,7 +359,7 @@ export class CodexClient {
     const timer = setTimeout(() => this.disconnect('Codex settings confirmation timed out. Nothing was retried.'), this.timeoutMs);
     this.timers.add(timer);
     try {
-      await this.rpc('thread/settings/update', { threadId, [setting]: value }, data => {
+      await this.rpc('thread/settings/update', { threadId, [setting]: setting === 'collaborationMode' ? { mode: value, settings: modeSettings } : value }, data => {
         if (Object.keys(record(data, 'configuration acknowledgement')).length)
           throw new Error('Invalid Codex configuration acknowledgement');
       });
@@ -348,6 +374,17 @@ export class CodexClient {
       clearTimeout(timer); this.timers.delete(timer);
       if (this.configurationAttempt === attempt) this.configurationAttempt = undefined;
     }
+  }
+  async collaborationModes(): Promise<RpcRecord[]> {
+    this.requireBound();
+    const result = record(await this.catalogRequest('collaborationMode/list', {}), 'collaboration modes');
+    if (!Array.isArray(result.data)) throw new Error('Invalid Codex collaboration mode catalog');
+    return result.data.filter(isRecord);
+  }
+  async permissionProfiles(cursor?: string): Promise<CodexPage<RpcRecord>> {
+    this.requireBound();
+    const result = record(await this.catalogRequest('permissionProfile/list', { cwd: this.projectCwd, limit: 100, ...(cursor ? { cursor } : {}) }), 'permission profiles');
+    return page({ ...result, nextCursor: result.nextCursor ?? null }, value => record(value, 'permission profile'));
   }
   async models(cursor?: string): Promise<CodexPage<RpcRecord>> {
     if (!['ready', 'idle', 'working'].includes(this.state)) throw new Error('Codex model catalog unavailable');
@@ -389,6 +426,12 @@ export class CodexClient {
       // On an older server or unavailable config, do not risk replacing existing instructions.
     }
     return combined;
+  }
+  private async catalogRequest(method: string, params: RpcRecord, apply?: (value: unknown) => void): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`Codex ${method} timed out. No setting was changed.`)), this.timeoutMs);
+    try { return await this.connection.request(method, params, apply, controller.signal); }
+    finally { clearTimeout(timer); }
   }
   private rpc(method: string, params: RpcRecord, apply: (value: unknown) => void): Promise<unknown> {
     const timer = setTimeout(() => this.disconnect(`Codex ${method} timed out. Nothing was retried.`), this.timeoutMs);
@@ -434,12 +477,16 @@ export class CodexClient {
           ? new CodexCompactionUncertain('Codex completed a turn without confirming context compaction. Nothing was retried.') : undefined });
       }
     }
-    if (method === 'thread/settings/updated' && this.configurationAttempt && !this.configurationAttempt.confirmed) {
+    if (method === 'thread/settings/updated') {
       const settings = record(params.threadSettings, 'thread settings');
+      if (!this.runtimeCwdMatches(settings.cwd)) throw new Error('Codex reported settings for a conflicting project');
       const attempt = this.configurationAttempt;
-      if (!this.runtimeCwdMatches(settings.cwd) || this.state !== 'idle' || settings[attempt.setting] !== attempt.value)
-        throw new Error('Codex did not confirm the requested setting on this loaded thread');
-      attempt.confirmed = true; attempt.finish({ settings });
+      if (attempt && !attempt.confirmed) {
+        const nested = attempt.setting === 'collaborationMode' ? settings.collaborationMode : attempt.setting === 'permissions' ? settings.activePermissionProfile : undefined;
+        const actual = attempt.setting === 'collaborationMode' ? (isRecord(nested) ? nested.mode : undefined)
+          : attempt.setting === 'permissions' ? (isRecord(nested) ? nested.id : undefined) : settings[attempt.setting];
+        if (actual === attempt.value) { attempt.confirmed = true; attempt.finish({ settings }); }
+      }
     }
     if (method === 'serverRequest/resolved') {
       if (!isRpcId(params.requestId)) throw new Error('Invalid Codex resolved request ID');

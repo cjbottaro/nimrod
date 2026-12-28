@@ -13,8 +13,17 @@ import {
 } from '../session-commands';
 import { formatQuota, type QuotaWindow } from '../usage-limits';
 import { isRecord } from '../json-rpc-connection';
+import { compactTokenCount, contextPercent, formatAutoCompaction, formatContextUsage } from '../usage-format';
 import type { ImageContent } from '../image-attachments';
 import { ClaudeRequestRejected, type ClaudeClient, type ClaudeModel, type Skill } from './client';
+
+interface ContextReport {
+  model: string;
+  tokens: number;
+  limit: number;
+  percentage: number;
+  autoCompactionEnabled?: boolean;
+}
 
 const reports: SlashCommand[] = [
   { name: 'context', description: 'Show Claude Code context-window usage', source: 'GUI' },
@@ -43,8 +52,15 @@ export function controls(
     catalog.some(
       (r) => r.source === 'Skill' && [r.name, ...(r.aliases ?? [])].includes(parseCommand(text)?.name ?? ''),
     );
-  let model: string | undefined, mode: string | undefined, metrics: string | undefined;
-  let startupMode: string | undefined;
+  let model: string | undefined, mode: string | undefined;
+  let context: { text: string; title: string } | undefined;
+  let disposed = false, reading: number | undefined, refreshAgain = false;
+  let startupMode: string | undefined, modeRevision = 0;
+  let autoModel: string | undefined;
+  const reportMode = (value: string) => {
+    if (value === 'auto') autoModel = model;
+    if (mode !== value) { mode = value; modeRevision++; }
+  };
   let quota: ReturnType<typeof formatQuota>;
   let reportedQuota: QuotaWindow[] = [], quotaRevision = 0;
   const liveQuota = new Map<string, { window: QuotaWindow; revision: number }>();
@@ -77,10 +93,41 @@ export function controls(
     return row && (row.value === v || row.resolvedModel === v) ? row.value : (find(v)?.value ?? v);
   };
   const levels = (v?: string) => find(v)?.levels ?? [];
-  const invalidate = () => {
+  const invalidate = (clear = false) => {
     revision++;
-    metrics = undefined;
+    if (clear) context = undefined;
   };
+  const readContext = () => c.request<ContextReport>('context');
+  const adoptContext = (report: ContextReport, start: number) => {
+    if (disposed || start !== revision) return;
+    const percent = contextPercent(report.tokens, report.limit);
+    const usage = percent !== undefined ? formatContextUsage(percent, compactTokenCount(report.limit)) : undefined;
+    const compaction = formatAutoCompaction(report.autoCompactionEnabled);
+    const text = [usage, compaction].filter(Boolean).join(' · ');
+    const title = [usage && `Context: ${report.tokens} / ${report.limit} tokens`, compaction].filter(Boolean).join('\n');
+    const nextModel = !model && typeof report.model === 'string' && report.model ? reported(report.model) : model;
+    if (nextModel === model && (text || undefined) === context?.text && (title || undefined) === context?.title) return;
+    model = nextModel;
+    context = text ? { text, title } : undefined;
+    changed();
+  };
+  function refreshContext() {
+    if (disposed || !idle()) return;
+    if (reading !== undefined) {
+      if (reading !== revision) refreshAgain = true;
+      return;
+    }
+    const start = reading = revision;
+    void readContext().then(report => adoptContext(report, start)).catch(() => {
+      // Optional metadata on older CLIs; no command/card or readiness failure.
+    }).finally(() => {
+      reading = undefined;
+      if (refreshAgain) {
+        refreshAgain = false;
+        refreshContext();
+      }
+    });
+  }
   const configuration = new SessionConfigurationController(
     {
       capabilities: (desired): ConfigurationSetting[] => [
@@ -109,7 +156,7 @@ export function controls(
       choices: async (setting, desired) =>
         setting === 'mode'
           ? // A configured startup mode stays selectable; never offer a bypass the user did not configure.
-            [...new Set(['default', 'plan', 'acceptEdits', ...(startupMode ? [startupMode] : [])])].map((value) => ({
+            [...new Set(['default', 'plan', 'acceptEdits', 'dontAsk', ...(model && autoModel === model && find(model)?.supportsAutoMode !== false ? ['auto'] : []), ...(startupMode && startupMode !== 'auto' ? [startupMode] : [])])].map((value) => ({
               value,
               label: modeLabels[value] ?? value,
             }))
@@ -120,12 +167,17 @@ export function controls(
         if (!idle()) throw new ConfigurationDeferred();
         if (!current()) return;
         dispatched();
-        invalidate();
+        invalidate(true);
         try {
-          if (setting === 'mode') mode = (await c.request<string | undefined>('mode', { value })) || undefined;
-          else if (setting === 'model') {
+          if (setting === 'mode') {
+            const before = modeRevision;
+            const actual = await c.request<string | undefined>('mode', { value });
+            if (before === modeRevision) { if (actual) reportMode(actual); else mode = undefined; }
+          } else if (setting === 'model') {
             const actual = await c.request<{ model?: string; effort?: string | null }>('model', { value });
-            model = actual.model ? reported(actual.model, value) : undefined;
+            const next = actual.model ? reported(actual.model, value) : undefined;
+            if (next !== model) autoModel = undefined;
+            model = next;
             effort = actual.effort ?? undefined;
           } else {
             effort = undefined;
@@ -138,6 +190,8 @@ export function controls(
         } catch (e) {
           if (e instanceof ClaudeRequestRejected) throw e;
           throw new ConfigurationUncertain(String(e));
+        } finally {
+          refreshContext();
         }
       },
     },
@@ -177,9 +231,9 @@ export function controls(
         return;
       }
       const start = revision;
-      const v = await c.request<{ model: string; tokens: number; limit: number; percentage: number }>('context');
+      const v = await readContext();
       const summary = `${v.percentage}% · ${v.tokens.toLocaleString()} / ${v.limit.toLocaleString()} tokens`;
-      if (revision === start) metrics = summary;
+      adoptContext(v, start);
       queue.output(`${v.model}: ${summary}`);
     },
     changed,
@@ -214,7 +268,8 @@ export function controls(
       modeControl = confirmed;
       model = startup.model ? reported(startup.model) : undefined;
       effort = startup.effort ?? undefined;
-      mode = startupMode = startup.permissionMode;
+      startupMode = startup.permissionMode;
+      if (startupMode) reportMode(startupMode);
     },
     get modelLabel() {
       const row = find(model);
@@ -254,30 +309,23 @@ export function controls(
       liveQuota.set(label, { window: { label, used, reset }, revision: ++quotaRevision });
       if (projectQuota()) changed();
     },
-    get metrics() {
-      return metrics;
+    get context() {
+      return context;
     },
+    refreshContext,
     setMode(value: string) {
-      mode = value;
+      reportMode(value);
     },
     setModel(v: string, m?: string, e?: string | null) {
-      invalidate();
       const previous = model;
       model = reported(v, previous);
-      mode = m ?? mode;
+      if (model !== previous) autoModel = undefined;
+      if (m) reportMode(m);
       // Subprocess init frames omit effort; absence says nothing about an unchanged model's level.
       if (e !== undefined || model !== previous) effort = e ?? undefined;
-    },
-    async primeModel() {
-      const start = revision;
-      try {
-        const usage = await c.request<{ model: string }>('context');
-        if (revision === start && !model) {
-          model = reported(usage.model);
-          changed();
-        }
-      } catch {
-        /* Older CLIs may not implement summary reads. system/init remains authoritative. */
+      if (model !== previous) {
+        invalidate(true);
+        refreshContext();
       }
     },
     update() {
@@ -285,6 +333,7 @@ export function controls(
       queue.update();
     },
     dispose(reason: string) {
+      disposed = true;
       configuration.dispose(reason);
       queue.cancel(reason);
     },

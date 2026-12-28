@@ -32,7 +32,7 @@ Pinning never selects, connects or restarts a session, marks it read, or changes
 
 Selecting a session restores your last focused control in its conversation, or the composer. If selection opens a pending Question or Permission picker, answering or dismissing it returns there rather than leaving focus on the sidebar row. An already-open dialog keeps focus priority.
 
-When a project opens, Nimrod restores open rows and your sidebar view without selecting, reconnecting, or scrolling to a session. Pick a row to show its Transcript.
+When a project opens, Nimrod restores open rows and your sidebar view, starting the list at the top. It does not select or reconnect a session. Pick a row to show its Transcript.
 
 New sessions start at the top of the unpinned group. Resumed Pi sessions insert using remembered recency or their latest saved user-message time; closed Copilot history uses the agent's reported update time when available. Already-open history entries reuse their sidebar time and status. Sending a message immediately moves its session to the top of its pin group—including Pi steering, queued follow-ups and image-only messages—without waiting for the agent. A later send error does not undo that ordering. Selecting, reading, renaming, changing models, compaction and background output do not reorder All.
 

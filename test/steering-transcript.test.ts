@@ -23,6 +23,17 @@ test('identical steers reconcile FIFO and never match existing history', () => {
   assert.ok(transcript.project([old, first, second]).every(message => !message.steeringStatus));
 });
 
+test('a newly loaded historical row cannot acknowledge a matching pending submission', () => {
+  const transcript = new SteeringTranscript();
+  transcript.begin('send', 'same');
+  const older = { ...user('older', 'same'), fromHistory: true };
+  transcript.snapshot([older]);
+  assert.deepEqual(transcript.project([older]).map(message => message.key), ['older', 'steering:send']);
+  const live = user('live', 'same');
+  transcript.snapshot([older, live]);
+  assert.ok(transcript.project([older, live]).every(message => !message.steeringStatus));
+});
+
 test('explicitly correlated text adopts only the exact submission even with equal queued and steering captions', () => {
   const transcript = new SteeringTranscript();
   transcript.begin('steer', 'same');

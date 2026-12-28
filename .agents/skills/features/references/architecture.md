@@ -4,7 +4,9 @@
 
 ## Product boundary
 
-Nimrod is a directory-backed agent workspace, not an IDE or generic chat frontend. One canonical directory belongs to each project window and is every session's exact cwd. Nested worktrees with other cwd values require separate windows. User terminology is Project/Project bar; existing workspace identifiers, IPC labels and storage keys remain compatibility details.
+For ordinary and standalone project routing, see the [multi-project contract](multi-project.md) and [implementation architecture](multi-project-architecture.md).
+
+Nimrod is a directory-backed agent workspace, not an IDE or generic chat frontend. Each project owns one canonical directory, its sessions’ exact cwd. The main window hosts multiple independent projects; a nested worktree with a different cwd is a separate project. User terminology is Project/Project bar; existing workspace identifiers, IPC labels and storage keys remain compatibility details.
 
 Pi is primary. [Bundled registrations](../../../../src/bundled-harnesses.ts) compose Pi native RPC, the [Copilot SDK](copilot-sdk.md), [Codex app-server](../../codex-integration/SKILL.md), [Claude Code SDK](claude-sdk.md) and [Antigravity](antigravity.md). Antigravity uses the shared [ACP protocol and adapter infrastructure](acp-harnesses.md). The retired generic ACP profile factory and arbitrary launcher have been removed. Copilot-specific ACP persistence/history/deletion are removed; old stored drafts are not migrated or deleted. SDK packaging and native acceptance remain incomplete; [verification](verification.md#offline-test-gate) owns the latest automated results. Session backends are immutable: SDK events project directly to shared consumer presentation, never fabricated ACP/Pi events. Harnesses own conversation history, tools, models, configuration and semantic lifecycle; Nimrod owns presentation, local drafts, native windows, process ownership and explicit supported deletion.
 
@@ -56,7 +58,7 @@ Pi remains authoritative for history, queue consumption, configuration, identity
 
 - One ordered channel carries all stdout events and responses. Synchronous snapshot application is required; Promise continuations alone can overwrite newer streaming state.
 - Apply the [optimistic interaction policy](#optimistic-interaction-policy). Unknown delivery is not rejection; never replay a prompt. RPC results never mutate a newer draft or repeat Send's navigation effects.
-- Native ownership is window/token scoped. Teardown must release integration-owned resources before reconnecting; process-backed adapters observe owned-child exit, while Codex detaches only its daemon client. Failed teardown retains ownership/reservations. No OS-wide process scans or external-writer exclusion guarantee.
+- Native ownership is window/project-incarnation/token scoped. Teardown must release integration-owned resources before reconnecting; process-backed adapters observe owned-child exit, while Codex detaches only its daemon client. Failed teardown retains ownership/reservations. No OS-wide process scans or external-writer exclusion guarantee.
 - Shared navigation decides membership/order/replacement; the shell owns DOM, focus, persistence and native effects. All activations request connection through the single connection coordinator.
 - Pending agent decisions that support presentation-only dismissal follow the [dismiss-and-resume workflow](dismiss-and-resume.md): users can inspect the Transcript and reopen the decision from its session-local pending-action banner without answering or cancelling it.
 - Routine updates preserve mounted nodes, disclosures, focus and scroll intent. Explicit resume/restart is a distinct reset boundary.

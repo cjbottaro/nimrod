@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { solidTransform } from '../solid-transform';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
@@ -16,6 +16,9 @@ type TestWindow = Window & {
   __fixtureHost(command: string, args: JsonRecord): Promise<unknown>;
   __fixtureChannels: Record<string, { onmessage(packet: Packet): void }>;
   __fixtureSettled: number;
+  __fixtureClose?: (id: string, quit: boolean) => void;
+  __fixtureClickOwner?: (owner: string, payload: unknown) => void;
+  __fixtureProjects?: (payload: unknown) => void;
   __fixtureOpacityReceive?: (snapshot: { revision: number; opacity: number | null; blur: number | null }) => void;
   __fixturePreferenceReceive?: (snapshot: PreferencesSnapshot) => void;
   __fixtureDeletionReceive?: (event: DeletionEvent) => void;
@@ -41,7 +44,7 @@ const assets = 'https://nimrod.test/fixture/';
 function bundleShell(root: string) {
   // Keep dynamically imported features (especially Mermaid) off the startup
   // path just as the production ESM build does. Serve only the local output.
-  return build({ absWorkingDir: root, entryPoints: ['src/main.ts'], bundle: true, format: 'esm', splitting: true,
+  return build({ absWorkingDir: root, entryPoints: { main: existsSync(path.join(root, 'src/bootstrap.ts')) ? 'src/bootstrap.ts' : 'src/main.ts' }, bundle: true, format: 'esm', splitting: true,
     platform: 'browser', write: false, outdir: 'fixture', minifyWhitespace: true,
     loader: { '.css': 'empty' }, plugins: [solidTransform, { name: 'raw', setup(builder) {
       builder.onResolve({ filter: /\.(html|css)\?raw$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace('?raw', '')), namespace: 'raw' }));
@@ -72,7 +75,7 @@ async function loadShell(target: Page, url: string, files: Map<string, Uint8Arra
 }
 
 /** Real app bundle and independent offline demo children. Never starts Pi. */
-export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
+export async function demoFixture(page: Page, appState: Record<string, unknown> = {}, catalog: { path: string; sessionId: string; name: string; preview: string; modified: number; lastUserMessageAt?: number }[] = [], typingOptions?: { drafts: Record<string, unknown>; persistent: boolean }, pluginOptions?: { settings: string; packages: Record<string, string>; personal?: () => Promise<import('../../src/pi/card-plugins/catalog').PersonalBundles> }, fixtureOptions?: { projects?: string[]; home?: string; intercept?: (command: string, args: JsonRecord) => void | Promise<void>; frontendRoot?: string; extensions?: import('../../src/extension-activation').Discovery[]; tool?: 'edit'; enforceCsp?: boolean; uiTemplates?: import('../../src/ui-templates').UiTemplateFiles }) {
   const started = performance.now();
   // Cross-revision benchmarks share the same transport, inputs and bundler.
   // Only HTML, styles and frontend source come from the selected checkout.
@@ -80,8 +83,8 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   if (!shellBytes.has(root)) shellBytes.set(root, bundleShell(root));
   const files = await shellBytes.get(root)!;
   const bundled = performance.now();
-  const css = ['src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(path.join(root, p), 'utf8')).join('\n');
-  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '').replace('</head>', `<style>${css}</style></head>`);
+  const css = [...(fixtureOptions?.projects ? ['src/project-sidebar.css'] : []), 'src/pi/transcript.css', 'src/theme.css', 'src/typography.css', 'src/range-input.css', 'src/workspace.css', 'src/keybindings.css', 'src/modal.css', 'src/application-notices.css', 'src/window-appearance.css', 'src/acp/session.css', 'src/copilot/permission-interaction.css', 'src/utility-button.css', 'src/customize-nimrod.css'].map(p => readFileSync(path.join(root, p), 'utf8')).join('\n');
+  let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<script type="module" src="\/src\/(?:main|bootstrap)\.ts"><\/script>/, '').replace('</head>', `<style>${css}</style></head>`);
   if (fixtureOptions?.enforceCsp) {
     const policy = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).app.security.csp as string;
     html = html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);
@@ -119,8 +122,46 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       children.delete(id);
     }
   }
+  const projects = fixtureOptions?.projects?.map((cwd, i) => ({ id: 'project-' + i, cwd }));
+  let revision = 1, launch = 0, selected = projects?.[0]?.id;
+  const fixtureOwners = new Map<string, string>();
   const host = async (command: string, args: JsonRecord) => {
     calls.push({ command, args });
+    await fixtureOptions?.intercept?.(command,args);
+    if (projects && command === 'project_document') return 'fixture-document';
+    if (projects && command === 'working_set') {
+      const { kind, id, before, ids, launch: expected } = args.change as { kind: string; id: string; before: string; ids: string[]; launch: number };
+      if (kind === 'select' && expected === launch) selected = id;
+      if (kind === 'retry') {
+        const project = projects.find(entry => entry.id === id)!;
+        project.id += '-retry'; selected = project.id;
+      }
+      if (kind === 'move') {
+        const [entry] = projects.splice(projects.findIndex(entry => entry.id === id), 1);
+        projects.splice(before ? projects.findIndex(entry => entry.id === before) : projects.length, 0, entry);
+      }
+      if (kind === 'close') {
+        for (const target of ids) {
+          const index = projects.findIndex(entry => entry.id === target);
+          if (index < 0) throw new Error('Unknown project');
+          for (const [token, owner] of fixtureOwners) if (owner === target) {
+            await stopChildren(token); fixtureOwners.delete(token);
+          }
+          projects.splice(index,1);
+          if (selected === target) selected = projects[index]?.id ?? projects[index-1]?.id;
+        }
+      }
+      if (!['snapshot','ack','mount'].includes(kind)) revision++;
+      return { entries: projects, revision, selected, launch };
+    }
+    if (projects && command === 'plugin:window|set_title') return;
+    if (projects && command === 'window_workspace') return projects.find(p => p.id === args.projectOwner)?.cwd;
+    if (projects && command === 'stop_pi' && !args.token) {
+      for (const [token, owner] of fixtureOwners) if (owner === args.projectOwner) await stopChildren(token);
+      return;
+    }
+    if (projects && (command === 'start_pi' || command === 'start_copilot')) fixtureOwners.set(String(args.token), String(args.projectOwner));
+    if (projects && args.token && ['write_pi','stop_pi','write_copilot','stop_copilot'].includes(command) && fixtureOwners.get(String(args.token)) !== args.projectOwner) throw new Error('Wrong fixture owner');
     if (command === 'tint_window_titlebar' || command === 'settings_window_ready' || command === 'cli_action_window_ready' || command === 'complete_cli_action') return;
     if (command === 'installed_fonts') return [{ family: 'Courier New', monospace: true }, { family: 'Arial', monospace: false }];
     if (command === 'window_appearance_capabilities' || command === 'apply_window_appearance') return { platform: 'macos', transparency: true, frost: true, reducedTransparency: false };
@@ -163,7 +204,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     }
     if (command === 'pi_runtime_available' || command === 'copilot_runtime_available') return true;
     if (command === 'codex_runtime_available' || command === 'antigravity_runtime_available' || command === 'claude_runtime_available') return false;
-    if (command === 'runtime_defaults') return { cwd: process.cwd(), node: 'node', pi: 'pi' };
+    if (command === 'runtime_defaults') return { cwd: process.cwd(), home: fixtureOptions?.home, node: 'node', pi: 'pi' };
     if (command === 'take_project_picker_request') return false;
     if (command === 'list_projects') return (preferences.value.state['nimrod.workspaces.v1'] as string[] || []).map(cwd => ({ cwd, open: cwd === process.cwd() }));
     if (command === 'open_project_directory') return { cwd: args.cwd, current: false };
@@ -220,6 +261,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       }
       // A tokenless generation reset stops only the Copilot bridges.
       for (const token of [...copilotTokens]) {
+        if (projects && fixtureOwners.get(token) !== args.projectOwner) continue;
         copilotTokens.delete(token);
         await stopChildren(token);
       }
@@ -237,7 +279,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
       child.stderr.on('data', chunk => errors.push(String(chunk)));
       child.on('error', error => errors.push(String(error)));
       child.on('exit', () => send(token, { kind: 'disconnected', message: 'Offline fixture ended' }));
-      return { cwd: process.cwd() };
+      return { cwd: projects ? (args.config as JsonRecord).cwd : process.cwd() };
     }
     if (command === 'write_pi') {
       const child = children.get(String(args.token));
@@ -252,14 +294,24 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     localStorage.setItem(`nimrod.sessions.v1:${cwd}`, JSON.stringify({ version: 1, drafts }));
   }, { cwd: process.cwd(), drafts: typingOptions.drafts });
   const installHost = (global: boolean) => {
+    if (window !== window.top) return;
     const state = window as unknown as TestWindow;
     state.__fixtureSettled = 0; state.__fixtureChannels = {};
     const callbacks = new Map<number, (event: unknown) => void>();
     const preferenceCallbacks = new Set<number>();
+    const clicks = new Set<number>();
+    state.__fixtureClickOwner = (projectOwner, projectPayload) => {
+      for (const handler of clicks) callbacks.get(handler)?.({ event: 'nimrod-notification-click', payload: { projectOwner, projectPayload } });
+    };
     Object.assign(window, { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} }, __TAURI_INTERNALS__: {
       metadata: { currentWindow: { label: global ? 'settings' : 'main' }, currentWebview: { label: global ? 'settings' : 'main' } },
       transformCallback: (callback: (event: unknown) => void) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, unregisterCallback: () => {},
       invoke: async (command: string, args: JsonRecord = {}) => {
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-close-projects') state.__fixtureClose = (id, quit) => callbacks.get(Number(args.handler))?.({ payload: {id,quit} });
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-notification-click') clicks.add(Number(args.handler));
+        if (command === 'plugin:event|listen' && args.event === 'nimrod-working-set') {
+          state.__fixtureProjects = payload => callbacks.get(Number(args.handler))?.({ event: args.event, payload });
+        }
         if (command === 'plugin:event|listen' && args.event === 'nimrod-preferences') {
           preferenceCallbacks.add(Number(args.handler));
           state.__fixturePreferenceReceive = payload => { for (const handler of preferenceCallbacks) callbacks.get(handler)?.({ payload }); };
@@ -271,7 +323,7 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
         if (command === 'plugin:event|unlisten') state.__fixturePreferenceReceive = undefined;
         if (command === 'start_pi' || command === 'start_copilot') {
           state.__fixtureChannels[String(args.token)] = args.onEvent as { onmessage(packet: Packet): void };
-          return state.__fixtureHost(command, { config: args.config, token: args.token });
+          return state.__fixtureHost(command, { config: args.config, token: args.token, ...(args.projectOwner ? { projectOwner: args.projectOwner } : {}) });
         }
         return state.__fixtureHost(command, args);
       },
@@ -321,21 +373,26 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
     await target.evaluate(() => { document.documentElement.style.zoom = '1.25'; document.body.style.height = 'calc(100dvh / 1.25)'; });
     return target;
   }
-  await page.route('**/*', route => route.request().url() === 'https://nimrod.test/'
+  const shellUrl = 'https://nimrod.test/' + (projects ? '?projects' : '');
+  await page.route('**/*', route => projects && route.request().url() === 'https://nimrod.test/index.html?project-frame'
+    ? route.fulfill({ contentType: 'text/html', body: html.replace('</body>', `<script type="module" src="${assets}main.js"></script></body>`) })
+    : route.request().url() === shellUrl
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.request().url().startsWith('blob:') ? route.continue() : route.abort());
   try {
     const loading = performance.now();
-    const loadedBytes = await loadShell(page, 'https://nimrod.test/', files);
+    const loadedBytes = await loadShell(page, shellUrl, files);
     const loaded = performance.now();
-    await page.locator(typingOptions?.persistent ? '#start-pi' : '#start-temporary').click();
-    await expect(page.locator(visible('send'))).toBeEnabled();
+    if (!projects) {
+      await page.locator(typingOptions?.persistent ? '#start-pi' : '#start-temporary').click();
+      await expect(page.locator(visible('send'))).toBeEnabled();
+    }
     if (process.env.NIMROD_FIXTURE_TIMINGS) console.log('fixture ms:', {
       entryBytes: files.get(assets + 'main.js')!.byteLength,
       loadedBytes, bundle: Math.round(bundled - started),
       setup: Math.round(loading - bundled), script: Math.round(loaded - loading),
       ready: Math.round(performance.now() - loaded),
     });
-    await page.evaluate(() => {
+    if (!projects) await page.evaluate(() => {
       document.documentElement.style.zoom = '1.25';
       document.body.style.height = 'calc(100dvh / 1.25)';
     });
@@ -347,6 +404,17 @@ export async function demoFixture(page: Page, appState: Record<string, unknown> 
   return {
     errors, metrics, calls, children, nativeDrafts,
     settingsWindow: openSettingsWindow,
+    async closeWindow(quit=false) { await page.evaluate(quit => (window as unknown as TestWindow).__fixtureClose!(crypto.randomUUID(),quit),quit); },
+    async projectNotification(projectOwner: string, target: unknown) {
+      await page.evaluate(([id, payload]) => (window as unknown as TestWindow).__fixtureClickOwner!(String(id),payload), [projectOwner,target]);
+    },
+    async launchProject(cwd: string) {
+      if (!projects) throw new Error('Not a multi-project fixture');
+      const existing = projects.find(entry => entry.cwd === cwd);
+      selected = existing?.id ?? 'project-' + (revision + projects.length);
+      if (!existing) projects.push({ id: selected, cwd });
+      await page.evaluate(value => (window as unknown as TestWindow).__fixtureProjects!(value), { entries: projects, selected, revision: ++revision, launch: ++launch });
+    },
     async notificationClick(target: { session: string; token: string }) { await page.evaluate(payload => (window as unknown as TestWindow).__fixtureNotificationClick?.(payload), target); },
     state: () => structuredClone(preferences.value.state),
     settingsText: () => preferences.value.text,

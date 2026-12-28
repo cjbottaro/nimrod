@@ -34,6 +34,20 @@ The [100-turn timeline](../../features/references/verification.md#linux-large-hi
 
 **Not yet measured:** very large *expanded* groups, repeated expansion/eviction heap behavior and sustained scrolling through variable-height turns. A closed group's DOM is constant in child count, not its logical storage or the cost of explicitly expanding it. Only consider finer-grained windowing inside a turn if the expanded workload demonstrates a problem. CSS containment alone would not remove nodes or release plugin resources.
 
+### Faster cold Resume across harnesses
+
+A native Linux capture of a 74-turn Codex session found 2.78 s of a 2.82 s connection went to the pre-publication history walk (1,515 item pages); the first metadata page and model catalog each took 8 ms. Separately, first Transcript construction took 176 ms and nine Mermaid render/decode jobs overlapped frame gaps as long as 460 ms. Virtualized DOM and lazy card bodies do not avoid harness transfer or adapter history work. Use the [adapter and population probes](../../features/references/performance-diagnostics.md#initial-population-and-settlement) to compare time to the first usable Transcript and item pages before it. The [Transcript history contract](../../features/references/transcript-interaction.md#progressive-saved-history) owns the solution: Codex implements a bounded initial suffix and on-demand older history; wire cursors and native context stay inside the adapter.
+
+| Harness | Candidate path |
+| --- | --- |
+| Codex | Descending turn/item pages. The [native before/after capture](../../features/references/verification.md#codex-progressive-resume) measured the initial page budget and first-render improvement. |
+| Pi | `get_messages` transfers the full snapshot; stage the tail for display after ordered receipt. |
+| Copilot | Pinned SDK `getEvents()` returns the complete log. Stage display after ordered replay; bridge configuration/catalog isolation remains separate. |
+| Claude Code | SDK offsets count chronological messages, not turns or a cheap tail cursor. Stage display after history and its subagent joins; deferring subsidiary reads remains a separate candidate. |
+| Antigravity / ACP | `session/load` replays the whole conversation in protocol order. Coalesce publication until load completes and stage the tail; this cannot make a later turn arrive earlier. No-history `session/resume` is not a substitute for a history source. |
+
+Independently admit Mermaid rendering near the viewport after initial text paint, with parked-session work suppressed. Recheck a diagram-heavy cold open separately from transfer and hydration timing.
+
 ## Regression risks and maintenance guardrails
 
 - Keep [windowing and scroll intent](../../features/references/transcript-interaction.md#transcript-windowing), [Activity membership](../../features/references/transcript-cards.md#activity-cards) and [plugin lifetimes](../../features/references/card-plugins.md#disclosure-lifetime) in their canonical owners. Do not move parent discovery into DOM placement or call a body renderer just to obtain a summary. Summary-visible thumbnails are intentional; legacy imperative plugins need not opt into lazy bodies.

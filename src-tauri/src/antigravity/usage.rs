@@ -77,7 +77,7 @@ fn windows(output: &str) -> Result<Vec<UsageWindow>, &'static str> {
 #[tauri::command]
 pub(crate) async fn antigravity_usage(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
 ) -> Result<Vec<UsageWindow>, String> {
     let cwd = cli::project(&app, &window)?;
     let exe = antigravity_executable(&app).ok_or("Antigravity CLI not found")?;

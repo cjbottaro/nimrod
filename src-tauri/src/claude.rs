@@ -60,7 +60,7 @@ pub fn claude_runtime_available(
 #[tauri::command]
 pub async fn start_claude(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     host: tauri::State<'_, ClaudeHost>,
     node: Option<PathBuf>,
     cli: Option<PathBuf>,
@@ -89,7 +89,7 @@ pub async fn start_claude(
 #[tauri::command]
 pub async fn write_claude(
     host: tauri::State<'_, ClaudeHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     message: Value,
 ) -> Result<(), String> {
@@ -161,20 +161,20 @@ pub async fn write_claude(
     if !valid {
         return Err("Invalid Claude SDK bridge request".into());
     }
-    write_bridge(&host.0, window.label(), token, message).await
+    write_bridge(&host.0, window.owner(), token, message).await
 }
 #[tauri::command]
 pub async fn stop_claude(
     host: tauri::State<'_, ClaudeHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: Option<String>,
 ) -> Result<String, String> {
     if let Some(token) = token {
         host.0
-            .stop_window(window.label(), Some(&token), false)
+            .stop_window(window.owner(), Some(&token), false)
             .await?;
         Ok(String::new())
     } else {
-        host.0.reset_window(window.label()).await
+        host.0.reset_window(window.owner()).await
     }
 }

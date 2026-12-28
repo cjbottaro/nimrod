@@ -24,7 +24,8 @@ interface StatusAreaInputs {
 export function mountStatusArea(nodes: StatusAreaNodes, inputs: StatusAreaInputs): void {
   const { area, unavailable, queue, recovered, harnessLabel } = inputs;
   mountControls(nodes.controls, nodes.initialControls, area, unavailable);
-  mountUsage(nodes.metrics, area);
+  mountMetrics(nodes.metrics, area);
+  mountQuota(nodes.controls, area);
 
   const information = createMemo(() => area()?.capabilities.information ? area()?.information : undefined);
   mountRows(nodes.information, () => information()?.map((row, i) => [String(i), row] as const) ?? []);
@@ -96,7 +97,8 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
   const retained = mapArray(known, id => {
     const template = initial.get(id);
     const control = createMemo(() => descriptors().get(id));
-    const hidden = createMemo(() => !control());
+    const readOnly = createMemo(() => control()?.readOnly === true);
+    const hidden = createMemo(() => !control() || readOnly());
     const text = createMemo<string>(previous => control()?.label ?? previous, template?.textContent ?? '');
     const title = createMemo<string>(previous => control()?.title ?? previous, template?.title ?? '');
     const disabled = createMemo<boolean>(previous => {
@@ -122,7 +124,8 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
     }
     const separator = (id === 'thinking' && initialSeparator) ||
       <span class="status-separator" aria-hidden="true" hidden>•</span> as HTMLElement;
-    return [id, { button, separator }] as const;
+    const value = <span role="group" title={title()} aria-label={title()} hidden={!readOnly()}>{text()}</span> as HTMLElement;
+    return [id, { button, value, readOnly, separator }] as const;
   });
   const byId = createMemo(() => new Map(retained()));
   createRenderEffect(() => { root.setAttribute('aria-label', label()); });
@@ -131,9 +134,9 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
     const entries = byId();
     const visible: Node[] = [];
     for (const [i, id] of present.entries()) {
-      const { button, separator } = entries.get(id)!;
+      const { button, value, readOnly, separator } = entries.get(id)!;
       if (i) visible.push(separator);
-      visible.push(button);
+      visible.push(readOnly() ? value : button);
     }
     const shown = new Set(visible);
     for (const { separator } of entries.values()) {
@@ -146,19 +149,19 @@ function mountControls(root: HTMLElement, initial: ReadonlyMap<string, HTMLButto
   });
 }
 
-function mountUsage(metrics: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
+function mountQuota(controls: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
+  const quotaText = createMemo(() => area()?.quota?.text ?? '');
+  const quotaTitle = createMemo(() => area()?.quota?.title ?? '');
+  const hasQuota = createMemo(() => !!area()?.quota);
+  const quota = <div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div> as HTMLDivElement;
+  controls.after(quota);
+}
+
+function mountMetrics(metrics: HTMLElement, area: Accessor<StatusAreaSnapshot | undefined>): void {
   const capability = createMemo(() => area()?.capabilities.metrics);
   const metric = createMemo(() => capability() ? area()?.metrics : undefined);
   const title = createMemo(() => capability() ? area()?.metricsTitle || capability()?.label || '' : '');
-  const quotaText = createMemo(() => area()?.quota?.text ?? '');
-  const quotaTitle = createMemo(() => area()?.quota?.title ?? '');
   const hasMetrics = createMemo(() => metric() !== undefined);
-  const hasQuota = createMemo(() => !!area()?.quota);
-  const row = <div class="status-usage-row" hidden={!hasMetrics() && !hasQuota()}>
-    <div class="status-quota" hidden={!hasQuota()} title={quotaTitle()}>{quotaText()}</div>
-  </div> as HTMLElement;
-  metrics.before(row);
-  row.prepend(metrics);
   createRenderEffect(() => { metrics.hidden = !hasMetrics(); });
   createRenderEffect(() => { const name = title(); metrics.title = name; metrics.setAttribute('aria-label', name); });
 

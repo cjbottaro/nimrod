@@ -33,6 +33,7 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
         reply({}); break;
       case 'thread/turns/list': reply({ data: [], nextCursor: null }); break;
       case 'model/list': reply({ data: [model], nextCursor: null }); break;
+      case 'collaborationMode/list': case 'permissionProfile/list': reply({ data: [], nextCursor: null }); break;
       case 'account/rateLimits/read':
         assert.deepEqual(params, {});
         reply({ rateLimits: { limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: null }, rateLimitsByLimitId: null });
@@ -55,6 +56,23 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
   });
   return { session, sent, publications, notices, completions, ids, event };
 }
+
+test('Codex shows active context rather than lifetime token consumption', async () => {
+  const f = fixture();
+  try {
+    await f.session.initialize(cwd);
+    const tokenUsage = { last: { totalTokens: 75900 }, total: { totalTokens: 3_000_000 }, modelContextWindow: 1_100_000 };
+    f.event('thread/tokenUsage/updated', { tokenUsage });
+    const status = f.session.state.statusArea!;
+    assert.equal(status.metrics, '6.9% / 1.1M');
+    assert.match(status.metricsTitle!, /Session total: 3000000 tokens/);
+    assert.deepEqual(f.publications.at(-1)?.transcript?.rows, []);
+    f.event('thread/tokenUsage/updated', { tokenUsage });
+    assert.equal(f.session.state.statusArea, status);
+    f.event('thread/tokenUsage/updated', { tokenUsage: { ...tokenUsage, modelContextWindow: null } });
+    assert.equal(f.session.state.statusArea?.metrics, undefined);
+  } finally { f.session.disconnect('fixture ended'); }
+});
 
 test('Codex discovers exact-project enabled skills, dispatches one native selector and refreshes on catalog change', async () => {
   const skill = (name: string, enabled = true, dir = name) => ({ name, enabled, path: `${cwd}/${dir}/SKILL.md`, description: name });
@@ -501,11 +519,12 @@ test('Codex history hydration does not overwrite live rows or the native delta b
     }
     if (packet.method === 'thread/items/list') {
       const params = packet.params as Record<string, unknown>;
+      assert.equal(params.sortDirection, 'desc');
       if (!params.cursor) {
-        reply({ data: [{ turnId: 'turn', item: { id: 'earlier', type: 'agentMessage', text: 'earlier' } }], nextCursor: 'next-item' });
+        reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'old' } }], nextCursor: 'next-item' });
       } else {
         assert.equal(params.cursor, 'next-item');
-        reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'old' } }], nextCursor: null });
+        reply({ data: [{ turnId: 'turn', item: { id: 'earlier', type: 'agentMessage', text: 'earlier' } }], nextCursor: null });
       }
       return true;
     }
@@ -516,6 +535,71 @@ test('Codex history hydration does not overwrite live rows or the native delta b
   assert.deepEqual(f.session.state.messages.map(row => row.content), [
     [{ type: 'text', text: 'earlier' }], [{ type: 'text', text: 'live+' }],
   ]); f.session.disconnect('done');
+});
+
+test('active Resume starts at the first authoritative item baseline, without replaying earlier deltas', async () => {
+  const f = fixture((packet, reply, session) => {
+    const delta = (text: string) => session.receive({ method: 'item/agentMessage/delta', params: {
+      threadId: 'thread', turnId: 'turn', itemId: 'assistant', delta: text,
+    } });
+    if (packet.method === 'thread/resume') {
+      delta('early');
+      reply({ cwd, thread: { ...thread(), status: { type: 'active', activeFlags: [] } }, model: 'fixture-model', reasoningEffort: 'low' });
+      return true;
+    }
+    if (packet.method === 'thread/turns/list') {
+      delta(' earlier');
+      reply({ data: [{ ...turn(), itemsView: 'notLoaded' }], nextCursor: null });
+      return true;
+    }
+    if (packet.method === 'thread/items/list') {
+      reply({ data: [{ turnId: 'turn', item: { id: 'assistant', type: 'agentMessage', text: 'early earlier' } }], nextCursor: null });
+      delta(' later');
+      return true;
+    }
+    return false;
+  });
+  await f.session.initialize(cwd, 'thread');
+  assert.equal(f.session.client.phase, 'working');
+  assert.deepEqual(f.session.state.messages.at(-1)?.content, [{ type: 'text', text: 'early earlier later' }]);
+  f.session.disconnect('done');
+});
+
+test('a terminal event during Resume keeps observed order ahead of a partial saved suffix', async () => {
+  const items = Array.from({ length: 40 }, (_, i) => ({ id: String(i), type: 'agentMessage', text: String(i) }));
+  const f = fixture((packet, reply, session) => {
+    if (packet.method !== 'thread/turns/list') return false;
+    session.receive({ method: 'turn/completed', params: { threadId: 'thread', turn: { ...turn('completed'), items } } });
+    reply({ data: [{ ...turn('completed'), items }], nextCursor: null });
+    return true;
+  });
+  await f.session.initialize(cwd, 'thread');
+  await f.session.loadOlderHistory();
+  assert.deepEqual(f.session.state.messages.map(row => row.key), items.map(item => `codex:turn:${item.id}`));
+  f.session.disconnect('done');
+});
+
+test('a malformed older page leaves the connection live and the same continuation retryable', async () => {
+  let fail = true;
+  const f = fixture((packet, reply) => {
+    if (packet.method === 'thread/turns/list') {
+      const params = packet.params as Record<string, unknown>;
+      if (!params.cursor) reply({ data: [{ ...turn('completed'), items: [{ id: 'new', type: 'agentMessage', text: 'new' }] }], nextCursor: 'older' });
+      else if (fail) reply({ data: [{ id: 'malformed' }], nextCursor: null });
+      else reply({ data: [{ ...turn('completed'), id: 'old', items: [{ id: 'old', type: 'agentMessage', text: 'old' }] }], nextCursor: null });
+      return true;
+    }
+    return false;
+  });
+  await f.session.initialize(cwd, 'thread');
+  await assert.rejects(f.session.loadOlderHistory(), /invalid codex turn/i);
+  assert.equal(f.session.client.phase, 'idle');
+  assert.equal(f.session.state.olderHistory, 'available');
+  fail = false;
+  await f.session.loadOlderHistory();
+  assert.deepEqual(f.session.state.messages.map(row => row.key), ['codex:old:old', 'codex:turn:new']);
+  assert.equal(f.session.state.olderHistory, undefined);
+  f.session.disconnect('done');
 });
 
 test('oversized Codex messages report the receive limit rather than a generic startup failure', () => {
@@ -551,6 +635,74 @@ test('Codex applies advertised persistent effort through native settings confirm
   assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'persistent' });
   assert.equal(f.sent.some(packet => ['thread/resume', 'turn/start'].includes(String(packet.method))), false);
   assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed'); f.session.disconnect('done');
+});
+
+test('Codex reconciles native mode and profile independently and submits only an allowed choice', async () => {
+  const f = fixture((packet, reply, session) => {
+    if (packet.method === 'collaborationMode/list') { reply({ data: [{ mode: 'plan', name: 'Plan' }] }); return true; }
+    if (packet.method === 'permissionProfile/list') {
+      assert.deepEqual(packet.params, { cwd, limit: 100 });
+      reply({ data: [{ id: ':workspace', allowed: true }, { id: 'managed-denied', allowed: false }], nextCursor: null }); return true;
+    }
+    if (packet.method === 'thread/settings/update') {
+      assert.deepEqual(packet.params, { threadId: 'thread', permissions: ':workspace' });
+      reply({});
+      session.receive({ method: 'thread/settings/updated', params: { threadId: 'thread', threadSettings: { cwd, model: model.model,
+        effort: 'low', collaborationMode: { mode: 'plan' }, activePermissionProfile: { id: ':workspace' } } } });
+      return true;
+    }
+    return false;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const labels = () => f.session.state.statusArea?.controls.map(control => control.label);
+    assert.deepEqual(labels(), [model.model, 'low']);
+    const threadSettings = { cwd, model: model.model, effort: 'low', collaborationMode: { mode: 'plan' }, activePermissionProfile: { id: ':read-only' } };
+    f.event('thread/settings/updated', { threadId: 'other', threadSettings });
+    assert.deepEqual(labels(), [model.model, 'low']);
+    f.event('thread/settings/updated', { threadSettings });
+    assert.deepEqual(labels(), [model.model, 'low', 'Plan', 'Read only']);
+    const choices = await f.session.configuration.choices('permissions');
+    assert.deepEqual(choices.map(choice => choice.value), [':workspace']);
+    f.session.configuration.set('permissions', choices[0]!); await flush();
+    assert.deepEqual(labels(), [model.model, 'low', 'Plan', 'Workspace']);
+    assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed');
+    assert.equal(f.sent.some(packet => packet.method === 'turn/start'), false);
+  } finally { f.session.disconnect('done'); }
+});
+
+test('Codex blocks new turns during both mode catalog preflights and submits native Plan', async () => {
+  const catalogs: (() => void)[] = [];
+  let hold = false;
+  const settings = { model: model.model, reasoning_effort: 'low', developer_instructions: null };
+  const f = fixture((packet, reply, session) => {
+    if (packet.method === 'collaborationMode/list') {
+      const catalog = () => reply({ data: [{ mode: 'plan', name: 'Plan' }] });
+      if (hold) catalogs.push(catalog); else catalog();
+      return true;
+    }
+    if (packet.method !== 'thread/settings/update') return false;
+    assert.deepEqual(packet.params, { threadId: 'thread', collaborationMode: { mode: 'plan', settings } });
+    session.receive({ method: 'thread/settings/updated', params: { threadId: 'thread', threadSettings: { cwd,
+      model: model.model, effort: 'low', collaborationMode: { mode: 'plan', settings } } } });
+    reply({}); return true;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const choices = await f.session.configuration.choices('mode');
+    hold = true;
+    f.session.configuration.set('mode', choices[0]!);
+    for (const id of ['queued', 'applying']) {
+      assert.equal(catalogs.length, 1);
+      assert.match(f.session.validatePrompt('work')!, /mode or permission profile change is pending/);
+      await f.session.messageInput.submit({ id, text: 'work', mode: 'normal' });
+      assert.ok(f.publications.some(message => message.id === id && message.outcome === 'rejected'));
+      catalogs.shift()!(); await flush();
+    }
+    assert.equal(f.session.configuration.get('mode'), 'plan');
+    assert.equal(f.session.validatePrompt('work'), undefined);
+    assert.equal(f.sent.some(packet => packet.method === 'turn/start'), false);
+  } finally { f.session.disconnect('done'); }
 });
 
 test('Codex exposes text steering and cancellation, but never falls back to a follow-up prompt', async () => {

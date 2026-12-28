@@ -168,7 +168,10 @@ async fn accepts(owner: &WireOwner, value: &Value) -> Result<bool, String> {
         }
         incoming.insert(id);
     } else if !owner.catalog {
-        if matches!(value["method"].as_str(), Some("account/rateLimits/updated" | "skills/changed")) {
+        if matches!(
+            value["method"].as_str(),
+            Some("account/rateLimits/updated" | "skills/changed")
+        ) {
             return Ok(owner.binding.lock().await.is_some());
         }
         if thread.is_none() || thread != owner.binding.lock().await.as_deref() {
@@ -188,12 +191,20 @@ async fn write(
     socket: &mut Socket,
     owner: &WireOwner,
     value: &Value,
+    opened_thread: Option<&str>,
 ) -> Result<Option<String>, String> {
     // Keep the native read lease through the bounded write, as with the old pipe transport.
     let gate = owner.gate.read().await;
     let mut binding = owner.binding.lock().await;
     if let Err(error) = gate.check(owner.catalog, binding.as_deref(), &owner.token, value) {
         return Ok(Some(error));
+    }
+    if value["method"] == "thread/settings/update"
+        && (opened_thread.is_none() || opened_thread != value["params"]["threadId"].as_str())
+    {
+        return Ok(Some(
+            "Codex settings require a successfully opened thread".into(),
+        ));
     }
     if value["method"] == "config/read" && binding.is_some() {
         return Ok(Some(
@@ -277,6 +288,8 @@ async fn run(
     owner: &WireOwner,
 ) -> String {
     let mut config_read_id = None;
+    let mut opening_id = None;
+    let mut opened_thread = None;
     loop {
         tokio::select! {
             _ = &mut *stop => return "Codex connection detached by Nimrod".into(),
@@ -313,6 +326,10 @@ async fn run(
                     } => result,
                 };
                 let runtime_cwds = match accepted { Ok(None) => continue, Err(error) => return error, Ok(Some(paths)) => paths };
+                if value.get("method").is_none() && opening_id.as_ref().is_some_and(|id| value.get("id") == Some(id)) {
+                    opening_id = None;
+                    opened_thread = value["result"]["thread"]["id"].as_str().map(str::to_owned);
+                }
                 tokio::select! {
                     _ = &mut *stop => return "Codex connection detached by Nimrod".into(),
                     result = output.send(Packet::Rpc { value, runtime_cwds }) => if result.is_err() { return "Codex frontend disconnected".into(); },
@@ -325,11 +342,17 @@ async fn run(
                     let _ = reply.send(Ok(Some("Codex config read is already in flight".into())));
                     continue;
                 }
+                let opens_thread = matches!(value["method"].as_str(), Some("thread/start" | "thread/resume"));
+                if opens_thread && (opening_id.is_some() || opened_thread.is_some()) {
+                    let _ = reply.send(Ok(Some("Codex connection already owns a thread open".into())));
+                    continue;
+                }
                 let result = tokio::select! {
                     _ = &mut *stop => { let _ = reply.send(Err("Codex connection detached; delivery is unknown".into())); return "Codex connection detached by Nimrod".into(); },
-                    result = write(socket, owner, &value) => result,
+                    result = write(socket, owner, &value, opened_thread.as_deref()) => result,
                 };
                 if config_read && matches!(&result, Ok(None)) { config_read_id = value.get("id").cloned(); }
+                if opens_thread && matches!(&result, Ok(None)) { opening_id = value.get("id").cloned(); }
                 let error = result.as_ref().err().cloned();
                 let _ = reply.send(result);
                 if let Some(error) = error { return error; }

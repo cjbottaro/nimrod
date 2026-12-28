@@ -8,6 +8,7 @@ export interface ClaudeModel {
   label: string;
   resolvedModel?: string;
   levels?: string[];
+  supportsAutoMode?: boolean;
 }
 export type ClaudeEvent =
   | { kind: 'skills'; skills: Skill[] }

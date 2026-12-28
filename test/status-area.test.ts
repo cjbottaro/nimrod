@@ -12,21 +12,21 @@ test('Pi status capabilities retain native configuration, extensions and unknown
   assert.ok(connecting.capabilities.metrics);
   assert.equal(connecting.capabilities.queue, true);
   assert.equal(connecting.capabilities.information, true);
-  assert.equal(connecting.capabilities.subagents, true);
+  assert.equal(connecting.capabilities.backgroundActivity, true);
   const state = { modelControls: { ready: true, changing: false, model: { provider: 'local', id: 'fixture' }, thinkingLevel: 'medium' },
     extensionStatuses: { note: 'Reported note', subagents: '2 running agents' }, extensionWidgets: { widget: { lines: ['Reported widget'] } } };
   const idle = project(state);
   const working = project({ ...state, busy: true });
   assert.equal(working, idle, 'main-agent work alone does not change status controls or extension rows');
   assert.ok(working.controls.every(control => !control.disabled));
-  assert.equal(working.subagents, '2 running agents');
+  assert.equal(working.backgroundActivity, '2 running subagents');
   assert.deepEqual(working.information, [{ label: 'note', text: 'Reported note' }, { label: 'widget', text: 'Reported widget' }]);
   const changing = project({ ...state, modelControls: { ...state.modelControls, changing: true } });
   assert.ok(changing.controls.every(control => !control.disabled), 'in-flight changes still accept replacement intent');
   assert.equal(changing.information, idle.information);
   const cleared = project({ modelControls: state.modelControls });
   assert.deepEqual(cleared.information, []);
-  assert.equal(cleared.subagents, undefined);
+  assert.equal(cleared.backgroundActivity, undefined);
 });
 
 test('Copilot unknown model/effort values have independent lowercase placeholders without guessed capabilities', () => {
@@ -56,13 +56,19 @@ test('Copilot status separates advertised selectors, transient availability and 
   assert.equal(connecting.metrics, undefined, 'supported but not reported is not zero');
   assert.equal(connecting.capabilities.queue, undefined);
   assert.equal(connecting.capabilities.information, undefined);
-  assert.equal(connecting.capabilities.subagents, undefined);
+  assert.equal(connecting.capabilities.backgroundActivity, undefined);
   const ready = { ...state, supportsModel: true, supportsThinking: true, supportsMode: true, supportsContext: true,
     available: true, model: 'small', effort: 'high', mode: 'plan' };
   const idle = project(ready);
   assert.equal(project({ ...ready }), idle, 'retain the full status snapshot on content-only publications');
   assert.deepEqual(idle.controls.map(control => control.id), ['model', 'thinking', 'mode']);
   assert.equal(idle.controls[2].label, 'Plan');
+  const manual = project({ ...ready, permissionMode: 'manual' });
+  assert.deepEqual(manual.controls.map(control => control.label), ['small', 'high', 'Plan', 'Manual']);
+  assert.equal(manual.controls.at(-1)?.readOnly, true);
+  const allow = project({ ...ready, permissionMode: 'allow-all', canChangePermissions: true });
+  assert.equal(allow.controls.at(-1)?.label, 'Allow all');
+  assert.equal(allow.controls.at(-1)?.readOnly, false);
   const busy = project({ ...ready, available: false });
   assert.deepEqual(busy.controls.map(control => control.id), ['model', 'thinking', 'mode']);
   assert.ok(busy.controls.every(control => control.disabled));

@@ -56,7 +56,7 @@ Do not reintroduce no-drop flow control into the session path.
 
 `src/pi/transport.ts::onTrace` supplies `request.<type>`, `response.<command>` before pending-request lookup/application, extension replies and timeouts. Existing `get_messages` replies retain whole history, including normal post-compaction refreshes; logging never requests it. `process_error` follows existing disconnect publication. `src/pi/session.ts` binds current identity and UI/configuration markers without changing synchronous ordered application. Source is `pi`/`pi`.
 
-#### Pi/Codemode progress encoding
+#### Pi-Codemode progress encoding
 
 The Pi producer encodes eligible `tool_execution_update` snapshots for the
 `codemode` tool before the shared queue. The encoded envelopes keep the usual

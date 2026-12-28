@@ -35,7 +35,13 @@ export interface SessionPresentation {
   busy: boolean; working: boolean; pending: boolean; compacting: boolean;
   queuePending: boolean; destructiveBusy: boolean;
 }
+/** Transcript demand, not an adapter wire cursor or a session lifecycle operation. */
+export interface SessionTranscriptHistory {
+  present(message: import('./conversation-view-host').ConversationViewMessage): import('./conversation-view-host').ConversationViewMessage;
+  loadOlder(): Promise<void>;
+}
 export interface SessionConversation {
+  readonly history: SessionTranscriptHistory;
   readonly interaction: ConversationInteraction;
   readonly messageInput: SessionMessageInput;
   readonly state: ConversationViewState | undefined;

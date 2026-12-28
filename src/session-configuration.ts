@@ -72,6 +72,7 @@ export class SessionConfigurationController implements SessionConfiguration {
     return this.disposed ? capabilities.map(item => ({ ...item, availability: 'unavailable' as const, reason: 'Configuration is unavailable because the connection ended.' })) : capabilities;
   }
   get(setting: string): string | undefined { return this.adapter.get(setting); }
+  hasIntent(setting: string): boolean { return this.pending.has(setting) || this.active?.setting === setting; }
   private desired(): Record<string, string> {
     const values: Record<string, string> = Object.create(null);
     if (this.active) values[this.active.setting] = this.active.intent.choice.value;

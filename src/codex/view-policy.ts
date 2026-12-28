@@ -9,6 +9,8 @@ import { skillUserText } from '../skill-invocation';
 const renderSkill = skillUserText(() => undefined);
 export function codexSessionActions(session?: CodexSession): readonly SessionAction[] {
   return [
+    ...(session?.configuration.capabilities.some(setting => setting.id === 'mode') ? [{ id: 'mode' as const, label: 'Select execution mode…', detail: 'Choose the Codex collaboration mode' }] : []),
+    ...(session?.configuration.capabilities.some(setting => setting.id === 'permissions') ? [{ id: 'permissions' as const, label: 'Select permission profile…', detail: 'Choose the Codex permission profile' }] : []),
     ...(session?.configuration.capabilities.some(setting => setting.id === 'model') ? [{ id: 'model' as const, label: 'Select model…', detail: 'Choose the Codex model for this session' }] : []),
     ...(session?.configuration.capabilities.some(setting => setting.id === 'effort') ? [{ id: 'thinking' as const, label: 'Select thinking level…', detail: 'Choose Codex reasoning effort' }] : []),
   ];

@@ -563,11 +563,11 @@ test('SDK status publishes root usage and reconciles selector capabilities witho
   const f = await fixture();
   const initial = f.session.state.statusArea!;
   assert.ok(initial.capabilities.metrics);
-  assert.equal(initial.metrics, '— · — / —');
+  assert.equal(initial.metrics, '— / —');
   assert.equal(initial.capabilities.queue, undefined);
   f.event('session.usage_info', { currentTokens: 31875, tokenLimit: 125000 });
   const reported = f.session.state.statusArea!;
-  assert.equal(reported.metrics, '— · 25.5% / 125k');
+  assert.equal(reported.metrics, '25.5% / 125k');
   assert.equal(reported.controls, initial.controls, 'usage changes do not rebuild configuration controls');
   f.session.receive({ kind: 'event', event: { id: 'child-usage', agentId: 'child', type: 'session.usage_info', data: { currentTokens: 999, tokenLimit: 999 } } });
   assert.equal(f.session.state.statusArea, reported, 'child usage cannot overwrite root usage');
@@ -583,7 +583,7 @@ test('SDK status publishes root usage and reconciles selector capabilities witho
   assert.equal(f.session.state.statusArea!.controls[1].disabled, false, 'connected unavailable settings remain actionable so their reason can be reported');
   assert.equal(f.session.configuration.get('model'), undefined);
   assert.equal(f.session.configuration.get('effort'), undefined);
-  assert.equal(f.session.state.statusArea!.metrics, '— · — / —', 'model changes retire the old context denominator');
+  assert.equal(f.session.state.statusArea!.metrics, '— / —', 'model changes retire the old context denominator');
   f.event('session.usage_info', { currentTokens: 31875, tokenLimit: 125000 });
   f.session.disconnect('fixture complete');
   assert.equal(f.session.state.statusArea!.metrics, reported.metrics);
@@ -594,7 +594,7 @@ for (const fresh of [true, false]) test(`catalog context capacity fills an unmea
   const catalog = [{ ...models[0], billing: { tokenPrices: { maxPromptTokens: 128_000, longContext: { maxPromptTokens: 936_000 } } } }];
   const f = await fixture([], undefined, false, fresh, catalog, { modelId: 'small', contextTier: 'default' });
   try {
-    assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / ~128k' : '— · — / ~128k');
+    assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / ~128k' : '— / ~128k');
     const controls = f.session.state.statusArea!.controls;
     f.reply('usage', {}); f.reply('context', null); await flush();
     assert.match(f.session.state.statusArea!.metrics!, /~128k/);
@@ -645,7 +645,7 @@ for (const fresh of [true, false]) test(`missing startup context tier still show
   const f = await fixture([], undefined, false, fresh, [capturedModel], { modelId: capturedModel.id, reasoningEffort: 'medium' });
   try {
     const controls = f.session.state.statusArea!.controls;
-    assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / ~272k' : '— · — / ~272k');
+    assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / ~272k' : '— / ~272k');
     assert.match(f.session.state.statusArea!.metricsTitle!, /tier has not been reported/);
     f.reply('usage', {}); f.reply('context', null); await flush();
     assert.match(f.session.state.statusArea!.metrics!, /~272k/);
@@ -667,19 +667,19 @@ test('new and resumed sessions use distinct display seeds but identical usage re
   for (const fresh of [true, false]) {
     const f = await fixture([], undefined, false, fresh);
     try {
-      assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / —' : '— · — / —');
+      assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / —' : '— / —');
       assert.equal(f.sent.filter(request => ['usage', 'context'].includes(request.method)).map(request => request.method).join(','), 'usage,context');
       assert.match(f.session.state.statusArea!.metricsTitle!, fresh ? /Provisional new-session/ : /not been reported/);
       f.reply('context', null); await flush();
-      assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / —' : '— · — / —', 'an uninitialized read preserves only a fresh zero seed');
+      assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / —' : '— / —', 'an uninitialized read preserves only a fresh zero seed');
       f.reply('usage', {}); await flush();
-      assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / —' : '— · — / —');
+      assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / —' : '— / —');
       f.event('session.idle', {}); f.reply('usage', {}); f.reply('context', null); await flush();
-      assert.equal(f.session.state.statusArea!.metrics, fresh ? '~$0.000 · 0% / —' : '— · — / —', 'a startup idle boundary is not work');
+      assert.equal(f.session.state.statusArea!.metrics, fresh ? '0% / —' : '— / —', 'a startup idle boundary is not work');
       f.event('assistant.turn_start', {});
-      assert.equal(f.session.state.statusArea!.metrics, '— · — / —', 'both modes converge when live work starts');
+      assert.equal(f.session.state.statusArea!.metrics, '— / —', 'both modes converge when live work starts');
       f.event('session.usage_info', { currentTokens: 31875, tokenLimit: 125000 });
-      assert.equal(f.session.state.statusArea!.metrics, '— · 25.5% / 125k');
+      assert.equal(f.session.state.statusArea!.metrics, '25.5% / 125k');
       assert.equal(f.sent.some(request => ['prompt', 'command', 'configure'].includes(request.method)), false);
     } finally { f.session.disconnect('fixture complete'); }
   }
@@ -689,19 +689,19 @@ test('accepted local Send retires untouched seeds before its result, while rejec
   const f = await fixture([], undefined, false, true);
   try {
     f.reply('usage', {}); f.reply('context', null); await flush();
-    assert.equal(f.session.state.statusArea!.metrics, '~$0.000 · 0% / —');
+    assert.equal(f.session.state.statusArea!.metrics, '0% / —');
     await f.session.handle({ type: 'prompt', id: 'empty', text: '' });
-    assert.equal(f.session.state.statusArea!.metrics, '~$0.000 · 0% / —');
+    assert.equal(f.session.state.statusArea!.metrics, '0% / —');
     assert.equal(f.sent.some(request => request.method === 'prompt'), false);
     const sending = f.session.handle({ type: 'prompt', id: 'local', text: 'Fixture only' });
-    assert.equal(f.session.state.statusArea!.metrics, '— · — / —', 'do not await RPC acceptance to retire zeros');
+    assert.equal(f.session.state.statusArea!.metrics, '— / —', 'do not await RPC acceptance to retire zeros');
     assert.equal(f.session.state.busy, true);
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1);
     f.reply('prompt', { messageId: 'accepted' }); await sending;
-    assert.equal(f.session.state.statusArea!.metrics, '— · — / —');
+    assert.equal(f.session.state.statusArea!.metrics, '— / —');
     f.event('session.idle', {});
     f.reply('usage', {}); f.reply('context', null); await flush();
-    assert.equal(f.session.state.statusArea!.metrics, '— · — / —');
+    assert.equal(f.session.state.statusArea!.metrics, '— / —');
     assert.equal(f.sent.filter(request => request.method === 'prompt').length, 1, 'no prompt replay or hidden initialization work');
   } finally { f.session.disconnect('fixture complete'); }
 });
@@ -712,7 +712,7 @@ test('a valid command Send also consumes the untouched seed without inventing mo
     f.reply('usage', {}); f.reply('context', null); await flush();
     f.session.receive({ kind: 'commands', commands: [{ name: 'usage', kind: 'builtin' }] });
     const handling = f.session.handle({ type: 'command', id: 'usage-command', text: '/usage' });
-    assert.equal(f.session.state.statusArea!.metrics, '— · — / —');
+    assert.equal(f.session.state.statusArea!.metrics, '— / —');
     f.reply('command', { kind: 'text', text: 'Fixture status' }); await handling;
     assert.equal(f.sent.filter(request => request.method === 'command').length, 1);
     assert.equal(f.sent.some(request => request.method === 'prompt'), false);
@@ -728,9 +728,9 @@ for (const [type, data, agentId] of [
     const f = await fixture([], undefined, false, true);
     try {
       f.reply('usage', {}); f.reply('context', null); await flush();
-      assert.equal(f.session.state.statusArea!.metrics, '~$0.000 · 0% / —');
+      assert.equal(f.session.state.statusArea!.metrics, '0% / —');
       f.session.receive({ kind: 'event', event: { id: 'work', type, data, ...(agentId ? { agentId } : {}) } });
-      assert.equal(f.session.state.statusArea!.metrics, '— · — / —');
+      assert.equal(f.session.state.statusArea!.metrics, '— / —');
       assert.equal(f.sent.some(request => request.method === 'prompt'), false);
     } finally { f.session.disconnect('fixture complete'); }
   });

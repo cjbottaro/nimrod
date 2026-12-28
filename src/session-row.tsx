@@ -27,10 +27,15 @@ export function sessionRowFields(doc: Document, timeId: string, compact: boolean
   };
 }
 
-export function arrangeSessionRow(doc: Document, compact: boolean, status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement, model: HTMLElement): HTMLElement[] {
-  const text = <span class="session-row-text">
+/** Shared two-line text column for project and session rows. */
+export function sidebarRowText(doc: Document, name: HTMLElement, detail: HTMLElement) {
+  return doc.adoptNode(<span class="session-row-text">
     <span class="session-row-heading">{name}</span>
-    {compact ? <small>{harness}{model}{age}</small> : <small>{age}{' · '}{harness}{model}</small>}
-  </span> as HTMLSpanElement;
-  return [status, doc.adoptNode(text)];
+    {detail}
+  </span> as HTMLSpanElement);
+}
+
+export function arrangeSessionRow(doc: Document, compact: boolean, status: HTMLElement, name: HTMLElement, harness: HTMLElement, age: HTMLElement, model: HTMLElement): HTMLElement[] {
+  const detail = (compact ? <small>{harness}{model}{age}</small> : <small>{age}{' · '}{harness}{model}</small>) as HTMLElement;
+  return [status, sidebarRowText(doc, name, detail)];
 }

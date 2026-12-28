@@ -74,15 +74,35 @@ fn explicit_decisions_survive_edits_without_broadening_legacy_approval() {
     let root = tempfile::tempdir().unwrap();
     let dir = install(root.path(), "alpha", serde_json::json!({}));
     let settings = root.path().join("config/settings.json");
-    let legacy = Value::String(discover(root.path(), |_, _| false).entries[0].fingerprint.clone());
-    assert_eq!(read_decision(Some(&legacy), legacy.as_str().unwrap()), Decision::Approved);
-    fs::write(dir.join("extension.js"), "export function activate(){return { /* changed */ }}").unwrap();
-    for (value, expected) in [(legacy, Decision::Undecided), (serde_json::json!("approved"), Decision::Approved), (serde_json::json!("denied"), Decision::Denied)] {
-        let catalog = super::discover(root.path(), &settings, |_, hash| read_decision(Some(&value), hash));
+    let legacy = Value::String(
+        discover(root.path(), |_, _| false).entries[0]
+            .fingerprint
+            .clone(),
+    );
+    assert_eq!(
+        read_decision(Some(&legacy), legacy.as_str().unwrap()),
+        Decision::Approved
+    );
+    fs::write(
+        dir.join("extension.js"),
+        "export function activate(){return { /* changed */ }}",
+    )
+    .unwrap();
+    for (value, expected) in [
+        (legacy, Decision::Undecided),
+        (serde_json::json!("approved"), Decision::Approved),
+        (serde_json::json!("denied"), Decision::Denied),
+    ] {
+        let catalog = super::discover(root.path(), &settings, |_, hash| {
+            read_decision(Some(&value), hash)
+        });
         let item = &catalog.entries[0];
         assert_eq!(item.trusted, expected == Decision::Approved);
         assert_eq!(item.denied, expected == Decision::Denied);
-        assert_eq!(matches!(&item.code, DisclosedCode::V1 { source: Some(_) }), item.trusted);
+        assert_eq!(
+            matches!(&item.code, DisclosedCode::V1 { source: Some(_) }),
+            item.trusted
+        );
     }
 }
 
@@ -214,7 +234,9 @@ async fn v2_approval_and_process_validation_cover_the_entire_tree() {
     let manifest = dir.join("extension.json");
     let text = fs::read_to_string(&manifest).unwrap();
     let settings = root.join("config/settings.json");
-    for change in ["edit", "rename", "remove", "add", "theme", "entry", "manifest"] {
+    for change in [
+        "edit", "rename", "remove", "add", "theme", "entry", "manifest",
+    ] {
         assert!(
             current_manifest(&root, settings.clone(), "example", &hash)
                 .await
@@ -268,7 +290,10 @@ fn declarative_and_mixed_packages_disclose_normalized_approved_files() {
     assert!(wire.get("files").is_none());
     assert!(wire["manifest"].get("entry").is_none());
     assert_eq!(wire["manifest"]["contributes"]["styles"][0], "ui/style.css");
-    assert_eq!(wire["manifest"]["contributes"]["themes"][0], "dark.theme.json");
+    assert_eq!(
+        wire["manifest"]["contributes"]["themes"][0],
+        "dark.theme.json"
+    );
     let approved = discover(&root, |_, hash| hash == item.fingerprint);
     let wire = serde_json::to_value(&approved.entries[0]).unwrap();
     assert_eq!(wire["files"]["ui/style.css"], "body {}");
@@ -304,7 +329,11 @@ fn contributions_require_valid_v2_assets_and_behavior_requires_an_entry() {
         serde_json::json!({"styles":["style.css"]}),
         serde_json::json!({"themes":["dark.theme.json"]}),
     ] {
-        install(&root, "example", serde_json::json!({"contributes":contributes}));
+        install(
+            &root,
+            "example",
+            serde_json::json!({"contributes":contributes}),
+        );
         assert!(bundle(&root, "example").is_err());
         let fields = serde_json::json!({"version":2,"contributes":contributes});
         install(&root, "example", fields.clone());
@@ -320,7 +349,10 @@ fn contributions_require_valid_v2_assets_and_behavior_requires_an_entry() {
             serde_json::json!({"processes":{"run":{"executable":"run","pathSetting":"s"}}}),
         ] {
             let mut manifest = fields.clone();
-            manifest.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            manifest
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             install(&root, "example", manifest);
             assert!(bundle(&root, "example").is_err(), "{extra}");
         }
@@ -380,8 +412,18 @@ async fn global_slots_are_project_bound_and_collisions_block_both_scopes() {
         assert_ne!(key(&root, "global:a"), key(&base, "global:a"));
     }
     let hash = &item.fingerprint;
-    assert!(current_manifest(&root, settings.clone(), "global:a", hash).await.unwrap().is_some());
-    assert!(current_manifest(&root, settings.clone(), "a", hash).await.unwrap().is_none());
+    assert!(
+        current_manifest(&root, settings.clone(), "global:a", hash)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        current_manifest(&root, settings.clone(), "a", hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
     install(&root, "a", fields);
     let conflict = super::discover(&root, &settings, |_, _| true);
     assert_eq!(conflict.entries.len(), 1);
@@ -389,11 +431,26 @@ async fn global_slots_are_project_bound_and_collisions_block_both_scopes() {
     assert_eq!(conflict.errors.len(), 1);
     assert!(conflict.errors[0].contains("Duplicate extension ID 'a'"));
     for slot in ["a", "global:a"] {
-        assert!(current_manifest(&root, settings.clone(), slot, hash).await.unwrap().is_none());
+        assert!(
+            current_manifest(&root, settings.clone(), slot, hash)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
     fs::remove_dir_all(dir).unwrap();
-    assert!(current_manifest(&root, settings.clone(), "global:a", hash).await.unwrap().is_none());
-    assert!(current_manifest(&root, settings, "a", hash).await.unwrap().is_some());
+    assert!(
+        current_manifest(&root, settings.clone(), "global:a", hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        current_manifest(&root, settings, "a", hash)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]
@@ -402,7 +459,11 @@ fn limits_are_independent_and_sorted_per_scope() {
     let root = temp.path().canonicalize().unwrap();
     for n in (0..9).rev() {
         install(&root, &format!("p{n}"), serde_json::json!({}));
-        install_at(&root.join("config/extensions"), &format!("g{n}"), serde_json::json!({}));
+        install_at(
+            &root.join("config/extensions"),
+            &format!("g{n}"),
+            serde_json::json!({}),
+        );
     }
     let catalog = discover(&root, |_, _| true);
     assert_eq!(catalog.errors.len(), 2);

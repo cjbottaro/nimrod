@@ -1,7 +1,7 @@
 import { createMemo, createRenderEffect, type Accessor } from 'solid-js';
 import type { ConversationViewState } from './conversation-view-host';
 import type { ComposerState } from './pi/composer-state';
-import { createMainActivityDom, createSubagentActivityDom, renderMainActivity, renderSubagentActivity } from './pi/activity-dom';
+import { createMainActivityDom, createBackgroundActivityDom, renderMainActivity, renderBackgroundActivity } from './activity-dom';
 import { mountStatusArea } from './status-area-view';
 
 /** Bind the existing template to painted snapshots, not the live transport.
@@ -25,12 +25,12 @@ export function bindConversationStatus(
   const ready = createMemo(() => !!snapshot());
   const status = createMemo(() => snapshot()?.status);
   const area = createMemo(() => snapshot()?.statusArea);
-  const subagents = createMemo(() => area()?.capabilities.subagents ? area()?.subagents : undefined);
+  const backgroundActivity = createMemo(() => area()?.capabilities.backgroundActivity ? area()?.backgroundActivity : undefined);
   const mainDom = createMainActivityDom(main);
-  const subagentDom = createSubagentActivityDom(required('subagent-activity'));
+  const backgroundDom = createBackgroundActivityDom(required('subagent-activity'));
   createRenderEffect(() => { if (ready()) activity.hidden = main.hidden = false; });
   createRenderEffect(() => renderMainActivity(mainDom, { busy: busy(), text: status() || (busy() ? 'Working…' : 'Idle') }));
-  createRenderEffect(() => renderSubagentActivity(subagentDom, subagents()));
+  createRenderEffect(() => renderBackgroundActivity(backgroundDom, backgroundActivity()));
 
   mountStatusArea({
     controls: controlsNode,

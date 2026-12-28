@@ -2,9 +2,19 @@
 
 ## Offline test gate
 
-The latest recorded full offline gate is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
+The earlier recorded full offline pass is [Phase 5](#phase-5-targeted-performance), on macOS before the `f5ef5da` follow-up. That follow-up passed `mise run check` (TypeScript, harness boundaries and Rust compilation); its additional autocomplete, linked refresh and inventory-lifetime regression fixtures were not executed. Do not extend an earlier pass to later changes. The [comparison protocol](../../performance-optimizations/references/solid-comparison.md) distinguishes deterministic work guards from wall-clock measurements.
 
 Read area-specific entries below as evidence at the time of each change. “Unrun” or a failing suite in an older entry describes that checkpoint, not the current gate. Keep explicit skips, ignored probes, native observations and [remaining acceptance](#remaining-acceptance-by-area) separate. [Historical records](history/verification.md) preserve superseded investigations.
+
+## Multi-project main window
+
+Linux branch checkpoint (base `f47d52c1`). See [implementation boundaries](multi-project-architecture.md).
+
+- Second-pass remediation: TypeScript/Rust compile checks, Rust formatting and Clippy with warnings denied passed in the Linux development container. Separate Rust run: 284 unit tests and one integration test passed, three ignored. Includes admission fencing, real local fixture children in two main-window owners, document generations, startup storage and deletion cleanup.
+- `mise run test` passed the docs and type gates but stopped at JS/TS: 2,080 passed, 33 failed. All 33 failing test names also failed in a separate unmodified source archive of the base commit. This is not a green full gate. The targeted project bridge, keybindings and settings-choice run passed 26 tests.
+- The 12 focused WebKit cases in `multi-project.spec.ts`, `project-lifecycle.spec.ts` and `project-load.spec.ts` passed with a **mock** Tauri host. They cover launch projection, draft retention, resize/reorder/close, five live Pi fixtures, failed mount and retry, concurrent launch during close review, waiting Copilot permission alongside Pi, exact notification targets, delayed saves and stale selection. The original branch-wide run finished 155 passed / 68 failed. The second-pass broad rerun stopped at three failures (application notices, card plugins and Copilot images); not every broad failure has been classified. Do not infer a green full suite.
+- Sample offline comparison, one vs five streaming Pi fixtures plus ten dormant projects: synchronous input dispatch p95 was 1 ms in both (20 events), 6 vs 22 scoped preference reads through startup and interaction. Five warm switches took 30–34 ms to a second animation-frame callback, **not** a measured native paint time. One foreground document had 557 attached elements, four hidden documents 522 each, without attached Transcript viewports. Retained heap, native IPC latency and OS resource use were not measured.
+- Still verify packaged Tauri frame bootstrap, native launch forwarding and restarts, Wayland Alt+Tab/dock and standalone quit, macOS menus and focus, notification click-through, close under active work, and project-specific extensions and appearance. No native build or launch, live provider calls or platform acceptance in this checkpoint.
 
 ## Solid frontend
 
@@ -751,6 +761,10 @@ In the Project bar comparison (`6c241b6`, expanded in `0d5a74b`), the original s
 **When revisiting after a WebKit update:** compare the typed angle with direct transform keyframes in the same packaged build. For the direct control set `--nimrod-spinner-animation: nimrod-spinner-transform` on the rotating element or `::before` itself (non-inheriting), or use the historical probe. With motion enabled, repeat slow swipes and momentum scrolling over both the Project bar and Transcript, including while sessions stream. Watch the rings during input and for a second after lift. Only retire the workaround when direct rotation stays smooth on supported affected WebViews. Then remove the registrations and angle keyframes, keep one direct animation, and update the motion fixtures. Preserve periods, reduced-motion rules and mounted indicator identity. `test/browser/spinner-motion.spec.ts` samples a paused quarter turn to catch broken angle interpolation or timing. It cannot establish native scroll smoothness.
 
 ## Performance observation
+
+### Codex progressive Resume
+
+In paired user-captured packaged Linux/WebKitGTK 2.54.5 cold opens, `8f27f435` took 3.01 s from saved-session connect start to first nonempty Transcript; `d5072fe4` took 79 ms. The history walk fell from 2,782 to 24 ms and from 1,515 to 4 item pages; first Transcript paint fell from 176 to 18 ms (11,901 to 23 rows). The final capture did not start Mermaid jobs; it does not verify a diagram-rendering change. This is limited native user evidence for the Codex bounded first page, not acceptance of later automatic edge loading, active-turn races or the other harnesses.
 
 ### Linux large-history modal latency
 

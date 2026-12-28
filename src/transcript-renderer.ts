@@ -482,8 +482,10 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     return created;
   }
 
+  const activityAnchors = new WeakMap<HTMLElement, string>();
   function groupView(group: Activity) {
     const mounted = groups.get(group.key) ?? createActivity(group.key);
+    if (group.children[0]) activityAnchors.set(mounted.details, group.children[0].key);
     mounted.present(group, activityOpen(group));
   }
 
@@ -603,6 +605,9 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     measureWork(host.performance, 'transcript-paint', () => paintRows(state, delta), view.active);
     if (!index || index.rows.size <= index.queue.length) return;
     populated = true;
+    // First population already runs in the paint frame. If it was following,
+    // settle its pending bottom write before pixels can show the top of history.
+    if (first) transcriptScroll.flush();
     if (first || index.rows.size - before >= 32) {
       // Keep the population's work separate from subsequent status/stream paints.
       host.performance?.flushWork?.();
@@ -610,8 +615,20 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     }
   }
 
+  let historyPrepend: number | undefined;
   function paintRows(state: State, delta?: readonly DisplayMessage[]) {
+    const prepended = state.historyPrepend !== undefined && state.historyPrepend !== historyPrepend;
     const following = measureWork(host.performance, 'transcript-capture', () => transcriptScroll.capture());
+    // A partial oldest turn can gain its user row and change turn identity.
+    // Keep a retained visible root as a fallback to the normal turn anchor.
+    const pane = prepended && !following ? transcriptViewport.getBoundingClientRect() : undefined;
+    const savedAnchors: { node: HTMLElement; top: number }[] = [];
+    if (pane) for (const child of messages.children) {
+      if (!(child instanceof HTMLElement) || child === queuedTurns || child.classList.contains('transcript-spacer')) continue;
+      const bounds = child.getBoundingClientRect();
+      if (bounds.bottom > pane.top && bounds.top < pane.bottom && bounds.height) savedAnchors.push({ node: child, top: bounds.top });
+      if (bounds.top >= pane.bottom && savedAnchors.length) break;
+    }
     const existing = index;
     const changed = delta && existing && measureWork(host.performance, 'transcript-patch', () => existing.patch(delta, !!state.busy));
     if (!changed || !index) {
@@ -631,11 +648,32 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     if (!changed || windowDirty || changed.window && limit > 0 && index.turns.length > limit) {
       windowDirty = false;
       const current = index;
-      const selected = measureWork(host.performance, 'transcript-window', () => windowed.select(current.turns, limit, following, !!state.busy));
+      const selected = measureWork(host.performance, 'transcript-window', () => windowed.select(current.turns, limit, following, !!state.busy, prepended));
       plan = measureWork(host.performance, 'transcript-plan', () => materialization.project(current, selected));
     }
     if (changed) plan = measureWork(host.performance, 'transcript-plan', () => materialization.patch(changed, plan));
     commit(plan!, following, !changed, state);
+    if (pane && transcriptViewport.clientHeight) {
+      const settle = (node: HTMLElement | undefined, top: number) => {
+        if (!node || !messages.contains(node)) return false;
+        const after = node.getBoundingClientRect();
+        if (!after.height) return false;
+        const scale = pane.height / transcriptViewport.clientHeight || 1;
+        transcriptViewport.scrollTop += (after.top - top) / scale;
+        transcriptScroll.preserveAnchor();
+        return true;
+      };
+      // Prefer an unchanged visible node. If the entire visible region was a
+      // regrouped Activity card, fall back to its surviving logical member.
+      if (!savedAnchors.some(({ node, top }) => settle(node, top))) {
+        for (const { node, top } of savedAnchors) {
+          const member = activityAnchors.get(node);
+          const destination = member ? index.rows.get(member)?.destination : undefined;
+          if (destination?.slot === 'activity' && settle(groups.get(destination.owner.key)?.details, top)) break;
+        }
+      }
+    }
+    historyPrepend = state.historyPrepend;
   }
 
   /** Exactly one generation teardown for recovery, reset and permanent disposal. */
@@ -646,7 +684,7 @@ export function createTranscriptRenderer(host: RendererHost, view: TranscriptSur
     mounts.clear(); ports.clear(reset); media.clear(); materialization.clear(); windowed.clear();
     queuedTurns.replaceChildren(); queuedTurns.hidden = true; messages.replaceChildren();
     windowDirty = true;
-    if (reset) { populated = false; index = undefined; expanded.clear(); manualGroups.clear(); }
+    if (reset) { populated = false; index = undefined; historyPrepend = undefined; expanded.clear(); manualGroups.clear(); }
   }
 
   function recover(state: State) {

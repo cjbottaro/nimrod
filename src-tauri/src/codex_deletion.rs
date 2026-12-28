@@ -118,6 +118,11 @@ impl Gate {
             {
                 return Err("Command requires this writer's bound Codex thread".into());
             }
+            if method == Some("config/mcpServer/reload")
+                && (bound.is_none() || self.current.is_some())
+            {
+                return Err("Codex MCP configuration reload requires a bound thread and no deletion reservation".into());
+            }
             if matches!(
                 method,
                 Some("skills/list" | "hooks/list" | "account/rateLimits/read")
@@ -236,7 +241,7 @@ fn matching<'a>(
 #[tauri::command]
 pub async fn reserve_codex_deletion(
     host: tauri::State<'_, CodexHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     operation_id: String,
     root_id: String,
@@ -253,21 +258,21 @@ pub async fn reserve_codex_deletion(
     {
         return Err("Invalid Codex deletion scope".into());
     }
-    let owner = catalog(&host, window.label(), &token).await?;
+    let owner = catalog(&host, window.owner(), &token).await?;
     // Wait for bounded writes before taking the window transition lock. No
     // unrelated Stop waits behind a pipe write while we publish a reservation.
     let mut gate = host.deletion.write().await;
     let windows = host.windows.lock().await;
-    if windows.closing.contains(window.label())
+    if windows.closing.contains(window.owner())
         || windows.closing.contains("*")
         || windows
             .retired
-            .contains(&(window.label().into(), token.clone()))
+            .contains(&(window.owner().into(), token.clone()))
     {
         return Err("Codex deletion catalog was retired".into());
     }
     if gate.current.as_ref().is_some_and(|r| {
-        r.window != window.label()
+        r.window != window.owner()
             || r.token != token
             || r.operation != operation_id
             || r.root != root_id
@@ -293,7 +298,7 @@ pub async fn reserve_codex_deletion(
             .await
             .as_ref()
             .is_some_and(|id| ids.contains(id))
-            && (session.window != window.label() || session.cwd != owner.cwd)
+            && (session.window != window.owner() || session.cwd != owner.cwd)
         {
             return Err(
                 "Affected Codex writer belongs to another window/project; deletion was not started"
@@ -305,7 +310,7 @@ pub async fn reserve_codex_deletion(
         current.extend_scope(ids, local_only)?;
     } else {
         gate.current = Some(Reservation {
-            window: window.label().into(),
+            window: window.owner().into(),
             token,
             operation: operation_id,
             root: root_id,
@@ -320,14 +325,14 @@ pub async fn reserve_codex_deletion(
 #[tauri::command]
 pub async fn stop_codex_deletion(
     host: tauri::State<'_, CodexHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     operation_id: String,
 ) -> Result<(), String> {
-    catalog(&host, window.label(), &token).await?;
+    catalog(&host, window.owner(), &token).await?;
     let snapshot = {
         let mut gate = host.deletion.write().await;
-        matching(&mut gate, window.label(), &token, &operation_id)?.clone()
+        matching(&mut gate, window.owner(), &token, &operation_id)?.clone()
     };
     let mut tokens = HashSet::new();
     for (id, owner) in host.sessions.lock().await.iter() {
@@ -338,7 +343,7 @@ pub async fn stop_codex_deletion(
             .as_ref()
             .is_some_and(|thread| snapshot.threads.contains(thread))
         {
-            if owner.window != window.label() {
+            if owner.window != window.owner() {
                 return Err("Affected Codex writer belongs to another window".into());
             }
             tokens.insert(id.clone());
@@ -347,14 +352,14 @@ pub async fn stop_codex_deletion(
     {
         let mut windows = host.windows.lock().await;
         for id in &tokens {
-            windows.retired.insert((window.label().into(), id.clone()));
+            windows.retired.insert((window.owner().into(), id.clone()));
         }
     }
     // Detach only affected Nimrod clients. The reviewed native delete owns thread shutdown,
     // including shared activity; this is never authority to stop the daemon.
     host.stop_matching(|id, _| tokens.contains(id)).await?;
     let mut gate = host.deletion.write().await;
-    let current = matching(&mut gate, window.label(), &token, &operation_id)?;
+    let current = matching(&mut gate, window.owner(), &token, &operation_id)?;
     if current.threads != snapshot.threads || current.local_only != snapshot.local_only {
         return Err(
             "Codex deletion scope changed during shutdown; stop the current scope explicitly"
@@ -367,13 +372,13 @@ pub async fn stop_codex_deletion(
 #[tauri::command]
 pub async fn release_codex_deletion(
     host: tauri::State<'_, CodexHost>,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     token: String,
     operation_id: String,
 ) -> Result<(), String> {
     let mut gate = host.deletion.write().await;
     if gate.current.as_ref().is_some_and(|r| {
-        r.window == window.label() && r.token == token && r.operation == operation_id
+        r.window == window.owner() && r.token == token && r.operation == operation_id
     }) {
         if gate.current.as_ref().is_some_and(|r| r.uncertain) {
             return Err("Codex deletion outcome is unconfirmed; disconnecting its catalog cannot cancel shared-server work. The native fence is retained.".into());
@@ -546,6 +551,19 @@ mod tests {
                 .is_err()
         );
     }
+    #[test]
+    fn global_mcp_reload_requires_a_bound_writer_and_respects_any_deletion_reservation() {
+        let message = serde_json::json!({"id":1,"method":"config/mcpServer/reload"});
+        assert!(
+            Gate::default()
+                .check(false, Some("other"), "writer", &message)
+                .is_ok()
+        );
+        assert!(Gate::default().check(false, None, "writer", &message).is_err());
+        assert!(Gate::default().check(true, None, "catalog", &message).is_err());
+        assert!(gate(false).check(false, Some("other"), "writer", &message).is_err());
+    }
+
     #[test]
     fn command_adapters_require_the_owned_thread_and_respect_reservations() {
         for method in [

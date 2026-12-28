@@ -30,7 +30,17 @@ export interface McpServerAction {
   execute(current: () => boolean): Promise<McpServerRow | undefined>;
 }
 export interface McpServerRow extends PaletteItem { readonly serverActions?: readonly McpServerAction[]; }
-export interface McpSnapshot { readonly items: McpServerRow[]; readonly notice?: string; readonly count: number; }
+export interface McpSnapshot {
+  readonly items: McpServerRow[];
+  readonly notice?: string;
+  readonly count: number;
+  readonly reload?: {
+    readonly label: string;
+    readonly description: string;
+    readonly pending: string;
+    execute(): Promise<void>;
+  };
+}
 
 /** Shared consumer lifecycle; concrete adapters own discovery, validation and reported fields. */
 export function createMcpInspector<Session extends object>(host: HarnessSessionHost, read: () => Session | undefined,
@@ -86,8 +96,10 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
       if (!current()) { release(owner, true); return; }
       createRoot(dispose => {
         owner.dispose = dispose;
+        const [report, setReport] = createSignal(snapshot);
         const [rows, setRows] = createSignal(snapshot.items);
-        const [pending, setPending] = createSignal<{ row: string; text: string }>();
+        const [pageFeedback, setPageFeedback] = createSignal<string>();
+        const [pending, setPending] = createSignal<{ row?: string; text: string }>();
         const busy = createMemo(() => !!pending());
         const feedback = new Map<string, Signal<string | undefined>>();
         const rowFeedback = (id: string) => {
@@ -104,7 +116,17 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
             return action?.row === row.id ? action.text : undefined;
           });
           const actions = (row.serverActions ?? []).map(action => ({
-            label: action.label, disabledReason: action.disabledReason, run: () => execute(session, row, action),
+            label: action.label, disabledReason: action.disabledReason, run: () => {
+              if (action.disabledReason || !rows().includes(row)) return;
+              const [, setMessage] = rowFeedback(row.id);
+              execute(session, action, setMessage, row.id, async () => {
+                const replacement = await action.execute(current);
+                if (current() && replacement?.id === row.id) setRows(items => items.map(item => item === row ? replacement : item));
+                return replacement?.id !== row.id || replacement.badge === 'Unknown'
+                  ? 'The current server status could not be confirmed.'
+                  : `Current server status: ${replacement.badge}.`;
+              });
+            },
           }));
           return createMemo<PaletteItem>(() => ({ ...row, inspection: { ...detail,
             feedback: pendingText() ?? message(),
@@ -113,20 +135,43 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
               : actions),
           } }));
         });
-        const presentation = createMemo<PalettePage>(() => ({ notice: snapshot.notice, items: rowViews().map(view => view()) }));
+        const presentation = createMemo<PalettePage>(() => {
+          const { notice, reload } = report();
+          const active = pending();
+          return { notice, items: rowViews().map(view => view()), inspectionControls: reload && {
+            description: reload.description,
+            feedback: active && active.row === undefined ? active.text : pageFeedback(),
+            actions: [{ label: reload.label, busy: busy(), run: () => {
+              if (report().reload !== reload) return;
+              execute(session, reload, setPageFeedback, undefined, async () => {
+                await reload.execute();
+                if (!current()) return;
+                try {
+                  const updated = await load(session, current, 'full');
+                  if (!updated || !current()) return;
+                  batch(() => {
+                    feedback.forEach(([, setMessage]) => setMessage(undefined));
+                    setReport(updated);
+                    setRows(updated.items);
+                  });
+                  publish(session, updated, request);
+                  return 'MCP configuration reloaded. Server status updated.';
+                } catch (error) {
+                  if (current()) return `MCP configuration reloaded, but the status check failed: ${String(error)}`;
+                }
+              });
+            } }],
+          } };
+        });
         createRenderEffect(on(presentation, value => { if (current()) page.show(value); }));
 
-        function execute(session: Session, row: McpServerRow, action: McpServerAction): void {
-          if (!current() || pending() || action.disabledReason || !rows().includes(row)) return;
-          const [, setMessage] = rowFeedback(row.id);
-          if (activeActions.has(session)) { setMessage('An MCP server action is still in progress.'); return; }
-          let confirmed: McpServerRow | undefined, message: string | undefined;
+        function execute(session: Session, action: { label: string; pending: string }, setMessage: (message: string | undefined) => void,
+          row: string | undefined, run: () => Promise<string | undefined>): void {
+          if (!current() || pending()) return;
+          if (activeActions.has(session)) { setMessage('An MCP operation is still in progress.'); return; }
+          let message: string | undefined;
           const task = Promise.resolve().then(async () => {
-            if (!current()) return;
-            const updated = await action.execute(current);
-            if (!current()) return;
-            if (updated?.id === row.id) confirmed = updated;
-            if (!confirmed || confirmed.badge === 'Unknown') message = 'The current server status could not be confirmed.';
+            if (current()) message = await run();
           }).catch(error => {
             if (current()) message = String(error);
             else if (available(session, token)) host.effects.notice({ id: 'mcp-action', operation: action.label, message: String(error) });
@@ -134,14 +179,12 @@ export function createMcpInspector<Session extends object>(host: HarnessSessionH
             activeActions.delete(session);
             if (!current()) { release(owner, false); return; }
             batch(() => {
-              const replacement = confirmed;
-              if (replacement) setRows(items => items.map(item => item === row ? replacement : item));
               setMessage(message);
               setPending(undefined);
             });
           });
           activeActions.set(session, task);
-          batch(() => { setPending({ row: row.id, text: action.pending }); setMessage(undefined); });
+          batch(() => { setPending({ row, text: action.pending }); setMessage(undefined); });
         }
       }, null);
     } catch (error) {

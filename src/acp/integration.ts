@@ -101,6 +101,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     let initialized = false;
     let stopQuota: (() => void) | undefined;
     const session = new AcpSession(message => transport.write(token, message), {
+      performance: host.performance,
       supportedCommandNames: adapter.supportedCommandNames, concurrentPromptSteering: adapter.concurrentPromptSteering, backend: adapter.id, transcriptLog: host.transcriptLog, publish: message => { if (valid()) effects.publish(message); },
       commandCompleted: adapter.accountQuota && (text => {
         if (active() && !owner.ended && text.trim() === adapter.accountQuota?.refreshAfterCommand)
@@ -186,7 +187,7 @@ export function createAcpSession(host: HarnessSessionHost, request: SessionReque
     finally { request.finish(); if (cancelOption === request.cancel) cancelOption = undefined; }
   }
   return {
-    lifecycle, conversation: conversationPort(host, () => backend.session, {
+    lifecycle, conversation: conversationPort(host, () => backend.session, 'retained', {
       ...acpInteraction(label, text => owner.starting || !backend.session ? `${label} is not ready. Your draft was kept.` : backend.session.validatePrompt(text), adapter.concurrentPromptSteering),
       assistantImage: adapter.assistantImage && (href => reference && adapter.assistantImage?.(href, reference.sessionId)),
     }),

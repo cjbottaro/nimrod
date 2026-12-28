@@ -327,7 +327,7 @@ The right side of the Status area shows remaining account quota when the install
 ~$0.123 · 25.5% / 125k
 ```
 
-A new session initially displays `~$0.000 · 0% / ~128k` when Copilot advertises
+A new session initially displays `0% / ~128k` when Copilot advertises
 that prompt budget for the selected model and reported context tier. If the
 session has not reported its tier yet, Nimrod previews the model's standard-tier
 catalog budget (for example `~272k`) without selecting that tier. Its tooltip
@@ -335,17 +335,11 @@ explicitly says the tier is unknown and the actual window may differ. The `~`
 window is provisional catalog capacity, not a measured session limit.
 The actual session window replaces it without `~` when Copilot reports it.
 Unresolved models, unrecognized tiers, Auto routing and missing tier budgets keep `—` rather
-than using a model's combined maximum context size. Those initial zeros are provisional
-display values, not measurements, and remain while the session is untouched even
-if successful startup reads return no data. Reported values replace their own
-field immediately; actual API errors become `—` instead of being masked by zeros.
-Your first valid Send (including a command), or live agent activity, immediately
-retires any remaining provisional zeros—without waiting for a result. After that,
-unavailable values use `—`; nothing restores the seed. Replayed history and startup
-idle events do not consume it. A reconnect starts unknown (`— · — / —`) and uses the
-same update path, not a separate implementation. A reconnect can also show the
-advertised window with `~` while utilization remains `—`. Sending retires the
-provisional zeros, not catalog capacity: until measured, the line can read
+than using a model's combined maximum context size. The initial `0%` is provisional,
+not a measurement. A context reading, an API error, the first valid Send, or
+live agent activity retires it. Replayed history and startup idle events do not.
+A reconnect starts with unknown utilization. Sending retires provisional utilization,
+not catalog capacity: until measured, the line can read
 `— / ~128k`. No percentage is calculated from a provisional window. Neither
 catalog capacity nor the tooltip claims an **Auto compact** setting.
 
@@ -359,8 +353,8 @@ catalog capacity nor the tooltip claims an **Auto compact** setting.
   sending a message or waiting for a live usage event. Exact counters remain in
   the tooltip.
 - **`≥$…`** means partial/unknown coverage: the displayed amount is only a reported
-  subtotal and the full amount may be higher. **`—` in the cost position** means
-  accounting was not reported/read successfully, not that the session was free. A missing
+  subtotal and the full amount may be higher. Cost is omitted until accounting
+  is reported; omission does not mean the session was free. A missing
   context count displays `— / ~128k` next to known cost when tier-specific catalog
   capacity is available, otherwise `— / —`, rather than disappearing or showing
   a guessed percentage. On a cold reconnect, Copilot may not report

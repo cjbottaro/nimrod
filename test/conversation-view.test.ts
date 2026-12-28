@@ -62,7 +62,7 @@ test('Pi view projection keeps lazy history and stable content-only UI dependenc
   assert.equal(first.statusArea?.controls, second.statusArea?.controls);
   assert.equal(first.statusArea?.information, second.statusArea?.information);
   assert.equal(first.queue, second.queue);
-  assert.equal(first.statusArea?.subagents, '2 running agents', 'preserve the Pi extension’s reported label');
+  assert.equal(first.statusArea?.backgroundActivity, '2 running subagents');
   assert.equal(first.status, 'Idle — ready for your message');
   const duringWork = project({ ...state, busy: true, compacting: true });
   assert.equal(duringWork.statusArea?.controls.find(control => control.id === 'model')?.disabled, false, 'Pi preferences remain available during work/compaction');
@@ -1244,9 +1244,9 @@ test('status capabilities gate optional surfaces and reconcile revocation during
   try {
     const document = f.win.document;
     const statusArea = {
-      capabilities: { metrics: { label: 'Fixture usage' }, information: true, subagents: true, queue: true },
+      capabilities: { metrics: { label: 'Fixture usage' }, information: true, backgroundActivity: true, queue: true },
       controlsLabel: 'Fixture configuration', controls: [], metrics: '0 context tokens',
-      information: [{ label: 'note', text: 'Reported information' }], subagents: '2 running agents',
+      information: [{ label: 'note', text: 'Reported information' }], backgroundActivity: '2 running agents',
     };
     const queue = { steering: [], followUp: ['Follow up'], authoritative: true };
     f.snapshot({ messages: [], statusArea, queue });

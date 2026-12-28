@@ -193,9 +193,8 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         return Err("notifications.enabled must be a boolean".into());
     }
     if object.get("performance.transcriptTurns").is_some_and(|v| {
-        !v.as_f64().is_some_and(|n| {
-            (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0
-        })
+        !v.as_f64()
+            .is_some_and(|n| (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0)
     }) {
         return Err("performance.transcriptTurns must be a non-negative integer".into());
     }
@@ -335,6 +334,11 @@ pub(crate) fn validate(text: &str) -> Result<(), String> {
         if !matches!(mode.as_str(), Some("tab" | "tabOrEnter")) {
             return Err("interaction.autocompleteAccept must be tab or tabOrEnter".into());
         }
+    }
+    if let Some(value) = object.get("projects.startup")
+        && !matches!(value.as_str(), Some("restore" | "fresh"))
+    {
+        return Err("projects.startup must be restore or fresh".into());
     }
     if let Some(mode) = object.get("appearance.autoFollowAfterSending") {
         if !matches!(mode.as_str(), Some("always" | "whenIdle" | "never")) {
@@ -555,7 +559,22 @@ impl Preferences {
             snapshot.text = text;
         }
         for (key, value) in entries {
-            snapshot.state.entry(key).or_insert(value);
+            if key == "nimrod.workspaces.v1"
+                && let Some(native) = snapshot.state.get_mut(&key).and_then(Value::as_array_mut)
+            {
+                for path in value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|v| v.is_string())
+                {
+                    if !native.contains(path) && native.len() < 30 {
+                        native.push(path.clone());
+                    }
+                }
+            } else {
+                snapshot.state.entry(key).or_insert(value);
+            }
         }
         snapshot.state.insert("version".into(), Value::from(1));
         snapshot
@@ -574,6 +593,26 @@ impl Preferences {
             state.extend(entries);
             Ok(())
         })
+    }
+
+    /// A restored frame is not a new open. Merge explicit directory launches
+    /// here rather than letting an older frame overwrite newer recents.
+    pub fn remember_project(&self, path: &Path) -> Result<(), String> {
+        let current = serde_json::to_value(path).map_err(|e| e.to_string())?;
+        self.change_state(|state| {
+            let key = "nimrod.workspaces.v1";
+            let mut recent = state
+                .get(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            recent.retain(|v| v.is_string() && v != &current);
+            recent.insert(0, current);
+            recent.truncate(30);
+            state.insert(key.into(), Value::Array(recent));
+            Ok(())
+        })
+        .map(|_| ())
     }
 
     pub fn record_command_usage(&self, id: &str) -> Result<Snapshot, String> {
@@ -609,7 +648,9 @@ impl Preferences {
     ) -> Result<Snapshot, String> {
         let mut snapshot = self.inner.lock().unwrap();
         Self::refresh(&mut snapshot);
-        if let Some(error) = &snapshot.error {
+        if let Some(error) = &snapshot.error
+            && error.starts_with(&format!("{}:", snapshot.state_path.display()))
+        {
             return Err(error.clone());
         }
         let mut state = snapshot.state.clone();
@@ -700,6 +741,13 @@ pub fn watch(app: &tauri::AppHandle) {
             let projects = app
                 .state::<crate::project_preferences::ProjectPreferences>()
                 .refresh_all(&snapshot.text);
+            if projects != previous_projects {
+                let _ = app.emit_to(
+                    tauri::EventTarget::webview_window("main"),
+                    "nimrod-project-revisions",
+                    &projects,
+                );
+            }
             if fingerprint != previous || projects != previous_projects {
                 previous = fingerprint;
                 previous_projects = projects;
@@ -758,6 +806,39 @@ mod tests {
             assert!(validate(text).is_err(), "{text}");
         }
     }
+    #[test]
+    fn startup_recents_merge_with_legacy_and_malformed_settings_do_not_block_state_writes() {
+        let (_root, preferences) = fixture();
+        preferences.remember_project(Path::new("/new")).unwrap();
+        preferences
+            .migrate(
+                "{}".into(),
+                [(
+                    "nimrod.workspaces.v1".into(),
+                    serde_json::json!(["/old", "/new"]),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
+        let snapshot = preferences.snapshot();
+        assert_eq!(
+            snapshot.state["nimrod.workspaces.v1"],
+            serde_json::json!(["/new", "/old"])
+        );
+        std::fs::write(&snapshot.settings_path, "{").unwrap();
+        assert!(preferences.snapshot().error.is_some());
+        preferences.remember_project(Path::new("/other")).unwrap();
+        assert_eq!(
+            preferences.snapshot().state["nimrod.workspaces.v1"][0],
+            "/other"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&snapshot.settings_path).unwrap(),
+            "{"
+        );
+    }
+
     fn fixture() -> (tempfile::TempDir, Preferences) {
         let dir = tempfile::tempdir().unwrap();
         let preferences = Preferences {
@@ -954,10 +1035,17 @@ mod tests {
 
     #[test]
     fn accepts_only_normalized_extension_theme_references() {
-        for id in ["extension:style:evening.theme.json", "extension:style:themes/evening.theme.json"] {
+        for id in [
+            "extension:style:evening.theme.json",
+            "extension:style:themes/evening.theme.json",
+        ] {
             validate(&serde_json::json!({"appearance.theme": id}).to_string()).unwrap();
         }
-        for id in ["extension:style:../evening.theme.json", "extension:Style:evening.theme.json", "extension:style:evening.json"] {
+        for id in [
+            "extension:style:../evening.theme.json",
+            "extension:Style:evening.theme.json",
+            "extension:style:evening.json",
+        ] {
             assert!(validate(&serde_json::json!({"appearance.theme": id}).to_string()).is_err());
         }
     }

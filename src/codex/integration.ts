@@ -81,7 +81,7 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
         if (failure.kind === 'cleanup') effects.notice({ id: 'codex-cleanup', operation: 'Stop Codex', message: failure.message, details: failure.details });
         else effects.connection(failure.message, failure.resumable, failure.details);
       } },
-    ui: { transcriptLog: host.transcriptLog, publish: effects.publish, commandInteraction: commandInteraction(host),
+    ui: { performance: host.performance, transcriptLog: host.transcriptLog, publish: effects.publish, commandInteraction: commandInteraction(host),
       changed: state => {
         let title = effects.title();
         if (state.sessionName) title = state.sessionName;
@@ -113,10 +113,10 @@ function createCodexSession(host: HarnessSessionHost, request: SessionRequest, p
       if (!backend.savedSessionId) return 'absent';
       return await history()?.retention(backend.savedSessionId) ?? 'unknown';
     }, forget() {} },
-    conversation: conversationPort(host, () => backend.session, codexInteraction(text => owner.starting || !backend.session ? 'Codex is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
+    conversation: conversationPort(host, () => backend.session, session => session.loadOlderHistory(), codexInteraction(text => owner.starting || !backend.session ? 'Codex is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
     configuration: { current: () => backend.session?.configuration },
     mcp: inspection,
-    actions: { current: () => configurationActions(codexSessionActions(backend.session), { model: 'model', thinking: 'effort' }), async control() { throw new Error('This Codex control is no longer available'); } },
+    actions: { current: () => configurationActions(codexSessionActions(backend.session), { model: 'model', thinking: 'effort', mode: 'mode', permissions: 'permissions' }), async control() { throw new Error('This Codex control is no longer available'); } },
     presentation: { snapshot: () => ({ harnessLabel: 'Codex', modelLabel: backend.session?.configuration.get('model'), badge: 'Codex', badgeTitle: backend.historyConfirmed ? 'Saved Codex history confirmed' : 'Saved Codex history is not yet confirmed; reconnect may be unavailable', busy: backend.session?.state.busy === true,
       working: backend.session?.state.busy === true, pending: backend.session?.state.busy === true, compacting: backend.session?.state.compacting === true, queuePending: false, destructiveBusy: backend.session?.hasPendingWork === true }) },
     deletion: { current: () => {

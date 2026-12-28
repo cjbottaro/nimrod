@@ -152,6 +152,7 @@ export class PiSession {
     let invoked = false;
     const dispatch = () => { invoked = true; dispatched(); };
     try {
+      this.publish();
       if (invocation.name.toLowerCase() === 'name') {
         const name = invocation.input ?? (this.ui.commandInteraction
           ? await this.ui.commandInteraction.input('Pi /name (blank clears it)', signal)
@@ -215,6 +216,7 @@ export class PiSession {
   }
 
   async initialize(expectedName?: string): Promise<void> {
+    const historyReady = this.ui.performance?.start?.();
     this.publish();
     try {
       const state = await this.rpc.request('get_state', {}, 20_000, response => this.applyState(record(response.data)));
@@ -232,7 +234,8 @@ export class PiSession {
       if (expectedName !== undefined && this.state.sessionName !== expectedName) throw new Error('Pi did not confirm the selected session name');
       this.initialized = true;
       this.state = { ...this.state, sessionUnavailable: false };
-      this.publish();
+      historyReady?.('pi-history-ready', this.state.messages.length, this.ui.active?.());
+      this.publish(true);
       try { await this.model.initialize(record(state.data)); }
       catch (error) { this.notice(`Model controls unavailable: ${errorText(error)}`); }
       if (this.disconnected) return;
@@ -301,16 +304,19 @@ export class PiSession {
     return measureWork(this.ui.performance, kind, work, this.ui.active?.());
   }
 
-  publish(): void {
+  publish(retainedHistory?: true): void {
     if (this.configurationSource !== this.configuration?.operations || this.commandSource !== this.commandQueue?.operations) {
       this.configurationSource = this.configuration?.operations; this.commandSource = this.commandQueue?.operations;
       const operations = [...(this.configurationSource ?? []), ...(this.commandSource ?? [])];
       this.transcriptLog.capture('ui.configuration', { operations }, this.captureSessionId);
       this.state = { ...this.state, configurationOperations: operations };
     }
-    const snapshot = this.measure('timeline-projection', () => this.transcript.snapshot(this.state));
+    const state = this.state;
+    const blocker = state.status === 'Ready' ? this.submissionBlocker() : undefined;
+    const view = blocker ? { ...state, status: blocker } : state;
+    const snapshot = this.measure('timeline-projection', () => this.transcript.snapshot(view));
     this.measure('snapshot-delivery', () => this.ui.publish({ type: 'snapshot', build: 'Nimrod PoC', commands: this.commands,
-      ...snapshot }));
+      ...snapshot, retainedHistory }));
     this.measure('shell-session-update', () => this.ui.changed(this.state));
     this.configuration?.update(); this.commandQueue?.update();
   }
@@ -453,6 +459,13 @@ export class PiSession {
     finally { this.configuration.update(); }
   }
 
+  private submissionBlocker(): string | undefined {
+    if (this.state.sessionUnavailable) return this.disconnected ? 'Disconnected' : 'Connecting…';
+    if (this.state.compacting) return 'Compacting…';
+    if (this.commandRunning) return 'Running command…';
+    if (this.state.modelControls.changing) return 'Updating model settings…';
+  }
+
   private async submit(message: JsonRecord): Promise<void> {
     const id = typeof message.id === 'string' ? message.id : '';
     const text = typeof message.text === 'string' ? message.text : '';
@@ -460,7 +473,7 @@ export class PiSession {
     let images;
     try { images = validateMessageImages(message.images, this.messageInput.capabilities()); } catch (error) { receipt('rejected', String(error)); return; }
     if (images.length && text.trim().startsWith('/')) { receipt('rejected', 'Use the skill invocation interface to send images with a skill.'); return; }
-    if (!id || (!text.trim() && !images.length) || text.length > 1_000_000 || this.commandRunning || this.state.sessionUnavailable || this.state.compacting || this.state.modelControls.changing) {
+    if (!id || (!text.trim() && !images.length) || text.length > 1_000_000 || this.submissionBlocker()) {
       receipt('rejected', 'Pi is not ready for this submission. Nothing was sent.'); return;
     }
     if (text.trimStart().startsWith('/')) {

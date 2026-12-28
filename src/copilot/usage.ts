@@ -1,4 +1,5 @@
 import { record } from './connection';
+import { compactTokenCount, contextPercent, formatContextUsage } from '../usage-format';
 import type { CopilotUsageSeed } from './usage-seed';
 import type { StatusAreaMetricPart } from '../status-area';
 
@@ -164,8 +165,6 @@ export class CopilotUsageController {
 // multipliers: 1 AIC = 10^9 nano-AIU and $0.01 USD equivalent (not an invoice).
 const NANO_AIU_PER_CREDIT = 1_000_000_000;
 const USD_PER_CREDIT = 0.01;
-export const compactTokenCount = (tokens: number) => tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  : tokens >= 1_000 ? `${(tokens / 1_000).toFixed(1).replace(/\.0$/, '')}k` : String(Math.round(tokens));
 
 /** Only tier-specific advertised prompt budgets, never the combined catalog maximum.
  * With no reported tier, preview the standard-tier budget without selecting that tier. */
@@ -187,7 +186,6 @@ export function presentCopilotUsage(usage?: CopilotUsage, configurableContext = 
   if (usage.credits) {
     const { nanoAiu, status } = usage.credits;
     if (status === 'unavailable' || !nonnegative(nanoAiu) || status === 'unknown' && nanoAiu === 0) {
-      parts.push('—');
       details.push('Copilot AI-credit accounting is unavailable; no zero-cost claim is implied.');
     } else {
       const credits = nanoAiu / NANO_AIU_PER_CREDIT, usd = credits * USD_PER_CREDIT;
@@ -199,18 +197,14 @@ export function presentCopilotUsage(usage?: CopilotUsage, configurableContext = 
       details.push('USD equivalent at $0.01 per AIC; not necessarily an additional charge against your subscription allowance.');
     }
   } else if (usage.provisional?.credits) {
-    parts.push(usage.provisional.credits === 'zero' ? '~$0.000' : '—');
-    details.push(usage.provisional.credits === 'zero'
-      ? 'Provisional new-session cost display; no AI-credit usage has been reported yet.'
-      : 'AI-credit usage has not been reported yet.');
+    details.push('AI-credit usage has not been reported yet.');
   }
   if (usage.context && nonnegative(usage.context.currentTokens) && nonnegative(usage.context.tokenLimit)) {
     const { currentTokens, tokenLimit } = usage.context;
-    const percent = tokenLimit > 0 ? currentTokens / tokenLimit * 100 : NaN;
-    parts.push(`${Number.isFinite(percent) ? `${percent.toFixed(1).replace(/\.0$/, '')}%` : '—'} / ${window}`);
+    parts.push(formatContextUsage(contextPercent(currentTokens, tokenLimit), window));
     details.push(`Context: ${currentTokens.toLocaleString('en-US', { maximumFractionDigits: 20 })} / ${tokenLimit > 0 ? tokenLimit.toLocaleString('en-US', { maximumFractionDigits: 20 }) : 'unknown limit'} tokens reported by Copilot.`);
   } else if (usage.provisional?.context) {
-    parts.push(`${usage.provisional.context === 'zero' ? '0%' : '—'} / ${window}`);
+    parts.push(formatContextUsage(usage.provisional.context === 'zero' ? 0 : undefined, window));
     details.push(usage.provisional.context === 'zero'
       ? 'Provisional new-session context display; actual usage and window have not been reported yet.'
       : 'Context usage/window has not been reported yet.');

@@ -25,7 +25,7 @@ export function mountSettingsPresentation(page: HTMLDialogElement, global: boole
 
   if (!global) {
     for (const id of ['settings-category-notifications', 'settings-category-performance', 'settings-category-diagnostics', 'settings-category-keybindings',
-      'settings-translucency', 'settings-zoom', 'settings-typography', 'settings-send-auto-follow', 'settings-modal-animation',
+      'settings-translucency', 'settings-zoom', 'settings-typography', 'settings-project-startup', 'settings-send-auto-follow', 'settings-modal-animation',
       'theme-library-actions', 'theme-hint']) get(id).hidden = true;
     for (const id of ['pi-path', 'node-path', 'copilot-path', 'codex-path', 'claude-path']) {
       const field = get<HTMLInputElement>(id);

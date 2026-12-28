@@ -28,7 +28,7 @@ test('fresh and resumed usage share a provisional catalog window without inventi
   for (const fresh of [true, false]) {
     const usage = { provisional: initialCopilotUsage(fresh) };
     const projected = presentCopilotUsage(usage, true, 128_000);
-    assert.equal(projected.metrics, fresh ? '~$0.000 · 0% / ~128k' : '— · — / ~128k');
+    assert.equal(projected.metrics, fresh ? '0% / ~128k' : '— / ~128k');
     assert.match(projected.metricsTitle!, /Provisional context window: 128,000 prompt tokens/);
     assert.match(projected.metricsTitle!, /not the effective session limit/);
     assert.equal(projected.metricParts?.find(part => part.actionId)?.text, '~128k');
@@ -43,7 +43,7 @@ test('captured startup catalog supplies standard capacity without an explicit co
   assert.equal(advertisedCopilotContextLimit(capturedModel), 272_000, 'do not use the 1.05M combined/catalog maximum as the standard budget');
   assert.equal(advertisedCopilotContextLimit(capturedModel, 'long_context'), 1_050_000);
   const projected = presentCopilotUsage({ provisional: initialCopilotUsage(true) }, true, advertisedCopilotContextLimit(capturedModel));
-  assert.equal(projected.metrics, '~$0.000 · 0% / ~272k');
+  assert.equal(projected.metrics, '0% / ~272k');
   assert.match(projected.metricsTitle!, /standard-tier catalog budget; the session context tier has not been reported/);
 });
 
@@ -73,10 +73,10 @@ test('catalog changes invalidate only usage projection and preserve controls and
     supportsContext: true, available: true, usage: { provisional: initialCopilotUsage(true) } };
   const standard = project({ ...state, advertisedContextLimit: 128_000 });
   const extended = project({ ...state, advertisedContextLimit: 936_000 });
-  assert.equal(extended.metrics, '~$0.000 · 0% / ~936k');
+  assert.equal(extended.metrics, '0% / ~936k');
   assert.equal(extended.controls, standard.controls);
   assert.equal(project({ ...state, advertisedContextLimit: 936_000 }), extended);
   const unresolved = project(state);
-  assert.equal(unresolved.metrics, '~$0.000 · 0% / —');
+  assert.equal(unresolved.metrics, '0% / —');
   assert.equal(unresolved.controls, standard.controls);
 });

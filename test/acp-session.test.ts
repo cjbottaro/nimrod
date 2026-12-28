@@ -23,6 +23,22 @@ async function fixture(permission?: AcpSessionUi['permission'], steering = false
   await flush(); reply('session/new', { sessionId: 'test-session', configOptions: options() }); await pending;
   return { session, sent, published, completed, permissions, captured, last, reply, update };
 }
+test('ACP presents reported context and optional cost without substituting account quota', async () => {
+  const f = await fixture();
+  assert.equal(f.session.state.statusArea.metrics, undefined);
+  const context = { sessionUpdate: 'usage_update', used: 75900, size: 1_100_000 };
+  f.update({ ...context, cost: { amount: 0.387, currency: 'USD' } });
+  assert.equal(f.session.state.statusArea.metrics, '$0.387 · 6.9% / 1.1M');
+  assert.deepEqual(f.published.at(-1)?.transcript?.rows, []);
+  f.update(context);
+  const status = f.session.state.statusArea;
+  assert.equal(status.metrics, '6.9% / 1.1M');
+  f.update(context);
+  assert.equal(f.session.state.statusArea, status);
+  f.update({ ...context, used: 0, cost: { amount: 0, currency: 'EUR' } });
+  assert.equal(f.session.state.statusArea.metrics, '0 EUR · 0% / 1.1M');
+});
+
 test('ACP history replay finalizes reasoning and tools without sends, permission UI or completion alerts', async () => {
   const sent: AcpPacket[] = [], completed: boolean[] = [], captured: TranscriptLogRecord[] = [];
   let permissions = 0;
@@ -338,6 +354,17 @@ test('consecutive rich content blocks survive JSON fallback, with or without a m
   const content = f.session.state.messages.map(message => Array.isArray(message.content) ? message.content[0] : undefined);
   assert.deepEqual(content.slice(0, 2).map(b => JSON.parse(b!.text!)), blocks.slice(0, 2));
   assert.deepEqual(content.slice(2).map(b => b?.text), ['[Image unavailable]', '[Image unavailable]']);
+});
+
+test('ACP omits unknown modes and does not offer a read-only mode as a picker', async () => {
+  const f = await fixture();
+  const mode = { id: 'mode', name: 'Mode', type: 'select', category: 'mode', options: [] };
+  const report = (currentValue: string) => f.update({ sessionUpdate: 'config_option_update', configOptions: [...options('large'), { ...mode, currentValue }] });
+  report('');
+  assert.equal(f.session.state.statusArea.controls.some(control => control.id === 'mode'), false);
+  report('agent-defined');
+  assert.equal(f.session.state.statusArea.controls.find(control => control.id === 'mode')?.readOnly, true);
+  assert.equal(f.session.configuration.capabilities.some(setting => setting.id === 'mode'), false);
 });
 
 test('configuration updates while working do not latch controls disabled after completion', async () => {

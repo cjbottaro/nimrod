@@ -16,6 +16,10 @@ export interface ConversationViewState {
   recoveryNotice?: string;
   inputLocked?: boolean;
   statusArea?: StatusAreaSnapshot;
+  /** Absent for full snapshots or when no older history remains. */
+  olderHistory?: 'available' | 'loading';
+  /** Adapter-local revision, advanced only by a structural history prepend. */
+  historyPrepend?: number;
   /** Optional queue presentation supplied only by integrations with real queue semantics. */
   queue?: { steering?: string[]; followUp?: string[]; authoritative?: boolean; pendingCount?: number; unavailableLabel?: string };
 }
@@ -45,6 +49,7 @@ export interface NativeImageDrop {
   truncated: boolean;
 }
 export interface ConversationView {
+  preparingImages(): boolean;
   receiveImageDrop(target: Element | null, drop?: NativeImageDrop): void;
   setActive(active: boolean): void; scrollToBottom(): void; dispose(): void;
   /** Originating Composer/session lifetime for staged picker results. */
@@ -61,6 +66,7 @@ export interface ConversationViewHost {
   messageInput: import('./session-message-input').SessionMessageInput;
   /** Always supplied by registered sessions; optional for legacy standalone views. */
   commands?: import('./session-commands').SessionCommands;
+  loadOlderHistory?(): Promise<void>;
   /** App-owned authoring context; may reject synchronously if it is unavailable. */
   extensionSkillBrief?(): string;
   performance?: import('./performance-diagnostics').PerformanceProbe;
@@ -87,6 +93,8 @@ export interface ConversationViewHost {
 }
 
 export interface ConversationViewMessage {
+  /** First authoritative saved snapshot for retained-history adapters. */
+  retainedHistory?: true;
   type?: string;
   key?: string;
   /** For submissionMessage: the harness established exact textual or image input identity. */
@@ -135,6 +143,8 @@ export interface RenderBlock extends ToolCardData {
 }
 
 export interface RenderMessage {
+  /** A saved-history row cannot acknowledge an optimistic live submission. */
+  fromHistory?: boolean;
   operation?: import('./operation-card').OperationCard;
   configurationOperation?: import('./session-configuration').ConfigurationOperation;
   steeringStatus?: SteeringStatus;

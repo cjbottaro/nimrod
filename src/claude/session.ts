@@ -24,6 +24,7 @@ import type { ImageContent } from '../image-attachments';
 import { skillUserText } from '../skill-invocation';
 import { ClaudeClient, ClaudeHistoryUnavailable, ClaudeRequestRejected, type ClaudeEvent, type ClaudeModel, type Skill } from './client';
 import { controls } from './controls';
+import { nonNegativeFinite } from '../usage-format';
 import { permissions, inspect } from './interactions';
 
 export function createClaudeSession(
@@ -66,39 +67,41 @@ export function createClaudeSession(
   const busy = () => !!(activeSkill || followup) || streaming || compacting || pending().length > 0;
   const activity = () => {
     if (!ready) return 'Disconnected';
-    const turn = compacting ? 'Compacting…' : followup ? 'Working on a follow-up…' : busy() ? 'Working…' : '';
-    const count = taskCount();
-    const background = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : '';
-    return [turn, background].filter(Boolean).join(' · ') || 'Idle';
+    return compacting ? 'Compacting…' : followup ? 'Working on a follow-up…' : busy() ? 'Working…'
+      : taskCount() ? 'Idle — ready for your message' : 'Idle';
   };
   let configurationSource: readonly ConfigurationOperation[] | undefined;
   let commandSource: readonly ConfigurationOperation[] | undefined;
   let operations: readonly ConfigurationOperation[] = [];
   let statusArea: StatusAreaSnapshot | undefined;
   let previousModel: string | undefined, previousEffort: string | undefined, previousMode: string | undefined;
-  const capabilities = { metrics: { label: 'Claude Code context usage' } };
+  const capabilities = { backgroundActivity: true, metrics: { label: 'Claude Code context usage' } };
   function projectStatus(): StatusAreaSnapshot {
     const model = ready ? control?.modelLabel || 'Model' : undefined;
     const effort = ready && control?.hasEffort ? control.effort || 'Thinking level' : undefined;
-    const mode = ready && control?.hasMode ? control.modeLabel || 'Permissions' : undefined;
+    const mode = ready ? control?.modeLabel : undefined;
     let buttons = statusArea?.controls;
     if (!buttons || previousModel !== model || previousEffort !== effort || previousMode !== mode) {
       const next: StatusAreaControl[] = [];
       if (model) next.push({ id: 'model', label: model, title: 'Select Claude Code model', disabled: false });
       if (effort) next.push({ id: 'thinking', label: effort, title: 'Select thinking level', disabled: false });
-      if (mode) next.push({ id: 'mode', label: mode, title: 'Select Claude Code permission mode', disabled: false });
+      if (mode) next.push({ id: 'permissions', label: mode, title: `Claude Code permission mode: ${mode}`, disabled: false, readOnly: !control?.hasMode });
       previousModel = model;
       previousEffort = effort;
       previousMode = mode;
       buttons = next;
     }
     const quota = ready ? control?.quota : undefined;
-    const metrics = [cost === undefined ? '' : `$${cost.toFixed(3)} est.`, control?.metrics].filter(Boolean).join(' · ');
-    if (!statusArea || statusArea.controls !== buttons || statusArea.quota !== quota || statusArea.metrics !== metrics) {
-      statusArea = {
-        capabilities, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration',
-        metricsTitle: 'Claude Code usage estimate, not a billing statement',
-      };
+    const context = ready ? control?.context : undefined;
+    const estimate = ready && cost !== undefined ? `$${cost.toFixed(3)} est.` : undefined;
+    const metrics = [estimate, context?.text].filter(Boolean).join(' · ');
+    const metricsTitle = [estimate && 'Claude Code session cost estimate, not a billing statement', context?.title]
+      .filter(Boolean).join('\n');
+    const count = ready ? taskCount() : 0;
+    const backgroundActivity = count ? `${count} background ${count === 1 ? 'task' : 'tasks'} running` : undefined;
+    if (!statusArea || statusArea.backgroundActivity !== backgroundActivity || statusArea.controls !== buttons || statusArea.quota !== quota ||
+        statusArea.metrics !== metrics || statusArea.metricsTitle !== metricsTitle) {
+      statusArea = { capabilities, backgroundActivity, metrics, quota, controls: buttons, controlsLabel: 'Claude Code configuration', metricsTitle };
     }
     return statusArea;
   }
@@ -120,7 +123,7 @@ export function createClaudeSession(
   }
   let revision = 0;
   let publishedBusyInput: boolean | undefined;
-  function publish() {
+  function publish(retainedHistory?: true) {
     const current = state();
     // The Composer also reads Claude-local policy. A skill may end while
     // another turn keeps busy true, so that transition needs a full refresh.
@@ -130,7 +133,7 @@ export function createClaudeSession(
     publishedBusyInput = allowsBusyInput;
     const base = revision++;
     try {
-      effects.publish({ type: 'snapshot', state: current, transcript: { base, revision, ...(rows ? { rows } : {}) } });
+      effects.publish({ type: 'snapshot', retainedHistory, state: current, transcript: { base, revision, ...(rows ? { rows } : {}) } });
     } catch (error) {
       // The consumer may have observed the revision but not queued its rows.
       publishedBusyInput = undefined;
@@ -273,10 +276,12 @@ export function createClaudeSession(
           if (e.notification || count !== taskCount()) publish();
           if (count !== taskCount()) effects.changed();
         } else if (e.kind === 'status') {
+          const wasCompacting = compacting;
           compacting = e.status === 'compacting';
           if (e.status === 'requesting') streaming = true;
           if (e.mode) control?.setMode(e.mode);
-          control?.invalidate();
+          control?.invalidate(compacting);
+          if (wasCompacting && !compacting) control?.refreshContext();
           publish();
           effects.changed();
         } else if (e.kind === 'event') {
@@ -332,11 +337,12 @@ export function createClaudeSession(
           streaming = compacting = false;
           control?.invalidate();
           updateSaved();
-          cost = typeof e.cost === 'number' && Number.isFinite(e.cost) ? e.cost : undefined;
+          cost = nonNegativeFinite(e.cost) && !(e.failed && e.cost === 0) ? e.cost : undefined;
           transcript.finish();
           publish();
           effects.changed();
           control?.update();
+          control?.refreshContext();
           if (!e.interrupted) effects.settled?.(c.token);
           if (!e.interrupted && (e.failed || (!busy() && !taskCount())))
             effects.attention(e.failed ? 'failed' : 'completed', c.token, label);
@@ -410,6 +416,7 @@ export function createClaudeSession(
       const name = initialName;
       initialName = undefined;
       attempted = true;
+      const historyReceipt = ref && host.performance.start?.();
       const result = await c.request<{
         sessionId: string;
         title?: string;
@@ -435,6 +442,7 @@ export function createClaudeSession(
         (!temporary && lifetime.conflicts(identity))
       )
         throw new Error('Claude Code returned a conflicting identity. Nothing was replayed.');
+      historyReceipt?.('claude-history-receipt', result.history.length, lifetime.selected());
       if (!temporary && !ref) {
         host.drafts.bindScope(scope(identity.sessionId));
         ref = identity;
@@ -443,6 +451,7 @@ export function createClaudeSession(
       control.init(result.models, result.modesConfirmed, result);
       control.setSkills(result.skills);
       transcript = new ClaudeTranscript();
+      const historyReplay = historyReceipt && host.performance.start?.();
       for (const m of result.history) {
         transcript.history(m);
         if (host.transcriptLog.enabled)
@@ -455,14 +464,15 @@ export function createClaudeSession(
           });
       }
       transcript.finish(true);
+      historyReplay?.('claude-history-replay', result.history.length, lifetime.selected());
       busyInput = result.busyInput === true;
       opened = ready = true;
       if (request.mode === 'resume') savedEvidence = true;
       updateSaved();
       effects.publish({ type: 'sessionReset', composerState: host.drafts.read() });
-      publish();
+      publish(request.mode === 'resume' ? true : undefined);
       for (const e of early) receive(e);
-      if (!control.model) void control.primeModel();
+      control.refreshContext();
       effects.resolve('connection');
       effects.changed({ title: result.title || effects.title(), persist: !!ref });
     } catch (error) {
@@ -588,7 +598,7 @@ export function createClaudeSession(
   const interaction = genericInteraction(label);
   return {
     lifecycle,
-    conversation: conversationPort(host, () => conversation, {
+    conversation: conversationPort(host, () => conversation, 'retained', {
       ...interaction,
       commands: () => [...commands.catalog().commands],
       userText: skillUserText((content, command) => command && content ? { label: command, content } : undefined),
@@ -642,9 +652,9 @@ export function createClaudeSession(
               ...(control?.hasMode
                 ? [
                     {
-                      id: 'mode' as const,
+                      id: 'permissions' as const,
                       label: 'Set Claude Code permission mode…',
-                      detail: 'Choose default, plan or accept edits',
+                      detail: 'Choose a Claude Code permission mode',
                       configurationSetting: 'mode',
                     },
                   ]

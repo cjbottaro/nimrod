@@ -48,12 +48,16 @@ export class JsonRpcConnection {
 
   get connected(): boolean { return !this.failure; }
 
-  request(method: string, params: RpcRecord, apply?: (value: unknown) => void): Promise<unknown> {
+  request(method: string, params: RpcRecord | undefined, apply?: (value: unknown) => void, signal?: AbortSignal): Promise<unknown> {
     if (this.failure) return Promise.reject(this.failure);
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, apply });
-      this.write({ ...this.header(), id, method, params });
+      const abort = () => { this.pending.delete(id); reject(signal?.reason); };
+      const cleanup = () => signal?.removeEventListener('abort', abort);
+      signal?.addEventListener('abort', abort, { once: true });
+      this.pending.set(id, { resolve: value => { cleanup(); resolve(value); }, reject: error => { cleanup(); reject(error); }, apply });
+      this.write({ ...this.header(), id, method, ...(params === undefined ? {} : { params }) });
     });
   }
 

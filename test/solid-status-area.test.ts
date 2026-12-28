@@ -9,9 +9,15 @@ import type { StatusAreaSnapshot } from '../src/status-area';
 
 function fixture() {
   const dom = new JSDOM(`<aside id="activity" hidden>
-    <div id="main-activity" hidden><button id="mcp">MCP</button>
-      <div id="status-controls"><button id="model"></button><span class="status-separator">•</span><button id="thinking"></button></div>
-    </div><div id="subagent-activity" hidden></div><div id="session-metrics" hidden></div>
+    <div class="status-summary">
+      <div class="status-summary-main">
+        <div id="main-activity" hidden><div id="subagent-activity" hidden></div><button id="mcp">MCP</button></div>
+        <div id="session-metrics" hidden></div>
+      </div>
+      <div class="status-summary-config">
+        <div id="status-controls"><button id="model"></button><span class="status-separator">•</span><button id="thinking"></button></div>
+      </div>
+    </div>
     <div id="extension-activity" hidden></div><div id="queue-activity" hidden></div></aside>`);
   const document = dom.window.document;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -24,12 +30,12 @@ function fixture() {
 const modelControl = { id: 'model', label: 'Model A', title: 'Change model', disabled: false };
 const modeControl = { id: 'mode', label: 'Plan', title: 'Change mode', disabled: false };
 const status: StatusAreaSnapshot = {
-  capabilities: { metrics: { label: 'Usage' }, information: true, queue: true, subagents: true },
+  capabilities: { metrics: { label: 'Usage' }, information: true, queue: true, backgroundActivity: true },
   controlsLabel: 'Session choices',
   controls: [modeControl, modelControl],
   metrics: '0 / 100', metricParts: [{ text: '0 / ' }, { text: '100', actionId: 'limit' }],
   information: [{ label: 'Report', text: 'Available' }], quota: { text: 'Quota: 90%', title: 'Account quota' },
-  subagents: '1 running agent',
+  backgroundActivity: '1 running agent',
 };
 
 const recovery: ComposerState['recovered'] = [{ id: 'a', text: 'Draft', kind: 'steering' }];
@@ -66,6 +72,29 @@ test('Status area retains template and keyed controls, including focus during re
   } finally { f.close(); }
 });
 
+test('Mode changes editability and presence without moving sibling focus', () => {
+  const f = fixture();
+  try {
+    const permission = { id: 'permissions', label: 'Manual', title: 'Permission mode: Manual', disabled: false };
+    const paint = (middle: typeof modeControl | undefined, readOnly = false) => f.paint({ statusArea: { ...status,
+      controls: [modelControl, ...(middle ? [{ ...middle, readOnly }] : []), permission] } });
+    paint(modeControl);
+    const root = f.controlsNode;
+    const mode = root.querySelector<HTMLButtonElement>('[data-control-id="mode"]')!;
+    const permissions = root.querySelector<HTMLButtonElement>('[data-control-id="permissions"]')!;
+    permissions.focus();
+    paint(modeControl, true);
+    assert.equal(mode.hidden, true);
+    assert.equal(root.querySelector('[role="group"]:not([hidden])')?.textContent, 'Plan');
+    assert.equal(f.document.activeElement, permissions);
+    paint(undefined);
+    assert.equal(root.querySelectorAll('.status-separator:not([hidden])').length, 1);
+    paint(modeControl);
+    assert.equal(root.querySelector('[data-control-id="mode"]:not([hidden])'), mode);
+    assert.equal(f.document.activeElement, permissions);
+  } finally { f.close(); }
+});
+
 test('usage, reported queue and local recovery stay independently reactive', () => {
   const f = fixture();
   try {
@@ -73,9 +102,20 @@ test('usage, reported queue and local recovery stay independently reactive', () 
     f.paint({ statusArea: status, queue });
     f.recover(recovery);
     assert.equal(metrics.getAttribute('aria-label'), 'Usage');
-    const quota = metrics.parentElement?.querySelector('.status-quota');
-    assert.equal(quota?.textContent, 'Quota: 90%');
-    assert.equal(quota?.getAttribute('title'), 'Account quota');
+    const quota = f.controlsNode.nextElementSibling as HTMLElement;
+    assert.equal(quota.className, 'status-quota');
+    assert.equal(quota.textContent, 'Quota: 90%');
+    assert.equal(quota.title, 'Account quota');
+    assert.equal(quota.hidden, false);
+    const model = f.get('model');
+    model.focus();
+    f.paint({ statusArea: { ...status, quota: undefined }, queue });
+    assert.equal(quota.hidden, true);
+    assert.equal(f.document.activeElement, model);
+    f.paint({ statusArea: status, queue });
+    assert.equal(quota.hidden, false);
+    assert.equal(f.controlsNode.nextElementSibling, quota);
+    assert.equal(f.document.activeElement, model);
     const limit = metrics.querySelector('button')!;
     limit.focus();
     f.paint({ statusArea: { ...status, metrics: '1 / 200', metricsTitle: 'One token used',
@@ -119,15 +159,15 @@ test('equivalent publications do not touch Status-area DOM and retiring the owne
     f.recover(recovery);
     assert.equal(activity.hidden, false);
     assert.equal(main.hidden, false);
-    const spinner = main.firstElementChild;
+    const spinner = main.firstElementChild?.firstElementChild;
     const subagentSpinner = background.firstElementChild;
     observer.observe(activity, { attributes: true, childList: true, characterData: true, subtree: true });
     f.paint({ statusArea: structuredClone(status), queue: structuredClone(queue), busy: true, messages: [] });
     f.recover(structuredClone(recovery));
     assert.deepEqual(observer.takeRecords(), []);
 
-    f.paint({ statusArea: { ...status, subagents: '2 running agents' }, queue, busy: false });
-    assert.equal(main.firstElementChild, spinner);
+    f.paint({ statusArea: { ...status, backgroundActivity: '2 running agents' }, queue, busy: false });
+    assert.equal(main.firstElementChild?.firstElementChild, spinner);
     assert.equal((spinner as HTMLElement).hidden, true);
     assert.equal(main.querySelector('.main-activity-text')?.textContent, 'Idle');
     assert.equal(background.firstElementChild, subagentSpinner);

@@ -11,7 +11,7 @@ import { applyTypography, DEFAULT_TYPOGRAPHY } from '../src/typography';
 
 const piBundle = await rendererBundle();
 
-function fixture(options: { messageInput?: import('../src/session-message-input').SessionMessageInput; sendAutoFollow?: import('../src/pi/view-host').ViewHost['sendAutoFollow']; performance?: import('../src/pi/view-host').ViewHost['performance']; reportNotice?: import('../src/pi/view-host').ViewHost['reportNotice']; resolveNotice?: import('../src/pi/view-host').ViewHost['resolveNotice']; images?: boolean; clipboard?: boolean; missing?: boolean; imageGate?: Promise<void>; releaseOnClear?: boolean; cardRenderer?: import('../src/pi/view-host').ViewHost['cardRenderer']; cardActions?: import('../src/pi/view-host').ViewHost['cardActions'] } = {}) {
+function fixture(options: { loadOlderHistory?: () => Promise<void>; messageInput?: import('../src/session-message-input').SessionMessageInput; sendAutoFollow?: import('../src/pi/view-host').ViewHost['sendAutoFollow']; performance?: import('../src/pi/view-host').ViewHost['performance']; reportNotice?: import('../src/pi/view-host').ViewHost['reportNotice']; resolveNotice?: import('../src/pi/view-host').ViewHost['resolveNotice']; images?: boolean; clipboard?: boolean; missing?: boolean; imageGate?: Promise<void>; releaseOnClear?: boolean; cardRenderer?: import('../src/pi/view-host').ViewHost['cardRenderer']; cardActions?: import('../src/pi/view-host').ViewHost['cardActions'] } = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   let persisted: unknown;
@@ -31,7 +31,7 @@ function fixture(options: { messageInput?: import('../src/session-message-input'
   win.cancelAnimationFrame = id => { frames.delete(id); };
   const sent: Record<string, unknown>[] = [];
   let receive: (message: unknown) => void = () => {};
-  Object.assign(win, { testHost: { messageInput: options.messageInput, sendAutoFollow: options.sendAutoFollow, performance: options.performance, reportNotice: options.reportNotice, resolveNotice: options.resolveNotice, promptSubmitted: () => { submittedPrompts++; }, attachments, cardRenderer: options.cardRenderer, cardActions: options.cardActions, getState: () => undefined, setState: (state: unknown) => { persisted = state; if (options.releaseOnClear) { const images = (state as { attachments?: { id: string }[] }).attachments ?? []; for (const id of blobs.keys()) if (!images.some(image => image.id === id)) blobs.delete(id); } }, postMessage: (message: Record<string, unknown>) => sent.push(message), onMessage: (listener: typeof receive) => { receive = listener; } } });
+  Object.assign(win, { testHost: { loadOlderHistory: options.loadOlderHistory, messageInput: options.messageInput, sendAutoFollow: options.sendAutoFollow, performance: options.performance, reportNotice: options.reportNotice, resolveNotice: options.resolveNotice, promptSubmitted: () => { submittedPrompts++; }, attachments, cardRenderer: options.cardRenderer, cardActions: options.cardActions, getState: () => undefined, setState: (state: unknown) => { persisted = state; if (options.releaseOnClear) { const images = (state as { attachments?: { id: string }[] }).attachments ?? []; for (const id of blobs.keys()) if (!images.some(image => image.id === id)) blobs.delete(id); } }, postMessage: (message: Record<string, unknown>) => sent.push(message), onMessage: (listener: typeof receive) => { receive = listener; } } });
   win.eval(piBundle + '\nwindow.testView = PiView.mountPiView(window.testHost);');
   const flush = () => { while (frames.size) { const [id, frame] = frames.entries().next().value!; frames.delete(id); frame(0); } };
   const view = (win as unknown as { testView: import('../src/pi/webview-client').PiView }).testView;
@@ -59,6 +59,42 @@ function scrollFixture(f: ReturnType<typeof fixture>) {
   const readHistory = () => { pane.scrollTop = 200; pane.dispatchEvent(new f.win.WheelEvent('wheel', { deltaY: -50 })); };
   return { pane, readHistory, grow: () => { height += 500; } };
 }
+
+test('history edge coalesces upward gestures, preserves anchor and does not page on reveal', async () => {
+  let calls = 0, release!: () => void;
+  const f = fixture({ loadOlderHistory: () => new Promise<void>(resolve => { calls++; release = resolve; }) });
+  const { pane } = scrollFixture(f);
+  const doc = f.win.document, rect = (top: number, height: number) => new f.win.DOMRect(0, top, 800, height);
+  pane.getBoundingClientRect = () => rect(0, 400);
+  const recent = { key: 'recent', role: 'user', content: 'recent' };
+  f.receive({ type: 'snapshot', state: { messages: [recent], olderHistory: 'available' } });
+  while (!doc.querySelector('[data-key="recent"]') && f.frames.size) {
+    const [id, frame] = f.frames.entries().next().value!;
+    f.frames.delete(id); frame(0);
+  }
+  assert.equal(pane.scrollTop, 1600, 'first population settles bottom in its own frame');
+  assert.equal(calls, 0, 'initial following does not start backfill');
+  const saved = doc.querySelector<HTMLElement>('[data-key="recent"]')!;
+  const status = doc.querySelector<HTMLElement>('.transcript-history-edge')!;
+  saved.getBoundingClientRect = () => rect((doc.querySelector('[data-key="older"]') ? 350 : 50) - pane.scrollTop, 80);
+  const up = () => pane.dispatchEvent(new f.win.WheelEvent('wheel', { deltaY: -100 }));
+  pane.scrollTop = 0;
+  pane.focus();
+  up(); up(); f.flush();
+  assert.equal(status.textContent, 'Loading earlier history…');
+  assert.equal(calls, 1);
+  up(); f.flush(); assert.equal(calls, 1);
+  f.snapshot({ messages: [{ key: 'older', role: 'user', content: 'older', fromHistory: true }, recent], olderHistory: 'available', historyPrepend: 1 });
+  assert.equal(pane.scrollTop, 300);
+  assert.equal(doc.activeElement, pane);
+  assert.equal(doc.querySelector('[data-key="recent"]'), saved);
+  f.view.setActive(false);
+  release();
+  await Promise.resolve(); await Promise.resolve();
+  f.view.setActive(true); f.flush();
+  assert.equal(calls, 1);
+  f.dom.window.close();
+});
 
 for (const follow of [false, true]) test(`typography reflow preserves mounted content, draft/selection and scroll intent (follow: ${follow})`, () => {
   const f = fixture();

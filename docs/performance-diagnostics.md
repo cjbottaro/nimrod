@@ -24,6 +24,8 @@ Enable Performance diagnostics **before opening the session**. Start from a proj
 
 Look for `history-populate` (first nonempty render), `history-reveal` (first population during activation), `history-bulk` (later growth by at least 32 logical rows) and `warm-reveal` (return to a populated view). These describe what the view did, not whether a harness read from disk or a cache. `history-next-frame` is the delay from a population to a subsequent animation-frame callback, **not** when pixels appeared.
 
+On newer captures, `saved-session-connect` times the selected saved-session connection attempt. The Pi, Codex, Copilot, Claude Code and ACP history samples separate adapter-side work from shared Transcript population. Capture one cold open at a time for attribution: samples carry no session IDs, and a connection interval does not mean history was painted or the connection succeeded.
+
 Compare the render with later frame gaps and the timing of scroll adjustments, image loads and Mermaid diagrams. Asynchronous intervals include waiting and may overlap. They do not measure CPU usage or establish what caused a stall. The report records timing and counts, not Markdown, diagram source, images or URLs.
 
 ## What is recorded

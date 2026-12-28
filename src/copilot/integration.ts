@@ -102,6 +102,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
     const valid = () => lifetime.current() && owner.token === token;
     let initialized = false;
     const session: CopilotSession = new CopilotSession(message => transport.send(token, message), {
+      performance: host.performance,
       transcriptLog: host.transcriptLog, diagnosticLog: host.diagnosticLog,
       publish: message => { if (valid()) effects.publish(message); },
       identified: id => {
@@ -191,7 +192,7 @@ function createCopilotSession(host: HarnessSessionHost, request: SessionRequest,
       if (!backend.savedSessionId) return 'absent';
       return await history()?.retention(backend.savedSessionId) ?? 'unknown';
     }, forget() {} },
-    conversation: conversationPort(host, () => backend.session, copilotInteraction(text => owner.starting || !backend.session ? 'Copilot is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
+    conversation: conversationPort(host, () => backend.session, 'retained', copilotInteraction(text => owner.starting || !backend.session ? 'Copilot is still connecting. Your draft was kept.' : backend.session.validatePrompt(text))),
     configuration: { current: () => backend.session?.configuration }, mcp: inspection,
     actions: { current: () => configurationActions(copilotSessionActions(backend.session), { model: 'model', thinking: 'effort', mode: 'mode', 'context-window': 'context-tier' }), async control() { throw new Error('This Copilot control is no longer available'); } },
     presentation: { snapshot: () => ({ harnessLabel: 'Copilot', modelLabel: backend.session?.confirmedModel, badge: 'Copilot', badgeTitle: '', busy: backend.session?.state.busy === true,

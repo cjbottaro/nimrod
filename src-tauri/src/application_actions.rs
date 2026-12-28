@@ -14,14 +14,14 @@ pub enum ApplicationAction {
 }
 
 #[tauri::command]
-pub fn application_action(
+pub async fn application_action(
     window: tauri::WebviewWindow,
     action: ApplicationAction,
 ) -> Result<(), String> {
     let app = window.app_handle();
     match action {
         ApplicationAction::OpenProject => crate::native_menu::open_project_in(&window),
-        ApplicationAction::Quit => crate::request_exit(app),
+        ApplicationAction::Quit => return quit_from(window).await,
         ApplicationAction::MinimizeWindow => {
             window.minimize().map_err(|error| error.to_string())?
         }
@@ -46,6 +46,36 @@ pub fn application_action(
         }
     }
     Ok(())
+}
+
+async fn quit_from(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let target = window.clone();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        window
+            .run_on_main_thread(move || {
+                let result = target.gtk_window().and_then(|native| {
+                    if crate::linux_project_identity::is_separate(&native) {
+                        target.close()
+                    } else {
+                        crate::request_exit(target.app_handle());
+                        Ok(())
+                    }
+                });
+                let _ = send.send(result);
+            })
+            .map_err(|error| error.to_string())?;
+        receive
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        crate::request_exit(window.app_handle());
+        Ok(())
+    }
 }
 
 #[cfg(test)]

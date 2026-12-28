@@ -38,7 +38,11 @@ struct Manifest {
         skip_serializing_if = "Option::is_none"
     )]
     entry: Option<String>,
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     contributes: Option<Contributions>,
     id: String,
     name: String,
@@ -63,11 +67,23 @@ struct Contributions {
     styles: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     themes: Vec<String>,
-    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "enabled",
+        skip_serializing_if = "Option::is_none"
+    )]
     cards: Option<bool>,
-    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "enabled",
+        skip_serializing_if = "Option::is_none"
+    )]
     layout: Option<bool>,
-    #[serde(default, deserialize_with = "enabled", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "enabled",
+        skip_serializing_if = "Option::is_none"
+    )]
     project_bar: Option<bool>,
 }
 
@@ -158,7 +174,9 @@ fn enabled<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Er
     if bool::deserialize(d)? {
         Ok(Some(true))
     } else {
-        Err(serde::de::Error::custom("Expected true or omit the contribution"))
+        Err(serde::de::Error::custom(
+            "Expected true or omit the contribution",
+        ))
     }
 }
 
@@ -351,13 +369,13 @@ fn bundle(root: &Path, scope: Scope, id: &str) -> Result<Option<Bundle>, String>
         fingerprint,
     }))
 }
-fn project(window: &tauri::Window) -> Result<PathBuf, String> {
+fn project(window: &crate::project_owner::ProjectWindow) -> Result<PathBuf, String> {
     window
         .state::<crate::WorkspaceWindows>()
         .directories
         .lock()
         .unwrap()
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or_else(|| "Open a project first".into())
 }
@@ -427,7 +445,11 @@ fn installed(root: &Path, scope: Scope) -> Result<BTreeSet<String>, String> {
         let name = item.file_name().to_string_lossy().into_owned();
         if identifier(&name)
             && item.file_type().is_ok_and(|t| t.is_dir())
-            && item.path().join("extension.json").try_exists().unwrap_or(true)
+            && item
+                .path()
+                .join("extension.json")
+                .try_exists()
+                .unwrap_or(true)
         {
             ids.insert(name);
         }
@@ -449,14 +471,16 @@ fn scan_packages(
         errors.push(format!("Project extensions: {error}"));
         BTreeSet::new()
     });
-    let config = settings_path.parent().and_then(|path| match path.canonicalize() {
-        Ok(root) => Some(root),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => {
-            errors.push(format!("Global extensions: {error}"));
-            None
-        }
-    });
+    let config = settings_path
+        .parent()
+        .and_then(|path| match path.canonicalize() {
+            Ok(root) => Some(root),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                errors.push(format!("Global extensions: {error}"));
+                None
+            }
+        });
     let mut global = config.as_deref().map_or_else(BTreeSet::new, |root| {
         installed(root, Scope::Global).unwrap_or_else(|error| {
             errors.push(format!("Global extensions: {error}"));
@@ -495,7 +519,11 @@ fn scan_packages(
         let mut count = 0;
         for id in ids {
             if count == MAX_PER_SCOPE {
-                let label = if scope.is_project() { "project" } else { "global" };
+                let label = if scope.is_project() {
+                    "project"
+                } else {
+                    "global"
+                };
                 errors.push(format!("At most eight {label} extensions are supported"));
                 break;
             }
@@ -549,7 +577,9 @@ fn discover<D: Into<Decision>>(
 }
 
 #[tauri::command]
-pub(crate) async fn discover_project_extension(window: tauri::Window) -> Result<Catalog, String> {
+pub(crate) async fn discover_project_extension(
+    window: crate::project_owner::ProjectWindow,
+) -> Result<Catalog, String> {
     let root = project(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let preferences = window.state::<crate::preferences::Preferences>();
@@ -588,7 +618,7 @@ async fn current_manifest(
 
 #[tauri::command]
 pub(crate) async fn trust_project_extension(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     slot: String,
     fingerprint: String,
     approve: bool,
@@ -599,9 +629,14 @@ pub(crate) async fn trust_project_extension(
         return Err("Invalid extension slot".into());
     }
     if approve
-        && current_manifest(&root, preferences.snapshot().settings_path, &slot, &fingerprint)
-            .await?
-            .is_none()
+        && current_manifest(
+            &root,
+            preferences.snapshot().settings_path,
+            &slot,
+            &fingerprint,
+        )
+        .await?
+        .is_none()
     {
         return Err("Extension changed; review its files and reload customizations".into());
     }
@@ -623,38 +658,48 @@ pub(crate) struct Activations(std::sync::Mutex<ProcessOwners>);
 type ProcessOwners = std::collections::HashMap<(String, String), tokio::sync::watch::Sender<()>>;
 
 pub(crate) fn forget(window: &tauri::Window) {
-    window
-        .state::<Activations>()
+    forget_owner(window.app_handle(), window.label());
+}
+pub(crate) fn forget_owner(app: &tauri::AppHandle, owner: &str) {
+    app.state::<Activations>()
         .0
         .lock()
         .unwrap()
-        .retain(|(label, _), _| label != window.label());
+        .retain(|(label, _), _| label != owner);
 }
 #[tauri::command]
 pub(crate) fn start_extension_processes(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     activation: String,
 ) -> Result<(), String> {
     project(&window)?;
-    window.state::<Activations>().0.lock().unwrap().insert(
-        (window.label().to_owned(), activation),
+    let activations = window.state::<Activations>();
+    let mut owners = activations.0.lock().unwrap();
+    if !window.live() {
+        return Err("Project is closing".into());
+    }
+    owners.insert(
+        (window.owner().to_owned(), activation),
         tokio::sync::watch::channel(()).0,
     );
     Ok(())
 }
 #[tauri::command]
-pub(crate) fn stop_extension_processes(window: tauri::Window, activation: String) {
+pub(crate) fn stop_extension_processes(
+    window: crate::project_owner::ProjectWindow,
+    activation: String,
+) {
     window
         .state::<Activations>()
         .0
         .lock()
         .unwrap()
-        .remove(&(window.label().to_owned(), activation));
+        .remove(&(window.owner().to_owned(), activation));
 }
 
 #[tauri::command]
 pub(crate) async fn project_extension_exec(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     fingerprint: String,
     slot: String,
     activation: String,
@@ -667,7 +712,7 @@ pub(crate) async fn project_extension_exec(
         .0
         .lock()
         .unwrap()
-        .get(&(window.label().to_owned(), activation))
+        .get(&(window.owner().to_owned(), activation))
         .ok_or("Extension is inactive")?
         .subscribe();
     let preferences = window.state::<crate::preferences::Preferences>();

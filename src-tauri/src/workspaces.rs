@@ -179,6 +179,9 @@ impl WorkspaceHost {
         self.stop_window(window, None).await
     }
 
+    pub async fn release_owner(&self, owner: &str) {
+        self.closing.lock().await.remove(owner);
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.closing.lock().await.insert("*".into());
         self.stop_all().await
@@ -662,6 +665,42 @@ mod tests {
         }).await.unwrap();
         stop.await.unwrap();
         host.stop_all().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_project_owners_in_main_keep_independent_fixture_children() {
+        let host = WorkspaceHost::default();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let (out, _rx) = output();
+        let mut set = crate::working_set::WorkingSet::default();
+        set.open(a.path()).unwrap();
+        let first = set.selected.clone().unwrap();
+        set.open(b.path()).unwrap();
+        let second = set.selected.clone().unwrap();
+        assert_eq!(crate::project_owner::physical(&first), "main");
+        assert_eq!(crate::project_owner::physical(&second), "main");
+        host.start(
+            &first,
+            echo(),
+            a.path().into(),
+            "one".into(),
+            None,
+            out.clone(),
+        )
+        .await
+        .unwrap();
+        host.start(&second, echo(), b.path().into(), "two".into(), None, out)
+            .await
+            .unwrap();
+        assert!(host.cwd(&second, "one").await.is_err());
+        host.close_window(&first).await.unwrap();
+        set.remove(&first);
+        set.open(a.path()).unwrap();
+        assert_ne!(set.selected.as_ref(), Some(&first));
+        assert!(host.cwd(&first, "one").await.is_err());
+        assert_eq!(host.cwd(&second, "two").await.unwrap(), b.path());
+        host.shutdown().await.unwrap();
     }
 
     #[tokio::test]

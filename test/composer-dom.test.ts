@@ -103,7 +103,8 @@ test("webview keeps runtime status in the bottom controls; Rename is available t
   assert.ok(document.getElementById("activity"));
   assert.ok(document.getElementById("composer-shell"));
   assert.equal(document.getElementById("model-controls"), null);
-  assert.equal(document.getElementById("status-controls")?.parentElement?.id, "main-activity");
+  assert.ok(document.querySelector(".status-summary-main > #main-activity + #session-metrics"));
+  assert.ok(document.querySelector(".status-summary-config > #status-controls"));
   assert.equal(document.getElementById("model")?.getAttribute("aria-label"), "Select model");
   assert.equal(document.getElementById("thinking")?.getAttribute("aria-label"), "Select thinking level");
   assert.equal(document.getElementById("stop"), null);

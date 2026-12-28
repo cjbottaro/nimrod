@@ -113,7 +113,7 @@ Code blocks have **Pop out** and **Copy** icons. Copy returns source text and br
 
 Use a language label after a Markdown fence for reliable [syntax highlighting](syntax-highlighting.md). Unlabeled user code uses conservative detection; unlabeled agent/reasoning code stays plain.
 
-Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself.
+Linked files open in VS Code, with supported line/column forms such as `path:line:column`, `path#Lline` and `file:///…#Lline`. File targets must exist. Plain path-looking text is not automatically linked. HTTP(S) links open your default browser, not the app's conversation window, including **Open Link / Open URL** from the link's native right-click menu. External navigation and new-window requests cannot replace Nimrod with a webpage. If the browser cannot be opened, Nimrod reports the failure without loading the page itself. On Linux, Nimrod requests foreground activation through the desktop; whether an already-open browser is raised depends on the compositor and browser.
 
 Right-click a local file link in the Transcript (or focus it and press **Shift+F10**) and choose **Open location** to reveal the file in Finder on macOS or your file manager on Linux. On Linux desktops without file-selection support, Nimrod opens the containing folder instead. This ignores any line or column in the link and doesn’t open the file itself.
 
@@ -138,6 +138,8 @@ A complete fenced `mermaid` block in an assistant reply renders as a diagram in 
 Just ask for a diagram. Nimrod automatically tells the model about Mermaid in new Pi, Copilot, and Codex sessions, and when connecting to saved Pi or Copilot sessions. It doesn’t rewrite your messages. Nimrod doesn’t add guidance when attaching to an existing Codex thread, but you can still ask for a fenced `mermaid` block directly.
 
 ## Long conversations
+
+When you resume a large saved session, the Transcript shows recent history first. Scroll up near the start of the loaded history to load more automatically. Older turns appear above your reading position, and scrolling back toward the latest turn restores the intervening content as you approach it. A large turn can span multiple loads; loading earlier history doesn’t block the Composer. Codex fetches older pages on demand; other harnesses may need to receive their saved history before showing the first batch.
 
 Nimrod renders a window of turns around your reading position. A turn starts with a top-level user message and includes the replies, reasoning and tools that follow. Scroll normally to load older or newer turns. Nested work stays with its owning turn, including a background subagent report that arrives after later prompts. The scrollbar uses estimated heights until those turns have been displayed, so its size and position can adjust.
 

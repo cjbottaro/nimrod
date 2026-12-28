@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'nimrod-theme-check-'));
 try {
   const css = readFileSync('src/pi/transcript.css', 'utf8') + readFileSync('src/theme.css', 'utf8');
   const transcript = readFileSync('src/pi/transcript.html', 'utf8');
-  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '<script src="fixture.js"></script>')
+  const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="/src/bootstrap.ts"></script>', '<script src="fixture.js"></script>')
     .replace('</head>', '<style id="theme-css"></style></head>');
   const bundle = buildSync({ stdin: { contents: "export {installThemes} from './src/themes/picker'; export {createSafeMarkdownRenderer} from './src/pi/safe-markdown';", resolveDir: process.cwd() }, bundle: true, format: 'iife', globalName: 'Fixture', write: false }).outputFiles[0].text;
   const script = `

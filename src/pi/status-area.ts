@@ -4,7 +4,7 @@ import { formatNativeSessionStats } from './session-stats';
 import type { PiViewState } from './view-state';
 
 const capabilities: StatusAreaCapabilities = {
-  metrics: { label: 'Native Pi session estimates' }, information: true, subagents: true, queue: true,
+  metrics: { label: 'Native Pi session estimates' }, information: true, backgroundActivity: true, queue: true,
 };
 type PiStatusState = Pick<PiViewState, 'modelControls' | 'sessionUnavailable' | 'extensionStatuses' | 'extensionWidgets' | 'sessionStats' | 'busy' | 'status'>;
 const text = (value: unknown) => typeof value === 'string' ? value : '';
@@ -16,7 +16,7 @@ export function createPiStatusArea(): (state: PiStatusState) => StatusAreaSnapsh
   let controls: readonly StatusAreaControl[] = [];
   let information: readonly StatusAreaInformation[] = [];
   let metrics: string | undefined;
-  let subagents: string | undefined;
+  let backgroundActivity: string | undefined;
   return state => {
     if (!previous || previous.modelControls !== state.modelControls || previous.sessionUnavailable !== state.sessionUnavailable) {
       const config = state.modelControls, current = config?.model;
@@ -37,10 +37,10 @@ export function createPiStatusArea(): (state: PiStatusState) => StatusAreaSnapsh
       information = rows;
     }
     if (!previous || previous.busy !== state.busy || previous.status !== state.status || previous.extensionStatuses !== state.extensionStatuses)
-      subagents = presentActivity(!!state.busy, state.status, state.extensionStatuses).subagents;
+      backgroundActivity = presentActivity(!!state.busy, state.status, state.extensionStatuses).subagents?.replace(/\bagent(s?)$/, 'subagent$1');
     if (!previous || previous.sessionStats !== state.sessionStats) metrics = state.sessionStats ? formatNativeSessionStats(state.sessionStats) : undefined;
-    if (!snapshot || snapshot.controls !== controls || snapshot.information !== information || snapshot.metrics !== metrics || snapshot.subagents !== subagents)
-      snapshot = { capabilities, controlsLabel: 'Pi model settings', controls, information, metrics, subagents };
+    if (!snapshot || snapshot.controls !== controls || snapshot.information !== information || snapshot.metrics !== metrics || snapshot.backgroundActivity !== backgroundActivity)
+      snapshot = { capabilities, controlsLabel: 'Pi model settings', controls, information, metrics, backgroundActivity };
     previous = state;
     return snapshot;
   };

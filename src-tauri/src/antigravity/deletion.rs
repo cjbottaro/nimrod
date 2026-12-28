@@ -320,7 +320,7 @@ pub(crate) struct Preview {
 #[tauri::command]
 pub(crate) async fn preview_antigravity_deletion(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     session_id: String,
     listed: bool,
 ) -> Result<Preview, String> {
@@ -328,10 +328,10 @@ pub(crate) async fn preview_antigravity_deletion(
         .ok_or("Antigravity deletion requires a full canonical conversation UUID")?;
     let exe = antigravity_executable(&app).ok_or("Antigravity CLI not found")?;
     let state = app.state::<AntigravityDeletion>();
-    let ticket = state.prepare(window.label(), project(&app, &window)?, id, exe, listed)?;
+    let ticket = state.prepare(window.owner(), project(&app, &window)?, id, exe, listed)?;
     let key = ticket.key.to_string();
     if let Err(error) = preview(&ticket).await {
-        state.release(window.label(), &key);
+        state.release(window.owner(), &key);
         return Err(error);
     }
     Ok(Preview {
@@ -342,26 +342,26 @@ pub(crate) async fn preview_antigravity_deletion(
 
 #[tauri::command]
 pub(crate) fn release_antigravity_deletion(
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     state: tauri::State<'_, AntigravityDeletion>,
     ticket: String,
 ) {
-    state.release(window.label(), &ticket);
+    state.release(window.owner(), &ticket);
 }
 
 #[tauri::command]
 pub(crate) async fn delete_antigravity_session(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     ticket: String,
 ) -> Result<(), String> {
     let state = app.state::<AntigravityDeletion>();
-    let target = state.reviewed(window.label(), &project(&app, &window)?, &ticket)?;
+    let target = state.reviewed(window.owner(), &project(&app, &window)?, &ticket)?;
     preview(&target).await?;
     if project(&app, &window)? != target.cwd {
         return Err("The project changed. Nothing was deleted.".into());
     }
-    let _fence = state.claim(window.label(), &target)?;
+    let _fence = state.claim(window.owner(), &target)?;
     remove_one(&target).await
 }
 

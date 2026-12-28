@@ -28,7 +28,10 @@ export interface WorkSample {
 }
 type ModalTiming = 'modal-open' | 'modal-close' | 'modal-show-native' | 'modal-close-native';
 type IntervalKind =
-  | 'pi-history-request' | 'history-receipt' | 'render-wait' | 'history-populate' | 'history-reveal'
+  | 'pi-history-request' | 'pi-history-ready'
+  | 'codex-resume-bind' | 'codex-history-first-page' | 'codex-history-walk' | 'codex-resume-models'
+  | 'copilot-history-receipt' | 'copilot-history-replay' | 'claude-history-receipt' | 'claude-history-replay'
+  | 'acp-history-replay' | 'saved-session-connect' | 'history-receipt' | 'render-wait' | 'history-populate' | 'history-reveal'
   | 'history-bulk' | 'warm-reveal' | 'mermaid-wait' | 'mermaid-import'
   | 'mermaid-render' | 'mermaid-decode' | 'image-read' | 'image-load';
 export type PerformanceKind = IntervalKind | 'history-next-frame' | ModalTiming | 'frame-summary' | 'frame-gap' | 'timer-delay' | 'input-delay' | 'input-handler'

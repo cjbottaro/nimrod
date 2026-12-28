@@ -137,10 +137,10 @@ export class TranscriptWindow {
     return { first, last, anchor: visible ?? estimated, pinned, selecting };
   }
 
-  select(turns: readonly Turn[], limit: number, following: boolean, busy: boolean): Turn[] {
+  select(turns: readonly Turn[], limit: number, following: boolean, busy: boolean, historyPrepend = false): Turn[] {
     const count = turns.length;
     const virtual = limit > 0 && count > limit;
-    const needsGeometry = virtual || this.gaps.length > 0;
+    const needsGeometry = virtual || this.gaps.length > 0 || historyPrepend;
     // Read existing spacers with the estimates they were created with, even
     // across width changes. Once invalidated, only new measurements survive.
     const width = needsGeometry ? this.viewport.clientWidth : 0;
@@ -148,7 +148,7 @@ export class TranscriptWindow {
     if (this.width !== width) { this.width = width; this.heights.clear(); }
     const indices = new Map(turns.map((turn, i) => [turn.key, i]));
     for (const key of this.heights.keys()) if (!indices.has(key)) this.heights.delete(key);
-    this.anchor = following || !position || this.viewport.scrollTop <= 0 ? undefined : position.anchor;
+    this.anchor = following || !position || !historyPrepend && this.viewport.scrollTop <= 0 ? undefined : position.anchor;
     // Following normally chooses the tail. If a small window doesn't fill the
     // viewport, include the neighboring estimates until real rows fill it.
     const aroundReader = !following || (position && position.last === turns.at(-1)?.key &&
@@ -159,7 +159,7 @@ export class TranscriptWindow {
     const previous = this.gaps;
     this.gaps = [];
     this.spacers.clear();
-    let first = aroundReader && position?.first ? indices.get(position.first.key) ?? count - 1 : count - 1;
+    let first = aroundReader && position?.first ? indices.get(position.first.key) ?? (historyPrepend ? 0 : count - 1) : count - 1;
     let last = following ? count - 1 : Math.max(first, position?.last ? indices.get(position.last) ?? first : first);
     if (position?.selecting) for (const key of position.pinned) {
       const i = indices.get(key);

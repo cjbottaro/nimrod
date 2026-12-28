@@ -17,7 +17,7 @@ export function sessionActionDispatch(scope: ProjectWindow, notices: WindowNotic
     return sessionActions(tab).filter(action => ACTIONS.some(registered => registered.id === action.id))
       // A permission command owns its own argument picker. Release the palette
       // before dispatch, just as for a shortcut or a bare slash command.
-      .map(action => ({ ...action, next: action.id !== 'cancel-configuration' && action.id !== 'permissions',
+      .map(action => ({ ...action, next: action.id !== 'cancel-configuration' && (action.id !== 'permissions' || !!action.configurationSetting),
         run: () => runSessionAction(tab, action.id) }));
   }
 

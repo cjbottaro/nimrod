@@ -28,14 +28,16 @@ fn verify_references(directory: &std::path::Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn customization_authoring_context(window: tauri::Window) -> Result<AuthoringContext, String> {
+pub fn customization_authoring_context(
+    window: crate::project_owner::ProjectWindow,
+) -> Result<AuthoringContext, String> {
     let app = window.app_handle();
     let project_directory = app
         .state::<crate::workspace_windows::WorkspaceWindows>()
         .directories
         .lock()
         .map_err(|_| "Project ownership lock poisoned")?
-        .get(window.label())
+        .get(window.owner())
         .cloned()
         .ok_or("Customization requests require a project window")?;
     if app

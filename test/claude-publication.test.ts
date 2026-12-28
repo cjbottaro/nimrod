@@ -20,7 +20,8 @@ const delta = (text: string, index = 0, parent?: string) =>
 const result: Extract<ClaudeEvent, { kind: 'result' }> = { kind: 'result', ids: [], uncertain: [], retired: [], failed: false };
 const saved = (uuid: string) => ({ type: 'user', uuid, message: { content: uuid } });
 
-function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: ClaudeEvent[] = []) {
+function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: ClaudeEvent[] = [],
+  readContext = async (): Promise<unknown> => ({ model: 'm', tokens: 42, limit: 100, percentage: 42 })) {
   const host = harnessHostFixture();
   const clients: { send(e: ClaudeEvent): void; fail(error: Error): void }[] = [];
   const calls: string[] = [];
@@ -35,11 +36,15 @@ function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: Clau
         if (method === 'open') {
           early.forEach(send);
           return { sessionId: 'saved', history, skills: [{ name: 'review', description: 'Review' }],
-            models: [{ value: 'm', label: 'Model M', levels: ['high'] }, { value: 'n', label: 'Model N' }],
+            models: [{ value: 'm', label: 'Model M', levels: ['high'], supportsAutoMode: true }, { value: 'n', label: 'Model N', supportsAutoMode: false }],
             model: 'm', effort: 'high', permissionMode: 'default', modesConfirmed: true, busyInput: true };
         }
         if (method === 'prompt' && params.text === 'reject') throw new ClaudeRequestRejected('not dispatched');
-        if (method === 'context') return { model: 'm', tokens: 42, limit: 100, percentage: 42 };
+        if (method === 'context') return readContext();
+        if (method === 'mode') {
+          send({ kind: 'status', status: null, mode: 'default' });
+          return (params as { value?: string }).value;
+        }
         if (method === 'prompt' || method === 'skill') return;
         throw new Error('Unexpected request: ' + method);
       },
@@ -56,6 +61,21 @@ function fixture(history: (ClaudeMessage & { uuid: string })[] = [], early: Clau
   };
 }
 
+test('Claude ignores duplicate mode reports during setter readback and retires Auto evidence on model change', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  const config = f.session.configuration.current()!;
+  const plan = (await config.choices('mode')).find(choice => choice.value === 'plan')!;
+  config.set('mode', plan);
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  assert.equal(config.get('mode'), 'plan');
+  assert.equal(config.operations.at(-1)?.phase, 'completed');
+  f.send({ kind: 'status', status: null, mode: 'auto' });
+  assert.ok((await config.choices('mode')).some(choice => choice.value === 'auto'));
+  f.send({ kind: 'model', model: 'n', mode: 'default' });
+  assert.equal((await config.choices('mode')).some(choice => choice.value === 'auto'), false);
+});
+
 test('Claude long histories: publication, state reads, command anchors and turn settlement never flatten history', async t => {
   const reads = t.mock.getter(ClaudeRows.prototype, 'messages');
   const history = Array.from({ length: 4097 }, (_, i) => saved('saved-' + i));
@@ -63,7 +83,7 @@ test('Claude long histories: publication, state reads, command anchors and turn 
   t.after(() => f.dom.window.close());
   await f.session.lifecycle.connect();
   const baseline = f.latest();
-  assert.deepEqual(baseline.update, { base: 0, revision: 1 });
+  assert.deepEqual(f.publications[1].transcript, { base: 0, revision: 1 });
   f.send(start('response'));
   assert.deepEqual(f.latest().update.rows, []);
   f.send(block(0, { type: 'text', text: 'a' }));
@@ -106,6 +126,55 @@ test('Claude long histories: publication, state reads, command anchors and turn 
   old.forEach((row, i) => assert.equal(finalRows[i], row));
 });
 
+test('Claude refreshes usage without a command and ignores a snapshot taken before work', async t => {
+  const reads: ((report: unknown) => void)[] = [];
+  const f = fixture([], [], () => new Promise(resolve => reads.push(resolve)));
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+  t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  assert.equal(reads.length, 1);
+  f.send(start('usage'));
+  f.send({ ...result, cost: 0.387 });
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est.');
+  reads[0]({ tokens: 42, limit: 100, autoCompactionEnabled: false });
+  await flush();
+  assert.equal(reads.length, 2);
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est.');
+  reads[1]({ tokens: 75900, limit: 1_100_000, autoCompactionEnabled: true });
+  await flush();
+  assert.equal(f.latest().state.statusArea?.metrics, '$0.387 est. · 6.9% / 1.1M · Auto compact');
+  assert.deepEqual(f.latest().update.rows, []);
+});
+
+test('Claude keeps background activity independent of foreground turn settlement', async t => {
+  const f = fixture();
+  t.after(() => f.dom.window.close());
+  await f.session.lifecycle.connect();
+  f.send(start('work'));
+  f.send({ kind: 'background', count: 1 });
+  const working = f.latest().state;
+  assert.equal(working.busy, true);
+  assert.equal(working.status, 'Working…');
+  assert.equal(working.statusArea?.backgroundActivity, '1 background task running');
+
+  f.send(result);
+  const idle = f.latest().state;
+  assert.equal(idle.busy, false);
+  assert.equal(idle.status, 'Idle — ready for your message');
+  assert.equal(idle.statusArea?.backgroundActivity, working.statusArea?.backgroundActivity);
+
+  await f.session.conversation.messageInput.submit({ id: 'next', text: 'next', mode: 'normal' });
+  assert.ok(f.publications.some(message => message.type === 'submissionReceipt' && message.id === 'next' && message.outcome === 'accepted'));
+  f.send({ ...result, ids: ['next'] });
+  f.send({ kind: 'followup', id: 'auto' });
+  assert.equal(f.latest().state.status, 'Working on a follow-up…');
+  assert.equal(f.latest().state.statusArea?.backgroundActivity, '1 background task running');
+  f.send({ ...result, followup: 'auto' });
+  f.send({ kind: 'background', count: 0 });
+  assert.equal(f.latest().state.statusArea?.backgroundActivity, undefined);
+  assert.equal(f.latest().state.status, 'Idle');
+});
+
 test('Claude ready controls, configuration operations, metadata-only publications and reconnect boundaries', async t => {
   const history = [saved('first')];
   const f = fixture(history, [start('early'), block(0, { type: 'text', text: 'new' }), delta('!')]);
@@ -120,7 +189,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.deepEqual(early.update.rows?.map(row => row.key), ['early']);
   const buttons = early.state.statusArea!.controls;
   assert.deepEqual(buttons.map(c => [c.id, c.label, c.disabled]),
-    [['model', 'Model M', false], ['thinking', 'high', false], ['mode', 'Default', false]]);
+    [['model', 'Model M', false], ['thinking', 'high', false], ['permissions', 'Default', false]]);
   const config = f.session.configuration.current()!;
   config.set('mode', (await config.choices('mode')).find(c => c.value === 'plan')!);
   const queued = f.latest().state.configurationOperations!;
@@ -135,7 +204,8 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.deepEqual(f.latest().state.statusArea!.controls.map(c => c.label), ['Model N', 'Plan']);
   assert.deepEqual(f.latest().update.rows, []);
   f.send({ kind: 'background', count: 2 });
-  assert.match(f.latest().state.status!, /2 background tasks/);
+  assert.doesNotMatch(f.latest().state.status!, /background/);
+  assert.equal(f.latest().state.statusArea!.backgroundActivity, '2 background tasks running');
   assert.equal(f.latest().state.configurationOperations, queued);
   const old = f.clients[0];
   old.fail(new Error('connection lost'));
@@ -145,6 +215,7 @@ test('Claude ready controls, configuration operations, metadata-only publication
   assert.equal(closed.state!.sessionUnavailable, true);
   assert.deepEqual(closed.state!.statusArea!.controls, []);
   assert.equal(closed.state!.statusArea!.quota, undefined);
+  assert.equal(closed.state!.statusArea!.backgroundActivity, undefined);
   assert.equal(closed.state!.configurationOperations![0].phase, 'not-applied');
   assert.equal(closed.state!.messages!.at(-1)!.streaming, false);
   history[0] = saved('replacement');

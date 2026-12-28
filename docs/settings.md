@@ -4,7 +4,7 @@
 
 **Project settings** opens inside the current project window through the Project bar's gear, **⌘/Ctrl+Shift+,**, or the command palette. The header names the project and makes clear that changes apply only there and override Global Settings. **Back** or **Escape** returns to its conversation; **Global Settings…** opens the separate defaults window.
 
-Pi keeps running. Project settings preserves your draft, conversation and reading position and restores prior focus when available. Pi extension dialogs retain priority. Global Settings does not launch, resume, stop or restart agents.
+Pi keeps running. Project settings preserves your draft, conversation and reading position. When you close it, focus returns to the Composer if a session is visible. Pi extension dialogs retain priority. Global Settings does not launch, resume, stop or restart agents.
 
 ## Global defaults and project overrides
 
@@ -88,6 +88,8 @@ The preview contains prose, code and a composer sample. Selections apply immedia
 Installed-font discovery and visual behavior still need native acceptance on macOS; Linux remains unverified.
 
 ## Interaction
+
+**On startup** (global only, `projects.startup`) defaults to **Restore open projects** (`restore`). Choose **Start fresh** (`fresh`) to skip [working-set restoration](projects.md#startup-and-restoration).
 
 **Default harness** shows the effective harness beside **Change…**, globally or as a project override. Initially Pi; choose Pi, Copilot or Codex from the registered harness list. It applies only to new conversations, never existing sessions, Resume or Reload. A one-off **New session with harness…** choice does not modify it. An unavailable or unsupported default opens an explicit picker instead of silently substituting another harness. See [session creation](sessions.md#create-a-session).
 
