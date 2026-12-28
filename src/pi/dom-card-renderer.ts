@@ -1,5 +1,6 @@
-import { toolImagePreview } from '../tool-image-preview';
+import { toolImagePreview, type ToolImageSource } from '../tool-image-preview';
 import type { ToolCardData } from '../card-plugin-api';
+import { captureOffset, applyOffset, type Offset, type CardViewports, type InspectionLookup } from './card-inspection';
 import { mountCardPresentation } from './card-presentation-view';
 import { definePresentationPlugin, isPresentationPlugin, constrainWebLinks } from '../card-plugin-ui';
 import { isSafeLink } from './safe-markdown';
@@ -12,8 +13,14 @@ import { validatePresentation, type CardPresentation, type CardRenderer, type Ca
 import type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export type { CardPlugin as DomCardRenderer, CardPluginInstance as DomCardInstance, CardPluginContext, CardUpdateState } from '../card-plugin-api';
 export interface CardDomHost {
+  inspection?: InspectionLookup;
+  ports?: CardViewports;
+  /** Native toggles can arrive after parking; coalesce until the next reveal. */
+  disclose?: (work: () => void, kind?: 'raw-disclosure' | 'output-disclosure') => void;
+  /** Transcript shells own disclosure; standalone presentation consumers can render eagerly. */
+  lazy?: boolean;
   projectDirectory?: string;
-  toolImagePath?: (data: Readonly<ToolCardData>) => string | undefined;
+  toolImageSource?: (data: Readonly<ToolCardData>) => ToolImageSource | undefined;
   markdown?: (source: string) => HTMLElement;
   code?: (source: string, language?: string) => HTMLElement;
   copy?: (text: string) => Promise<void>;
@@ -48,6 +55,7 @@ export class DomCardController<Data> {
   private readonly content = new WeakMap<HTMLElement, { text: string; format: string; source?: OutputSource; webLinks?: boolean; baseUrl?: string }>();
   private outputMutations?: Map<HTMLElement, OutputMutation>;
   private presentation?: ReturnType<typeof mountCardPresentation>;
+  private disclosedSections?: CardPresentation['sections'];
   private outputData?: { executionOutput?: string; resultOutput?: string };
 
   /** Only core-owned presentation output can skip inspection of actual DOM text. */
@@ -55,16 +63,54 @@ export class DomCardController<Data> {
     if (!this.failed && !isPresentationPlugin(this.renderer)) return undefined;
     return sections.every(section => {
       const output = this.outputs.get(section.key);
+      if (!output && this.disclosedSections?.some(part => part.key === section.key && part.text === section.text
+        && (!part.format || part.format === 'text'))) return true;
       const rendered = output && this.content.get(output);
       return !!(output && this.body.contains(output) && rendered && rendered.text === section.text
         && (rendered.format === 'text' || rendered.format === 'console' && consoleOutputIsLiteral(output)));
     });
   }
   readonly context: CardPluginContext;
+  private readonly disclosure?: HTMLDetailsElement;
+  private inspection(create = false) {
+    const key = this.disclosure?.dataset.detailKey;
+    return key ? this.host.inspection?.(key, create) : undefined;
+  }
+  private readonly bound = new Map<string, { node: HTMLElement; release(): void }>();
+  private bindOutputs() {
+    const ports = this.host.ports;
+    if (!ports) return;
+    for (const [key, binding] of this.bound) if (this.outputs.get(key) !== binding.node || !this.body.contains(binding.node)) {
+      binding.release(); this.bound.delete(key);
+    }
+    for (const [key, node] of this.outputs) if (!this.bound.has(key) && this.body.contains(node)) {
+      const release = ports.bind(node, this.disclosure?.dataset.detailKey, 'plugin:' + key, () => this.state.streaming);
+      this.bound.set(key, { node, release });
+    }
+  }
+  private readonly toggle = () => {
+    if (this.host.disclose) this.host.disclose(this.refreshDisclosure);
+    else this.refreshDisclosure();
+  };
+  private readonly refreshDisclosure = () => {
+    if (this.disposed || !this.disclosure || this.data === undefined) return;
+    // No history projection, plugin re-selection or new invocation on reveal.
+    if (this.renderer.lazyBody || this.failed) {
+      // Initial open attributes also dispatch a deferred event. If a newer
+      // snapshot already rendered that state, don't force another layout.
+      if (!!this.state.summaryOnly !== this.disclosure.open) return;
+      this.update(this.data, { streaming: this.state.streaming });
+    } else this.host.afterUpdate?.();
+    this.host.afterChange?.();
+  };
 
   constructor(private readonly renderer: DomCardRenderer<Data>, private readonly summary: HTMLElement,
     private readonly body: HTMLElement, private readonly fallback: (data: Readonly<Data>) => CardPresentation,
     private readonly host: CardDomHost = {}) {
+    if (host.lazy && body.parentElement?.localName === 'details') {
+      this.disclosure = body.parentElement as HTMLDetailsElement;
+      this.disclosure.addEventListener('toggle', this.toggle);
+    }
     const owner = this;
     this.context = {
       document: body.ownerDocument, summary, body, projectDirectory: host.projectDirectory,
@@ -79,14 +125,14 @@ export class DomCardController<Data> {
       code: (source, language = '') => this.host.code?.(source, language) ?? this.literal(source),
       renderPresentation: value => { if (this.alive()) this.renderPresentation(validatePresentation(value)); },
       markdown: source => this.host.markdown?.(source) ?? this.literal(source),
-      toolImagePreview: host.toolImagePath && (() => {
+      toolImagePreview: host.toolImageSource && (() => {
         const preview = toolImagePreview(this.context);
         let disposed = false;
         const dispose = () => { disposed = true; this.cleanups.delete(dispose); preview.dispose(); };
         this.cleanups.add(dispose);
         return {
           update: () => !disposed && this.alive() && this.data !== undefined
-            ? preview.update(host.toolImagePath!(this.data as Readonly<ToolCardData>)) : undefined,
+            ? preview.update(host.toolImageSource!(this.data as Readonly<ToolCardData>)) : undefined,
           dispose,
         };
       }),
@@ -98,7 +144,11 @@ export class DomCardController<Data> {
         this.outputs.set(key, element);
         element.classList.add('tool-output');
         this.applyOutputPolicy(element);
-        return () => { if (this.outputs.get(key) === element) this.outputs.delete(key); };
+        return () => {
+          if (this.outputs.get(key) !== element) return;
+          this.outputs.delete(key);
+          this.bound.get(key)?.release(); this.bound.delete(key);
+        };
       },
       mutate: change => {
         if (!this.alive()) return;
@@ -129,8 +179,14 @@ export class DomCardController<Data> {
   update(data: Readonly<Data>, state: CardUpdateState): void {
     if (this.disposed) return;
     this.outputData = data as typeof this.outputData;
-    this.data = data; this.state = Object.freeze({ ...state });
-    try { this.data = immutableSnapshot(data); } catch (error) { this.fail(error); return; }
+    const summaryOnly = !!this.disclosure && !this.disclosure.open && !!(this.renderer.lazyBody || this.failed);
+    this.body.toggleAttribute('data-deferred', summaryOnly);
+    this.data = data; this.state = Object.freeze(summaryOnly ? { ...state, summaryOnly: true } : { ...state });
+    // Once a renderer fails, recovery consumes the authoritative raw data
+    // directly. In particular, never retry a failed snapshot conversion.
+    if (!this.failed) {
+      try { this.data = immutableSnapshot(data); } catch (error) { this.fail(error); return; }
+    }
     const positions = this.captureOutputs();
     if (!this.failed) {
       try {
@@ -160,7 +216,9 @@ export class DomCardController<Data> {
 
   dispose(): void {
     if (this.disposed) return;
-    this.disposed = true; this.release();
+    this.disposed = true;
+    this.disclosure?.removeEventListener('toggle', this.toggle);
+    this.release();
   }
 
   private validateText(text: string): void {
@@ -185,18 +243,23 @@ export class DomCardController<Data> {
     output.classList.toggle('tool-output-streaming', this.state.streaming);
     output.classList.toggle('tool-output-final', !this.state.streaming);
   }
-  private captureOutputs(): Map<string, { top: number; atBottom: boolean }> {
-    return new Map([...this.outputs].map(([key, output]) => [key, { top: output.scrollTop, atBottom: output.clientHeight > 0 && output.scrollTop + output.clientHeight >= output.scrollHeight - 2 }]));
+  private captureOutputs() {
+    const positions = new Map<string, Offset>();
+    for (const [key, node] of this.outputs) positions.set(key, this.host.ports?.capture(node) ?? captureOffset(node));
+    return positions;
   }
-  private restoreOutputs(positions: Map<string, { top: number; atBottom: boolean }>): void {
-    for (const [key, output] of this.outputs) {
-      const previous = positions.get(key);
-      if (!previous) continue;
-      if (!previous.atBottom) output.scrollTop = previous.top;
-      else if (this.state.streaming) output.scrollTop = output.scrollHeight;
+  private restoreOutputs(positions: Map<string, Offset>) {
+    this.bindOutputs();
+    for (const [key, node] of this.outputs) {
+      const saved = positions.get(key);
+      if (!saved) continue;
+      if (this.host.ports) this.host.ports.restore(node, saved, this.state.streaming);
+      else applyOffset(node, saved, this.state.streaming);
     }
   }
   private release(): void {
+    for (const binding of this.bound.values()) binding.release();
+    this.bound.clear();
     this.resources.abort();
     for (const remove of [...this.cleanups]) remove();
     this.outputs.clear();
@@ -204,7 +267,7 @@ export class DomCardController<Data> {
       for (const { observer } of this.outputMutations.values()) observer.disconnect();
       this.outputMutations = undefined;
     }
-    this.presentation?.dispose(); this.presentation = undefined;
+    this.presentation?.dispose(); this.presentation = undefined; this.disclosedSections = undefined;
     const instance = this.instance; this.instance = undefined;
     try { const result: unknown = instance?.dispose(); this.assertSynchronous(result, 'dispose'); } catch (error) { this.report(error); }
   }
@@ -212,9 +275,14 @@ export class DomCardController<Data> {
     if (this.failed || this.disposed) return;
     this.host.beforeChange?.();
     this.failed = true; this.release();
+    if (this.disclosure && !this.disclosure.open) {
+      this.state = Object.freeze({ ...this.state, summaryOnly: true });
+      this.body.toggleAttribute('data-deferred', true);
+    }
     this.summary.replaceChildren(); this.body.replaceChildren();
     this.report(error);
     if (this.data !== undefined) this.renderPresentation(this.fallback(this.data));
+    this.bindOutputs();
     this.host.afterUpdate?.();
     this.host.afterChange?.();
   }
@@ -231,8 +299,18 @@ export class DomCardController<Data> {
     if (this.disposed) return;
     const shared = !this.failed && !isPresentationPlugin(this.renderer);
     this.presentation ??= mountCardPresentation(this.summary, this.body, shared,
-      (part, output) => this.renderOutput(part, output, shared), key => { this.outputs.delete(key); });
-    this.presentation.update(value);
+      (part, output) => this.renderOutput(part, output, shared), key => { this.outputs.delete(key); },
+      this.disclosure && this.renderer.lazyBody ? (open, paint) => {
+        if (this.disposed || this.failed) return;
+        const memory = this.inspection(true);
+        if (memory) memory.output = open;
+        try {
+          paint(); this.pruneOutputObservers(); this.bindOutputs(); this.host.afterUpdate?.(); this.host.afterChange?.();
+        } catch (error) { this.fail(error); }
+      } : undefined, this.inspection()?.output, this.host.disclose);
+    this.disclosedSections = !this.state.summaryOnly && value.outputDisclosure !== undefined ? value.sections : undefined;
+    this.presentation.update(this.state.summaryOnly
+      ? { ...value, sections: [], members: undefined, outputDisclosure: undefined } : value);
   }
 
   private stopObservingOutput(output: HTMLElement): void {

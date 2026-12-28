@@ -131,6 +131,24 @@ test('image-only prompts forward Pi image blocks and reject malformed/slash atta
   f.rpc.disconnect('done');
 });
 
+test('Pi dispatches a catalog skill and its images in the same prompt RPC', async () => {
+  const f = fixture();
+  const commands = [{ name: 'skill:review', source: 'skill', description: 'Review' }];
+  // Isolate live skill dispatch from unrelated startup requests.
+  (f.session as unknown as { commands: typeof commands }).commands = commands;
+  const images = [{ type: 'image' as const, mimeType: 'image/png', data: 'YWJj' }];
+  const pending = f.session.slashCommands.invoke({ id: 'skill-image', text: '/skill:review  literal', images });
+  assert.equal(f.sent[0].type, 'get_commands');
+  f.respond(true, { commands });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(f.sent[1], { id: 'nimrod-2', type: 'prompt', message: '/skill:review  literal', streamingBehavior: 'steer', images });
+  f.respond(true, { disposition: 'started' });
+  f.rpc.receive({ kind: 'rpc', value: { type: 'message_start', message: { role: 'user', timestamp: 42, content: [{ type: 'text', text: 'Expanded' }, ...images] } } });
+  assert.ok(f.published.some(message => message.type === 'submissionMessage' && message.id === 'skill-image' && message.exact === true));
+  f.rpc.disconnect('fixture ended');
+  await pending;
+});
+
 test('started image responses correlate the next live user event synchronously, before snapshots/receipt continuations', async () => {
   const f = fixture();
   const images = [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }];

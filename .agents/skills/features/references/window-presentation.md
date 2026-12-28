@@ -34,6 +34,12 @@
 - The frontend lifetime owner registers cleanup as resources are acquired, including before later boot awaits. A late-acquired listener/resource after unload is disposed immediately. Reveal is latched before its native call; preparation failure can show the error fallback, but native presentation is never automatically replayed. Errors stay in the existing notice strip.
 - Native title rendering remains the existing bounded public-NSView-ancestry implementation, now isolated. The [material-backed blur replacement](translucency.md#native-boundary-and-platform-scope) deliberately replaces the flashing WindowServer setter with an owned full-frame material view, without changing window construction or webview parentage. A structural refactor is not evidence that every AppKit/full-screen hierarchy accepts it. Do not replace this with unverified private backdrop APIs or custom HTML title bars under an architectural-cleanup task.
 
+### Project desktop identity
+
+Linux CLI launches can supply `--desktop-app-id ID` for one project window. The native workspace router applies it on new-window creation or before focusing an existing project; launches without the flag leave an existing identity alone. Identity lasts only for the window, with no persisted preference. `linux_project_identity.rs` checks the real GDK backend and sets the per-toplevel ID via GTK 3.24.22+ on GTK’s main thread, after GTK creates the Wayland role. It reapplies the latest ID on remap. GTK application identity, singleton routing, settings/pop-out identity, project ownership, activation tokens and harness paths are unchanged.
+
+Native acceptance remains pending: on GNOME Wayland, open an ordinary project and a configured project, verify distinct switcher/dock entries with a matching launcher, and repeat via warm CLI launch targeting an already-open project. Check that a plain focus launch preserves the ID and opening the project without the flag after closing resets it.
+
 ## Audit scope and verification
 
 The audit covered native constructors, explicit/passive focus routes, Settings boot/reveal, project/global/reference appearance installation, theme picker preview/restore, and the two native effect queues. The concrete problems were cross-responsibility hooks, implicit style observation, duplicated queue state/coordination, and late registration of global Settings cleanup. This refactor does not claim a comprehensive transport/session/transcript audit or native acceptance.

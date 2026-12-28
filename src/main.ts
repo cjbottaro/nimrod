@@ -34,6 +34,7 @@ import { SessionConnection } from './session-connection';
 import { SessionPresenter } from './session-presenter';
 import { sessionName } from './session-naming';
 import { installSessionContextMenu } from './session-context-menu';
+import { installTranscriptLinkMenu } from './transcript-link-menu';
 import { installSidebarResize, sidebarWidthKey } from './sidebar-resize';
 import { lastUsed, revealSidebarRow } from './session-recency';
 import { installSessionTimeRefresh } from './session-sidebar';
@@ -165,7 +166,7 @@ const dialogs = new Dialogs();
 const deletionReview = installDeletionReview(required<HTMLDialogElement>('deletion-review'), {
   canCover: other => other.id === 'command-palette' && palette.isDeleting,
 });
-const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings);
+const settingsSurface = installSettingsSurface(preferences, notices, false, bundledHarnesses, projectActions.settings, () => presentation.domSnapshot());
 const { settings, themes, zoom, runtime, notificationError, notificationProgress, capturePerformance } = settingsSurface;
 const settingsKey = 'nimrod.poc.launch';
 const state = projectState(preferences, persistenceError);
@@ -221,6 +222,7 @@ let active: Tab | undefined;
 // Navigation selection remains independent from the conversation shown by the filter.
 const navigation = new SessionNavigation<Tab>({ needsAttention, isWorking, isConnected });
 const sessionContextMenu = installSessionContextMenu();
+const transcriptLinkMenu = installTranscriptLinkMenu(writeText);
 // Read-only lifecycle/storage membership; UI order comes only from navigation projections.
 const tabs = navigation.open();
 const scope: ProjectWindow = {
@@ -354,7 +356,7 @@ window.addEventListener('unload', () => {
   settingsSurface.dispose();
   disposeTimeRefresh(); unlistenDraftErrors(); unlistenDraftClose();
   pluginLoading.dispose(); uiTemplates.dispose(); dialogs.dispose();
-  extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
+  extensions.dispose(); extensionStyles.remove(); setExtensionThemes([]); sessionContextMenu.dispose(); transcriptLinkMenu.dispose(); sidebarResize.dispose(); preferences.dispose();
   references.dispose(); deletions.dispose(); deletionReview.dispose(); unlistenNotificationClicks();
   for (const tab of tabs) { tab.sidebar.dispose(); tab.integration.interactions.dispose(); tab.notices.dispose(); tab.receive?.({ type: 'sessionDisconnected' }); tab.view.dispose(); tab.lifecycle.disconnect('Window closed'); }
   shell.dispose();
@@ -733,6 +735,14 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
       if (workspace && (!context || context.project !== workspace || context.error)) loadExtensionContext(workspace);
       throw new Error(context?.error ?? 'Nimrod extension guidance is loading. Try Send again; your draft was kept.');
     },
+    transcriptTurns: () => preferences.transcriptTurns(),
+    onTranscriptTurnsChanged: refresh => {
+      let limit = preferences.transcriptTurns();
+      return preferences.subscribe(() => {
+        const next = preferences.transcriptTurns();
+        if (limit !== next) { limit = next; refresh(); }
+      });
+    },
     sendAutoFollow: () => preferences.sendAutoFollow(),
     autocompleteAccept: () => preferences.autocompleteAccept(),
     performance: settingsSurface.performanceProbe,
@@ -746,6 +756,19 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     cardRenderers: cardPlugins,
     cardRenderer: data => cardPlugins.select(data),
     customMessageRenderer: data => cardPlugins.selectCustomMessage(data),
+    showFileLinkMenu: (href, position) => {
+      void transcriptLinkMenu.show({
+        href,
+        valid: () => {
+          if (unloading || settings.isOpen) return false;
+          try { guardCardAction(); return true; } catch { return false; }
+        },
+        error: (operation, error) => {
+          if (unloading || tab.closing || !tabs.includes(tab)) return;
+          notices.report({ id: `transcript-link:${++noticeSequence}`, owner: tab.id, operation, message: String(error) });
+        },
+      }, position);
+    },
     cardActions: {
       copy: async text => { guardCardAction(); await writeText(text); },
       openLink: async href => { guardCardAction(); await invoke('open_card_link', { href }); },
@@ -805,7 +828,7 @@ function createTab(request: SessionRequest, project: HarnessProject, title = req
     },
   }, root);
   tab.receive?.({ type: 'snapshot', state: { sessionUnavailable: true } });
-  tab.view.setActive(false);
+  presentation.park(tab);
   if (link) extensions.link(tab, link);
   navigation.add(tab); extensions.register(tab); updateTab(tab);
   extensions.opened(tab, link);

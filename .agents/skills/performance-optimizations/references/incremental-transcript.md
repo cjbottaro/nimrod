@@ -33,7 +33,7 @@ Existing `timeline-projection`, `snapshot-delivery`, `transcript-render` and she
 
 ## Regression risks and maintenance guardrails
 
-- `planTranscriptPaint` in `src/transcript-paint.ts` is synchronous and receives lazy history. Keep grouping eligibility consistent with `src/transcript-activity-model.ts`; do not create memo subscriptions around an immediately consumed plan. `test/transcript-paint.test.ts` checks missing and structural fallback, empty/continuous deltas, output keys and avoided reads/serialization.
+- `TranscriptIndex.patch` validates every dirty descriptor before changing contributions. Preserve the no-history, no-serialization and no-sibling-scan guards; only structural mismatches and revision gaps rebuild. `TranscriptMaterialization` plans affected rows/branches before DOM work.
 
 - Shared message-input capabilities are live local getters consulted at paste/Send/pre-dispatch, not per streamed delta or by querying the SDK. Copilot projects inline blobs only at concrete user-event/history boundaries; do not materialize transcript history or serialize images to rediscover capabilities. Shared draft storage/typing, retained image nodes and hidden catch-up remain unchanged. Input/SDK/browser fixture execution and gaps are tracked in verification; [image input](../../features/references/image-paste.md#message-input-interface) owns behavior.
 - Keep canonical arrays/blocks immutable. Only content updates with unchanged locations may inherit an index; tool identity removal/replacement/start/end and history replacement must invalidate or rebuild it. New event types must choose targeted metadata or full fallback explicitly.

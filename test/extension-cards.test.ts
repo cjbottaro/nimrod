@@ -20,6 +20,53 @@ test('public card helpers do not leak host-only presentation bookkeeping', () =>
   assert.equal(Object.hasOwn(cards, 'isPresentationPlugin'), false);
 });
 
+test('lazy Solid body is reclaimed independently of the live summary and nested raw details', () => {
+  const dom = new JSDOM('<body></body>'), { document, Event } = dom.window;
+  const card = document.createElement('details'); document.body.append(card);
+  let mounted = 0, disposed = 0;
+  const plugin = defineSolidToolCard({
+    id: 'fixture.lazy', tools: ['bash'], lazyBody: true,
+    Summary: () => document.createElement('span'),
+    Body(props) {
+      mounted++;
+      onCleanup(() => disposed++);
+      const node = document.createElement('div');
+      insert(node, () => props.data.resultOutput ?? 'pending');
+      return node;
+    },
+  });
+  const toggle = (target: HTMLDetailsElement, open: boolean) => {
+    target.open = open; target.dispatchEvent(new Event('toggle'));
+  };
+  try {
+    renderToolCard(document, live, card, plugin, undefined, { lazy: true });
+    const summary = card.querySelector('.card-plugin-summary span');
+    assert.ok(summary);
+    assert.equal(mounted, 0);
+    updateToolCard(document, card, { ...live, toolStatus: 'result', resultOutput: 'latest' });
+    assert.equal(mounted, 0);
+    for (let i = 1; i <= 3; i++) {
+      toggle(card, true);
+      assert.equal(mounted, i);
+      assert.equal(card.querySelector('.card-plugin-body')?.textContent, 'latest');
+      const input = card.querySelector<HTMLDetailsElement>('.tool-raw-inputs')!;
+      const raw = card.querySelector<HTMLDetailsElement>('.tool-raw-output')!;
+      assert.equal(input.querySelector('pre'), null);
+      assert.equal(raw.querySelector('pre'), null);
+      toggle(input, true); toggle(raw, true);
+      assert.equal(input.querySelector('pre')?.textContent, live.arguments);
+      assert.equal(rawOutput(card, 'result'), 'latest');
+      toggle(input, false); toggle(raw, false);
+      assert.equal(input.querySelector('pre'), null);
+      assert.equal(raw.querySelector('pre'), null);
+      toggle(card, false);
+      assert.equal(card.querySelector('.card-plugin-body')?.childElementCount, 0);
+      assert.equal(card.querySelector('.card-plugin-summary span'), summary);
+      assert.equal(disposed, i);
+    }
+  } finally { disposeToolCard(card); dom.window.close(); }
+});
+
 test('Solid card revisions commit both retained slots before host raw recovery and viewport restoration', () => {
   const dom = new JSDOM('<body></body>'); const document = dom.window.document;
   try {
@@ -76,6 +123,31 @@ test('Solid card revisions commit both retained slots before host raw recovery a
     assert.equal(cleanups, 2);
     assert.equal(card.querySelector('.card-plugin-body pre'), null);
   } finally { dom.window.close(); }
+});
+
+for (const fault of ['snapshot', 'body', 'nested'] as const) test(`lazy ${fault} failure latches usable fallback on reveal`, () => {
+  const dom = new JSDOM('<body></body>'), doc = dom.window.document;
+  const errors: unknown[] = [];
+  const data = { ...live, native: fault === 'snapshot' ? { invalid: () => {} } : undefined };
+  const plugin = fault === 'nested'
+    ? cards.defineToolPlugin('fixture.output', ['bash'], () => ({ title: 'Nested', outputDisclosure: 'Output',
+        sections: [{ key: 'nested', text: 'text', label: 'Nested', format: 'markdown' }] }))
+    : defineSolidToolCard({ id: 'fixture.fails', tools: ['bash'], lazyBody: true, Body() { throw new Error('broken reveal'); } });
+  const card = renderToolCard(doc, data, doc.createElement('details'), plugin, error => errors.push(error), {
+    lazy: true, markdown() { throw new Error('broken nested output'); },
+  });
+  const open = (node: HTMLDetailsElement) => { node.open = true; node.dispatchEvent(new dom.window.Event('toggle')); };
+  try {
+    doc.body.append(card);
+    assert.equal(card.querySelector('.tool-output'), null);
+    open(card);
+    if (fault === 'nested') open(card.querySelector<HTMLDetailsElement>('.card-output-disclosure')!);
+    assert.equal(errors.length, 1);
+    assert.equal(card.querySelector('.card-plugin-body pre')?.textContent, live.executionOutput);
+    updateToolCard(doc, card, { ...data, resultOutput: 'recovered' });
+    assert.equal(card.querySelector('.card-plugin-body [data-output-kind=result] pre')?.textContent, 'recovered');
+    assert.equal(errors.length, 1);
+  } finally { disposeToolCard(card); dom.window.close(); }
 });
 
 test('failed first mount releases both partial slot owners and falls back to exact raw rendering', () => {

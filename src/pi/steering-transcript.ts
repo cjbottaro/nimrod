@@ -46,9 +46,9 @@ export class SteeringTranscript {
     });
   }
 
-  beginSkill(id: string, text: string, anchor?: string): void {
+  beginSkill(id: string, text: string, anchor?: string, images?: ImageContent[]): void {
     this.pending.push({ key: `steering:${id}`, submissionId: id, text, status: 'sending',
-      kind: 'steering', skill: true, anchored: true, anchor });
+      kind: 'steering', skill: true, anchored: true, anchor, images });
   }
 
   /** Returns whether the existing card owns this result (and its error details). */
@@ -160,13 +160,18 @@ export class SteeringTranscript {
     }
   }
 
+  projectRow<T extends SteeringMessage>(message: T): T | SteeringMessage {
+    const alias = this.aliases.get(message.key || '');
+    return alias ? { ...message, ...alias } : message;
+  }
+
   project<T extends SteeringMessage>(messages: T[]): Array<T | SteeringMessage> {
     const keys = new Set(messages.map(message => message.key));
     const settled = new Map<string | undefined, SteeringMessage[]>(), pending: SteeringMessage[] = [];
     for (const entry of this.pending) {
       const card = operation(entry);
       const row: SteeringMessage = { key: entry.key, role: 'user',
-        content: entry.skill ? '' : entry.images?.length ? [{ type: 'text', text: entry.text }, ...entry.images] : entry.text,
+        content: entry.images?.length ? [{ type: 'text', text: entry.skill ? '' : entry.text }, ...entry.images] : entry.skill ? '' : entry.text,
         ...(entry.skill ? { skillCommand: entry.text, skillBodyPending: entry.status === 'sending' || entry.status === 'pending' } : {}),
         steeringStatus: entry.status, operation: card,
         ...(entry.kind === 'followUp' ? { queued: true } : entry.steering ? { steering: true } : {}),
@@ -179,8 +184,7 @@ export class SteeringTranscript {
     const result: Array<T | SteeringMessage> = [...(settled.get(undefined) || [])];
     settled.delete(undefined);
     for (const message of messages) {
-      const alias = this.aliases.get(message.key || '');
-      result.push(alias ? { ...message, ...alias } : message);
+      result.push(this.projectRow(message));
       if (settled.has(message.key)) { result.push(...settled.get(message.key)!); settled.delete(message.key); }
     }
     return [...result, ...pending];

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { antigravityImagePath, codexImagePath } from '../src/tool-image-source';
+import { codexCards } from '../src/codex/card-plugins';
 import { definePresentationPlugin, rawToolPresentation } from '../src/card-plugin-ui';
 import { createToolDetails } from '../src/pi/card-shell';
 import { disposeToolCard, renderToolCard, updateToolCard } from '../src/pi/tool-card';
@@ -46,6 +47,46 @@ test('keeps one preview per path and retains exact raw details on read failure o
   disposeToolCard(details);
   assert.equal(details.querySelector('.tool-image-thumbnail'), null);
   assert.ok(!summary.classList.contains('tool-image-summary'));
+});
+
+test('Codex generation upgrades the same card to an inline preview without opening details', async () => {
+  const { window } = new JSDOM();
+  const doc = window.document;
+  const start: ToolCardData = { source: { backend: 'codex' }, name: 'imageGeneration', toolStatus: 'running',
+    native: { type: 'imageGeneration', status: 'in_progress', result: '' } };
+  const resultOutput = '{"status":"completed","savedPath":"/fixture/output.png"}';
+  const done: ToolCardData = { ...start, toolStatus: 'result', resultOutput,
+    native: { type: 'imageGeneration', status: 'completed', savedPath: '/fixture/output.png',
+      result: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==' } };
+  const details = renderToolCard(doc, start, createToolDetails(doc, new Map(), 'generated'), codexCards(start));
+  doc.body.append(details);
+  const summary = details.querySelector('summary')!;
+  assert.match(summary.textContent!, /Generate image/);
+  assert.equal(summary.querySelector('.tool-image-thumbnail'), null);
+  updateToolCard(doc, details, done);
+  const thumbnail = summary.querySelector('.tool-image-thumbnail')!;
+  const image = thumbnail.querySelector('img')!;
+  await Promise.resolve();
+  assert.match(image.src, /^blob:/);
+  Object.defineProperties(image, { naturalWidth: { value: 1 }, naturalHeight: { value: 1 } });
+  image.dispatchEvent(new window.Event('load'));
+  const open = thumbnail.querySelector<HTMLButtonElement>('.image-thumbnail-open')!;
+  assert.equal(open.hidden, false);
+  assert.equal(details.open, false);
+  assert.equal(details.querySelector('.tool-raw-output pre')?.textContent, resultOutput);
+  updateToolCard(doc, details, { ...done, native: { ...(done.native as object) } });
+  assert.equal(summary.querySelector('.image-thumbnail-open'), open);
+
+  updateToolCard(doc, details, { ...done, native: { type: 'imageGeneration', status: 'completed', fileId: 'fixture' } });
+  assert.equal(summary.querySelector('.tool-image-thumbnail'), null);
+  assert.match(summary.textContent!, /Preview unavailable/);
+
+  updateToolCard(doc, details, { ...done, native: { type: 'imageGeneration', status: 'completed', result: 'PHN2Zz4=' } });
+  await Promise.resolve();
+  assert.match(summary.querySelector('.tool-image-thumbnail')?.textContent ?? '', /Image unavailable/);
+  updateToolCard(doc, details, { ...done, isError: true });
+  assert.equal(summary.querySelector('.tool-image-thumbnail'), null);
+  disposeToolCard(details);
 });
 
 test('thumbnail sizing uses the tighter axis and does not upscale small images', async () => {

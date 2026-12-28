@@ -23,7 +23,7 @@ test('local declarative plugin renders offline tool data and settings changes pr
   try {
     await demo.turn(1);
     const messages = page.locator(visible('messages'));
-    const activity = messages.locator('.transcript-activity').filter({ has: page.locator('[data-detail-key="tool:demo-1"]') });
+    const activity = messages.locator('.transcript-activity').first();
     if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
     const card = activity.locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
     await expect(card.locator('.tool-card-preview')).toContainText('Custom:');
@@ -37,6 +37,8 @@ test('local declarative plugin renders offline tool data and settings changes pr
     await expect(card).toHaveAttribute('data-fixture-identity', 'retained');
     await expect(card.locator('[data-output-kind="plugin:command"]')).toBeVisible();
     await expect(card.locator('.tool-card-preview')).toContainText('Custom:');
+    const second = messages.locator('.transcript-activity').nth(1);
+    if (await second.getAttribute('open') === null) await second.locator(':scope > summary').click();
     const tools = messages.locator('.tool-card').filter({ has: page.locator('.tool-card-title', { hasText: 'bash' }) });
     await expect(tools).toHaveCount(2);
     await expect(tools.nth(1).locator('[data-output-kind="plugin:command"]')).toHaveCount(0);

@@ -8,8 +8,14 @@ Text paste retains normal selection/insertion behavior. If a still image is too 
 **Antigravity and Codex** let you paste and preview images while the session is working, when the agent or model advertises image input. An image draft can’t steer the active turn: remove all attachments to steer with text, or wait until idle and explicitly send the draft. Captions are optional. Images also work in **Pi, Claude Code and Copilot** sessions. In Pi, Enter sends/steers, and
 Option-Enter (Alt-Enter on Linux) queues a follow-up while Pi is working. Copilot
 sends images while idle; busy Send keeps the draft, without steering or queueing.
-Image-only messages work in both integrations. Image attachments cannot be
-combined with slash commands; nothing is sent and the draft remains intact.
+### Images with skills
+
+In **Pi, Copilot, Claude Code, and Codex**, attach an image and type an available
+skill invocation, or choose **Browse skills…** with an image already attached.
+Send the skill and images together; the usual image limits and skill delivery
+rules still apply. Unsupported slash input preserves both text and images.
+Antigravity supports images in ordinary messages, but its command catalog does
+not identify invocable skills for Nimrod.
 
 Attachments appear in user turns, including restored history when the harness
 supplies image bytes. Copilot sends inline image blobs—no temporary files or

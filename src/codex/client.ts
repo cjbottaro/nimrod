@@ -132,6 +132,11 @@ export class CodexClient {
     await this.rpc('thread/backgroundTerminals/list', { threadId, limit: 100, ...(cursor ? { cursor } : {}) }, value => { result = page(value, terminal); });
     return result;
   }
+  async listSkills(): Promise<RpcRecord> {
+    this.requireBound(); const cwd = this.projectCwd!;
+    // Optional discovery must not disconnect an otherwise usable conversation.
+    return projectEntry(await this.connection.request('skills/list', { cwds: [cwd] }), cwd, 'skills');
+  }
   async projectCatalog(kind: 'skills' | 'hooks'): Promise<RpcRecord> {
     this.requireBound(); const cwd = this.projectCwd!; let result!: RpcRecord;
     await this.rpc(`${kind}/list`, { cwds: [cwd] }, value => { result = projectEntry(value, cwd, kind); });
@@ -226,13 +231,13 @@ export class CodexClient {
     finally { this.openingReady?.resolve(); this.openingReady = undefined; }
   }
 
-  async startTurn(text: string, clientUserMessageId: string, images: readonly ImageContent[] = []): Promise<void> {
+  async startTurn(text: string, clientUserMessageId: string, images: readonly ImageContent[] = [], skill?: { name: string; path: string }): Promise<void> {
     if (this.state !== 'idle' || !this.bound) throw new Error('Codex is not idle');
     if (!images.length) nonempty(text, 'prompt'); nonempty(clientUserMessageId, 'client message ID');
     const attempt: StartingTurn = {};
     this.startingTurn = attempt; this.state = 'working'; this.currentTurn = undefined;
     try {
-      await this.rpc('turn/start', { threadId: this.bound.id, clientUserMessageId, input: [...(text ? [{ type: 'text', text, text_elements: [] }] : []), ...images.map(image => ({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` }))] }, value => {
+      await this.rpc('turn/start', { threadId: this.bound.id, clientUserMessageId, input: [...(text ? [{ type: 'text', text, text_elements: [] }] : []), ...images.map(image => ({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` })), ...(skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : [])] }, value => {
         const result = turn(record(value, 'turn response').turn);
         if (attempt.observedId && attempt.observedId !== result.id) throw new Error('Codex returned a conflicting turn ID');
         // A completion notification can precede this response. An older response
@@ -398,7 +403,7 @@ export class CodexClient {
       if (this.early.length + this.earlyRequestCount >= MAX_EARLY_EVENTS || this.earlyBytes + this.earlyRequestBytes + bytes > MAX_EARLY_BYTES) throw new Error('Codex pre-identity event buffer exceeded');
       this.early.push({ method, params }); this.earlyBytes += bytes; return;
     }
-    if (method === 'account/rateLimits/updated') {
+    if (method === 'account/rateLimits/updated' || method === 'skills/changed') {
       if (this.bound) this.hooks.event?.({ method, params });
       return;
     }

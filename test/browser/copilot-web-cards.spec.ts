@@ -22,13 +22,13 @@ test('offline Copilot web cards render cited answers, partial fetches and URL pe
     const searchExample = capturedWebExample('search-scoped'), fetchExample = capturedWebExample('fetch-partial');
     const failedExample = capturedWebExample('fetch-permission-error');
     await update([searchExample.start, searchExample.complete, fetchExample.start, fetchExample.complete, failedExample.start, failedExample.complete]);
+    const activity = page.locator('details.transcript-activity').last();
+    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
     const search = page.locator('details[data-detail-key="tool:search-scoped"]');
     const fetch = page.locator('details[data-detail-key="tool:fetch-partial"]');
     await expect(search.locator('.tool-card-title')).toHaveText('Web search');
     await expect(search.locator('.tool-card-preview')).toHaveText(String(searchExample.start.data.arguments.query));
     await expect(fetch.locator('.tool-card-preview')).toHaveText('docs.github.com/en/copilot/concepts/agents/about-copilot-cli');
-    const activity = page.locator('details.transcript-activity').filter({ has: search });
-    if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
     await expect(activity).toHaveAttribute('open', '');
     for (const card of [search, fetch]) {
       await card.locator(':scope > summary').click();

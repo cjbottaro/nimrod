@@ -56,6 +56,41 @@ function fixture(custom?: (packet: CodexPacket, reply: (result: unknown) => void
   return { session, sent, publications, notices, completions, ids, event };
 }
 
+test('Codex discovers exact-project enabled skills, dispatches one native selector and refreshes on catalog change', async () => {
+  const skill = (name: string, enabled = true, dir = name) => ({ name, enabled, path: `${cwd}/${dir}/SKILL.md`, description: name });
+  let skills = [skill('review'), skill('disabled', false), skill('duplicate'), skill('Duplicate', true, 'elsewhere')];
+  const f = fixture((packet, reply) => {
+    if (packet.method !== 'skills/list') return false;
+    assert.deepEqual(packet.params, { cwds: [cwd] });
+    reply({ data: [{ cwd, skills, errors: [] }] }); return true;
+  });
+  try {
+    await f.session.initialize(cwd); await flush();
+    const commands = f.session.slashCommands;
+    const names = () => commands.catalog().commands.filter(command => command.source === 'Skill').map(command => command.name);
+    assert.deepEqual(names(), ['review']);
+    const image = { type: 'image' as const, mimeType: 'image/png', data: 'YWJj' };
+    await commands.invoke({ id: 'selection', text: '/review  this diff ', images: [image] });
+    const starts = f.sent.filter(packet => packet.method === 'turn/start');
+    assert.equal(starts.length, 1);
+    assert.deepEqual(starts[0].params, { threadId: 'thread', clientUserMessageId: 'selection', input: [
+      { type: 'text', text: '$review  this diff ', text_elements: [] },
+      { type: 'image', url: 'data:image/png;base64,YWJj' },
+      { type: 'skill', name: 'review', path: skill('review').path },
+    ] });
+    assert.ok(f.publications.some(message => message.type === 'submissionMessage' && message.id === 'selection' && message.exact));
+    assert.deepEqual(f.session.state.messages.find(row => row.skillCommand)?.content, [{ type: 'text', text: '' }, image]);
+    assert.equal(commands.operations.length, 0);
+    assert.match(commands.validate('/review')!, /idle/);
+    f.event('turn/completed', { turn: turn('completed') });
+    skills = [skill('new-skill')];
+    f.session.receive({ method: 'skills/changed', params: {} }); await flush();
+    assert.deepEqual(names(), ['new-skill']);
+    await assert.rejects(commands.invoke({ id: 'stale', text: '/review' }), /not supported/);
+    assert.equal(f.sent.filter(packet => packet.method === 'turn/start').length, 1);
+  } finally { f.session.disconnect('fixture ended'); }
+});
+
 test('native saved-history evidence is separate from zero-message readiness and rename intent', async () => {
   let persisted = false, confirmations = 0;
   const f = fixture((packet, reply, session) => {
@@ -502,13 +537,18 @@ test('Codex terminal delivery during hydration cannot revive stale history spinn
   f.session.disconnect('done');
 });
 
-test('Codex applies advertised effort through native settings confirmation without a prompt', async () => {
-  const f = fixture(); await f.session.initialize(cwd);
+test('Codex applies advertised persistent effort through native settings confirmation without a prompt', async () => {
+  const f = fixture((packet, reply) => {
+    if (packet.method !== 'model/list') return false;
+    reply({ data: [{ ...model, supportedReasoningEfforts: [...model.supportedReasoningEfforts, { reasoningEffort: 'persistent', description: 'Persistent' }] }], nextCursor: null });
+    return true;
+  });
+  await f.session.initialize(cwd);
   const choices = await f.session.configuration.choices('effort');
-  f.session.configuration.set('effort', choices.find(choice => choice.value === 'high')!);
+  f.session.configuration.set('effort', choices.find(choice => choice.value === 'persistent')!);
   await flush();
-  assert.equal(f.session.configuration.get('effort'), 'high');
-  assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'high' });
+  assert.equal(f.session.configuration.get('effort'), 'persistent');
+  assert.deepEqual(f.sent.find(packet => packet.method === 'thread/settings/update')?.params, { threadId: 'thread', effort: 'persistent' });
   assert.equal(f.sent.some(packet => ['thread/resume', 'turn/start'].includes(String(packet.method))), false);
   assert.equal(f.session.configuration.operations.at(-1)?.phase, 'completed'); f.session.disconnect('done');
 });
@@ -524,6 +564,33 @@ test('Codex exposes text steering and cancellation, but never falls back to a fo
   await f.session.handle({ type: 'stop' }); assert.equal(f.session.state.busy, true);
   f.event('turn/completed', { turn: turn('interrupted') }); assert.equal(f.session.state.status, 'Stopped');
   assert.deepEqual(f.completions, []); f.session.disconnect('done');
+});
+
+test('Codex generation retains inline bytes in native data, not visible or raw text output', async () => {
+  const f = fixture();
+  try {
+    await f.session.initialize(cwd);
+    f.event('turn/started', { turn: turn() });
+    const start = { id: 'image', type: 'imageGeneration', status: 'in_progress', result: '', failure: null };
+    f.event('item/started', { turnId: 'turn', item: start });
+    const running = f.session.state.messages.at(-1)!;
+    assert.equal(running.toolStatus, 'running');
+    assert.equal(running.output, '');
+
+    const { result: _, ...metadata } = { ...start, status: 'completed', savedPath: '/fixture/image.png' };
+    const result = 'iVBORw0KGgoAAAANSUhEUg==';
+    f.event('item/completed', { turnId: 'turn', item: { ...metadata, result } });
+    const completed = f.session.state.messages.at(-1)!;
+    assert.equal(completed.key, running.key);
+    assert.equal(completed.toolStatus, 'result');
+    assert.deepEqual(completed.toolNative, { ...metadata, result });
+    assert.deepEqual(JSON.parse(completed.resultOutput!), metadata);
+
+    const failed = { ...start, id: 'failed-image', status: 'failed', failure: { type: 'usageLimitExceeded' } };
+    f.event('item/completed', { turnId: 'turn', item: failed });
+    assert.equal(f.session.state.messages.at(-1)?.isError, true);
+    assert.match(f.session.state.messages.at(-1)?.resultOutput ?? '', /usageLimitExceeded/);
+  } finally { f.session.disconnect('fixture ended'); }
 });
 
 test('Codex rejects slash commands and capability-unsupported images before transport work', async () => {

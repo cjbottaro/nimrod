@@ -11,9 +11,16 @@ import { isStandaloneImageLink } from '../src/image-link';
 import { copilotInteraction } from '../src/copilot/view-policy';
 import { codexInteraction } from '../src/codex/view-policy';
 import { parseCustomizationMessage } from '../src/customization-message';
+import { DEFAULT_IMAGE_INPUT } from '../src/session-message-input';
+import type { CommandInvocation } from '../src/session-commands';
 import { unsupportedCommands } from '../src/session-commands';
 import { genericInteraction } from '../src/harness-defaults';
 import { codexAsyncAnswer } from '../src/codex/async-questions';
+import { bundledToolRenderer } from '../src/pi/card-plugins/registry';
+import { bundledCopilotPlugin } from '../src/copilot/card-plugins';
+import { codexCards } from '../src/codex/card-plugins';
+import { claudeCards } from '../src/claude/cards';
+import { antigravityToolPlugin } from '../src/antigravity/card-plugins';
 import { CardPluginCatalog } from '../src/pi/card-plugins/catalog';
 import { initialConversationState, messagesToDisplay, reduceRpcEvent } from '../src/pi/reducer';
 import subagentsCards from '../plugins/pi-subagents';
@@ -74,19 +81,21 @@ test('session action contributions expose only the owning integration operations
 const bundle = (await build({ entryPoints: ['src/conversation-view.ts'], plugins: [solidTransform],
   bundle: true, format: 'iife', globalName: 'Conversation', platform: 'browser', write: false })).outputFiles[0].text;
 
-function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief'> = {}) {
+function fixture(interaction: ConversationViewHost['interaction'] = acpInteraction('Fixture', () => undefined), options: Partial<Pick<ConversationViewHost, 'cardSource' | 'cardRenderer' | 'customMessageRenderer' | 'commands' | 'promptSubmitted' | 'extensionSkillBrief' | 'attachments' | 'messageInput' | 'getState'>> = {}) {
   const dom = new JSDOM(webviewHtml(), { runScripts: 'outside-only', pretendToBeVisual: true });
   const win = dom.window;
   const frames = new Map<number, FrameRequestCallback>(); let frameId = 0;
   win.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
   win.cancelAnimationFrame = id => { frames.delete(id); };
+  Object.assign(win.URL, { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} });
   let receive: (message: ConversationViewMessage) => void = () => {};
   const sent: Record<string, unknown>[] = [];
   const host: ConversationViewHost = {
-    ...options, interaction,
+    interaction,
     messageInput: { capabilities: () => ({}), submit: async message => { sent.push({ ...message, type: 'prompt' }); } },
     getState: () => undefined, setState() {}, postMessage: message => sent.push(message),
     onMessage: listener => { receive = listener; },
+    ...options,
   };
   Object.assign(win, { testHost: host });
   win.eval(bundle + '\nwindow.testView = Conversation.mountConversationView(window.testHost);');
@@ -159,6 +168,308 @@ test('optional Pi notification cards match live and saved messages with one reta
     assert.equal(doc.querySelector('.custom-message-card'), null);
     assert.match(doc.querySelector('article.custom')?.textContent ?? '', /Available without a plugin/);
   } finally { f.view.dispose(); f.dom.window.close(); catalog.dispose(); }
+});
+
+for (const backend of ['pi', 'copilot-sdk', 'codex', 'claude-code', 'antigravity'] as const) {
+  test(`${backend} invocation summaries and results survive repeated Activity disclosure`, () => {
+    const f = fixture(undefined, { cardSource: { backend }, cardRenderer: data => {
+      switch (backend) {
+        case 'pi': return bundledToolRenderer(data);
+        case 'copilot-sdk': return bundledCopilotPlugin(data);
+        case 'codex': return codexCards(data);
+        case 'claude-code': return claudeCards(data);
+        case 'antigravity': return antigravityToolPlugin;
+      }
+    } });
+    try {
+      const rows = ['a', 'b'].map(key => {
+        const command = 'echo ' + key;
+        const resultOutput = 'result ' + key;
+        const toolStatus = 'result' as const;
+        if (backend === 'pi') return { key, role: 'assistant', content: [
+          { type: 'toolCall', name: 'bash', id: key, arguments: { command }, resultOutput, toolStatus },
+        ] };
+        return { key, role: 'tool', toolCallId: key, toolStatus, resultOutput,
+          toolName: backend === 'codex' ? 'commandExecution' : backend === 'claude-code' ? 'Bash' : 'bash',
+          toolKind: 'execute', toolArguments: { command }, toolSource: { backend,
+            agent: backend === 'copilot-sdk' ? 'copilot' : backend,
+            ...(backend === 'antigravity' ? { protocol: 'acp' as const } : {}) },
+          toolNative: backend === 'codex' ? { type: 'commandExecution', command } : undefined };
+      });
+      f.snapshot({ messages: rows });
+      const group = f.win.document.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+      const summary = group.querySelector('summary')!;
+      summary.click();
+      assert.equal(group.querySelector('.tool-output'), null);
+      const first = group.querySelector<HTMLDetailsElement>('.tool-card')!;
+      assert.match(first.querySelector('summary')!.textContent!, /echo a/);
+      first.open = true; first.dispatchEvent(new f.win.Event('toggle'));
+      assert.match(first.querySelector('.card-plugin-body')!.textContent!, /result a/);
+      summary.click();
+      assert.equal(group.querySelector('.tool-card'), null);
+      summary.click();
+      assert.match(group.querySelector('.card-plugin-body')!.textContent!, /result a/);
+      assert.equal(f.sent.some(item => item.type === 'renderError'), false);
+    } finally { f.view.dispose(); f.win.close(); }
+  });
+}
+
+test('Pi execution-first adoption keeps the invocation and plugin across an envelope change', () => {
+  let mounts = 0, releases = 0;
+  const f = fixture(piInteraction, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.adopt', supports: () => true, mount() {
+      mounts++; return { update() {}, dispose() { releases++; } };
+    },
+  }) });
+  try {
+    const doc = f.win.document;
+    f.snapshot({ messages: [{ key: 'tool:id', role: 'tool', toolCallId: 'id', toolName: 'read', toolStatus: 'running' }] });
+    const details = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    const spinner = details.querySelector('.tool-card-spinner');
+    details.open = true; details.dispatchEvent(new f.win.Event('toggle'));
+    f.snapshot({ messages: [{ key: 'tool:id', role: 'assistant', content: [
+      { type: 'toolCall', id: 'id', name: 'read', toolStatus: 'running' },
+    ] }] });
+    assert.equal(doc.querySelector('.tool-card'), details);
+    assert.equal(details.querySelector('.tool-card-spinner'), spinner);
+    assert.equal(details.open, true); assert.equal(mounts, 1); assert.equal(releases, 0);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('nested Codemode calls never escape their explicit slot or reorder earlier prose', () => {
+  const f = fixture(piInteraction);
+  try {
+    const tool = (id: string, parent?: string, toolName = 'codemode') => ({ key: id, role: 'tool', toolName, toolCallId: id, parentToolCallId: parent });
+    f.snapshot({ messages: [{ key: 'before', role: 'assistant', content: 'Earlier answer' },
+      tool('root'), tool('child', 'root'), tool('leaf', 'child', 'read')] });
+    const doc = f.win.document;
+    const open = (id: string) => {
+      const card = doc.querySelector<HTMLDetailsElement>(`[data-detail-key="tool:${id}"]`)!;
+      card.open = true; card.dispatchEvent(new f.win.Event('toggle')); return card;
+    };
+    const first = doc.querySelector<HTMLElement>('#messages > article')!;
+    const parent = open('root'), nested = open('child');
+    assert.equal(nested.closest('.codemode-children')?.parentElement, parent);
+    const leaf = doc.querySelector('[data-detail-key="tool:leaf"]')!;
+    assert.equal(leaf.closest('.codemode-children')?.parentElement, nested);
+    assert.equal(doc.querySelector('#messages > article'), first);
+    assert.equal(first.dataset.key, 'before');
+    assert.equal(f.sent.some(item => item.type === 'renderError'), false);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('streaming primary, raw and input surfaces retain independent offsets, including zero', () => {
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.ports', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data) { ctx.renderPresentation({ title: 'Run', rawOutputDisclosure: true,
+        sections: [{ key: 'result', label: 'Result', text: data.executionOutput! }] }); }, dispose() {} };
+    },
+  }) });
+  const doc = f.win.document;
+  const toggle = (node: HTMLDetailsElement, open = true) => { node.open = open; node.dispatchEvent(new f.win.Event('toggle')); };
+  const publish = (output: string) => f.snapshot({ messages: [{ key: 'r', role: 'tool', toolCallId: 'r',
+    toolName: 'bash', toolArguments: { command: 'long input' }, toolStatus: 'running', output }] });
+  try {
+    publish('initial');
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!; toggle(card);
+    const input = card.querySelector<HTMLDetailsElement>('.tool-raw-inputs')!;
+    toggle(input); toggle(card.querySelector<HTMLDetailsElement>('.tool-raw-output')!);
+    const primary = card.querySelector<HTMLElement>('.card-plugin-body pre')!;
+    const raw = card.querySelector<HTMLElement>('.tool-raw-output pre')!;
+    const script = input.querySelector('pre')!;
+    for (const node of [primary, raw, script]) Object.defineProperties(node, {
+      clientHeight: { value: 50 }, scrollHeight: { get: () => node.textContent === 'initial' ? 500 : 700 },
+    });
+    script.scrollTop = 26; script.scrollLeft = 58; script.dispatchEvent(new f.win.Event('scroll'));
+    toggle(input, false); toggle(input);
+    assert.equal(input.querySelector('pre')!.scrollTop, 26);
+    assert.equal(input.querySelector('pre')!.scrollLeft, 58);
+    primary.scrollTop = raw.scrollTop = 450;
+    publish('next');
+    assert.equal(primary.scrollTop, 700); assert.equal(raw.scrollTop, 700);
+    primary.scrollTop = 0; raw.scrollTop = 31;
+    f.view.setActive(false); primary.scrollTop = raw.scrollTop = 0;
+    f.view.setActive(true); f.flush();
+    assert.equal(primary.scrollTop, 0); assert.equal(raw.scrollTop, 31);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('recovery retires provisional and nested mounts exactly once before rebuilding', () => {
+  let mounts = 0, releases = 0;
+  const f = fixture(undefined, { cardRenderer: () => ({ apiVersion: 2, id: 'fixture.recover',
+    supports: () => true, mount(context) {
+      mounts++;
+      return { update(data) { context.summary.textContent = String(data.name); }, dispose() { releases++; } };
+    },
+  }) });
+  try {
+    const doc = f.win.document;
+    const rows = [
+      { role: 'tool', key: 'p', toolName: 'Agent', toolCallId: 'p', toolGroup: {} },
+      { role: 'assistant', key: 'c', parentToolCallId: 'p', content: [{ type: 'text', text: 'report' }] },
+    ];
+    f.snapshot({ messages: rows });
+    const old = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    old.open = true; old.dispatchEvent(new f.win.Event('toggle'));
+    const root = doc.querySelector<HTMLElement>('#messages')!;
+    const insert = root.insertBefore.bind(root);
+    let injected = false;
+    root.insertBefore = <T extends Node>(node: T, before: Node | null) => {
+      if (!injected) { injected = true; throw new Error('injected placement failure'); }
+      return insert(node, before);
+    };
+    f.snapshot({ messages: [...rows, { role: 'assistant', key: 'after', content: 'after' }] });
+    assert.equal(injected, true);
+    assert.equal(old.isConnected, false);
+    assert.equal(mounts, 2); assert.equal(releases, 1);
+    assert.equal(doc.querySelectorAll('[data-key=c]').length, 1);
+    assert.equal(doc.querySelectorAll('[data-key=after]').length, 1);
+    old.open = false; old.dispatchEvent(new f.win.Event('toggle'));
+    assert.equal(doc.querySelector<HTMLDetailsElement>('.tool-card')!.open, true);
+    f.view.dispose(); assert.equal(releases, mounts);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('local Activity disclosure does not replace unrelated equal-snapshot Markdown', () => {
+  const f = fixture();
+  try {
+    const publish = () => f.snapshot({ messages: [
+      { key: 'answer', role: 'assistant', content: 'Read **this** carefully.' },
+      ...['a', 'b'].map(key => ({ key, role: 'tool', toolName: 'read', toolCallId: key, toolStatus: 'result' as const })),
+    ] });
+    publish();
+    const doc = f.win.document, strong = doc.querySelector('[data-key=answer] strong')!;
+    assert.ok(strong);
+    const range = doc.createRange(); range.selectNodeContents(strong); doc.getSelection()!.addRange(range);
+    publish();
+    const summary = doc.querySelector<HTMLElement>('.transcript-activity > summary')!;
+    summary.click(); summary.click();
+    assert.equal(doc.querySelector('[data-key=answer] strong'), strong);
+    assert.equal(doc.getSelection()!.toString(), 'this');
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('group reveal preserves explicit streaming zero and independent raw scroll offsets', async () => {
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.offset', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data) { ctx.renderPresentation({ title: 'Read', rawOutputDisclosure: true,
+        sections: [{ key: 'result', label: 'Result', text: data.executionOutput! }] }); }, dispose() {} };
+    },
+  }) });
+  const doc = f.win.document;
+  const toggle = (node: HTMLDetailsElement) => { node.open = true; node.dispatchEvent(new f.win.Event('toggle')); };
+  const dimensions = (node: HTMLElement) => Object.defineProperties(node, { clientHeight: { value: 50 }, scrollHeight: { value: 500 } });
+  try {
+    f.snapshot({ busy: true, messages: ['a', 'b'].map(key => ({ key, role: 'tool', toolName: 'read', toolCallId: key,
+      toolStatus: 'running', output: 'long result' })) });
+    const summary = doc.querySelector<HTMLElement>('.transcript-activity > summary')!;
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    toggle(card);
+    toggle(card.querySelector<HTMLDetailsElement>('.tool-raw-output')!);
+    const primary = dimensions(card.querySelector<HTMLElement>('.card-plugin-body pre')!);
+    const raw = dimensions(card.querySelector<HTMLElement>('.tool-raw-output pre')!);
+    primary.scrollTop = 0; primary.dispatchEvent(new f.win.Event('scroll'));
+    raw.scrollTop = 45; raw.scrollLeft = 19; raw.dispatchEvent(new f.win.Event('scroll'));
+    summary.click(); assert.equal(card.isConnected, false);
+    summary.click();
+    const next = dimensions(doc.querySelector<HTMLElement>('.card-plugin-body pre')!);
+    const nextRaw = dimensions(doc.querySelector<HTMLElement>('.tool-raw-output pre')!);
+    await Promise.resolve(); f.flush();
+    assert.equal(next.scrollTop, 0);
+    assert.equal(nextRaw.scrollTop, 45);
+    assert.equal(nextRaw.scrollLeft, 19);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('deferred native toggles skip parked work with and without a pending snapshot', async () => {
+  const seen: string[] = [];
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.park', lazyBody: true, supports: () => true, mount(ctx) {
+      return { update(data, state) {
+        if (!state.summaryOnly) seen.push(data.resultOutput!);
+        ctx.renderPresentation({ title: 'Read', sections: [], rawOutputDisclosure: true });
+      }, dispose() {} };
+    },
+  }) });
+  const publish = (value: string) => f.snapshot({ messages: [{ role: 'tool', key: 'r', toolCallId: 'r', toolName: 'read', resultOutput: value }] });
+  const tick = () => new Promise(resolve => f.win.setTimeout(resolve, 10));
+  try {
+    publish('old');
+    const card = f.win.document.querySelector<HTMLDetailsElement>('.tool-card')!;
+    card.open = true; f.view.setActive(false); publish('latest'); await tick();
+    assert.deepEqual(seen, []);
+    f.view.setActive(true); assert.deepEqual(seen, ['latest']);
+    const raw = card.querySelector<HTMLDetailsElement>('.tool-raw-output')!;
+    raw.open = true; f.view.setActive(false); await tick();
+    assert.equal(raw.querySelector('pre'), null);
+    f.view.setActive(true);
+    assert.equal(raw.querySelector('pre')?.textContent, 'latest');
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('selector failure during group expansion leaves siblings accessible', () => {
+  const f = fixture(undefined, { cardRenderer: data => {
+    if (data.name === 'bad') throw new Error('selector failure');
+    return { id: 'fixture.good', supports: () => true, mount: () => ({
+      update: () => ({ title: 'Good', sections: [] }), dispose() {},
+    }) };
+  } });
+  try {
+    f.snapshot({ messages: ['bad', 'good'].map(key => ({ key, role: 'tool', toolCallId: key, toolName: key, resultOutput: key })) });
+    const doc = f.win.document;
+    doc.querySelector<HTMLElement>('.transcript-activity > summary')!.click();
+    assert.equal(doc.querySelectorAll('.tool-card').length, 2);
+    const card = doc.querySelector<HTMLDetailsElement>('.tool-card')!;
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(card.querySelector('.card-plugin-body')!.textContent!, /bad/);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
+test('large collapsed Activity stays constant-size, releases plugins and reopens on the latest dirty data', () => {
+  let mounts = 0, disposed = 0, bodies = 0;
+  const f = fixture(undefined, { cardRenderer: () => ({
+    apiVersion: 2, id: 'fixture.lazy', lazyBody: true, supports: () => true,
+    mount(context) {
+      mounts++;
+      return { update(data, state) {
+        if (!state.summaryOnly) bodies++;
+        context.renderPresentation({ title: 'Inspect', sections: [{ key: 'result', label: 'Result', text: data.resultOutput ?? '' }] });
+      }, dispose() { disposed++; } };
+    },
+  }) });
+  try {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      key: 'row-' + i, role: 'tool', toolCallId: 't-' + i, toolName: 'Read', toolStatus: 'result' as const, resultOutput: 'before',
+    }));
+    const doc = f.win.document;
+    f.snapshot({ messages: rows.slice(0, 2) });
+    const group = doc.querySelector<HTMLDetailsElement>('.transcript-activity')!;
+    const count = group.querySelectorAll('*').length;
+    f.receive({ type: 'snapshot', state: { messages: rows }, transcript: { base: 0, revision: 1 } }); f.flush();
+    assert.equal(group.querySelectorAll('*').length, count);
+    assert.match(group.textContent!, /100 tool calls/);
+    assert.equal(mounts, 0);
+    f.receive({ type: 'snapshot', state: { get messages(): never { throw new Error('unexpected history read'); } },
+      transcript: { base: 1, revision: 2, rows: [{ ...rows[0], resultOutput: 'after', isError: true }] } });
+    f.flush();
+    assert.match(group.textContent!, /1 failed/);
+    const summary = group.querySelector('summary')!;
+    for (let i = 1; i <= 3; i++) {
+      summary.click();
+      assert.equal(mounts, i * rows.length);
+      assert.equal(bodies, i - 1);
+      const card = group.querySelector<HTMLDetailsElement>('.tool-card')!;
+      assert.equal(card.querySelector('.tool-output'), null);
+      card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
+      assert.equal(card.querySelector('.tool-output')!.textContent, 'after');
+      card.open = false; card.dispatchEvent(new f.win.Event('toggle'));
+      assert.equal(card.querySelector('.tool-output'), null);
+      summary.click();
+      assert.equal(group.querySelectorAll('*').length, count);
+      assert.equal(disposed, mounts);
+    }
+    assert.equal(f.sent.some(message => message.type === 'renderError'), false);
+  } finally { f.view.dispose(); f.win.close(); }
 });
 
 test('tool activity promotes a singleton in place and compacts around visible prose', () => {
@@ -370,10 +681,13 @@ test('tool group adopts existing rows without replacing its disclosure or the ma
     f.snapshot({ messages: rows });
     const doc = f.win.document;
     const card = doc.querySelector<HTMLDetailsElement>('[data-key="parent"] > details')!;
+    assert.equal(card.querySelector('[data-key="report"]'), null);
+    assert.equal(card.querySelector('[data-key="child-tool"]'), null);
+    card.open = true; card.dispatchEvent(new f.win.Event('toggle'));
     const report = doc.querySelector('[data-key="report"]')!;
     const answer = doc.querySelector('[data-key="answer"]')!;
     const summary = card.querySelector<HTMLElement>('summary')!;
-    assert.equal(card.open, false);
+    assert.equal(card.open, true);
     assert.match(summary.textContent!, /Check standards.*Running/);
     assert.ok(card.contains(report));
     assert.ok(card.contains(doc.querySelector('[data-key="child-tool"]')));
@@ -598,33 +912,33 @@ test('bare built-in skill asks for intent; a conflicting native alias keeps owne
   }
 });
 
-test('registered slash consumer bypasses legacy policy and ordinary Send effects, retaining its card and newer draft', async () => {
-  let submissions = 0, text = '', accept = true;
+test('registered Composer shows only skills and refuses typed built-ins without invoking or clearing the draft', () => {
+  let invocations = 0, submissions = 0;
   const commands: import('../src/session-commands').SessionCommands = {
-    catalog: () => ({ revision: 1, commands: [{ name: 'report', source: 'Agent', description: 'Report' }] }),
-    validate: () => accept ? undefined : 'Not advertised', operations: [], cancel() {},
-    async invoke(invocation) { text = invocation.text; },
+    catalog: () => ({ revision: 1, commands: [
+      { name: 'report', source: 'Agent', description: 'Report' },
+      { name: 'review', source: 'Skill', description: 'Review' },
+    ] }),
+    validate: () => undefined, operations: [], cancel() {},
+    async invoke() { invocations++; },
   };
-  const interaction = { ...acpInteraction('Fixture', () => undefined), prepare(): never { throw new Error('Slash commands must not use legacy submission policy'); } };
-  const f = fixture(interaction, { commands, promptSubmitted: () => { submissions++; } });
+  const f = fixture(acpInteraction('Fixture', () => undefined), { commands, promptSubmitted: () => { submissions++; } });
   try {
     f.snapshot({ sessionUnavailable: false, messages: [] });
     const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
-    const type = (value: string) => { prompt.value = value; prompt.dispatchEvent(new f.win.Event('input')); };
-    prompt.focus(); type('/report literal  arguments ');
+    const type = (value: string) => {
+      prompt.value = value; prompt.setSelectionRange(value.length, value.length);
+      prompt.dispatchEvent(new f.win.Event('input')); f.flush();
+    };
+    prompt.focus(); type('/');
+    const suggestions = f.win.document.querySelector('#slash-suggestions')!;
+    assert.match(suggestions.textContent!, /review/);
+    assert.doesNotMatch(suggestions.textContent!, /report/);
+    type('/report literal  arguments ');
     prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    assert.equal(text, '/report literal  arguments '); assert.equal(prompt.value, '');
-    assert.equal(submissions, 0); assert.equal(f.sent.some(message => message.type === 'prompt'), false);
-    type('Newer draft');
-    const operation = { key: 'command', title: 'Fixture command', text, phase: 'applying' as const };
-    f.snapshot({ messages: [], configurationOperations: [operation] });
-    const card = f.win.document.querySelector('.message.configuration')!;
-    f.snapshot({ messages: [], configurationOperations: [{ ...operation, phase: 'completed', commandOutput: [{ text: '**Report**', markdown: true }] }] });
-    assert.equal(f.win.document.querySelector('.message.configuration'), card);
-    assert.equal(card.querySelector('.command-output strong')?.textContent, 'Report');
-    assert.equal(prompt.value, 'Newer draft'); assert.equal(f.win.document.activeElement, prompt);
-    accept = false; type('/report'); prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    assert.equal(prompt.value, '/report');
+    assert.equal(prompt.value, '/report literal  arguments ');
+    assert.equal(invocations, 0); assert.equal(submissions, 0);
+    assert.equal(f.sent.some(message => message.type === 'prompt'), false);
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 
@@ -675,6 +989,54 @@ test('skill Send immediately projects the literal invocation, reconciles by iden
     assert.match(failedDisclosure.querySelector('.skill-body')!.textContent!, /Skill instructions unavailable/);
     assert.equal(failedDisclosure.querySelector('.tool-card-spinner'), null);
     assert.equal(f.win.document.querySelector('.message.configuration'), null);
+  } finally { f.view.dispose(); f.dom.window.close(); }
+});
+
+test('skill staging preserves images; only a catalog skill can send them with slash input', { timeout: 5000 }, async () => {
+  const attachment = { id: 'screenshot', name: 'screenshot.png', mimeType: 'image/png', size: 3 };
+  let report!: (invocation: CommandInvocation) => void;
+  const invoked = new Promise<CommandInvocation>(resolve => { report = resolve; });
+  let count = 0;
+  let read!: () => Blob;
+  const f = fixture(piInteraction, {
+    getState: () => ({ attachments: [attachment] }),
+    attachments: { put: async () => attachment, get: async () => read() },
+    messageInput: { capabilities: () => ({ images: DEFAULT_IMAGE_INPUT }), async submit() { assert.fail('Not an ordinary message'); } },
+    commands: {
+      catalog: () => ({ revision: 1, commands: [
+        { name: 'skill:review', source: 'Skill', description: 'Review' },
+        { name: 'compact', source: 'GUI', description: 'Compact' },
+      ] }),
+      validate: () => undefined, operations: [], cancel() {},
+      async invoke(invocation) { count++; report(invocation); },
+    },
+  });
+  read = () => new f.win.Blob(['abc'], { type: 'image/png' });
+  try {
+    f.snapshot({ sessionUnavailable: false, messages: [] });
+    const prompt = f.win.document.querySelector<HTMLTextAreaElement>('#prompt')!;
+    const set = (text: string) => {
+      prompt.value = text; prompt.dispatchEvent(new f.win.Event('input'));
+    };
+    const send = () => prompt.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    set('/compact'); send();
+    assert.equal(prompt.value, '/compact');
+    assert.equal(count, 0);
+    set('Review this');
+    assert.equal(f.view.stageSlashCommand('/skill:review'), undefined);
+    assert.equal(String(prompt.value), '/skill:review Review this');
+    send();
+    assert.equal(String(prompt.value), '', 'clear the draft without waiting for image preparation');
+    set('Newer draft');
+    const result = await invoked;
+    f.flush();
+    const images = [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }];
+    assert.deepEqual(JSON.parse(JSON.stringify(result.images)), images);
+    assert.equal(result.text, '/skill:review Review this');
+    assert.equal(count, 1);
+    assert.ok(f.win.document.querySelector('article.user .skill-card'));
+    assert.ok(f.win.document.querySelector('article.user img'));
+    assert.equal(String(prompt.value), 'Newer draft');
   } finally { f.view.dispose(); f.dom.window.close(); }
 });
 

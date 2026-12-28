@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { createToolDetails } from "../src/pi/tool-card";
+import { releaseToolDetails, setToolDetailsAutoOpen } from '../src/pi/card-shell';
+import { CardViewports } from '../src/pi/card-inspection';
 import { ToolDisclosureController } from "../src/pi/tool-disclosure";
 
 const tick = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -14,6 +16,55 @@ function fixture() {
   dom.window.document.body.append(details);
   return { dom, expanded, disclosure, details };
 }
+
+test('a longer final replacement is not a reader gesture; actual inspection is', () => {
+  const f = fixture(), doc = f.dom.window.document;
+  const ports = new CardViewports(f.dom.window as unknown as Window);
+  try {
+    const node = doc.createElement('pre');
+    f.details.open = true; f.details.append(node);
+    let height = 30;
+    Object.defineProperties(node, { clientHeight: { value: 100 }, scrollHeight: { get: () => height } });
+    ports.bind(node, 'tool:t', 'result', () => false);
+    const previous = ports.capture(node);
+    height = 500; ports.restore(node, previous, false);
+    assert.equal(ports.inspecting(f.details), false);
+    node.scrollTop = 20; node.dispatchEvent(new f.dom.window.Event('scroll'));
+    assert.equal(ports.inspecting(f.details), true);
+    node.scrollTop = 400; node.dispatchEvent(new f.dom.window.Event('scroll'));
+    assert.equal(ports.inspecting(f.details), false);
+  } finally { ports.clear(true); f.disclosure.dispose(); f.dom.window.close(); }
+});
+
+test('inspection defers automatic reclamation; release reconsiders without another snapshot', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const { dom, details, disclosure, expanded } = fixture();
+  const doc = dom.window.document;
+  try {
+    const output = doc.createElement('pre'); output.tabIndex = 0; output.textContent = 'reading'; details.append(output);
+    disclosure.update(details, true, true, true); t.mock.timers.tick(15);
+    output.focus();
+    disclosure.update(details, false, false, false); t.mock.timers.tick(15);
+    assert.equal(details.open, true);
+    const range = doc.createRange(); range.selectNodeContents(output); doc.getSelection()!.addRange(range);
+    output.blur(); disclosure.reconsider(); assert.equal(details.open, true);
+    doc.getSelection()!.removeAllRanges(); disclosure.reconsider();
+    assert.equal(details.open, false); assert.equal(expanded.size, 0);
+  } finally { disclosure.dispose(); dom.window.close(); }
+});
+
+test('manual intent beats a pending auto-open and retired toggle cannot overwrite it', () => {
+  const { dom, details, expanded, disclosure } = fixture();
+  try {
+    const summary = dom.window.document.createElement('summary'); details.append(summary);
+    setToolDetailsAutoOpen(details, true);
+    summary.click();
+    assert.equal(details.open, false); assert.equal(expanded.get('call-1'), false);
+    releaseToolDetails(details);
+    details.open = true; details.dispatchEvent(new dom.window.Event('toggle'));
+    assert.equal(expanded.get('call-1'), false);
+  } finally { disclosure.dispose(); dom.window.close(); }
+});
 
 test('hidden disclosure pauses the remaining qualifying delay and ignores completed hidden work', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });

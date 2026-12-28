@@ -1,3 +1,4 @@
+import { measureModal } from './performance-diagnostics';
 import { DEFAULT_MODAL_DURATIONS, DEFAULT_PIXEL_OPTIONS, DEFAULT_SCAN_SPEEDS, isScanStyle, modalExitDuration, normalizeScanSpeed, type ModalAnimationStyle, type ScanStyle } from './modal-animation-defaults';
 import { initialScanEdges, planScan, sampleScan, scanOffsets, scanClip, edgesFromClip, type ScanPlan } from './modal-scan';
 import { pixelGrid, pixelFrames } from './modal-pixels';
@@ -382,16 +383,29 @@ export function installModalMotion(document: Document) {
 }
 export function clearModalMotion(document: Document): void { owners.get(document)?.clear(); }
 export function showModal(dialog: HTMLDialogElement): void {
-  dialog.showModal(); installModalMotion(dialog.ownerDocument).opening(dialog);
+  const document = dialog.ownerDocument;
+  measureModal(document, 'modal-open', () => {
+    measureModal(document, 'modal-show-native', () => dialog.showModal());
+    installModalMotion(document).opening(dialog);
+  });
 }
 export function closeModal(dialog: HTMLDialogElement, result?: string): void {
   if (!dialog.open) return;
-  installModalMotion(dialog.ownerDocument).closing(dialog, () => { if (result === undefined) dialog.close(); else dialog.close(result); });
+  const document = dialog.ownerDocument;
+  measureModal(document, 'modal-close', () => {
+    installModalMotion(document).closing(dialog, () => measureModal(document, 'modal-close-native', () => {
+      if (result === undefined) dialog.close(); else dialog.close(result);
+    }));
+  });
 }
 export function showModalOverlay(overlay: HTMLElement): void {
-  overlay.classList.add('open'); installModalMotion(overlay.ownerDocument).opening(overlay);
+  measureModal(overlay.ownerDocument, 'modal-open', () => {
+    overlay.classList.add('open'); installModalMotion(overlay.ownerDocument).opening(overlay);
+  });
 }
 export function closeModalOverlay(overlay: HTMLElement): void {
   if (!overlay.classList.contains('open')) return;
-  installModalMotion(overlay.ownerDocument).closing(overlay, () => overlay.classList.remove('open'));
+  measureModal(overlay.ownerDocument, 'modal-close', () => {
+    installModalMotion(overlay.ownerDocument).closing(overlay, () => overlay.classList.remove('open'));
+  });
 }

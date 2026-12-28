@@ -1,6 +1,6 @@
 import { createRenderEffect, createRoot, createSelector, createSignal, onCleanup } from 'solid-js';
 
-export type SettingsCategory = 'appearance' | 'interaction' | 'notifications' | 'diagnostics' | 'keybindings' | 'runtime' | 'extensions';
+export type SettingsCategory = 'appearance' | 'interaction' | 'notifications' | 'performance' | 'diagnostics' | 'keybindings' | 'runtime' | 'extensions';
 
 /** Mounted category panels retain dirty controls, searches and independent scroll offsets. */
 export function installSettingsNavigation(page: HTMLDialogElement) {

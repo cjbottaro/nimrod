@@ -1,3 +1,4 @@
+import { measureWork } from './performance-diagnostics';
 import { showModalOverlay, closeModalOverlay } from "./modal-motion";
 import { navigateDialogActions } from "./dialog-actions";
 import { ConfigurationTranscript } from './configuration-transcript';
@@ -5,7 +6,7 @@ import { batch, createMemo, createRenderEffect, createRoot, createSignal, on, on
 import { mountAttachments } from './composer-attachments';
 import { bindConversationStatus } from './conversation-status';
 import { installSlashCompletion } from "./pi/slash-completion";
-import { findCommand, parseCommand, type SkillPreviewOutcome } from './session-commands';
+import { findCommand, invocableSkillCommands, parseCommand, type CommandCatalog, type SkillPreviewOutcome } from './session-commands';
 import { nimrodExtensionMessage } from './customization-message';
 import { NIMROD_EXTENSION_COMMAND, nimrodExtensionAvailable, nimrodExtensionRequest, withNimrodExtensionSkill } from './nimrod-extension-skill';
 
@@ -16,7 +17,7 @@ import { installComposerHints, newlineHint } from "./composer-hints";
 import { persistWebviewState, restoreComposerState } from "./pi/webview-state";
 import { DEFAULT_SEND_AUTO_FOLLOW, TranscriptScroll } from "./pi/transcript-scroll";
 import { SteeringTranscript } from "./pi/steering-transcript";
-import { clipboardImages, droppedImage, fitPastedImage, imageContent, validateAttachments } from './image-attachments';
+import { clipboardImages, droppedImage, fitPastedImage, imageContent, validateAttachments, type ImageContent } from './image-attachments';
 import { pastedImageBudget, validateImageSelection, validateMessageImages } from './session-message-input';
 
 import type { ConversationViewHost, ConversationView, NativeImageDrop, ConversationViewState as State, RenderMessage as DisplayMessage, ConversationViewMessage } from './conversation-view-host';
@@ -71,7 +72,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   let editorRequest: string | undefined;
   let deletionLocked = false;
   let pendingState: State | undefined;
-  let receivedRevision: number | undefined;
+  let receivedRevision: number | undefined, committedRevision: number | undefined;
+  let pendingBase: number | undefined;
   let pendingFull = true;
   const pendingRows = new Map<string, DisplayMessage>();
   let lastCommands: unknown;
@@ -80,27 +82,30 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   let composerResizeFrame: number | undefined;
   let steeringTranscript = new SteeringTranscript();
   let configurationTranscript = new ConfigurationTranscript();
-  const transcriptScroll = new TranscriptScroll(window, transcriptViewport);
+  const transcriptScroll = new TranscriptScroll(window, transcriptViewport, host.performance);
   const transcript = createTranscriptRenderer(host, {
     messages, transcriptViewport, queuedTurns, transcriptScroll, signal: listeners.signal,
     get active() { return active && !disposed; },
     get deletionLocked() { return deletionLocked; },
     get epoch() { return presentationEpoch; },
     focusComposer: () => prompt.focus({ preventScroll: true }),
-    reportRenderError, projectHistory, commitSnapshot,
+    reportRenderError, projectHistory, commitSnapshot, guardRender,
+    repaint: () => queueRender(latestState(), []),
   });
   const updateMotion = () => messages.classList.toggle('transcript-motion-paused', !active || document.hidden);
   document.addEventListener('visibilitychange', updateMotion, { signal: listeners.signal });
   updateMotion();
   const resizeTranscript = () => transcriptScroll.resize();
   const transcriptResizeObserver = "ResizeObserver" in window ? new window.ResizeObserver(entries => {
-    const height = entries[0]?.contentRect.height;
-    // Bound to the actual pane, not the window (composer growth and zoom matter).
-    if (height && height > 0) {
-      const maxHeight = `${height * 0.4}px`;
-      if (queuedTurns.style.maxHeight !== maxHeight) queuedTurns.style.maxHeight = maxHeight;
-    }
-    resizeTranscript();
+    measureWork(host.performance, 'viewport-observer', () => {
+      const height = entries[0]?.contentRect.height;
+      // Bound to the actual pane, not the window (composer growth and zoom matter).
+      if (height && height > 0) {
+        const maxHeight = `${height * 0.4}px`;
+        if (queuedTurns.style.maxHeight !== maxHeight) queuedTurns.style.maxHeight = maxHeight;
+      }
+      resizeTranscript();
+    }, active);
   }) : undefined;
   transcriptResizeObserver?.observe(transcriptViewport);
   window.addEventListener("resize", resizeTranscript, { passive: true, signal: listeners.signal });
@@ -162,10 +167,19 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   sizeComposer();
   const slashCompletion = installSlashCompletion(prompt, required("slash-suggestions"),
     text => updateComposer(updateDraft(composer, text)), host.commands ? () => [] : host.interaction.commands, host.autocompleteAccept);
+  let commandSource: CommandCatalog | undefined, skillCatalog: CommandCatalog | undefined;
+  const composerSkills = () => {
+    const catalog = host.commands?.catalog();
+    if (catalog !== commandSource) {
+      commandSource = catalog;
+      skillCatalog = catalog && { ...catalog, commands: invocableSkillCommands(catalog) };
+    }
+    return skillCatalog;
+  };
   const hasExtensionSkill = () => !!host.extensionSkillBrief && nimrodExtensionAvailable(host.commands?.catalog());
   const composerCatalog = () => {
-    const catalog = host.commands?.catalog();
-    return catalog && host.extensionSkillBrief ? withNimrodExtensionSkill(catalog) : catalog;
+    const catalog = composerSkills();
+    return catalog && hasExtensionSkill() ? withNimrodExtensionSkill(catalog) : catalog;
   };
   if (host.commands) slashCompletion.setCatalog(composerCatalog());
   else slashCompletion.refresh();
@@ -179,6 +193,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   const initial: State = {};
   const paintedState = () => untrack(snapshot) ?? initial;
   const latestState = () => pendingState ?? paintedState();
+  if (host.onTranscriptTurnsChanged) onCleanup(host.onTranscriptTurnsChanged(transcript.invalidateWindow));
   const [recovered, setRecovered] = createSignal(composer.recovered);
   const [attachments, setAttachments] = createSignal(composer.attachments);
   const [lastError, setLastError] = createSignal(composer.lastError);
@@ -316,8 +331,10 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   createRenderEffect(() => {
     if (!paintRequested()) return;
     const epoch = presentationEpoch;
+    const scheduled = host.performance?.start?.();
     const frame = window.requestAnimationFrame(() => {
       if (epoch !== presentationEpoch || disposed) return;
+      if (pendingFull) scheduled?.('render-wait');
       requestPaint(false);
       flushRender();
     });
@@ -333,9 +350,13 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     const operations = configurationTranscript.sync(state.configurationOperations, () => steeringTranscript.project(state.messages || []));
     if (operations.structural) rows = undefined;
     else if (rows && operations.rows.length) rows = [...rows, ...operations.rows];
+    if (!pendingState) pendingBase = committedRevision;
     pendingState = state;
     if (!rows) { pendingFull = true; pendingRows.clear(); }
-    else if (!pendingFull) for (const row of rows) pendingRows.set(safeText(row.key), row);
+    else if (!pendingFull) for (const row of rows) {
+      const projected = steeringTranscript.projectRow(row);
+      pendingRows.set(safeText(projected.key), projected);
+    }
     // Session-owned notices remain live even when presentation is suspended.
     if (host.reportNotice && recoveryNoticeText !== state.recoveryNotice) {
       recoveryNoticeText = state.recoveryNotice;
@@ -348,14 +369,29 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
   function flushRender(): void {
     if (!active || disposed || !pendingState) return;
     const snapshot = pendingState;
-    const rows = pendingFull ? undefined : [...pendingRows.values()];
+    const revision = receivedRevision;
+    const rows = pendingFull || pendingBase !== committedRevision ? undefined : [...pendingRows.values()];
     pendingState = undefined; pendingRows.clear(); pendingFull = false;
-    try {
-      untrack(() => render(snapshot, rows));
-    } catch (error) {
+    guardRender(() => {
+      render(snapshot, rows);
+      committedRevision = revision;
+    }, snapshot);
+  }
+
+  // Native disclosure callbacks run outside the scheduled paint. They must
+  // have the same containment and authoritative recovery as snapshot work.
+  function guardRender(work: () => void, snapshot?: State): void {
+    if (!active || disposed) return;
+    try { untrack(work); }
+    catch (error) {
       reportRenderError(error);
       pendingFull = true;
-      transcript.recover(snapshot);
+      // Projection aliases and local operations may already belong to a newer
+      // publication. Never pair them with the preceding painted snapshot.
+      const authoritative = pendingState ?? snapshot ?? paintedState();
+      const revision = receivedRevision;
+      try { untrack(() => transcript.recover(authoritative)); committedRevision = revision; }
+      catch (recoveryError) { reportRenderError(recoveryError); }
     }
   }
 
@@ -399,40 +435,79 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       && host.messageInput.capabilities().imageSteering === false;
   }
 
+  function readDraftImages(): Promise<ImageContent[]> | undefined {
+    // Capture reads before clearing the draft releases temporary storage.
+    return composer.attachments?.length ? Promise.all(composer.attachments.map(async image => {
+      if (!host.attachments) throw new Error('Image storage is unavailable.');
+      return imageContent(await host.attachments.get(image));
+    })) : undefined;
+  }
+
+  function withPreparedImages(ready: Promise<ImageContent[]>, dispatch: (images: ImageContent[], state: State) => void): void {
+    const generation = composerGeneration;
+    setPreparing(count => count + 1);
+    void (async () => {
+      try {
+        const images = await ready;
+        if (disposed || generation !== composerGeneration) return;
+        const state = latestState();
+        if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
+        validateMessageImages(images, host.messageInput.capabilities());
+        dispatch(images, state);
+      } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
+      finally { if (!disposed && generation === composerGeneration) setPreparing(count => count - 1); }
+    })();
+  }
+
   function submit(mode: SubmissionMode = "normal"): void {
     if (deletionLocked || preparing()) return;
-    if (composer.attachments?.length && blocksImageDelivery(mode, latestState().busy)) return;
     const text = composer.draft.trim();
     const extensionRequest = hasExtensionSkill() ? nimrodExtensionRequest(composer.draft) : undefined;
-    if (composer.attachments?.length && text.startsWith('/') && extensionRequest === undefined) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
+    if (composer.attachments?.length && text.startsWith('/') && extensionRequest === undefined && !host.commands) { updateComposer({ ...composer, lastError: 'Send images with a message, not a slash command. Your draft was kept.' }); return; }
     try { validateImageSelection(composer.attachments ?? [], host.messageInput.capabilities()); }
     catch (error) { updateComposer({ ...composer, lastError: String(error) }); return; }
     if (text.startsWith('/') && host.commands && extensionRequest === undefined) {
+      const commands = host.commands;
       const submittedText = composer.draft.trimStart();
-      const error = host.commands.validate(submittedText);
+      const invocation = parseCommand(submittedText);
+      const skill = invocation && findCommand(composerSkills()?.commands ?? [], invocation.name);
+      const catalog = commands.catalog();
+      const native = invocation && findCommand(catalog.commands, invocation.name);
+      const error = skill && native?.source === 'Skill' ? commands.validate(submittedText)
+        : 'The Composer only accepts available skills after /. Nothing was sent; your draft was kept.';
       if (error) { updateComposer({ ...composer, lastError: error }); return; }
       if (paintedState().sessionUnavailable || paintedState().inputLocked) return;
       const id = `submission-${Date.now()}-${++nextSubmissionId}`;
+      const imagesReady = readDraftImages();
       updateComposer(clearDraft(composer));
-      const invocation = parseCommand(submittedText);
-      const isSkill = invocation && findCommand(host.commands.catalog().commands, invocation.name)?.source === 'Skill';
       const onSkillOutcome = (outcome: SkillPreviewOutcome, details?: string, connection?: boolean) => {
         if (disposed || !steeringTranscript.skillOutcome(id, outcome, details, connection)) return false;
         queueRender(latestState());
         return true;
       };
-      if (isSkill) {
-        const state = latestState();
-        steeringTranscript.beginSkill(id, submittedText, state.messages?.at(-1)?.key);
-        queueRender(state);
-      }
-      // Skills show the invocation, but slash submissions do not trigger Send recency or navigation.
-      void host.commands.invoke({ id, text: submittedText, ...(isSkill ? { onSkillOutcome } : {}) }).catch(error => {
-        if (!disposed && (!isSkill || !onSkillOutcome('failed', String(error))))
-          updateComposer({ ...composer, lastError: String(error) });
+      const anchor = latestState().messages?.at(-1)?.key;
+      const dispatch = (images?: ImageContent[]) => {
+        steeringTranscript.beginSkill(id, submittedText, anchor, images);
+        queueRender(latestState());
+        // Slash submissions do not trigger Send recency or navigation.
+        void commands.invoke({ id, text: submittedText, ...(images ? { images } : {}), onSkillOutcome }).catch(error => {
+          if (!disposed && !onSkillOutcome('failed', String(error)))
+            updateComposer({ ...composer, lastError: String(error) });
+        });
+      };
+      if (imagesReady) withPreparedImages(imagesReady, images => {
+        const current = commands.catalog();
+        if (current.ownerGeneration !== catalog.ownerGeneration
+          || findCommand(current.commands, invocation!.name)?.source !== 'Skill')
+          throw new Error('The skill became unavailable while preparing images. Nothing was sent.');
+        const error = commands.validate(submittedText);
+        if (error) throw new Error(error);
+        dispatch(images);
       });
+      else dispatch();
       return;
     }
+    if (composer.attachments?.length && blocksImageDelivery(mode, latestState().busy)) return;
     let submittedText = composer.draft;
     if (extensionRequest !== undefined) {
       if (disposed || !active || paintedState().sessionUnavailable || paintedState().inputLocked) return;
@@ -446,13 +521,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       updateComposer({ ...composer, lastError: 'This session cannot accept an ordinary message right now. Your draft was kept.' }); return;
     }
     const id = `submission-${Date.now()}-${++nextSubmissionId}`;
-    const generation = composerGeneration;
-    // Start every image read before clearing the draft releases temporary storage.
-    // These promises own the bytes locally; no submission state survives dispatch.
-    const imagesReady = composer.attachments?.length ? Promise.all(composer.attachments.map(async image => {
-      if (!host.attachments) throw new Error('Image storage is unavailable.');
-      return imageContent(await host.attachments.get(image));
-    })) : undefined;
+    const imagesReady = readDraftImages();
     // Slash commands may be controls or expand into different content.
     if (!imagesReady && submission.preview) {
       previewSubmission(id, submittedText, mode);
@@ -460,22 +529,12 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     updateComposer(clearDraft(composer));
     // Local interaction effects belong to Send, never to a late RPC result.
     submissionEffects(submission.navigate);
-    if (imagesReady) {
-      setPreparing(count => count + 1);
-      void (async () => {
-        try {
-          const images = await imagesReady;
-          if (disposed || generation !== composerGeneration) return;
-          const state = latestState();
-          if (deletionLocked || state.inputLocked || state.sessionUnavailable) throw new Error('Session became unavailable while preparing images. Nothing was sent.');
-          if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
-          validateMessageImages(images, host.messageInput.capabilities());
-          steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
-          dispatchPrompt({ id, text: submittedText, mode, images });
-        } catch (error) { if (!disposed && generation === composerGeneration) updateComposer({ ...composer, lastError: String(error) }); }
-        finally { if (!disposed && generation === composerGeneration) setPreparing(count => count - 1); }
-      })();
-    } else if (submission.message.type === 'prompt') dispatchPrompt({ id, text: submittedText, mode });
+    if (imagesReady) withPreparedImages(imagesReady, (images, state) => {
+      if (blocksImageDelivery(mode, state.busy)) throw new Error('The session started working while preparing images. Nothing was sent.');
+      steeringTranscript.begin(id, submittedText, 'sending', images, mode); queueRender(state);
+      dispatchPrompt({ id, text: submittedText, mode, images });
+    });
+    else if (submission.message.type === 'prompt') dispatchPrompt({ id, text: submittedText, mode });
     else host.postMessage({ id, text: submittedText, mode, ...submission.message });
   }
 
@@ -654,7 +713,8 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     if (data.type === "sessionReset") {
       userTextLifetime = {};
       cancelPresentationFrames();
-      pendingRows.clear(); pendingFull = true; receivedRevision = undefined; lastCommands = undefined;
+      pendingRows.clear(); pendingFull = true;
+      committedRevision = receivedRevision = pendingBase = undefined; lastCommands = undefined;
       composerGeneration++;
       // An explicit launch boundary only; ordinary snapshots retain all live UI state.
       transcript.reset();
@@ -688,21 +748,31 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
     }
     if (data.type === "snapshot") {
       host.performance?.record('snapshot', active);
-      if (typeof data.state?.deletionLocked === "boolean") deletionLocked = data.state.deletionLocked;
-      if (typeof data.build === "string") activeBuild = data.build;
-      if (data.restore && typeof data.restore === "object" && !Array.isArray(data.restore)) {
-        const retained = persistedState && typeof persistedState === "object" && !Array.isArray(persistedState) ? persistedState as Record<string, unknown> : {};
-        persistedState = { ...retained, restore: data.restore };
-        persistComposer();
-      }
-      const state = data.state || {};
-      if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
-      else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
-      const incremental = data.transcript?.rows !== undefined && data.transcript.base === receivedRevision;
-      receivedRevision = data.transcript?.revision;
-      if (!incremental) steeringTranscript.snapshot(state.messages || [], state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);
-      if (state.sessionUnavailable) steeringTranscript.disconnect();
-      queueRender(state, incremental ? data.transcript!.rows : undefined);
+      const received = host.performance?.start?.();
+      let rowCount: number | undefined;
+      measureWork(host.performance, 'snapshot-receive', () => {
+        if (typeof data.state?.deletionLocked === "boolean") deletionLocked = data.state.deletionLocked;
+        if (typeof data.build === "string") activeBuild = data.build;
+        if (data.restore && typeof data.restore === "object" && !Array.isArray(data.restore)) {
+          const retained = persistedState && typeof persistedState === "object" && !Array.isArray(persistedState) ? persistedState as Record<string, unknown> : {};
+          persistedState = { ...retained, restore: data.restore };
+          persistComposer();
+        }
+        const state = data.state || {};
+        if (host.commands) slashCompletion.setCatalog(state.sessionUnavailable ? undefined : composerCatalog());
+        else if (data.commands !== undefined && data.commands !== lastCommands) { lastCommands = data.commands; slashCompletion.setCommands(data.commands); }
+        const incremental = data.transcript?.rows !== undefined && data.transcript.base === (pendingState ? receivedRevision : committedRevision);
+        receivedRevision = data.transcript?.revision;
+        if (!incremental) {
+          // Count only what this path already reads. Dirty publications keep lazy history untouched.
+          const history = measureWork(host.performance, 'history-read', () => state.messages || [], active);
+          rowCount = history.length;
+          steeringTranscript.snapshot(history, state.queue?.authoritative ? state.queue.steering || [] : undefined, state.queue?.authoritative ? state.queue.followUp || [] : undefined);
+        }
+        if (state.sessionUnavailable) steeringTranscript.disconnect();
+        queueRender(state, incremental ? data.transcript!.rows : undefined);
+      }, active);
+      if (rowCount !== undefined) received?.('history-receipt', rowCount, active);
     }
     if (data.type === "setEditorText") updateComposer(updateDraft(composer, safeText(data.text)));
     if (data.type === 'submissionMessage' && typeof data.id === 'string' && typeof data.key === 'string' && data.key) {
@@ -759,7 +829,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (disposed || !active || deletionLocked || prompt.readOnly || document.querySelector('dialog[open]'))
         return 'The composer is not available. Your draft was kept.';
       const extension = command === `/${NIMROD_EXTENSION_COMMAND}` && hasExtensionSkill();
-      if (preparing() || (!extension && composer.attachments?.length)) return 'Finish preparing or remove the images from your draft before inserting a skill.';
+      if (preparing()) return 'Wait for image preparation to finish before inserting a skill.';
       const alreadyStaged = extension && nimrodExtensionRequest(composer.draft) !== undefined;
       if (!alreadyStaged) {
         if (composer.draft.trimStart().startsWith('/')) return 'Finish or clear the slash command in your draft before inserting a skill.';
@@ -785,7 +855,7 @@ function createConversationView(host: ConversationViewHost, root: HTMLElement | 
       if (value) {
         // The shell has revealed the root. Reconcile once while scroll/disclosure
         // intent is still suspended, before restoring focus or accepting input.
-        transcript.resume(!!pendingState, flushRender);
+        transcript.resume(flushRender);
         resizePrompt();
       } else if (composerResizeFrame !== undefined) {
         window.cancelAnimationFrame(composerResizeFrame);

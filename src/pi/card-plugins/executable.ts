@@ -66,6 +66,7 @@ export function executableRenderer<Data = ToolCardBlock>(manifest: Pick<Executab
   const renderer = module && typeof module === 'object' ? (module as { default?: unknown }).default : undefined;
   if (!renderer || typeof renderer !== 'object') throw new Error('Card module must default-export a renderer');
   const candidate = renderer as Partial<DomCardRenderer<Data>>;
+  if (candidate.lazyBody !== undefined && candidate.lazyBody !== true) throw new Error('Invalid card lazyBody option');
   if (candidate.apiVersion !== 2 || candidate.id !== manifest.id || typeof candidate.supports !== 'function' || typeof candidate.mount !== 'function' || candidate.matches !== undefined && typeof candidate.matches !== 'function') throw new Error('Card module API/identity does not match manifest');
   return candidate as DomCardRenderer<Data>;
 }

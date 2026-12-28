@@ -143,7 +143,7 @@ pub async fn write_claude(
             message["text"]
                 .as_str()
                 .is_some_and(|s| s.len() <= 65536 && s.starts_with('/'))
-                && message.get("images").is_none()
+                && crate::sdk_prompt::validate_skill_prompt(&message).is_ok()
         }
         Some("prompt") => {
             matches!(

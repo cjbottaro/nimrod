@@ -1,3 +1,5 @@
+import { measureWork, type PerformanceProbe } from '../performance-diagnostics';
+
 export type SendAutoFollow = 'always' | 'whenIdle' | 'never';
 export const DEFAULT_SEND_AUTO_FOLLOW: SendAutoFollow = 'whenIdle';
 
@@ -13,13 +15,16 @@ export class TranscriptScroll {
   private lastMaxScroll: number;
   private viewportHeight: number;
   private viewportWidth: number;
-  private readonly onScroll = () => {
+  private readonly onScroll = () => measureWork(this.probe, 'transcript-scroll', this.handleScroll);
+  private readonly handleScroll = () => {
     if (this.suspended) return;
     // Resizing can anchor/clamp the scroll offset before observer delivery.
     // Preserve the old geometry until resize() has recovered follow intent.
     if (this.viewport.clientHeight !== this.viewportHeight || this.viewport.clientWidth !== this.viewportWidth) return;
-    const y = this.viewport.scrollTop;
     const max = this.maxScroll();
+    // WebKit can report offsets outside the scroll range during elastic
+    // overscroll. Its return to the bottom isn't an upward reader gesture.
+    const y = Math.min(max, Math.max(0, this.viewport.scrollTop));
     // Completion collapse can clamp the viewport upward to a new document
     // bottom. That is layout, not a reader choosing to leave live-follow.
     const clampedToBottom = max < this.lastMaxScroll && y >= max - 1;
@@ -71,7 +76,7 @@ export class TranscriptScroll {
     else if (["ArrowDown", "PageDown", "End", " "].includes(event.key) && this.isNearBottom()) this.interrupted = false;
   };
 
-  constructor(private readonly window: Window, private readonly viewport: HTMLElement) {
+  constructor(private readonly window: Window, private readonly viewport: HTMLElement, private readonly probe?: PerformanceProbe) {
     this.lastScrollY = viewport.scrollTop;
     this.viewportHeight = viewport.clientHeight;
     this.viewportWidth = viewport.clientWidth;
@@ -87,13 +92,15 @@ export class TranscriptScroll {
    * Recover follow intent from settled geometry, not the newly grown content. */
   resize(): void {
     if (this.suspended) return;
-    const follow = !this.interrupted && (this.pending || this.lastScrollY >= this.lastMaxScroll - 80);
-    this.viewportHeight = this.viewport.clientHeight;
-    this.viewportWidth = this.viewport.clientWidth;
-    this.request(follow);
-    this.flush();
-    this.lastScrollY = this.viewport.scrollTop;
-    this.lastMaxScroll = this.maxScroll();
+    measureWork(this.probe, 'transcript-resize', () => {
+      const follow = !this.interrupted && (this.pending || this.lastScrollY >= this.lastMaxScroll - 80);
+      this.viewportHeight = this.viewport.clientHeight;
+      this.viewportWidth = this.viewport.clientWidth;
+      this.request(follow);
+      this.flush();
+      this.lastScrollY = this.viewport.scrollTop;
+      this.lastMaxScroll = this.maxScroll();
+    });
   }
 
   private maxScroll(): number {
@@ -126,10 +133,12 @@ export class TranscriptScroll {
     if (this.frame !== undefined) this.window.cancelAnimationFrame(this.frame);
     this.frame = undefined;
     if (!this.pending) return;
-    this.pending = false;
-    this.viewport.scrollTop = this.viewport.scrollHeight;
-    this.lastScrollY = this.viewport.scrollTop;
-    this.lastMaxScroll = this.maxScroll();
+    measureWork(this.probe, 'transcript-follow', () => {
+      this.pending = false;
+      this.viewport.scrollTop = this.viewport.scrollHeight;
+      this.lastScrollY = this.viewport.scrollTop;
+      this.lastMaxScroll = this.maxScroll();
+    });
   }
 
   /** Explicit navigation overrides reading position and re-enables bottom-follow. */
@@ -147,6 +156,16 @@ export class TranscriptScroll {
     this.pending = false;
     if (this.frame !== undefined) this.window.cancelAnimationFrame(this.frame);
     this.frame = undefined;
+  }
+
+  /** Read the saved reader position before computing the virtual window during
+   * catch-up. Restore it again after paint only if no window anchor moved. */
+  prepareReveal(): void {
+    if (this.suspended && !this.suspendedFollow) this.viewport.scrollTop = this.suspendedY;
+  }
+
+  preserveAnchor(): void {
+    if (this.suspended && !this.suspendedFollow) this.suspendedY = this.viewport.scrollTop;
   }
 
   /** Hide/show a mounted tab without interpreting zero geometry as reader intent. */

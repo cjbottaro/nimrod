@@ -159,7 +159,7 @@ test('every ordinary modal backdrop consumes the shared effective depth blur', (
   const css = readFileSync('src/modal.css', 'utf8');
   assert.match(css, /:root\[data-translucency=window\] dialog\.nimrod-modal::backdrop/);
   assert.match(css, /:root\[data-translucency=window\] \.modal-overlay::before/);
-  assert.match(css, /backdrop-filter:blur\(var\(--nimrod-depth-blur-radius, 0px\)\)/);
+  assert.match(css, /backdrop-filter:var\(--nimrod-depth-filter, none\)/);
   assert.doesNotMatch(css, /data-modal-depth-blur/);
 });
 

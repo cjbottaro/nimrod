@@ -36,6 +36,61 @@ async function newOfflineDemo(page: Page): Promise<void> {
   await expect(page.locator(visible('send'))).toBeEnabled();
 }
 
+test('virtual transcript remounts older turns on a scrollbar jump and restores the full transcript at zero', async ({ page }) => {
+  const demo = await demoFixture(page);
+  try {
+    await demo.editPreferences('{"performance.transcriptTurns":2}');
+    for (let i = 1; i <= 6; i++) await demo.turn(i);
+    const viewport = page.locator(visible('transcript-viewport'));
+    const users = viewport.locator('article.message.user');
+    await expect(users.first()).not.toContainText('Offline fixture message 1');
+    await expect(users.last()).toContainText('Offline fixture message 6');
+    await viewport.evaluate(node => { node.scrollTop = 0; });
+    await expect(users.first()).toContainText('Offline fixture message 1');
+    await expect(users.last()).not.toContainText('Offline fixture message 6');
+    await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(users.last()).toContainText('Offline fixture message 6');
+    await expect.poll(async () => (await demo.metrics()).gap).toBeLessThanOrEqual(2);
+    await viewport.hover({ position: { x: 2, y: 10 } });
+    const tail = await users.last().elementHandle();
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 550);
+    const samples = await viewport.evaluate(async node => {
+      const gaps: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        gaps.push(Math.abs(node.scrollHeight - node.scrollTop - node.clientHeight));
+      }
+      return gaps;
+    });
+    expect(Math.max(...samples)).toBeLessThanOrEqual(2);
+    expect(await tail!.evaluate(node => node.isConnected)).toBe(true);
+    // Park the truncated window. Both the pending limit change and a live
+    // tool update must become available on reveal without resuming history.
+    const original = await page.locator('.session-view:not([hidden])').getAttribute('id');
+    const token = [...demo.children.keys()][0];
+    await newOfflineDemo(page);
+    await demo.editPreferences('{"performance.transcriptTurns":0}');
+    await page.evaluate(token => {
+      const channels = (window as unknown as { __fixtureChannels: Record<string, { onmessage(packet: unknown): void }> }).__fixtureChannels;
+      const emit = (value: object) => channels[token].onmessage({ kind: 'rpc', value });
+      emit({ type: 'agent_start' });
+      emit({ type: 'tool_execution_start', toolCallId: 'parked-live', toolName: 'bash', args: { command: 'fixture' } });
+      emit({ type: 'tool_execution_update', toolCallId: 'parked-live', partialResult: { content: [{ type: 'text', text: 'parked output' }] } });
+    }, token);
+    await page.locator(`${sessions}[aria-controls="${original}"]`).click();
+    const live = viewport.locator('[data-detail-key="tool:parked-live"]');
+    await expect(live).toBeVisible();
+    if (await live.getAttribute('open') === null) await live.locator(':scope > summary').click();
+    await expect(live.locator('.card-plugin-body')).toContainText('parked output');
+    const restored = viewport.locator('.transcript-activity').first();
+    if (await restored.getAttribute('open') === null) await restored.locator(':scope > summary').click();
+    await expect(restored.locator('[data-detail-key="tool:demo-1"]')).toBeAttached();
+    await expect(users).toHaveCount(6);
+    await expect(viewport.locator('.transcript-spacer')).toHaveCount(0);
+    expect(demo.errors).toEqual([]);
+  } finally { await demo.close(); }
+});
+
 test('sidebar sessions keep independent drafts and a background agent live without a tab strip', async ({ page }) => {
   const demo = await demoFixture(page);
   try {
@@ -269,6 +324,7 @@ test('attention hides the entire conversation and restores mounted draft, disclo
     await expect(page.locator('#conversation')).toBeHidden();
     await expect(page.locator('#workspace-empty')).toBeHidden();
     await expect(page.locator('.session-view:not([hidden])')).toHaveCount(0);
+    await expect(page.locator('[data-pi-id="transcript-viewport"]')).toHaveCount(0);
     await expect(page.locator('#mode-badge')).toBeEmpty();
     await expect(page.locator('#reload-session')).toBeDisabled();
     await expect(page.locator('#delete-session')).toBeDisabled();

@@ -4,6 +4,7 @@ set -euo pipefail
 
 usage() {
   printf '%s\n' 'Usage: nimrod [DIRECTORY]' '       nimrod -- DIRECTORY' \
+    '       nimrod --desktop-app-id ID [--] DIRECTORY  (Linux Wayland)' \
     '       nimrod --action reload-customizations [--project DIRECTORY] [--json]' \
     '       nimrod extension [REF]' '' \
     'Open or focus a project. Defaults to the current directory.' \
@@ -17,6 +18,7 @@ fail() { printf 'nimrod: %s\n' "$*" >&2; exit 1; }
 
 if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 action_mode=false
+desktop_args=()
 skill_file=
 if [[ ${1-} == extension ]]; then
   [[ $# -le 2 ]] || fail 'Usage: nimrod extension [REF]'
@@ -30,10 +32,19 @@ if [[ ${1-} == extension ]]; then
     esac
   fi
 else
-  for arg in "$@"; do
-    [[ $arg != -- ]] || break
-    if [[ $arg == --action ]]; then action_mode=true; break; fi
-  done
+  if [[ ${1-} == --desktop-app-id ]]; then
+    [[ $(uname -s) == Linux ]] || fail '--desktop-app-id is only supported on Linux Wayland.'
+    id=${2-}
+    [[ ${#id} -le 247 && $id =~ ^nimrod-[a-zA-Z0-9][a-zA-Z0-9._-]*$ && $id != *.desktop ]] || fail 'Expected a launcher ID beginning with nimrod-, without .desktop.'
+    desktop_args=(--desktop-app-id "$id")
+    shift 2
+    [[ $# -gt 0 && ( $1 != -- || $# -gt 1 ) ]] || fail '--desktop-app-id requires a project directory.'
+  else
+    for arg in "$@"; do
+      [[ $arg != -- ]] || break
+      if [[ $arg == --action ]]; then action_mode=true; break; fi
+    done
+  fi
   if [[ $action_mode == false ]]; then
     if [[ ${1-} == -- ]]; then
       shift
@@ -92,7 +103,7 @@ case $(uname -s) in
     if [[ $action_mode == true ]]; then
       exec "$app" "$@"
     else
-      nohup "$app" --workspace "$workspace" </dev/null >/dev/null 2>&1 &
+      nohup "$app" ${desktop_args[@]+"${desktop_args[@]}"} --workspace "$workspace" </dev/null >/dev/null 2>&1 &
     fi
     ;;
   *) fail 'This launcher currently supports macOS and Linux.' ;;

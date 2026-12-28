@@ -65,6 +65,26 @@ test('group precedence, applicability and source specificity precede transitiona
   catalog.dispose();
 });
 
+test('retiring a collapsed lazy card aborts the plugin before its first reveal', () => {
+  const dom = new JSDOM('<body></body>'), doc = dom.window.document;
+  const catalog = new CardPluginCatalog();
+  let disposed = 0, opened = 0;
+  const plugin: CardPlugin = { ...tool, lazyBody: true, mount() {
+    return { update(_, state) { if (!state.summaryOnly) opened++; }, dispose() { disposed++; } };
+  } };
+  catalog.setExtensions([group('lazy', plugin)]);
+  const data = { name: 'read', resultOutput: 'original output' };
+  const card = renderToolCard(doc, data, doc.createElement('details'), catalog.select(data), undefined, { lazy: true });
+  try {
+    doc.body.append(card);
+    catalog.setExtensions([]);
+    assert.equal(disposed, 1);
+    card.open = true; card.dispatchEvent(new dom.window.Event('toggle'));
+    assert.equal(opened, 0);
+    assert.equal(card.querySelector('.card-plugin-body pre')?.textContent, 'original output');
+  } finally { disposeToolCard(card); catalog.dispose(); dom.window.close(); }
+});
+
 test('reload immediately retires managed callbacks, preserving the existing shell and raw inspection', () => {
   const dom = new JSDOM('<body></body>');
   const doc = dom.window.document;

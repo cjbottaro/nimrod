@@ -40,7 +40,9 @@ Do not satisfy the port with a success-shaped no-op.
   Names, descriptions, source, argument hints/literal choices and advertised
   live-use metadata remain integration-owned. Discovery never executes commands.
   `source: 'Skill'` marks a directly invocable skill, not a command that reports
-  on or manages skills. The [skills browser](composer.md#skills-browser) projects
+  on or manages skills. Only these entries can receive prepared image blocks in
+  `CommandInvocation`; see [skill image delivery](image-paste.md#skill-image-delivery).
+  The [skills browser](composer.md#skills-browser) projects
   these canonical entries from the same required catalog used by composer
   completion, without a separate discovery or execution port.
 - `validate(text)` is synchronous and side-effect-free. Rejection retains the

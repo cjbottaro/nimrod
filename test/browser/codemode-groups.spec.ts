@@ -24,6 +24,8 @@ test('codemode nests real child cards with independent inspected output and reta
     await child.evaluate(node => { (node as HTMLDetailsElement).open = true; });
     const disclosure = parent.locator(':scope > .card-plugin-body > .card-output-disclosure');
     await disclosure.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    await expect(disclosure.locator('.tool-output')).toBeVisible();
+    await expect(child.locator('.tool-output')).toBeVisible();
     const positions = await parent.evaluate(node => {
       const child = node.querySelector<HTMLElement>('.codemode-children .tool-output')!;
       const parent = node.querySelector<HTMLElement>(':scope > .card-plugin-body .tool-output')!;

@@ -121,6 +121,76 @@ pub fn editor_args(link: Link) -> Result<Vec<String>, String> {
     Ok(vec!["--reuse-window".into(), "--goto".into(), target])
 }
 
+fn location_target(href: &str, cwd: &Path) -> Result<PathBuf, String> {
+    let Link::File { path, .. } = parse_link(href, cwd)? else {
+        return Err("Open location requires a local file link".into());
+    };
+    // Resolve directory aliases and dot segments without replacing a linked
+    // symlink with its destination: the file manager should select the entry.
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err("Link does not name a file".into());
+    };
+    let target = parent
+        .canonicalize()
+        .map_err(|_| "The linked file's folder no longer exists or is inaccessible")?
+        .join(name);
+    if !target.is_file() {
+        return Err("The linked file no longer exists or is inaccessible".into());
+    }
+    Ok(target)
+}
+
+pub fn open_location(href: &str, cwd: &Path) -> Result<(), String> {
+    reveal_location(&location_target(href, cwd)?)
+}
+
+#[cfg(target_os = "macos")]
+fn reveal_location(target: &Path) -> Result<(), String> {
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(target)
+        .status();
+    if status.is_ok_and(|status| status.success()) {
+        Ok(())
+    } else {
+        Err("Could not reveal the linked file in Finder".into())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn reveal_location(target: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        // FileManager1 delegates selection to the desktop's file manager (e.g. Files).
+        // A file URI is ASCII and JSON string quoting forms a valid GVariant string array.
+        if let (Some(gdbus), Ok(uri)) = (crate::find_program("gdbus"), Url::from_file_path(target))
+        {
+            let items = serde_json::json!([uri.as_str()]).to_string();
+            let status = std::process::Command::new(gdbus)
+                .args([
+                    "call",
+                    "--session",
+                    "--timeout",
+                    "5",
+                    "--dest",
+                    "org.freedesktop.FileManager1",
+                    "--object-path",
+                    "/org/freedesktop/FileManager1",
+                    "--method",
+                    "org.freedesktop.FileManager1.ShowItems",
+                    &items,
+                    "''",
+                ])
+                .output();
+            if status.is_ok_and(|output| output.status.success()) {
+                return Ok(());
+            }
+        }
+    }
+    open::that(target.parent().ok_or("Link has no containing folder")?)
+        .map_err(|_| "Could not open the linked file's folder".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +245,21 @@ mod tests {
             assert!(parse_link(bad, cwd).is_err(), "{bad}");
         }
     }
+    #[test]
+    fn location_uses_file_targets_and_ignores_editor_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a file.txt");
+        std::fs::write(&path, "test").unwrap();
+        let expected = path.canonicalize().unwrap();
+        let url = Url::from_file_path(&path).unwrap();
+        for href in ["a%20file.txt:2:3".into(), format!("{url}#L2")] {
+            assert_eq!(location_target(&href, dir.path()).unwrap(), expected);
+        }
+        for href in ["https://example.com/a", "missing.txt", "."] {
+            assert!(location_target(href, dir.path()).is_err());
+        }
+    }
+
     #[test]
     fn file_args_are_separate_and_require_existing_file() {
         let dir = tempfile::tempdir().unwrap();

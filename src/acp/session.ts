@@ -140,7 +140,8 @@ export class AcpSession {
     this.slashCommands = {
       catalog: commandCatalog(() => this.ended || this.state.sessionUnavailable ? [] : this.commands),
       validate: text => this.validateCommand(text),
-      invoke: ({ id, text }) => {
+      invoke: ({ id, text, images }) => {
+        if (images?.length) return Promise.reject(new Error('ACP does not identify invocable skills. Send images with a message.'));
         const invalid = this.validateCommand(text); if (invalid) return Promise.reject(new Error(invalid));
         return this.commandQueue.enqueue(id, text, this.state.messages.at(-1)?.key ?? null);
       },

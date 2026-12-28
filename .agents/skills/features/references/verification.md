@@ -752,6 +752,30 @@ In the Project bar comparison (`6c241b6`, expanded in `0d5a74b`), the original s
 
 ## Performance observation
 
+### Linux large-history modal latency
+
+On 2026-12-26 (UTC), a user reported that opening and dismissing the thinking/effort picker or Command palette was slow in one project window and fast in another. The earliest capture showed frame gaps up to 1,475 ms but did not time dialogs. Parking inactive transcripts alone did not resolve the complaint. After the rendering refactor the user reported that the same project felt snappy with the **100-turn default**.
+
+Four comparable local release captures: Linux x86_64, WebKitGTK 2.54.3, 27 open sessions, 150% zoom, device pixel ratio 3, 90% effective window opacity, no native frost support. No dropped timing or work samples. Times below identify local `2026-12-26_HH-MM-SS.mmmZ.json` files; they are not checked in and may rotate out. Element counts are end-of-capture snapshots. Times are medians of inclusive synchronous `modal-open` and `modal-close` samples, not animation length or time to displayed pixels.
+
+| Capture (UTC) | Clean build | Rendering / turn limit | Mounted / total turns | Attached elements: window / active session | Opens / closes | Open / close median |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 01-02-02.263 | `0bb23717` | Inactive transcripts parked; no turn window | Not recorded | 73,717 / 71,581 | 4 / 4 | 79 / 428 ms |
+| 01-25-06.229 | `03e9d972` | Turn window, 5; picker and backdrop fixes | 5 / 30 | 30,371 / 28,231 | 4 / 4 | 24.5 / 148.5 ms |
+| 03-20-11.696 | `d757afef` | Lazy cards and ownership refactor, 5 | 5 / 32 | 3,439 / 1,297 | 3 / 3 | 3 / 15 ms |
+| 03-23-15.634 | `d757afef` | Same build, 100 | 33 / 33 | 8,272 / 6,118 | 3 / 3 | 7 / 42 ms |
+
+**The last capture had zero virtualized turns.** All 217 Activity groups were collapsed; 4,090 rows including 2,587 tool rows were deferred. Seven mounted shells had deferred bodies; zero bodies were mounted, zero raw disclosures rendered and zero invalid parent edges reported. Versus the first measured-dialog capture, active-session elements fell 91.5%, median open time 91% and median close time 90%. All three opens (6–7 ms) and closes (40–49 ms) met the investigation's <50 ms synchronous target. Native `dialog.close()` alone fell from 420–428 ms to 37–40 ms. Native timings are **inside** the inclusive measurements, not additive.
+
+**Remaining latency in the 100-turn capture:**
+
+- About 29 s before the capture marker, a 110 ms synchronous Transcript render coincided with a 317 ms frame gap. The overlapping work bucket recorded 413 message mounts (88 ms total). There were 18 frame gaps of 90–317 ms over roughly 2.5 s around this initial rendering burst, and timer lateness reached 249 ms. The burst continued after the long render; the data does not identify the source of that later work.
+- Settled intervals typically recorded ~63 animation-frame callbacks/s with 17 ms maximum gaps. The three opens were followed by frame gaps of 123, 55 and 55 ms; closes by 69, 59 and 82 ms. A 65 ms gap also followed the capture marker. These are callback intervals overlapping or following actions, not additional latencies to sum, measured display FPS or proof of compositor cost.
+
+These are small observational samples, not a controlled A/B. The conversation grew, the builds changed more than one thing, and timings lack per-picker identity. The results support reducing mounted DOM, especially within tool-heavy turns, without isolating a single cause. They do not establish sustained scrolling FPS, large expanded-group responsiveness, absence of retained heap growth after repeated disclosure, or other platforms' behavior. See [large-history DOM decisions and follow-up](../../performance-optimizations/references/large-history-dom.md) and [measurement semantics](performance-diagnostics.md).
+
+### macOS bookkeeping and typing
+
 The user supplied five local reports from the release app on macOS aarch64, with native webview runtime `22625.1.29.11.28`, 125% zoom and reported device pixel ratio 2.5. After unchanged bookkeeping-write suppression (implementation commit `683f890`), the user reported CPU usage still near saturation while typing and scrolling felt snappy. A later capture recorded milder sluggishness with much more background presentation activity.
 
 | Report context | Callback cadence | Keyboard-event delay, median / p95 | Input to next callback, median / p95 |
@@ -767,7 +791,7 @@ Captures measure JavaScript callback/event timings, not actual screen presentati
 
 Source report basenames (local files, not checked into this repository; retention can remove them): `performance-1791845785765-20e63c54-c498-4306-92c8-e4be79df7a7d.json`, `performance-1791846158357-09285147-3967-4310-8d11-f8bea3c20c57.json`, `performance-1791847944819-41ce150a-166d-4ceb-9b87-7bd041cbdff9.json`, `performance-1791851420259-c11186de-3d45-4b70-a48c-cd5e3bd5837e.json`, and `performance-1791854360847-b76ded30-bc5e-4ee5-b69e-bcbc12619c08.json`.
 
-[Preferences](preferences.md#unchanged-bookkeeping-writes) owns the implemented optimization and avoided-work fixtures. [Performance diagnostics](performance-diagnostics.md) owns timing semantics/privacy; the [performance optimizations catalogue](../../performance-optimizations/SKILL.md) records completed work and deferred candidates. Instrumentation overhead, broader session/history scaling, native engine/scheduler attribution and Linux/possible Windows behavior remain unverified. These captures predate hidden-paint suppression and do not measure its effect. Hidden-paint suppression is now implemented with regression coverage added but not run; native responsiveness/reveal-latency acceptance is pending. See the [optimization reference](../../performance-optimizations/references/hidden-session-painting.md). No priority, worker or separate-webview change was made.
+[Preferences](preferences.md#unchanged-bookkeeping-writes) owns the implemented optimization and avoided-work fixtures. [Performance diagnostics](performance-diagnostics.md) owns timing semantics/privacy; the [performance optimizations catalogue](../../performance-optimizations/SKILL.md) records completed work and deferred candidates. Instrumentation overhead, broader session/history scaling, native engine/scheduler attribution and Linux/possible Windows behavior for this bookkeeping workload remain unverified. These macOS captures predate hidden-paint suppression and do not measure its effect. Hidden-paint suppression is now implemented with regression coverage added but not run; native responsiveness/reveal-latency acceptance is pending. See the [optimization reference](../../performance-optimizations/references/hidden-session-painting.md). No priority, worker or separate-webview change was made.
 
 Incremental streaming now adds indexed tool updates, dirty-row presentation, append-only text/ANSI rendering and affected-output scroll batching. Its new unit/DOM/shell/offline-browser fixtures, including the review-fix differential lifecycle and mixed-helper/custom-DOM raw-recovery cases, have not been run; there is no native before/after responsiveness claim. Existing reports do not establish its effect. Remaining cumulative Pi-JSON/rendered-prefix costs, immutable array pointer copies and fallback/Markdown work are detailed in the [incremental rendering reference](../../performance-optimizations/references/incremental-transcript.md).
 

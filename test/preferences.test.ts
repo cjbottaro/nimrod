@@ -352,6 +352,16 @@ test('notifications default on, persist through JSONC edits, and retain last val
   } finally { p.dispose(); f.dom.window.close(); }
 });
 
+test('transcript turn limit defaults to 100 and accepts zero but not fractional or negative values', async () => {
+  const f = fixture(), p = await f.install();
+  try {
+    assert.equal(p.transcriptTurns(), 100);
+    await p.saveTranscriptTurns(0); assert.equal(p.transcriptTurns(), 0);
+    f.host.external('{"performance.transcriptTurns":25}'); assert.equal(p.transcriptTurns(), 25);
+    for (const value of [-1, 1.5, '10', null]) assert.throws(() => parseSettings(JSON.stringify({ 'performance.transcriptTurns': value })));
+  } finally { p.dispose(); f.dom.window.close(); }
+});
+
 test('performance diagnostics default off, preserve JSONC and synchronize only valid booleans', async () => {
   const f = fixture(), p = await f.install();
   try {

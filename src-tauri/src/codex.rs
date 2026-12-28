@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
@@ -347,24 +347,12 @@ fn validate_message(value: &Value) -> Result<(), String> {
                 || params
                     .keys()
                     .any(|key| !matches!(key.as_str(), "threadId" | "model" | "effort"))
+                // Codex defines effort as an open string; the session adapter
+                // checks the active model's advertised catalog before dispatch.
                 || params
                     .get("model")
-                    .is_some_and(|model| model.as_str().is_none_or(|model| model.trim().is_empty()))
-                || params.get("effort").is_some_and(|effort| {
-                    !matches!(
-                        effort.as_str(),
-                        Some(
-                            "none"
-                                | "minimal"
-                                | "low"
-                                | "medium"
-                                | "high"
-                                | "xhigh"
-                                | "max"
-                                | "ultra"
-                        )
-                    )
-                })
+                    .or_else(|| params.get("effort"))
+                    .is_none_or(|value| value.as_str().is_none_or(|value| value.trim().is_empty()))
             {
                 return Err("Unsupported Codex settings update".into());
             }
@@ -379,8 +367,13 @@ fn validate_message(value: &Value) -> Result<(), String> {
         if matches!(method.as_str(), Some("turn/start" | "turn/steer")) {
             let params = &value["params"];
             let input = params["input"].as_array().ok_or("Invalid Codex input")?;
+            let max_parts = if input.last().is_some_and(|part| part["type"] == "skill") {
+                10
+            } else {
+                9
+            };
             if input.is_empty()
-                || input.len() > 9
+                || input.len() > max_parts
                 || params["clientUserMessageId"]
                     .as_str()
                     .is_none_or(|id| id.is_empty() || id.len() > 128)
@@ -389,13 +382,37 @@ fn validate_message(value: &Value) -> Result<(), String> {
             }
             let mut images = 0;
             let mut image_bytes = 0;
-            for part in input {
+            for (index, part) in input.iter().enumerate() {
                 match part["type"].as_str() {
                     Some("text")
                         if part["text"]
                             .as_str()
                             .is_some_and(|text| text.chars().count() <= 1_000_000)
                             && part["text_elements"].as_array().is_some_and(Vec::is_empty) => {}
+                    Some("skill") if method.as_str() == Some("turn/start") => {
+                        // Codex resolves this selector against its enabled skill catalog;
+                        // the host never opens a renderer-supplied path.
+                        let name = part["name"].as_str().ok_or("Invalid Codex skill name")?;
+                        let path = part["path"].as_str().ok_or("Invalid Codex skill path")?;
+                        if index + 1 != input.len()
+                            || input[0]["type"] != "text"
+                            || input[1..index].iter().any(|block| block["type"] != "image")
+                            || part.as_object().is_none_or(|object| object.len() != 3)
+                            || name.len() > 128
+                            || !name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                            || path.len() > 4096
+                            || !Path::new(path).is_absolute()
+                            || !path.ends_with("/SKILL.md")
+                            || path.chars().any(|c| c <= '\u{1f}')
+                            || !input[0]["text"].as_str().is_some_and(|text| {
+                                text.strip_prefix('$').and_then(|text| text.strip_prefix(name))
+                                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+                            })
+                        {
+                            return Err("Invalid Codex skill input".into());
+                        }
+                    }
                     Some("image") if method.as_str() == Some("turn/start") => {
                         let url = part["url"].as_str().ok_or("Invalid Codex image URL")?;
                         let (header, data) =

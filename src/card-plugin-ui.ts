@@ -1,5 +1,5 @@
 /** Public runtime building blocks. Bundled and external plugins use this same module. */
-import type { CardPlugin, CardPluginContext, CardPresentation, ToolCardData } from './card-plugin-api';
+import type { CardPlugin, CardPluginContext, CardPresentation, CardUpdateState, ToolCardData } from './card-plugin-api';
 import { normalizedToolName } from './pi/card-plugins/tool-input';
 import { displayFilePath } from './card-display-path';
 export { displayFilePath } from './card-display-path';
@@ -17,16 +17,16 @@ export function definePresentationPlugin<Data>(definition: {
   id: string;
   supports(data: Readonly<Data>): boolean;
   matches?(data: Readonly<Data>): boolean;
-  mount(context: CardPluginContext): { update(data: Readonly<Data>): CardPresentation; dispose(): void };
+  mount(context: CardPluginContext): { update(data: Readonly<Data>, state: Readonly<CardUpdateState>): CardPresentation; dispose(): void };
 }): CardPlugin<Data> {
-  const plugin: CardPlugin<Data> = { apiVersion: 2, id: definition.id, matches: definition.matches, supports: data => definition.supports(data), mount(context) {
+  const plugin: CardPlugin<Data> = { apiVersion: 2, lazyBody: true, id: definition.id, matches: definition.matches, supports: data => definition.supports(data), mount(context) {
     const instance = definition.mount(context);
-    return { update(data) { context.renderPresentation(instance.update(data)); }, dispose: () => instance.dispose() };
+    return { update(data, state) { context.renderPresentation(instance.update(data, state)); }, dispose: () => instance.dispose() };
   } };
   purePresentations.add(plugin);
   return plugin;
 }
-export function defineToolPlugin(id: string, tools: readonly string[], present: (data: Readonly<ToolCardData>) => CardPresentation): CardPlugin {
+export function defineToolPlugin(id: string, tools: readonly string[], present: (data: Readonly<ToolCardData>, state: Readonly<CardUpdateState>) => CardPresentation): CardPlugin {
   return Object.assign(definePresentationPlugin<ToolCardData>({ id, supports: data => tools.includes(normalizedToolName(data.name)), mount: () => ({ update: present, dispose() {} }) }), { tools });
 }
 /** Protocol-category adapter; tool names and categories remain separate. */

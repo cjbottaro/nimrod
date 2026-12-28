@@ -2,7 +2,7 @@ import type { CustomMessageCardData, CustomMessageCardPlugin } from './card-plug
 import { createCardSummary, createCardSummaryRow, updateCardIndicator } from './pi/card-shell';
 import { DomCardController, type CardDomHost } from './pi/dom-card-renderer';
 
-export function createCustomMessageCard(document: Document, renderer: CustomMessageCardPlugin, host: CardDomHost) {
+export function createCustomMessageCard(document: Document, renderer: CustomMessageCardPlugin, host: CardDomHost, key?: string) {
   const node = document.createElement('details');
   node.className = 'custom-message-card';
   const { summary, row, content } = createCardSummaryRow(document);
@@ -19,12 +19,17 @@ export function createCustomMessageCard(document: Document, renderer: CustomMess
 
   let current: Readonly<CustomMessageCardData> | undefined;
   let rendered: Readonly<CustomMessageCardData> | undefined;
+  let release: (() => void) | undefined;
   function refreshRaw() {
-    if (!raw.open || rendered === current || !current) return;
+    if (!raw.open || host.lazy && !node.open) { release?.(); release = undefined; rendered = undefined; output.textContent = ''; return; }
+    if (rendered === current || !current) return;
     rendered = current;
     output.textContent = JSON.stringify({ customType: current.customType, content: current.content, details: current.details }, null, 2);
+    release ??= host.ports?.bind(output, key, 'raw-message', () => false);
   }
-  raw.addEventListener('toggle', refreshRaw);
+  const toggle = () => host.disclose ? host.disclose(refreshRaw, 'raw-disclosure') : refreshRaw();
+  raw.addEventListener('toggle', toggle);
+  node.addEventListener('toggle', toggle);
   const controller = new DomCardController(renderer, content, body, data => ({
     title: data.customType, sections: [],
   }), {
@@ -48,7 +53,9 @@ export function createCustomMessageCard(document: Document, renderer: CustomMess
       refreshRaw();
     },
     dispose() {
-      raw.removeEventListener('toggle', refreshRaw);
+      release?.(); current = rendered = undefined;
+      raw.removeEventListener('toggle', toggle);
+      node.removeEventListener('toggle', toggle);
       controller.dispose();
     },
   };

@@ -11,7 +11,7 @@ async function packages() {
 async function openDemoBash(page: Page, turn: number) {
   const selector = `details[data-detail-key="tool:demo-${turn}"]`;
   const messages = page.locator(visible('messages'));
-  const activity = messages.locator('details.transcript-activity').filter({ has: page.locator(selector) });
+  const activity = messages.locator('details.transcript-activity').nth(turn - 1);
   if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
   await expect(activity).toHaveAttribute('open', '');
   const card = activity.locator(selector);
@@ -31,6 +31,7 @@ test('trusted TypeScript example loads as real ESM under production-shaped CSP, 
     await expect(note).toHaveValue('keep my local state'); await expect(note).toHaveAttribute('data-fixture-node', 'retained'); await expect(note).toBeFocused();
     await expect(card.getByLabel('Command output')).toBeVisible();
     await expect(card.getByLabel('Command output')).toContainText('Fixture complete');
+    await card.locator('.tool-raw-output > summary').click();
     await expect(card.locator('.tool-raw-output')).toContainText('Fixture complete');
     const copy = card.getByRole('button', { name: 'Copy command' }); await copy.focus(); await copy.press('Enter');
     await expect(card.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible(); await expect(copy).toBeFocused();
@@ -103,7 +104,8 @@ test('trusted module initialization exception is reported without preventing ord
   const demo = await demoFixture(page, {}, [], undefined, { settings: '{"cards.plugins":["command-summary.json"],"cards.trustedPlugins":["command-summary.json"]}',
     packages: { 'command-summary.json': manifest, 'command-summary.js': 'throw new Error("Fixture module initialization failed"); export default {};' } }, { enforceCsp: true });
   try {
-    await demo.turn(1); await expect(page.locator(visible('messages'))).toContainText('Fixture complete');
+    await demo.turn(1);
+    await expect(await openDemoBash(page, 1)).toContainText('Fixture complete');
     await page.locator('#open-settings').click(); await expect(page.locator('#application-notices')).toContainText('Fixture module initialization failed');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }
@@ -114,7 +116,7 @@ test('trusted incompatible module falls back to raw historical data without prev
     packages: { 'command-summary.json': manifest, 'command-summary.js': 'export default { apiVersion: 2, id: "example.wrong", supports() { return true; }, mount() {} };' } }, { enforceCsp: true });
   try {
     await demo.turn(1);
-    await expect(page.locator(visible('messages'))).toContainText('Fixture complete');
+    await expect(await openDemoBash(page, 1)).toContainText('Fixture complete');
     await page.locator('#open-settings').click(); await expect(page.locator('#application-notices')).toContainText('does not match manifest');
     expect(demo.errors).toEqual([]);
   } finally { await demo.close(); }

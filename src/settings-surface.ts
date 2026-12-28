@@ -21,16 +21,17 @@ import { updateRangeFill } from './range-input';
 import { pixelCapabilities } from './modal-pixel-surface';
 import { DEFAULT_MODAL_DURATIONS, DEFAULT_PIXEL_OPTIONS, DEFAULT_SCAN_SPEEDS, isScanStyle } from './modal-animation-defaults';
 import { installNativeWindowAppearance } from './native-window-appearance';
-import { installPerformanceDiagnostics } from './performance-diagnostics';
+import { installPerformanceDiagnostics, type PerformanceReport } from './performance-diagnostics';
 import { createTranscriptLog } from './transcript-logs';
 import { createDiagnosticLog } from './diagnostic-logs';
 import type { NotificationDispatch } from './notifications';
 import { installTypography } from './typography-controls';
 import type { InstalledFont } from './font-picker';
 
-export function installSettingsSurface(preferences: Awaited<ReturnType<typeof installPreferences>>, notices: ReturnType<typeof installApplicationNotices>, global = false, harnesses: readonly { id: string; label: string }[] = [], openButton?: HTMLButtonElement) {
+export function installSettingsSurface(preferences: Awaited<ReturnType<typeof installPreferences>>, notices: ReturnType<typeof installApplicationNotices>, global = false, harnesses: readonly { id: string; label: string }[] = [], openButton?: HTMLButtonElement,
+  domSnapshot?: () => NonNullable<PerformanceReport['dom']>) {
   return createRoot(dispose => {
-    try { return mountSettingsSurface(preferences, notices, global, harnesses, openButton, dispose); }
+    try { return mountSettingsSurface(preferences, notices, global, harnesses, openButton, dispose, domSnapshot); }
     catch (error) { dispose(); throw error; }
   });
 }
@@ -40,6 +41,7 @@ function mountSettingsSurface(
   notices: ReturnType<typeof installApplicationNotices>,
   global: boolean, harnesses: readonly { id: string; label: string }[],
   openButton: HTMLButtonElement | undefined, dispose: () => void,
+  domSnapshot?: () => NonNullable<PerformanceReport['dom']>,
 ) {
   const events = new document.defaultView!.AbortController();
   const { signal } = events;
@@ -276,6 +278,25 @@ function mountSettingsSurface(
   }
   const transcriptLog = bindLog('transcript', () => preferences.transcriptLogEnabled(), value => preferences.saveTranscriptLog(value));
   const diagnosticLog = bindLog('diagnostic', () => preferences.diagnosticLogEnabled(), value => preferences.saveDiagnosticLog(value));
+  const turnLimit = required<HTMLInputElement>('transcript-turn-limit');
+  const turnError = feedback('transcript-turn-limit', 'Save transcript turn limit');
+  createRenderEffect(on(preference(() => preferences.transcriptTurns()), value => { turnLimit.value = String(value); }));
+  turnLimit.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); turnLimit.blur(); }
+  }, { signal });
+  turnLimit.addEventListener('change', async () => {
+    const value = turnLimit.valueAsNumber;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      turnLimit.value = String(preferences.transcriptTurns());
+      turnError('Enter a non-negative whole number.'); return;
+    }
+    turnError();
+    turnLimit.disabled = true;
+    try { await preferences.saveTranscriptTurns(value); }
+    catch (error) { turnLimit.value = String(preferences.transcriptTurns()); turnError(String(error)); }
+    finally { turnLimit.disabled = false; }
+  }, { signal });
+
   const performanceDiagnostics = installPerformanceDiagnostics(window, () => ({
     userAgent: navigator.userAgent.slice(0, 512), fieldSizing: window.CSS?.supports('field-sizing', 'content') ?? false,
     zoom: Number(preferences.zoom()), devicePixelRatio: window.devicePixelRatio, hardwareConcurrency: navigator.hardwareConcurrency || 0,
@@ -309,6 +330,7 @@ function mountSettingsSurface(
       const report = await performanceDiagnostics.capture();
       if (unloading) return;
       if (!report) { performanceStatus.textContent = 'Capture cancelled; timing buffer cleared.'; notices.resolve('performance-capture'); return; }
+      if (domSnapshot) report.dom = domSnapshot();
       performanceStatus.textContent = 'Saving performance report…';
       const path = await invoke<string>('write_performance_report', { report });
       if (unloading) return;

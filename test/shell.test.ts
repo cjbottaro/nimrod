@@ -208,6 +208,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
   const callbacks = new Map<number, (event: unknown) => void>();
   let menu: { request: string; options: JsonRecord } | undefined;
   let sessionMenuEvent: ((request: string, action: string) => void) | undefined;
+  let transcriptLinkMenuEvent: ((request: string, action: string) => void) | undefined;
   const preferenceCallbacks = new Set<number>();
   let deletionEvent: ((event: DeletionEvent, target?: string) => void) | undefined;
   let notificationClick: ((event: unknown, target?: string) => void) | undefined;
@@ -260,6 +261,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           if (!target || listenerTarget.label === target) callbacks.get(Number(args.handler))?.({ payload: { requestId } });
         };
         if (args.event === 'nimrod-session-menu') sessionMenuEvent = (request, action) => callbacks.get(Number(args.handler))?.({ payload: { request, action } });
+        if (args.event === 'nimrod-transcript-link-menu') transcriptLinkMenuEvent = (request, action) => callbacks.get(Number(args.handler))?.({ payload: { request, action } });
         if (args.event === 'nimrod-open-project') projectPicker = target => {
           const listenerTarget = args.target as { kind: string; label?: string };
           if (!target || listenerTarget.kind === 'Any' || listenerTarget.label === target) {
@@ -425,6 +427,9 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
           const params = request.params as JsonRecord;
           send({ id: request.id, result: { cwd: workspace, thread: { id: params.threadId ?? 'codex-fixture', cwd: workspace,
             ephemeral: false, parentThreadId: null, turns: [], status: { type: 'idle' } }, model: 'fixture', reasoningEffort: 'low' } });
+        } else if (options.codexConversation && request.method === 'skills/list') {
+          assert.deepEqual(request.params, { cwds: [workspace] });
+          send({ id: request.id, result: { data: [{ cwd: workspace, skills: [], errors: [] }] } });
         } else if (options.codexConversation && request.method === 'mcpServerStatus/list') {
           const full = (request.params as JsonRecord).detail === 'full';
           send({ id: request.id, result: { data: (full ? options.codexMcpFull : undefined) ?? options.codexMcp ?? [], nextCursor: null } });
@@ -603,6 +608,7 @@ async function fixture(startGate?: Promise<void>, options: ShellOptions = {}) {
     projectPicker: (target?: string) => projectPicker?.(target),
     cliAction: (requestId: string, target?: string) => cliAction?.(requestId, target),
     linkError: (message: string, target?: string) => linkError?.(message, target),
+    transcriptLinkMenuEvent: (request: string, action: string) => transcriptLinkMenuEvent?.(request, action),
     nativeBlurFailure: (payload: { request: string; message: string }, target?: string) => nativeBlurFailure?.(payload, target),
     notificationClick: (event: unknown, target?: string) => notificationClick?.(event, target),
     captureChannel: () => channel,
@@ -760,7 +766,8 @@ test('registered Claude skills hand off to one inline user turn before the resul
     assert.deepEqual([...messages.querySelectorAll('[aria-label="User message"]')], [turn]);
     assert.equal(prompt.value, 'Next draft');
     type('/usage'); enter(); await f.tick();
-    assert.match(messages.textContent!, /Session estimate: \$0.250/);
+    assert.equal(String(prompt.value), '/usage');
+    assert.doesNotMatch(messages.textContent!, /Session estimate: \$0.250/);
     assert.deepEqual([...messages.querySelectorAll('[aria-label="User message"]')], [turn]);
   } finally {f.win.close();}
 });
@@ -1549,6 +1556,39 @@ test('keyboard row menu suppresses the webview default and native failures stay 
   } finally { f.win.close(); }
 });
 
+test('Transcript Open location targets the selected local link, not an earlier popup or a web link', async () => {
+  const f = await fixture(undefined, { windowWorkspace: '/project' });
+  try {
+    f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
+    const transcript = f.element('messages');
+    function link(href: string) {
+      const anchor = f.win.document.createElement('a');
+      anchor.setAttribute('href', href); transcript.append(anchor);
+      return anchor;
+    }
+    function rightClick(anchor: HTMLElement) {
+      const event = new f.win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
+      anchor.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    assert.equal(rightClick(link('https://example.com/file.txt')), false);
+    assert.equal(rightClick(link('assets/old.txt')), true);
+    await f.tick();
+    const current = link('assets/a%20file.txt#L12');
+    const keyboard = new f.win.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+    current.dispatchEvent(keyboard);
+    assert.equal(keyboard.defaultPrevented, true);
+    await f.tick();
+    const popups = f.calls.filter(call => call.command === 'popup_transcript_link_menu');
+    assert.equal(popups.length, 2);
+    f.transcriptLinkMenuEvent(String(popups[0].args.request), 'location');
+    f.transcriptLinkMenuEvent(String(popups[1].args.request), 'location');
+    f.transcriptLinkMenuEvent(String(popups[1].args.request), 'location');
+    assert.deepEqual(f.calls.filter(call => call.command === 'open_card_location').map(call => call.args.href),
+      ['assets/a%20file.txt#L12']);
+  } finally { f.win.close(); }
+});
+
 test('an unavailable ACP host cannot prevent Pi startup or enable ACP launches', async () => {
   const f = await fixture(undefined, { windowWorkspace: '/project', acpCleanupError: 'ACP host unavailable' });
   try {
@@ -1719,7 +1759,7 @@ test('Copilot SDK coexists with Pi without changing its draft, default backend o
   } finally { f.win.close(); }
 });
 
-test('Copilot slash commands discover arguments, open harness choice modals and render output without Nimrod action dispatch', async () => {
+test('Copilot permission choices remain available as an action, not as a Composer command', async () => {
   const choices = [{ name: 'show', description: 'Show permissions' }, { name: 'reset', description: 'Clear approvals' }];
   const f = await fixture(undefined, { windowWorkspace: '/project',
     sdkCommands: [{ name: 'permissions', description: 'Manage permissions', kind: 'builtin', input: { hint: 'Permission operation', choices } }],
@@ -1740,9 +1780,17 @@ test('Copilot slash commands discover arguments, open harness choice modals and 
     const commands = () => f.calls.filter(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'command');
     type('/permissions sh');
     assert.equal(f.element('slash-suggestions').hidden, true);
-    assert.equal(prompt.parentElement!.querySelector('.composer-inline-suffix')!.textContent, 'ow');
+    assert.notEqual(prompt.parentElement!.querySelector('.composer-inline-suffix')?.textContent, 'ow');
     type('/permissions'); send(); await f.tick(); await f.tick();
-    assert.equal(prompt.value, '');
+    assert.equal(prompt.value, '/permissions');
+    assert.equal(commands().length, 0);
+    const openPermissions = async () => {
+      f.openPalette();
+      paletteInput.value = 'Set permissions'; paletteInput.dispatchEvent(new f.win.Event('input'));
+      enter(); await f.tick(); await f.tick();
+    };
+    await openPermissions();
+    assert.equal(prompt.value, '/permissions');
     assert.equal(f.element<HTMLDialogElement>('command-palette').open, true);
     assert.equal(f.element('palette-title').textContent, 'Copilot /permissions');
     assert.equal(commands().length, 0, 'argument picker opens before SDK invocation');
@@ -1755,7 +1803,7 @@ test('Copilot slash commands discover arguments, open harness choice modals and 
     assert.match(f.element('messages').textContent!, /Copilot command.*Permission report/s);
     assert.equal(f.element('messages').querySelectorAll('.message.user, .message.assistant').length, 0);
     assert.equal(f.calls.some(call => call.command === 'write_copilot' && (call.args.message as JsonRecord).method === 'prompt'), false);
-    type('/permissions'); send(); await f.tick(); await f.tick();
+    await openPermissions();
     paletteInput.dispatchEvent(new f.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await f.tick();
     assert.equal(commands().length, 1, 'Escape invokes neither the bare command nor a subcommand');
     type('A newer draft');
@@ -2266,9 +2314,10 @@ test('foreground/background streaming does not persist unchanged session layout;
   const f = await fixture(undefined, { windowWorkspace: '/project' });
   try {
     f.element<HTMLButtonElement>('start-pi').click(); await f.tick(); await f.tick();
-    const first = f.captureChannel();
+    const first = f.captureChannel(), firstMessages = f.element('messages');
     f.element<HTMLButtonElement>('sidebar-new').click(); await f.tick(); await f.tick();
-    const second = f.captureChannel();
+    const second = f.captureChannel(), secondMessages = f.element('messages');
+    assert.equal(firstMessages.isConnected, false);
     const key = 'nimrod.tabs.v1:/project';
     const layout = () => f.preferences.value.state[key] as { tabs: { path: string; name: string; lastUsed: number }[]; active?: string };
     assert.equal(layout().tabs.length, 2);
@@ -2292,10 +2341,12 @@ test('foreground/background streaming does not persist unchanged session layout;
     assert.match(f.element('messages').textContent!, new RegExp('v'.repeat(100)));
     assert.equal(prompt.value, 'Keep my draft'); assert.equal(f.win.document.activeElement, prompt);
     const firstRoot = f.win.document.querySelector('.session-view')!;
-    assert.doesNotMatch(firstRoot.querySelector('[data-pi-id="messages"]')!.textContent!, new RegExp('b'.repeat(100)), 'background transcript DOM stays suspended');
+    assert.doesNotMatch(firstMessages.textContent!, new RegExp('b'.repeat(100)), 'background transcript DOM stays suspended');
     assert.match(f.rows()[0].getAttribute('aria-label')!, /Working/, 'background state/attention remains live');
     f.rows()[0].click();
-    assert.match(firstRoot.querySelector('[data-pi-id="messages"]')!.textContent!, new RegExp('b'.repeat(100)), 'reveal reconciles latest content synchronously');
+    assert.equal(secondMessages.isConnected, false);
+    assert.equal(firstRoot.querySelector('[data-pi-id="messages"]'), firstMessages);
+    assert.match(firstMessages.textContent!, new RegExp('b'.repeat(100)), 'reveal reconciles latest content synchronously');
     await f.tick(); await f.tick();
     assert.equal(layout().active, '/sessions/new.jsonl'); assert.ok(writes() > before);
     first.onmessage({ kind: 'rpc', value: { type: 'agent_settled' } }); await f.tick();
@@ -2826,7 +2877,7 @@ test('performance capture is opt-in, bindable, timing-only and preserves the mou
     }
     assert.equal(report.version, 2);
     assert.ok(report.environment.appearance);
-    for (const kind of ['pi-event', 'state-reduction', 'timeline-projection', 'snapshot-delivery', 'shell-session-update', 'sidebar-row-update', 'sidebar-reconcile', 'bookkeeping-prepare', 'sidebar-rows']) {
+    for (const kind of ['pi-event', 'state-reduction', 'timeline-projection', 'snapshot-delivery', 'snapshot-receive', 'transcript-paint', 'transcript-commit', 'shell-session-update', 'sidebar-row-update', 'sidebar-reconcile', 'bookkeeping-prepare', 'sidebar-rows']) {
       assert.ok(report.work.some(sample => sample.kind === kind), `${kind} reaches the shared work aggregate capture`);
     }
     const savedPath = '/fixture/.local/state/nimrod/performance-captures/2026-10-14_12-00-00.000Z.json';
@@ -5196,7 +5247,9 @@ test('tool output chunks leave unchanged sidebar, status rows and bookkeeping al
     mutations += observer.takeRecords().length;
     assert.equal(mutations, 0, 'painting output does not rebuild status rows');
     assert.equal(f.calls.length, calls, 'no unrelated IPC or bookkeeping writes');
-    assert.match(f.win.document.querySelector('.tool-card')!.textContent!, /initial 49/);
+    const tool = f.win.document.querySelector<HTMLDetailsElement>('.tool-card')!;
+    tool.open = true; tool.dispatchEvent(new f.win.Event('toggle'));
+    assert.match(tool.textContent!, /initial 49/);
     observer.disconnect(); f.disconnect();
   } finally { f.dom.window.close(); }
 });

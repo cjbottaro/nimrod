@@ -94,45 +94,57 @@ function liveViewport(root: ParentNode): HTMLElement | null {
   return Array.from(root.querySelectorAll<HTMLElement>('.tool-output-streaming')).find(output => output.closest('.tool-card') === root) ?? null;
 }
 
-/**
- * Keeps the automatic lifecycle default separate from explicit user toggles.
- * Browser details elements emit a deferred toggle event for their initial `open`
- * value, which must not make a running card stay open after it completes.
- */
-export function createToolDetails(document: Document, expanded: Map<string, boolean>, key: string, defaultOpen = false, onManualToggle?: (key: string) => void): HTMLDetailsElement {
-  const node = document.createElement("details");
+/** A deferred native toggle may coalesce multiple writes. Consume only the
+ * expected final state. A retired shell cannot write to a new invocation. */
+const expected = new WeakMap<HTMLDetailsElement, boolean>();
+const listeners = new WeakMap<HTMLDetailsElement, () => void>();
+export function releaseToolDetails(node: HTMLDetailsElement) {
+  listeners.get(node)?.(); listeners.delete(node); expected.delete(node);
+}
+
+export function createToolDetails(document: Document, expanded: Map<string, boolean>, key: string,
+  defaultOpen = false, onManualToggle?: (key: string) => void, current: () => boolean = () => true): HTMLDetailsElement {
+  const node = document.createElement('details');
   node.dataset.detailKey = key;
-  const initialOpen = expanded.get(key) ?? defaultOpen;
-  node.open = initialOpen;
-  let ignoreInitialToggle = initialOpen;
-  node.addEventListener("toggle", () => {
-    if (node.dataset.automaticOpenChange === "true") {
-      delete node.dataset.automaticOpenChange;
-      ignoreInitialToggle = false;
-      return;
-    }
-    if (ignoreInitialToggle && node.open === initialOpen) {
-      ignoreInitialToggle = false;
-      return;
-    }
-    ignoreInitialToggle = false;
+  node.open = expanded.get(key) ?? defaultOpen;
+  if (node.open) expected.set(node, true);
+  const manual = () => {
+    if (!current()) return;
     expanded.set(key, node.open);
     onManualToggle?.(key);
-  });
+  };
+  const toggle = () => {
+    const requested = expected.get(node);
+    expected.delete(node);
+    if (node.open !== requested) manual();
+  };
+  const click = (event: MouseEvent) => {
+    const target = event.target;
+    if (event.defaultPrevented || !(target instanceof document.defaultView!.Element) ||
+      target.closest('summary') !== node.firstElementChild || target.closest('a,button,input,select,textarea,[role=button]')) return;
+    event.preventDefault();
+    if (!current()) return;
+    expected.set(node, !node.open); node.open = !node.open;
+    manual();
+  };
+  node.addEventListener('click', click); node.addEventListener('toggle', toggle);
+  listeners.set(node, () => { node.removeEventListener('click', click); node.removeEventListener('toggle', toggle); });
   return node;
 }
 
-/** Changes the automatic running-state disclosure without recording a user toggle. */
 export function setToolDetailsAutoOpen(node: HTMLDetailsElement, open: boolean): void {
   if (node.open === open) return;
-  node.dataset.automaticOpenChange = "true";
+  expected.set(node, open);
   node.open = open;
 }
 
 /** Captures only the live-output viewport, never the page transcript scroll position. */
 export function captureStreamingOutput(root: ParentNode): ToolOutputScrollState | undefined {
   const output = liveViewport(root);
-  if (!output) return undefined;
+  return output ? outputPosition(output) : undefined;
+}
+
+function outputPosition(output: HTMLElement): ToolOutputScrollState {
   return {
     top: output.scrollTop,
     atBottom: output.scrollTop + output.clientHeight >= output.scrollHeight - 2,

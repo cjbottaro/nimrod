@@ -16,6 +16,24 @@ static WRITER: Mutex<()> = Mutex::new(());
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Kind {
+    PiHistoryRequest,
+    HistoryReceipt,
+    RenderWait,
+    HistoryPopulate,
+    HistoryReveal,
+    HistoryBulk,
+    WarmReveal,
+    MermaidWait,
+    MermaidImport,
+    MermaidRender,
+    MermaidDecode,
+    ImageRead,
+    ImageLoad,
+    HistoryNextFrame,
+    ModalOpen,
+    ModalClose,
+    ModalShowNative,
+    ModalCloseNative,
     FrameSummary,
     FrameGap,
     TimerDelay,
@@ -54,6 +72,43 @@ struct Sample {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum WorkKind {
+    TranscriptCapture,
+    TranscriptScroll,
+    ContentObserver,
+    PiHistoryConvert,
+    SnapshotReceive,
+    HistoryRead,
+    HistoryProject,
+    TranscriptPaint,
+    TranscriptIndex,
+    TranscriptPatch,
+    TranscriptWindow,
+    TranscriptPlan,
+    TranscriptCommit,
+    TranscriptSummaries,
+    TranscriptBuild,
+    TranscriptPlace,
+    TranscriptSettle,
+    TranscriptFollow,
+    TranscriptResize,
+    ViewportObserver,
+    MediaLayout,
+    MarkdownParse,
+    MarkdownSanitize,
+    MarkdownDecorate,
+    MarkdownHighlight,
+    MarkdownAutoHighlight,
+    MarkdownSerialize,
+    MarkdownInsert,
+    MermaidPrepare,
+    ImagePreviewLayout,
+    RawDisclosure,
+    OutputDisclosure,
+    NestedDisclosure,
+    CardDisclosure,
+    ActivityDisclosure,
+    TranscriptMount,
+    TranscriptEvict,
     PiEvent,
     StateReduction,
     TimelineProjection,
@@ -69,6 +124,8 @@ enum WorkKind {
 struct WorkSample {
     at_ms: f64,
     started_at_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peak_started_at_ms: Option<f64>,
     kind: WorkKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<WorkKind>,
@@ -118,7 +175,57 @@ struct Environment {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TranscriptStats {
+    total: u64,
+    mounted: u64,
+    virtualized: u64,
+    measured: u64,
+    estimated: u64,
+    limit: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CardStats {
+    #[serde(default)]
+    invalid_edges: u64,
+    groups: u64,
+    collapsed_groups: u64,
+    deferred_rows: u64,
+    deferred_tools: u64,
+    mounted_bodies: u64,
+    deferred_bodies: u64,
+    summary_elements: u64,
+    body_elements: u64,
+    raw_elements: u64,
+    raw_disclosures: u64,
+    open_raw: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionDom {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cards: Option<CardStats>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turns: Option<TranscriptStats>,
+    attached_elements: u64,
+    parked_elements: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DomSnapshot {
+    attached_elements: u64,
+    session_count: u64,
+    sessions: Vec<SessionDom>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Report {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dom: Option<DomSnapshot>,
     version: u8,
     time_origin_ms: f64,
     marker_ms: f64,
@@ -153,6 +260,7 @@ fn finite(value: f64) -> bool {
 
 fn validate(report: &Report) -> Result<(), String> {
     if report.version != 2
+        || report.dom.as_ref().is_some_and(|dom| dom.sessions.len() > 1024)
         || report.samples.len() > MAX_SAMPLES
         || report.work.len() > MAX_WORK_SAMPLES
         || !finite(report.time_origin_ms)
@@ -204,6 +312,9 @@ fn validate(report: &Report) -> Result<(), String> {
             || sample.at_ms > report.end_ms
             || !finite(sample.started_at_ms)
             || sample.started_at_ms > sample.at_ms
+            || sample.peak_started_at_ms.is_some_and(|peak| {
+                !finite(peak) || peak < sample.started_at_ms || peak > sample.at_ms
+            })
             || !finite(sample.total_ms)
             || !finite(sample.self_ms)
             || !finite(sample.max_ms)
@@ -243,7 +354,7 @@ fn write_report(directory: &Path, report: Report) -> Result<PathBuf, String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    let bytes = serde_json::to_vec_pretty(&SavedReport {
+    let saved = SavedReport {
         app_version: env!("CARGO_PKG_VERSION"),
         source_revision: option_env!("NIMROD_SOURCE_REVISION").unwrap_or("unknown"),
         source_dirty: option_env!("NIMROD_SOURCE_DIRTY").and_then(|value| value.parse().ok()),
@@ -254,8 +365,13 @@ fn write_report(directory: &Path, report: Report) -> Result<PathBuf, String> {
         debug_build: cfg!(debug_assertions),
         saved_at_unix_ms: saved_at,
         report,
-    })
-    .map_err(|e| e.to_string())?;
+    };
+    let mut bytes = serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())?;
+    // Rich phase coverage can fill both rings. Drop whitespace before rejecting
+    // a capture, never samples or the existing byte limit.
+    if bytes.len() > MAX_BYTES {
+        bytes = serde_json::to_vec(&saved).map_err(|e| e.to_string())?;
+    }
     if bytes.len() > MAX_BYTES {
         return Err("Performance report exceeds 1 MiB".into());
     }
@@ -476,6 +592,74 @@ mod tests {
         assert!(validate(&serde_json::from_value(invalid).unwrap()).is_err());
         raw["work"] = json!(vec![raw["work"][0].clone(); MAX_WORK_SAMPLES + 1]);
         assert!(validate(&serde_json::from_value(raw).unwrap()).is_err());
+    }
+
+    #[test]
+    fn transcript_timings_round_trip_and_peaks_stay_inside_their_bucket() {
+        let mut raw = fixture();
+        for kind in [
+            "history-receipt",
+            "render-wait",
+            "history-populate",
+            "history-reveal",
+            "history-bulk",
+            "warm-reveal",
+            "mermaid-wait",
+            "mermaid-import",
+            "mermaid-render",
+            "mermaid-decode",
+            "image-read",
+            "image-load",
+            "pi-history-request",
+            "history-next-frame",
+        ] {
+            raw["samples"][0]["kind"] = json!(kind);
+            let report: Report = serde_json::from_value(raw.clone()).unwrap();
+            validate(&report).unwrap();
+            assert_eq!(serde_json::to_value(&report).unwrap()["samples"][0]["kind"], kind);
+        }
+        for kind in [
+            "snapshot-receive",
+            "history-read",
+            "history-project",
+            "transcript-paint",
+            "transcript-index",
+            "transcript-patch",
+            "transcript-window",
+            "transcript-plan",
+            "transcript-commit",
+            "transcript-summaries",
+            "transcript-build",
+            "transcript-place",
+            "transcript-settle",
+            "transcript-follow",
+            "transcript-resize",
+            "viewport-observer",
+            "media-layout",
+            "markdown-parse",
+            "markdown-sanitize",
+            "markdown-decorate",
+            "markdown-highlight",
+            "markdown-auto-highlight",
+            "markdown-serialize",
+            "markdown-insert",
+            "mermaid-prepare",
+            "image-preview-layout",
+            "transcript-capture",
+            "transcript-scroll",
+            "content-observer",
+            "pi-history-convert",
+        ] {
+            raw["work"] = json!([{ "kind": kind, "count": 2, "startedAtMs": 59000,
+                "peakStartedAtMs": 59125, "atMs": 60000, "totalMs": 10, "selfMs": 5, "maxMs": 7 }]);
+            let report: Report = serde_json::from_value(raw.clone()).unwrap();
+            validate(&report).unwrap();
+            assert_eq!(serde_json::to_value(&report).unwrap()["work"], raw["work"]);
+        }
+        for invalid in [58999, 60001] {
+            raw["work"][0]["peakStartedAtMs"] = json!(invalid);
+            assert!(validate(&serde_json::from_value(raw.clone()).unwrap()).is_err());
+        }
     }
 
     #[test]

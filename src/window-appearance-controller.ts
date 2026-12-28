@@ -112,7 +112,9 @@ export function installWindowAppearance(window: Window, root: HTMLElement, host:
       paintSignature = signature;
       root.dataset.translucency = enabled ? 'window' : 'off';
       root.style.setProperty('--nimrod-background-opacity', `${value.opacity}%`);
-      root.style.setProperty('--nimrod-depth-blur-radius', `${modalDepthBlurRadius(blur)}px`);
+      // blur(0px) still creates a backdrop-filter surface in WebKit.
+      const depth = modalDepthBlurRadius(blur);
+      root.style.setProperty('--nimrod-depth-filter', depth > 0 ? `blur(${depth}px)` : 'none');
       const surfaces = windowSurfaceOpacities(value.opacity);
       const properties = {
         '--nimrod-control-overlay-opacity': surfaces.control,

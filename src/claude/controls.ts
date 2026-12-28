@@ -13,6 +13,7 @@ import {
 } from '../session-commands';
 import { formatQuota, type QuotaWindow } from '../usage-limits';
 import { isRecord } from '../json-rpc-connection';
+import type { ImageContent } from '../image-attachments';
 import { ClaudeRequestRejected, type ClaudeClient, type ClaudeModel, type Skill } from './client';
 
 const reports: SlashCommand[] = [
@@ -33,7 +34,7 @@ export function controls(
   idle: () => boolean,
   lastKey: () => string | null,
   changed: () => void,
-  runSkill: (id: string, text: string) => Promise<void>,
+  runSkill: (id: string, text: string, images?: readonly ImageContent[]) => Promise<void>,
   captureUsage?: (limits: unknown) => void,
 ) {
   let catalog: SlashCommand[] = reports;
@@ -144,11 +145,13 @@ export function controls(
   );
   const queue = new SessionCommandQueue(
     idle,
-    async (_id, _text, _signal, dispatch) => {
+    async (_id, _text, _signal, dispatch, images) => {
       if (!allowed(_text)) throw new Error('Command no longer available');
+      const skill = !reports.some((r) => _text.trim() === '/' + r.name);
+      if (!skill && images?.length) throw new Error('Only Claude Code skills can be sent with images.');
       dispatch();
-      if (!reports.some((r) => _text.trim() === '/' + r.name)) {
-        await runSkill(_id, _text.trimStart());
+      if (skill) {
+        await runSkill(_id, _text.trimStart(), images);
         return;
       }
       if (_text.trim() === '/usage') {
@@ -185,9 +188,9 @@ export function controls(
   const commands: SessionCommands = {
     catalog: commandCatalog(() => catalog),
     validate: (text) => (!allowed(text) ? 'Command or arguments not supported. Your draft was kept.' : undefined),
-    invoke: ({ id, text, onSkillOutcome }) =>
+    invoke: ({ id, text, images, onSkillOutcome }) =>
       allowed(text)
-        ? queue.enqueue(id, text, lastKey(), { quiet: !reports.some((r) => text.trim() === '/' + r.name), onSkillOutcome })
+        ? queue.enqueue(id, text, lastKey(), { quiet: !reports.some((r) => text.trim() === '/' + r.name), images, onSkillOutcome })
         : Promise.reject(new Error('Unsupported Claude Code command')),
     get operations() {
       return queue.operations;

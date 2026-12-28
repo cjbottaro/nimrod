@@ -159,6 +159,27 @@ test('Claude AskUserQuestion batches preserve the single-choice picker and submi
   } finally { decisions.dispose(); f.dispose(); }
 });
 
+test('direct effort entry defers command ranking until Back and clears the previous query', () => {
+  let ranks = 0;
+  const f = fixture(undefined, {
+    usage: () => [], record() {},
+    strategy: { id: 'count', rank(commands) { ranks++; return [...commands]; } },
+  });
+  try {
+    f.palette.open(); f.query('resume'); f.palette.close();
+    ranks = 0;
+    const choice = f.palette.startSelection('Thinking level', () => {})!;
+    void choice.choose(['low', 'high'], 'high');
+    assert.equal(ranks, 0);
+    assert.equal(f.input.value, '');
+    assert.equal(f.win.document.activeElement, f.input);
+    f.win.document.querySelector<HTMLButtonElement>('#palette-back')!.click();
+    assert.equal(ranks, 1);
+    assert.equal(f.input.value, '');
+    assert.match(f.list().textContent!, /Resume session/);
+  } finally { f.dispose(); }
+});
+
 test('harness choice pages share selection mechanics without application Back/Retry or command ranking', async () => {
   const f = fixture();
   try {

@@ -3,7 +3,7 @@ import type { CardPresentation } from '../card-plugin-api';
 export type { CardPresentation, CardSection } from '../card-plugin-api';
 
 export interface CardRendererInstance<Data> {
-  update(data: Readonly<Data>): CardPresentation;
+  update(data: Readonly<Data>, state?: Readonly<import('../card-plugin-api').CardUpdateState>): CardPresentation;
   dispose(): void;
 }
 

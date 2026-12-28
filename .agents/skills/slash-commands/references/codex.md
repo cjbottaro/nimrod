@@ -16,7 +16,20 @@ owns protocol evidence; [session commands](../../features/references/session-com
 owns the required consumer contract. No runtime semver gate or all-version promise
 is implied: unsupported native APIs fail explicitly on their Command card.
 
-## Implemented catalog
+## Composer skill catalog
+
+Codex 0.179.0's generated app-server schema and native selection source confirm
+`skills/list`, `skills/changed` and structured `UserInput::Skill {name,path}`.
+Only exact-project, enabled, unambiguous local names enter the skill picker.
+Send starts one idle turn with the `$name` mention, arguments and exact native
+selector. Codex resolves the selector in its enabled catalog; no local file read,
+cloud selection, enable/disable, steering or retry is provided. Live turns
+correlate by `clientId`; saved disclosure depends on the structured input being
+preserved, and there is no expanded body from this API. Native acceptance pending.
+
+## Retained non-Composer command adapters
+
+These entries are not suggestions or typed invocations in the Composer.
 
 | Command | Discovery / arguments | Execution / confirmation | Scope and remaining limitation |
 | --- | --- | --- | --- |

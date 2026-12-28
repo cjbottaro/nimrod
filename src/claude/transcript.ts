@@ -138,7 +138,9 @@ export class ClaudeTranscript {
   skillBody(key: string, content?: string) {
     const row = this.row(key);
     if (!row?.skillCommand || row.role !== 'user' || (!row.skillBodyPending && (content === undefined || row.content === content))) return false;
-    this.put({ ...row, content: content ?? row.content, skillBodyPending: false });
+    const body = content !== undefined && Array.isArray(row.content)
+      ? [{ type: 'text', text: content }, ...row.content.slice(1)] : content ?? row.content;
+    this.put({ ...row, content: body, skillBodyPending: false });
     return true;
   }
   followup(id: string) {
@@ -190,13 +192,12 @@ export class ClaudeTranscript {
         if (text?.trim()) this.task(savedTask(text, event.origin.runId, event.uuid));
         return;
       }
-      const header = typeof raw === 'string' ? raw : raw?.length === 1 && raw[0]?.type === 'text' ? raw[0].text : undefined;
+      const header = typeof raw === 'string' ? raw : raw?.[0]?.type === 'text' ? raw[0].text : undefined;
       const skillCommand = header && savedCommand(header);
-      if (skillCommand) this.put({ key: event.uuid, parentToolCallId, role: 'user', content: '', skillCommand });
-      else if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: raw });
+      if (typeof raw === 'string') this.put({ key: event.uuid, parentToolCallId, role: 'user', content: skillCommand ? '' : raw, ...(skillCommand ? { skillCommand } : {}) });
       else if (Array.isArray(raw)) {
-        const content: ContentBlock[] = [];
-        for (const b of raw) {
+        const content: ContentBlock[] = skillCommand ? [{ type: 'text', text: '' }] : [];
+        for (const b of skillCommand ? raw.slice(1) : raw) {
           if (b.type === 'text') content.push({ type: 'text', text: b.text });
           if (b.type === 'image' && 'source' in b) {
             const src = b.source as { media_type?: string; data?: string } | null;
@@ -204,7 +205,7 @@ export class ClaudeTranscript {
             content.push(validImageContent(image) ? image : { type: 'text', text: '[Image unavailable]' });
           }
         }
-        if (content.length) this.put({ key: event.uuid, parentToolCallId, role: 'user', content });
+        if (content.length) this.put({ key: event.uuid, parentToolCallId, role: 'user', content: skillCommand && content.length === 1 ? '' : content, ...(skillCommand ? { skillCommand } : {}) });
       }
     }
     this.receive({ ...event, parent_tool_use_id: parentToolCallId });

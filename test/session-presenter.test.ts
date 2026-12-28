@@ -36,6 +36,28 @@ function fixture() {
     switches: () => switches, controls: () => controls };
 }
 
+test('park retains the viewport, restores its exact slot and reports anonymous element counts', () => {
+  const f = fixture();
+  try {
+    const a = f.session('private title'), b = f.session('second');
+    const viewport = f.document.createElement('div');
+    viewport.dataset.piId = 'transcript-viewport';
+    viewport.append(f.document.createElement('article'));
+    a.root.prepend(viewport);
+    f.presenter.show(a);
+    const before = f.presenter.domSnapshot();
+    f.presenter.show(b);
+    assert.equal(viewport.isConnected, false);
+    const after = f.presenter.domSnapshot();
+    assert.equal(after.attachedElements, before.attachedElements - 2);
+    assert.deepEqual(after.sessions[0], { attachedElements: 2, parkedElements: 2 });
+    assert.ok(!JSON.stringify(after).includes(a.title));
+    f.presenter.show(a);
+    assert.equal(a.root.firstElementChild, viewport);
+    assert.deepEqual(f.presenter.domSnapshot(), before);
+  } finally { f.dom.window.close(); }
+});
+
 // The current target cannot be assigned by shell callers, even to clear it.
 function readonlyContract(presenter: SessionPresenter<PresentedSession>): void {
   // @ts-expect-error Presentation changes must pass through show/remove.

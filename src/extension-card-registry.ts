@@ -18,6 +18,7 @@ export function validateExtensionCards(cards: unknown): asserts cards is readonl
       throw new Error('Invalid or reserved extension card identity (expected card API v2)');
     if (ids.has(card.id)) throw new Error(`Duplicate extension card ID ${card.id}`);
     ids.add(card.id);
+    if (card.lazyBody !== undefined && card.lazyBody !== true) throw new Error(`Invalid lazyBody for ${card.id}`);
     if (typeof card.mount !== 'function' || typeof card.supports !== 'function' ||
         card.matches !== undefined && typeof card.matches !== 'function') throw new Error(`Invalid callbacks for ${card.id}`);
     const targets = pluginTargets(card.targets);
@@ -78,7 +79,7 @@ function bind<Data>(plugin: CardPlugin<Data>, scope: string, revoke: Revoke[]): 
     };
   });
   return {
-    apiVersion: 2, id: plugin.id, targets: pluginTargets(plugin.targets),
+    apiVersion: 2, id: plugin.id, lazyBody: plugin.lazyBody, targets: pluginTargets(plugin.targets),
     matches: plugin.matches ? data => current?.matches?.(data) ?? false : undefined,
     supports(data) {
       if (retiring) throw retiredCard;

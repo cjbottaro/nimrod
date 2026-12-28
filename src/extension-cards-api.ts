@@ -33,9 +33,9 @@ export declare function definePresentationPlugin<Data>(definition: {
   id: string;
   supports(data: Readonly<Data>): boolean;
   matches?(data: Readonly<Data>): boolean;
-  mount(context: CardPluginContext): { update(data: Readonly<Data>): CardPresentation; dispose(): void };
+  mount(context: CardPluginContext): { update(data: Readonly<Data>, state: Readonly<CardUpdateState>): CardPresentation; dispose(): void };
 }): CardPlugin<Data>;
-export declare function defineToolPlugin(id: string, tools: readonly string[], present: (data: Readonly<ToolCardData>) => CardPresentation): CardPlugin;
+export declare function defineToolPlugin(id: string, tools: readonly string[], present: (data: Readonly<ToolCardData>, state: Readonly<CardUpdateState>) => CardPresentation): CardPlugin;
 export declare function defineKindPlugin(id: string, kinds: readonly string[], present: (data: Readonly<ToolCardData>) => CardPresentation): CardPlugin;
 export declare function displayFilePath(path: string, projectDirectory?: string): string;
 export declare function operationPreview(document: Document, value: { title: string; description?: string; content?: readonly string[]; notes?: readonly string[]; raw: unknown }): HTMLElement;

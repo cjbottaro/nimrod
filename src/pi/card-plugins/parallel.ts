@@ -14,11 +14,12 @@ export const defaultParallelRenderer = {
 
 export const parallelDomRenderer: ParallelCardPlugin = {
   kind: 'parallel', targets: ['pi', 'copilot-sdk', 'claude-code', 'codex', 'antigravity', 'acp'].map(backend => ({ backend })),
-  apiVersion: 2, id: 'nimrod.parallel', supports: () => true,
+  apiVersion: 2, lazyBody: true, id: 'nimrod.parallel', supports: () => true,
   mount(context) {
     const doc = context.document;
     const title = doc.createElement('span'); title.className = 'parallel-title'; title.textContent = 'Parallel tools'; context.summary.append(title);
-    return { update(cluster) {
+    return { update(cluster, state) {
+      if (state.summaryOnly) { context.body.replaceChildren(); return; }
       const ordered = [...cluster.tools].sort((a, b) => (a.status === 'running' ? 1 : 0) - (b.status === 'running' ? 1 : 0));
       const existing = new Map(Array.from(context.body.children).map(node => [(node as HTMLElement).dataset.toolId!, node as HTMLElement]));
       ordered.forEach((tool, index) => {

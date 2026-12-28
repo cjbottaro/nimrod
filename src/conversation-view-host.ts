@@ -70,11 +70,14 @@ export interface ConversationViewHost {
   cardRenderer?: (data: Readonly<import('./card-plugin-api').ToolCardData>) => import('./pi/tool-card').ToolCardRenderer;
   customMessageRenderer?: (data: Readonly<import('./card-plugin-api').CustomMessageCardData>) => import('./card-plugin-api').CustomMessageCardPlugin | undefined;
   cardActions?: Pick<CardPluginContext, 'copy' | 'openLink'> & { popOutCode(text: string, language: string): Promise<void> };
+  showFileLinkMenu?(href: string, position: { x: number; y: number }): void;
   attachments?: import('./image-attachments').AttachmentHost;
   reportNotice?(notice: import('./application-notices').ApplicationNotice): void;
   resolveNotice?(id: string): void;
   resolveNoticeCause?(cause: string): void;
   promptSubmitted?(): void;
+  transcriptTurns?(): number;
+  onTranscriptTurnsChanged?(refresh: () => void): () => void;
   sendAutoFollow?(): import('./pi/transcript-scroll').SendAutoFollow;
   autocompleteAccept?(): import('./autocomplete-settings').AutocompleteAccept;
   postMessage(message: Record<string, unknown>): void;

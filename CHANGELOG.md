@@ -4,6 +4,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ## Unreleased
 
+- [Performance reports](docs/performance-diagnostics.md#investigating-a-slow-session-open) now separate initial Transcript rendering from returning to a session, and show when Markdown, scrolling, diagrams and image work overlap frame stalls.
+
 - Missing UI template files no longer trigger a false load error. The Application notice strip stays in place when opening or closing a modal.
 
 - Pi/Codemode progress uses compact checkpoints and deltas in [Transcript debug logs](docs/transcript-logs.md), reducing duplicate data during bursts without changing live tool handling. An offline reader reconstructs the native updates.
@@ -18,7 +20,9 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 - Skill disclosures show the command and its arguments together. Copilot no longer flashes a pending Command card for skills; it shows the skill turn on success or an error on failure.
 
-- Slash completion now offers invocable skills and only the built-ins Nimrod explicitly supports. Pi prompt templates, arbitrary extension commands and Copilot administration commands are no longer available from the Composer.
+- Typing `/` in the Composer now offers only invocable skills, including local Codex skills. Harness built-ins no longer run from the Composer; unsupported input stays in the draft.
+
+- Send images with skill invocations in Pi, Copilot, Claude Code, and Codex. Browsing and inserting a skill preserves attached images.
 
 ### Added
 
@@ -29,6 +33,10 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - Extension item details can render sanitized Markdown and show live linked sessions and title-edit controls.
 
 - V2 collection extensions can provide a searchable item picker and render item details in place of the conversation, without opening a session.
+
+- On Linux Wayland, a project desktop launcher can use `--desktop-app-id` to give its Nimrod window a separate app-switcher entry.
+
+- Right-click a local file link in the Transcript and choose **Open location** to reveal it in Finder or your Linux file manager.
 
 - Drag local PNG, JPEG, WebP or GIF files anywhere in the conversation area to attach them to the current draft without sending it. Drops share the same image limits as paste.
 
@@ -215,6 +223,8 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 - GitHub release notes use reviewed changelog entries, with Unreleased snapshots for prereleases.
 
 ### Fixed
+
+- Codex Thinking level accepts `persistent` and other effort levels advertised by the active model.
 
 - Drag the image viewer by its title bar; it opens centered each time. Viewer controls hide over the backdrop, and the thumbnail’s Copy icon is smaller.
 

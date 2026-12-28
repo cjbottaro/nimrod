@@ -1,6 +1,6 @@
 # Settings
 
-**Global Settings** opens in its own reusable window through **⌘/Ctrl+,**, the native **Settings…** menu item, or the command palette. It contains Appearance, Interaction, Notifications, Diagnostics, Keybindings and Runtime. On first open, the window appears after its controls, theme, translucency and zoom are prepared, instead of showing a blank opaque page while loading. Runtime fields initialize afterward. Opening it again focuses the existing ready window; Close or Escape closes that window. No project is required.
+**Global Settings** opens in its own reusable window through **⌘/Ctrl+,**, the native **Settings…** menu item, or the command palette. It contains Appearance, Interaction, Notifications, Performance, Diagnostics, Keybindings and Runtime. On first open, the window appears after its controls, theme, translucency and zoom are prepared, instead of showing a blank opaque page while loading. Runtime fields initialize afterward. Opening it again focuses the existing ready window; Close or Escape closes that window. No project is required.
 
 **Project settings** opens inside the current project window through the Project bar's gear, **⌘/Ctrl+Shift+,**, or the command palette. The header names the project and makes clear that changes apply only there and override Global Settings. **Back** or **Escape** returns to its conversation; **Global Settings…** opens the separate defaults window.
 
@@ -115,6 +115,10 @@ newline bindings.
 Use the **Enabled** checkbox for Background session alerts; Test and Refresh remain separate actions.
 
 **Background session alerts** are on by default. Turn them off across windows, send a fixed-content delivery test, or refresh read-only macOS diagnostics. See [Notifications](notifications.md) for triggers, click behavior and troubleshooting.
+
+## Performance
+
+**Turns kept in DOM** (`performance.transcriptTurns`, global only) defaults to **100**. Enter a non-negative whole number and press Enter or leave the field. Use **0** to disable [transcript virtualization](reading-conversations.md#long-conversations). This changes rendering, not agent context, saved history or compaction.
 
 ## Diagnostics
 

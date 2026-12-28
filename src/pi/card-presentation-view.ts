@@ -1,11 +1,12 @@
-import { createMemo, createRoot, createSignal, untrack } from 'solid-js';
+import { createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import { updateQuestionAnswerSummary } from '../question-answer-summary';
 import type { CardPresentation, CardSection } from './card-renderer';
 import { bindCardValue, createCardSummary, setCardSummaryLabel } from './card-shell';
 
 /** Retained host UI in the existing plugin slots, not a second plugin runtime. */
 export function mountCardPresentation(summary: HTMLElement, body: HTMLElement, shared: boolean,
-  paintOutput: (part: CardSection, output: HTMLElement) => void, removeOutput: (key: string) => void) {
+  paintOutput: (part: CardSection, output: HTMLElement) => void, removeOutput: (key: string) => void, disclosed?: (open: boolean, paint: () => void) => void,
+  initialOpen = false, dispatch?: (work: () => void, kind: 'output-disclosure') => void) {
   return createRoot(dispose => {
     const doc = body.ownerDocument;
     const [presentation, setPresentation] = createSignal<CardPresentation>({ title: '', sections: [] }, { equals: false });
@@ -61,16 +62,31 @@ export function mountCardPresentation(summary: HTMLElement, body: HTMLElement, s
       if (p.diffStats) return [p.title, p.preview, diffDescription(p.diffStats.added, p.diffStats.removed)].filter(Boolean).join('. ');
       return null;
     });
+    let outputOpen = initialOpen;
+    function toggleOutput() {
+      if (dispatch) dispatch(applyOutput, 'output-disclosure'); else applyOutput();
+    }
+    function applyOutput() {
+      if (!disclosure || !disclosed || outputOpen === disclosure.open) return;
+      outputOpen = disclosure.open;
+      disclosed(outputOpen, () => updateSections(outputOpen ? untrack(presentation).sections : []));
+    }
+    onCleanup(() => { disclosure?.removeEventListener('toggle', toggleOutput); disclosure = undefined; });
     const showDisclosure = bindCardValue(() => presentation().outputDisclosure, value => {
       if (value !== undefined) {
         if (!disclosure) {
           disclosure = doc.createElement('details'); disclosure.className = 'tool-raw-inputs card-output-disclosure';
           disclosure.append(createCardSummary(doc)); body.prepend(disclosure);
+          if (disclosed) {
+            disclosure.open = outputOpen;
+            disclosure.addEventListener('toggle', toggleOutput);
+          }
           for (const section of childrenWithClass(body, 'tool-section')) disclosure.append(section);
         }
         setCardSummaryLabel(disclosure.querySelector('summary')!, value);
       } else if (disclosure) {
         for (const section of childrenWithClass(disclosure, 'tool-section')) body.insertBefore(section, disclosure);
+        disclosure.removeEventListener('toggle', toggleOutput);
         disclosure.remove(); disclosure = undefined;
       }
     });
@@ -153,7 +169,8 @@ export function mountCardPresentation(summary: HTMLElement, body: HTMLElement, s
         if (label === null) summary.removeAttribute('aria-label'); else summary.setAttribute('aria-label', label);
       }
       showDisclosure(shared);
-      updateSections(value.sections); updateMembers(value.members);
+      updateSections(disclosed && disclosure && !disclosure.open ? [] : value.sections);
+      updateMembers(value.members);
     } };
   }, null);
 }

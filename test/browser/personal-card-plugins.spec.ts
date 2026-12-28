@@ -28,7 +28,7 @@ test('personal TS is loaded without manifests/settings and reload reuses cache t
     await expect(page.locator('#card-plugin-status')).toContainText('1 personal'); await demo.turn(1);
     async function openFixtureCard(turn: number) {
       const invocation = `[data-detail-key="tool:demo-${turn}"]`;
-      const activity = page.locator(visible('messages')).locator('.transcript-activity').filter({ has: page.locator(invocation) });
+      const activity = page.locator(visible('messages')).locator('.transcript-activity').nth(turn - 1);
       if (await activity.getAttribute('open') === null) await activity.locator(':scope > summary').click();
       const card = activity.locator(invocation);
       if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
