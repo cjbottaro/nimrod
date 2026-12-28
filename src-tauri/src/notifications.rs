@@ -234,7 +234,7 @@ async fn dispatch(
     let identifier = target.map(|target| click_identifier(window.owner(), target));
     #[cfg(target_os = "macos")]
     {
-        macos::send(app, (*window).clone(), selected, title, body, identifier).await
+        macos::send(app, window, selected, title, body, identifier).await
     }
     #[cfg(target_os = "linux")]
     {

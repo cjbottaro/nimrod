@@ -304,7 +304,7 @@ pub async fn prepare(app: &tauri::AppHandle) -> Result<(), String> {
 
 pub async fn send(
     app: &tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::project_owner::ProjectWindow,
     selected: bool,
     title: String,
     body: String,
