@@ -25,7 +25,7 @@ import { customizationUserText } from './customization-message';
 import { createTranscriptMedia, type MediaHost, type MediaSurface } from './transcript-media';
 import type { ConversationViewHost, ConversationViewState as State, RenderMessage as DisplayMessage, RenderBlock as ContentBlock } from './conversation-view-host';
 
-type RendererHost = MediaHost & Pick<ConversationViewHost, 'performance' | 'transcriptTurns' | 'cardSource' | 'cardRenderers' | 'cardRenderer' | 'customMessageRenderer'>;
+type RendererHost = MediaHost & Pick<ConversationViewHost, 'interaction' | 'performance' | 'transcriptTurns' | 'cardSource' | 'cardRenderers' | 'cardRenderer' | 'customMessageRenderer'>;
 interface TranscriptSurface extends MediaSurface {
   transcriptViewport: HTMLElement;
   queuedTurns: HTMLElement;
