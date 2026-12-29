@@ -780,6 +780,32 @@ test('assistant local Markdown embeds use the native image preview and expose th
   } finally { f.view.dispose(); f.win.close(); }
 });
 
+test('an assistant image embed does not duplicate its separate full-resolution link', () => {
+  const f = fixture(codexInteraction(() => undefined));
+  const href = '/home/fixture/exports/warrior%20concept';
+  const calls: unknown[] = [];
+  try {
+    Object.assign(f.win, { __TAURI_INTERNALS__: { async invoke(command: string, args: object) {
+      calls.push({ command, ...args }); throw new Error('No filesystem in fixture');
+    } } });
+    const embed = `![Warrior concept](${href})`;
+    const link = `[Open the full-resolution image](${href})`;
+    const reply = (content: string) => f.snapshot({ messages: [{ key: 'assistant', role: 'assistant', content }] });
+    reply(`Here it is.\n\n${embed}\n\n${link}`);
+    const doc = f.win.document;
+    const preview = doc.querySelector('.image-link-standalone')!;
+    for (const content of [`Here it is.\n\n${embed}\n\n${link} `, `${link}\n\n${embed}`]) {
+      reply(content);
+      assert.deepEqual([...doc.querySelectorAll('.image-link-preview')], [preview]);
+      assert.equal(preview.previousElementSibling?.textContent, 'Warrior concept');
+      const original = [...doc.querySelectorAll('article.assistant a')].find(a => a.textContent === 'Open the full-resolution image');
+      assert.equal(original?.getAttribute('href'), href);
+      assert.equal(original?.nextElementSibling, null);
+    }
+    assert.deepEqual(calls, [{ command: 'read_transcript_image_preview', href, remote: false }]);
+  } finally { f.view.dispose(); f.win.close(); }
+});
+
 test('assistant audio links load on Play, retain controls during streaming, and stop on session switch', async () => {
   const f = fixture();
   const calls: unknown[] = [];

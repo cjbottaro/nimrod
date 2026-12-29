@@ -246,7 +246,7 @@ Notable user-visible changes to Nimrod. **Unreleased** describes development cha
 
 ### Fixed
 
-- Copy web and file destinations from the Transcript’s right-click menu, including from local image thumbnails. Local links and Markdown image embeds preview supported images inline regardless of filename or directory. Remote previews still require a click.
+- Copy web and file destinations from the Transcript’s right-click menu, including from local image thumbnails. Local links and Markdown image embeds preview supported images inline regardless of filename or directory. When an image is both embedded and linked in the same Markdown block, the separate link stays clickable without repeating the preview. Remote previews still require a click.
 
 - Codex Thinking level accepts `persistent` and other effort levels advertised by the active model.
 

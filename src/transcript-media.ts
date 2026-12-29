@@ -63,10 +63,17 @@ export function createTranscriptMedia(host: MediaHost, view: MediaSurface) {
     const retained = previous && assistantPreviews.get(previous);
     const previews = new Map<string, LinkControl>();
     const occurrences = new Map<string, number>();
-    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-media-link][href]')) {
+    const links = root.querySelectorAll<HTMLAnchorElement>('a[data-markdown-media-link][href]');
+    const embeddedTargets = new Set<string>();
+    for (const link of links) {
+      if (link.dataset.markdownMediaLink === 'embed') embeddedTargets.add(link.getAttribute('href')!);
+    }
+    for (const link of links) {
       const href = link.getAttribute('href')!;
       const audioKind = audioLinkKind(href);
-      const kind = imageLinkKind(href);
+      // A separately linked original stays clickable instead of repeating its embed.
+      const kind = link.dataset.markdownMediaLink === 'embed' || !embeddedTargets.has(href)
+        ? imageLinkKind(href) : undefined;
       if (!kind && !audioKind) continue;
       const count = (occurrences.get(href) ?? 0) + 1;
       occurrences.set(href, count);

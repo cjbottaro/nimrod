@@ -67,9 +67,10 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
       const marker = options?.mermaidFences && /\bmermaid\b/i.test(markdown) ? `nimrod-mermaid-${window.crypto.randomUUID()}` : undefined;
       const linkMarker = options?.markMediaLinks && /[\[(<.:]/.test(markdown)
         ? `nimrod-media-link-${window.crypto.randomUUID()}` : undefined;
+      const embedMarker = linkMarker && `${linkMarker}-embed`;
       const renderer = marker || linkMarker ? new marked.Renderer() : undefined;
       if (renderer && linkMarker) {
-        const mark = (link: string) => link.replace(/^<a /, `<a class="${linkMarker}" `);
+        const mark = (link: string, embed = false) => link.replace(/^<a /, `<a class="${linkMarker}${embed ? ` ${embedMarker}` : ''}" `);
         let linkDepth = 0;
         renderer.link = function (token) {
           linkDepth++;
@@ -86,21 +87,21 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
           const text = token.text || 'Linked image';
           return mark(marked.Renderer.prototype.link.call(this, {
             ...token, type: 'link', text, tokens: [{ type: 'text', raw: text, text }],
-          }));
+          }), true);
         };
       }
       if (renderer && marker) renderer.code = function (token) {
         return marked.Renderer.prototype.code.call(this, closedMermaidFence(token) ? { ...token, lang: marker } : token);
       };
       const html = measureWork(probe, 'markdown-parse', () => marked.parse(markdown || '', { ...MARKDOWN_OPTIONS, async: false, renderer }));
-      return renderHtml(html, options, marker, linkMarker);
+      return renderHtml(html, options, marker, linkMarker, embedMarker);
     },
     renderTokens(tokens): string {
       return renderHtml(measureWork(probe, 'markdown-parse', () => marked.parser(tokens, MARKDOWN_OPTIONS)));
     },
   };
 
-  function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string, linkMarker?: string): string {
+  function renderHtml(html: string, options: MarkdownRenderOptions = {}, mermaidMarker?: string, linkMarker?: string, embedMarker?: string): string {
     const root = window.document.createElement("div");
     measureWork(probe, 'markdown-sanitize', () => { root.innerHTML = purifier.sanitize(html, SANITIZE_OPTIONS); });
 
@@ -134,7 +135,9 @@ export function createSafeMarkdownRenderer(window: Window, probe?: PerformancePr
         if (!isSafeLink(href)) link.removeAttribute("href");
         else if (linkMarker && link.classList.contains(linkMarker)) {
           link.classList.remove(linkMarker);
-          link.setAttribute('data-markdown-media-link', '');
+          const embed = !!embedMarker && link.classList.contains(embedMarker);
+          if (embed) link.classList.remove(embedMarker);
+          link.setAttribute('data-markdown-media-link', embed ? 'embed' : '');
         }
       }
     });
